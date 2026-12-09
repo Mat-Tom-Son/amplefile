@@ -656,6 +656,7 @@ impl Sink<'_> {
     }
 
     fn bind_picture_activity(&mut self, id: &str, canonical: String) -> io::Result<()> {
+        let _writer = crate::lock(&self.engine.inner.turn_writer);
         let mut state = crate::lock(&self.engine.inner.state);
         let Some(active) = state.active.get_mut(&self.id) else {
             return Ok(());
@@ -685,7 +686,9 @@ impl Sink<'_> {
             } else {
                 crate::generated_image::push_activity(record, image);
             }
-            self.engine.inner.store.save(record)?;
+            let record = record.clone();
+            drop(state);
+            self.engine.inner.store.save(&record)?;
         }
         self.picture_calls.insert(id.to_owned(), canonical);
         Ok(())

@@ -127,6 +127,7 @@ impl Engine {
             .map(|op| lock(&op.state).clone())
     }
     pub fn setup(&self, h: Harness, request: SetupRequest) -> io::Result<Option<SetupState>> {
+        let _writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         if state.shutting_down {
             return Err(invalid("The Engine is shutting down."));

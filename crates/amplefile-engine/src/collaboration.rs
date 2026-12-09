@@ -88,6 +88,7 @@ impl Engine {
         )
     }
     pub fn stop_agent(&self, task: &str) -> io::Result<Value> {
+        let _writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         let mut graph = lock(&self.inner.graph);
         let r = graph.show(task)?;
@@ -139,6 +140,7 @@ impl Engine {
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<SettledChatChange<T>> {
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         if state.active.values().any(|a| {
             a.record.connected_folder_id.as_deref() == Some(folder)
@@ -166,6 +168,7 @@ impl Engine {
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<SettledChatChange<T>> {
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         if state
             .active
@@ -229,9 +232,13 @@ impl Engine {
     }
     fn requests_unsettled_locked(&self, state: &crate::State, folder_id: &str) -> bool {
         state
-            .active
-            .values()
-            .any(|a| a.record.connected_folder_id.as_deref() == Some(folder_id))
+            .admitting
+            .as_ref()
+            .is_some_and(|a| a.connected_folder_id.as_deref() == Some(folder_id))
+            || state
+                .active
+                .values()
+                .any(|a| a.record.connected_folder_id.as_deref() == Some(folder_id))
             || state
                 .pending_handoffs
                 .keys()
@@ -244,6 +251,7 @@ impl Engine {
         owner: Option<&str>,
         items: Value,
     ) -> io::Result<Value> {
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         if state
             .active
@@ -322,6 +330,7 @@ impl Engine {
         task: Uuid,
         input: QuestionInput<'_>,
     ) -> io::Result<Value> {
+        let _writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         let active = state.active.get_mut(&task).ok_or_else(missing)?;
         if active.cancelled.load(Ordering::Acquire) {
@@ -377,6 +386,7 @@ impl Engine {
                 .collect::<io::Result<Vec<_>>>()?;
             *files = Value::Array(checked);
         }
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         let active = state.active.get(&task).ok_or_else(missing)?;
         if active.cancelled.load(Ordering::Acquire) {
@@ -411,6 +421,7 @@ impl Engine {
             ));
         }
         {
+            let _writer = lock(&self.inner.turn_writer);
             let mut state = lock(&self.inner.state);
             if state.shutting_down {
                 return Err(io::Error::other("The Engine is shutting down."));
@@ -591,6 +602,7 @@ impl Engine {
             .join(format!("handoff-{receipt}.json"));
         let claim = json!([owner, task, dest.id, chat, prompt, files]);
         {
+            let _writer = lock(&self.inner.turn_writer);
             let mut st = lock(&self.inner.state);
             if path.try_exists()? {
                 let prior: Value = serde_json::from_reader(File::open(&path)?)?;

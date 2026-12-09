@@ -744,6 +744,7 @@ impl crate::Engine {
         call: Uuid,
         image: ChatToolImage,
     ) -> io::Result<()> {
+        let _writer = crate::lock(&self.inner.turn_writer);
         let id = activity_id(call);
         let mut state = crate::lock(&self.inner.state);
         let active = state
@@ -753,7 +754,9 @@ impl crate::Engine {
         if let Some(step) = active.record.tools.iter_mut().find(|step| step.id == id) {
             step.image = Some(image);
             step.status = "succeeded".into();
-            return self.inner.store.save(&active.record);
+            let record = active.record.clone();
+            drop(state);
+            return self.inner.store.save(&record);
         }
         // Some providers send the MCP result without identifying the original
         // invocation in their start event. Wait to attach to that step.

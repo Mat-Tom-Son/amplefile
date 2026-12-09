@@ -1,6 +1,7 @@
 use crate::{TurnRecord, TurnRequest, TurnStatus, Uuid, now};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeSet, HashMap},
     fs::{self, File, OpenOptions},
     io::{self, Write},
     os::unix::{
@@ -8,8 +9,12 @@ use std::{
         fs::{DirBuilderExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 use tempfile::NamedTempFile;
+
+#[cfg(test)]
+type SaveBarrier = std::sync::mpsc::Sender<std::sync::mpsc::Sender<()>>;
 
 // Resume the first unfinished durable step after a transient storage error.
 #[derive(Default, PartialEq)]
@@ -26,8 +31,30 @@ pub struct Store {
     pub root: PathBuf,
     pub base: PathBuf,
     _owner: File,
+    turns: Mutex<TurnIndex>,
+    #[cfg(test)]
+    pub(super) before_save: Mutex<Option<SaveBarrier>>,
     pub(super) journal: crate::turn_journal::Journal,
 }
+/// Entries are never reparented to another Chat. Keeping just the keys
+/// avoids caching potentially large replies or attachments for settled turns.
+#[derive(Default)]
+struct TurnIndex {
+    all: BTreeSet<Uuid>,
+    chats: HashMap<String, BTreeSet<Uuid>>,
+}
+
+impl TurnIndex {
+    fn insert(&mut self, record: &TurnRecord) {
+        if self.all.insert(record.request.id) {
+            self.chats
+                .entry(record.request.chat_id.clone())
+                .or_default()
+                .insert(record.request.id);
+        }
+    }
+}
+
 impl Store {
     pub fn open(base: &Path) -> io::Result<Self> {
         let root = base.join("native-engine-v1");
@@ -58,6 +85,9 @@ impl Store {
             root,
             base: fs::canonicalize(base)?,
             _owner: owner,
+            turns: Mutex::default(),
+            #[cfg(test)]
+            before_save: Mutex::default(),
         };
         for item in fs::read_dir(store.root.join("running"))? {
             let item = item?;
@@ -77,10 +107,30 @@ impl Store {
             }
         }
         let migration = store.root.join("shared-turn-journal-v1");
-        if !migration.try_exists()? {
-            let mut records = store.list()?;
-            records.sort_by_key(|r| r.started_at_ms);
-            for record in records.iter().filter(|r| r.status.is_terminal()) {
+        let migrate = !migration.try_exists()?;
+        let mut backfill = Vec::new();
+        for item in fs::read_dir(store.root.join("turns"))? {
+            let path = item?.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(id) = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .and_then(|name| Uuid::parse_str(name).ok())
+            else {
+                continue;
+            };
+            if let Some(record) = store.for_listing(id)? {
+                crate::lock(&store.turns).insert(&record);
+                if migrate && record.status.is_terminal() {
+                    backfill.push(record);
+                }
+            }
+        }
+        if migrate {
+            backfill.sort_by_key(|r| r.started_at_ms);
+            for record in &backfill {
                 store.journal.backfill(record)?;
             }
             atomic(&migration, b"1")?;
@@ -99,19 +149,37 @@ impl Store {
         }
         Ok(record)
     }
-    pub fn list(&self) -> io::Result<Vec<TurnRecord>> {
-        let mut result = Vec::new();
-        for item in fs::read_dir(self.root.join("turns"))? {
-            let path = item?.path();
-            if path.extension().and_then(|s| s.to_str()) != Some("json") {
-                continue;
-            }
-            let id = Uuid::parse_str(&path.file_stem().unwrap_or_default().to_string_lossy())
-                .map_err(io::Error::other)?;
-            result.push(self.get(id)?);
+    pub(super) fn turn_ids(&self, chat: Option<&str>) -> Vec<Uuid> {
+        let turns = crate::lock(&self.turns);
+        match chat {
+            None => turns.all.iter().copied().collect(),
+            Some(chat) => turns
+                .chats
+                .get(chat)
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect(),
         }
-        Ok(result)
     }
+
+    pub(super) fn for_listing(&self, id: Uuid) -> io::Result<Option<TurnRecord>> {
+        match self.get(id) {
+            Ok(record) => Ok(Some(record)),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound
+                        | io::ErrorKind::InvalidData
+                        | io::ErrorKind::UnexpectedEof
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn admit(&self, record: &TurnRecord) -> io::Result<()> {
         let marker = self
             .root
@@ -126,10 +194,22 @@ impl Store {
         self.journal.write(record, "running")
     }
     pub fn save(&self, record: &TurnRecord) -> io::Result<()> {
+        #[cfg(test)]
+        {
+            let entered = crate::lock(&self.before_save).take();
+            if let Some(entered) = entered {
+                let (resume, waiting) = std::sync::mpsc::channel();
+                if entered.send(resume).is_ok() {
+                    waiting.recv().map_err(io::Error::other)?;
+                }
+            }
+        }
         atomic(
             &self.turn_path(record.request.id),
             &serde_json::to_vec(record)?,
-        )
+        )?;
+        crate::lock(&self.turns).insert(record);
+        Ok(())
     }
     pub fn folder_id(&self, cwd: &Path) -> io::Result<Option<String>> {
         let registry = amplefile_core::Registry::load(&self.base)?;

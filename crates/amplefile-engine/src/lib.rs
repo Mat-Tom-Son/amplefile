@@ -30,8 +30,8 @@ mod child_tools;
 mod native_children;
 pub use child_chats::ChildChat;
 pub use native_children::{ChildStep, NativeChild};
-mod generated_image;
 mod error;
+mod generated_image;
 mod harness;
 mod harness_tool;
 pub use harness_tool::session_token_matches;
@@ -242,6 +242,7 @@ struct ActiveTurn {
 struct State {
     turns: Vec<std::thread::JoinHandle<()>>,
     active: HashMap<Uuid, ActiveTurn>,
+    admitting: Option<TurnRecord>,
     turn_count: Option<std::sync::mpsc::Sender<Option<usize>>>,
     setups: HashMap<Harness, Arc<setup::Operation>>,
     shutting_down: bool,
@@ -271,6 +272,9 @@ struct Inner {
     pi_extension: pi_extension::Cache,
     store: store::Store,
     state: Mutex<State>,
+    // Serialize admission and persistence without excluding turn status reads.
+    // When both are needed, acquire this before state.
+    turn_writer: Mutex<()>,
     drained: Condvar,
     catalog: Mutex<Option<(std::time::Instant, Vec<HarnessModels>)>>,
     update_cache: Mutex<HashMap<Harness, setup::updates::Advisory>>,
@@ -370,6 +374,7 @@ impl Engine {
                 worktrees,
                 store,
                 state: Mutex::default(),
+                turn_writer: Mutex::default(),
                 drained: Condvar::new(),
                 catalog: Mutex::default(),
                 update_cache: Mutex::default(),
@@ -443,15 +448,12 @@ impl Engine {
                 "A turn needs a Chat id and a message of up to 8 MiB.",
             ));
         }
-        let mut state = lock(&self.inner.state);
+        let writer = lock(&self.inner.turn_writer);
         // A retry can still learn what happened after the folder moves or the harness disappears.
-        let previous = match state.active.get(&request.id).map(|r| r.record.clone()) {
-            Some(record) => Some(record),
-            None => match self.inner.store.get(request.id) {
-                Ok(record) => Some(record),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e),
-            },
+        let previous = match self.get(request.id) {
+            Ok(record) => Some(record),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
         };
         if let Some(previous) = previous {
             if previous.request.cwd != request.cwd {
@@ -468,11 +470,12 @@ impl Engine {
                 Err(invalid("This request id already belongs to another turn."))
             };
         }
-        if state.shutting_down {
+        if lock(&self.inner.state).shutting_down {
             return Err(io::Error::other("The Engine is shutting down."));
         }
         #[cfg(target_os = "linux")]
         amplefile_core::rpm_installation::require_current()?;
+        let state = lock(&self.inner.state);
         if state
             .setups
             .get(&request.harness)
@@ -483,10 +486,12 @@ impl Engine {
                 "This AI agent app is being set up in Settings.",
             ));
         }
+        drop(state);
         request.cwd = fs::canonicalize(&request.cwd)?;
         if !request.cwd.is_dir() {
             return Err(invalid("The Chat folder must be a directory."));
         }
+        let state = lock(&self.inner.state);
         if let Some(active) = state.active.values().find(|a| {
             a.record.request.chat_id == request.chat_id && a.record.request.cwd == request.cwd
         }) {
@@ -506,6 +511,7 @@ impl Engine {
                 "This Chat is receiving a handoff.",
             ));
         }
+        drop(state);
         let binary = self.executable(request.harness).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
@@ -626,21 +632,13 @@ impl Engine {
             started_at_ms: now(),
             ended_at_ms: None,
         };
-        if !compaction && (is_agent || record.connected_folder_id.is_some()) {
-            record.request_id = Some(lock(&self.inner.graph).begin(&record, &admission)?);
-        }
-        self.inner.store.admit(&record)?;
-        if let Err(error) = self.inner.store.deliver(&record, false) {
-            record.status = TurnStatus::Failed;
-            record.ended_at_ms = Some(now());
-            record.error = Some(format!("The Chat message could not be saved: {error}"));
-            self.inner.store.settle(&mut record)?;
-            lock(&self.inner.graph).settle(&record)?;
+        lock(&self.inner.state).admitting = Some(record.clone());
+        let admitted = self.admit_turn(&mut record, &admission);
+        let mut state = lock(&self.inner.state);
+        state.admitting = None;
+        if !admitted? {
             return Ok(record);
         }
-        record.user_message_persisted =
-            !record.compaction && (record.is_agent || record.connected_folder_id.is_some());
-        self.inner.store.mark_running(&record)?;
         let cancelled = Arc::new(AtomicBool::new(false));
         state.active.insert(
             record.request.id,
@@ -696,6 +694,7 @@ impl Engine {
             Ok(thread) => state.turns.push(thread),
             Err(error) => {
                 drop(state);
+                drop(writer);
                 self.finish(id, Err(error));
                 return self.get(id);
             }
@@ -703,12 +702,41 @@ impl Engine {
         Ok(record)
     }
 
-    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
-        let state = lock(&self.inner.state);
-        if let Some(record) = state.active.get(&id) {
-            return Ok(record.record.clone());
+    fn admit_turn(&self, record: &mut TurnRecord, admission: &Admission<'_>) -> io::Result<bool> {
+        if !record.compaction && (record.is_agent || record.connected_folder_id.is_some()) {
+            record.request_id = Some(lock(&self.inner.graph).begin(record, admission)?);
         }
-        self.inner.store.get(id)
+        self.inner.store.admit(record)?;
+        if let Err(error) = self.inner.store.deliver(record, false) {
+            record.status = TurnStatus::Failed;
+            record.ended_at_ms = Some(now());
+            record.error = Some(format!("The Chat message could not be saved: {error}"));
+            self.inner.store.settle(record)?;
+            lock(&self.inner.graph).settle(record)?;
+            return Ok(false);
+        }
+        record.user_message_persisted =
+            !record.compaction && (record.is_agent || record.connected_folder_id.is_some());
+        self.inner.store.mark_running(record)?;
+        Ok(true)
+    }
+
+    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
+        let active = {
+            let state = lock(&self.inner.state);
+            if state
+                .admitting
+                .as_ref()
+                .is_some_and(|turn| turn.request.id == id)
+            {
+                return Err(io::Error::from(io::ErrorKind::NotFound));
+            }
+            state.active.get(&id).map(|turn| turn.record.clone())
+        };
+        match active {
+            Some(record) => Ok(record),
+            None => self.inner.store.get(id),
+        }
     }
 
     /// An internal waiter for a host-owned queued message. The Condvar also
@@ -729,6 +757,7 @@ impl Engine {
         if state.active.contains_key(&id) {
             return Ok(None);
         }
+        drop(state);
         self.inner.store.get(id).map(Some)
     }
 
@@ -750,14 +779,26 @@ impl Engine {
     }
 
     pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
-        let state = lock(&self.inner.state);
-        let mut records = self.inner.store.list()?;
-        for record in &mut records {
-            if let Some(active) = state.active.get(&record.request.id) {
-                *record = active.record.clone();
+        let (ids, mut active) = {
+            let state = lock(&self.inner.state);
+            let mut ids = self.inner.store.turn_ids(chat_id);
+            if let Some(turn) = &state.admitting {
+                ids.retain(|id| *id != turn.request.id);
+            }
+            let active = ids
+                .iter()
+                .filter_map(|id| Some((*id, state.active.get(id)?.record.clone())))
+                .collect::<HashMap<_, _>>();
+            (ids, active)
+        };
+        let mut records = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(record) = active.remove(&id) {
+                records.push(record);
+            } else if let Some(record) = self.inner.store.for_listing(id)? {
+                records.push(record);
             }
         }
-        records.retain(|r| chat_id.is_none_or(|id| r.request.chat_id == id));
         records.sort_by_key(|r| (r.started_at_ms, r.request.id));
         Ok(records)
     }
@@ -771,11 +812,11 @@ impl Engine {
         self.get(id)
     }
     fn stop_tasks(&self, id: Uuid) -> io::Result<Vec<Uuid>> {
-        let mut state = lock(&self.inner.state);
+        let writer = lock(&self.inner.turn_writer);
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
-        let shutdown = self.revoke_turns(&mut state, &tasks);
-        drop(state);
+        let shutdown = self.revoke_turns(&mut lock(&self.inner.state), &tasks);
+        drop(writer);
         for stop_helper in shutdown {
             stop_helper();
         }
@@ -796,6 +837,7 @@ impl Engine {
     }
 
     pub fn shutdown(&self) {
+        let writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         state.shutting_down = true;
         for cancel in state.auxiliary.iter().filter_map(std::sync::Weak::upgrade) {
@@ -809,6 +851,7 @@ impl Engine {
         let shutdown = self.revoke_turns(&mut state, &tasks);
         let turns = std::mem::take(&mut state.turns);
         drop(state);
+        drop(writer);
         for stop_helper in shutdown {
             stop_helper();
         }
@@ -834,6 +877,7 @@ impl Engine {
     where
         F: FnOnce(&mut TurnRecord),
     {
+        let _writer = persist.then(|| lock(&self.inner.turn_writer));
         let mut state = lock(&self.inner.state);
         let active = state
             .active
@@ -841,12 +885,15 @@ impl Engine {
             .ok_or_else(|| io::Error::other("This turn is no longer running."))?;
         update(&mut active.record);
         if persist {
-            self.inner.store.save(&active.record)?;
+            let record = active.record.clone();
+            drop(state);
+            self.inner.store.save(&record)?;
         }
         Ok(())
     }
 
     fn finish(&self, id: Uuid, outcome: io::Result<()>) {
+        let mut writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         let Some(active) = state.active.get(&id) else {
             return;
@@ -878,6 +925,7 @@ impl Engine {
         let mut retry = false;
         let mut backoff = std::time::Duration::from_millis(200);
         loop {
+            drop(state);
             let saved = self
                 .inner
                 .store
@@ -889,6 +937,7 @@ impl Engine {
                     }
                     graph.settle(&record)
                 });
+            state = lock(&self.inner.state);
             let Err(error) = saved else { break };
             if state.shutting_down {
                 eprintln!("Could not persist turn {id} before Quit: {error}");
@@ -903,11 +952,15 @@ impl Engine {
                 .record;
             pending.clear_interactions();
             pending.error = Some(format!("Retrying the turn result save: {error}"));
+            drop(writer);
             (state, _) = self
                 .inner
                 .drained
                 .wait_timeout_while(state, backoff, |s| !s.shutting_down)
                 .unwrap_or_else(|p| p.into_inner());
+            drop(state);
+            writer = lock(&self.inner.turn_writer);
+            state = lock(&self.inner.state);
             backoff = (backoff * 2).min(std::time::Duration::from_secs(5));
             retry = true;
         }
@@ -916,6 +969,7 @@ impl Engine {
         let follow = !state.shutting_down;
         self.inner.drained.notify_all();
         drop(state);
+        drop(writer);
         self.inner.computer.close(&id.to_string());
         if follow {
             self.deliver_queued_answers(folder.as_deref(), &chat);
@@ -969,3 +1023,98 @@ impl Engine {
 
 #[cfg(target_os = "linux")]
 pub use amplefile_computer::run_linux_helper;
+
+#[cfg(test)]
+mod turn_listing_tests {
+    use super::*;
+    use std::{sync::mpsc, time::Duration};
+
+    fn record(cwd: &Path, chat: &str) -> serde_json::Result<TurnRecord> {
+        serde_json::from_value(serde_json::json!({
+            "request": {"id": Uuid::new_v4(), "chatId": chat, "cwd": cwd,
+                "harness": "codex", "prompt": "Fixture"},
+            "status": "running", "reply": "", "startedAtMs": now()
+        }))
+    }
+
+    #[test]
+    fn a_turn_status_read_finishes_while_its_update_is_waiting_to_write() -> io::Result<()> {
+        let profile = tempfile::tempdir()?;
+        let engine = Engine::open(profile.path())?;
+        let record = record(profile.path(), "chat-active")?;
+        let id = record.request.id;
+        engine.inner.store.save(&record)?;
+        lock(&engine.inner.state).active.insert(
+            id,
+            ActiveTurn {
+                harness_token: String::new(),
+                tool_calls: Default::default(),
+                background: Default::default(),
+                pending_pictures: Vec::new(),
+                runtime_mode: "default",
+                record,
+                cancelled: Arc::new(AtomicBool::new(false)),
+                asking: false,
+                steer: None,
+                answer: None,
+            },
+        );
+        let (entered, writing) = mpsc::channel();
+        *lock(&engine.inner.store.before_save) = Some(entered);
+        std::thread::scope(|scope| -> io::Result<()> {
+            let writer =
+                scope.spawn(|| engine.update(id, true, |turn| turn.reply = "Live reply".into()));
+            let resume = writing
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(io::Error::other)?;
+            let (status, reading) = mpsc::channel();
+            let engine_ref = &engine;
+            scope.spawn(move || {
+                let _ = status.send(engine_ref.get(id));
+            });
+            let snapshot = reading.recv_timeout(Duration::from_secs(3));
+            resume.send(()).map_err(io::Error::other)?;
+            writer.join().expect("writer thread panicked")?;
+            assert_eq!(snapshot.map_err(io::Error::other)??.reply, "Live reply");
+            Ok(())
+        })?;
+        assert_eq!(engine.inner.store.get(id)?.reply, "Live reply");
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_turn_does_not_hide_other_records_in_its_chat() -> io::Result<()> {
+        let profile = tempfile::tempdir()?;
+        let engine = Engine::open(profile.path())?;
+        let healthy = record(profile.path(), "chat-same")?;
+        let damaged = record(profile.path(), "chat-same")?;
+        let other = record(profile.path(), "chat-other")?;
+        for turn in [&healthy, &damaged, &other] {
+            engine.inner.store.save(turn)?;
+        }
+        fs::write(
+            turn_updates_dir(profile.path()).join(format!("{}.json", damaged.request.id)),
+            b"{",
+        )?;
+        let listed = engine.list(Some("chat-same"))?;
+        assert_eq!(
+            listed
+                .iter()
+                .map(|turn| turn.request.id)
+                .collect::<Vec<_>>(),
+            [healthy.request.id]
+        );
+        assert_eq!(engine.list(None)?.len(), 2);
+        drop(engine);
+        let reopened = Engine::open(profile.path())?;
+        assert_eq!(
+            reopened.list(Some("chat-other"))?[0].request.id,
+            other.request.id
+        );
+        assert_eq!(
+            reopened.list(Some("chat-same"))?[0].request.id,
+            healthy.request.id
+        );
+        Ok(())
+    }
+}
