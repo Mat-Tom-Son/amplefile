@@ -35,3 +35,7 @@ Cargo uses the official crates.io registry. The digests below also appear in the
 | zerocopy-derive | [0.7.35](https://static.crates.io/crates/zerocopy-derive/zerocopy-derive-0.7.35.crate) | BSD-2-Clause OR Apache-2.0 OR MIT | `fa4f8080344d4671fb4e831a13ad1e68092748387dfc4f55e356242fae12ce3e` |
 
 Model sources, releases, licenses and file digests are recorded beside the models. [Model notices](../../../../resources/reader-models/NOTICE.md)
+
+The rav1d dependency uses the 1.1.0 archive and the upstream BSD-2-Clause
+frame-cleanup backport documented with the vendored Rust-only source.
+[Verified patch and archive](../../../../vendor/rav1d/PATCHES.md)

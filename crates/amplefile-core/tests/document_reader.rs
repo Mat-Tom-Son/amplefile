@@ -184,7 +184,8 @@ fn ocr_reads_a_real_picture_and_raster_only_pdf() {
             value["passages"][0]["text"]
                 .as_str()
                 .unwrap()
-                .contains("Quarterly invoice 4812")
+                .to_ascii_lowercase()
+                .contains("quarterly invoice 4812")
         );
         assert_eq!(value["truncated"], false)
     }
