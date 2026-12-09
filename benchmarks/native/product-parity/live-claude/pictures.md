@@ -26,13 +26,14 @@ inside the window and clicking repainted the same window and exposed
 window also started black, then painted the picture after a resize.
 [Black capture](initial-agent-frame.png) · [Painted Agent window](stored-agent-picture.png)
 
-The replay script requests a resize on both window activations and runs the
-existing picture journey. The Agent window painted both verified fixture
+The replay script drives resize and pointer events on both window
+activations until it captures a painted frame, then runs the existing
+picture assertions. The Agent window painted both verified fixture
 colors and zero blue pixels for the tampered image. The Worker Chat's
 **Add to Folder** wrote the original PNG bytes. **Show in Files** selected
 the file URI, verified from the clipboard. This workaround is limited to
 the Xvfb benchmark. The original driver's first-paint assumption is at
-`crates/amplefile-desktop/examples/window-smoke/pictures.rs:79`.
+`crates/amplefile-desktop/examples/window-smoke/pictures.rs:83`.
 [Picture receipt](picture.json)
 
 Build the desktop, Engine and driver together. Run with Openbox, xdotool,

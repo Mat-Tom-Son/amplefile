@@ -18,9 +18,19 @@ if [ "${1:-}" = windowactivate ] && [ "${2:-}" = --sync ]; then
     geometry=$("$FIXTURE_XDOTOOL" getwindowgeometry --shell "$window")
     width=$(printf '%s\n' "$geometry" | sed -n 's/^WIDTH=//p')
     height=$(printf '%s\n' "$geometry" | sed -n 's/^HEIGHT=//p')
-    # A ConfigureNotify gets a fresh frame even if the window started black.
-    exec "$FIXTURE_XDOTOOL" windowsize --sync "$window" \
-        "$((width > 1119 ? 1120 : width + 24))" "$((height > 698 ? 700 : height + 24))"
+    width=$((width > 1096 ? 1120 : width + 24))
+    height=$((height > 676 ? 700 : height + 24))
+    # Activation can return before the software renderer presents a frame.
+    for offset in 0 16 4 12 0; do
+        "$FIXTURE_XDOTOOL" windowsize --sync "$window" "$((width - offset))" "$((height - offset))"
+        "$FIXTURE_XDOTOOL" mousemove --window "$window" "$((100 + offset))" 100
+        sleep 0.4
+        colors=$(import -window "$window" -format '%k' info: 2>/dev/null) || colors=0
+        if [ "$colors" -gt 1 ]; then
+            break
+        fi
+    done
+    exit 0
 fi
 exec "$FIXTURE_XDOTOOL" "$@"
 SH
@@ -36,6 +46,14 @@ env -i PATH="$scratch/bin:$PATH" FIXTURE_XDOTOOL="$xdotool" \
     GSETTINGS_BACKEND=memory XDG_SESSION_TYPE=x11 LP_NUM_THREADS=2 \
     MESA_VK_WSI_PRESENT_MODE=immediate \
     VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.x86_64.json}" \
-    dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
+    setsid --wait bash -c '
+        stop_fixture() {
+            trap "" TERM
+            kill -TERM -- "-$$" 2>/dev/null || :
+        }
+        # The AT-SPI launcher can leave its bus in the fixture process group.
+        trap stop_fixture EXIT
+        "$@"
+    ' bash dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
     sh -c 'dbus-update-activation-environment DISPLAY XAUTHORITY && exec "$@"' sh \
     "$smoke" --pictures-display "$scratch/journey"
