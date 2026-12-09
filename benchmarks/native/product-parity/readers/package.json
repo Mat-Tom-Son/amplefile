@@ -1,20 +1,20 @@
 {
   "source": {
-    "commit": "a81b2ebd0e00733da9775df00ae03168f527370a",
+    "commit": "bc2d550258bcbc9d3f5acc0604ed7590c39dfc10",
     "dirty": false
   },
-  "artifact": "amplefile-native-local-0.1.0-1.cb9fdc605e3d.x86_64.rpm",
-  "artifact_bytes": 294826276,
-  "artifact_sha256": "259758775c39731629e366f705f7af3b8dcea989f2da569d90da7a3908eb36b9",
-  "bundle_manifest_sha256": "cb9fdc605e3d4c2df36c627923f479188298bef0077da1cd869e8ac77994a9b0",
+  "artifact": "amplefile-native-local-0.1.0-1.3d96b3f34eb2.x86_64.rpm",
+  "artifact_bytes": 294446936,
+  "artifact_sha256": "ba1693a63362d1c100becedfc16722b536bf69cd6990d6bce1eb23b8fe1cf057",
+  "bundle_manifest_sha256": "3d96b3f34eb2d00556c727ff32df856bb1e4e11c6329845dacb8f65f90c68e55",
   "verified_payload_files": 1950,
   "reader": {
-    "bytes": 104880816,
-    "sha256": "54e241c428bb43c4c99f7d7c62ed2e8c884a8942061407aa7e7cfcbe26789152"
+    "bytes": 99142632,
+    "sha256": "5a4e6e030edf92bbb344ee28086559956c73901c1e8a040358ac8665607fdb1a"
   },
   "reader_notices": {
-    "bytes": 50508,
-    "sha256": "7184be0cf67c579156aa386134e4945fb56b0049576317af2d702b837f7c7870"
+    "bytes": 52365,
+    "sha256": "ed078cf6554a67ff9bb1e73ae6a4a8127130807083e4d526bf8b3680e22a5ee0"
   },
   "embedded_models": [
     "text-detection-ssfbcj81.onnx",
@@ -22,6 +22,7 @@
     "ch_PP-OCRv4_det_infer.onnx",
     "en_PP-OCRv4_rec.onnx"
   ],
+  "packaged_reader_sequence_text": "Quarterly invoice 4812",
   "rpm_payload": "w3.zstdio",
   "verified": true
 }
