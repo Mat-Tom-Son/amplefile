@@ -45,7 +45,7 @@ impl ToolServer {
             .harness_token
             .clone();
         Ok(Self {
-            host: env::current_exe()?,
+            host: engine.helper_executable()?,
             root: engine.inner.store.base.clone(),
             token,
             task: record.request.id,

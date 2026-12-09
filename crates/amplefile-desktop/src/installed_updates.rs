@@ -2,7 +2,12 @@ use crate::dialog::FileDialog;
 use amplefile_host::HostClient;
 use gpui::{App, BorrowAppContext, Context, Window};
 use gpui_component::button::ButtonVariant;
-use std::{collections::BTreeSet, io, path::Path, time::Duration};
+use std::{
+    collections::BTreeSet,
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 pub(super) struct InstalledUpdate {
     status: Status,
@@ -19,10 +24,18 @@ pub(super) enum Status {
 }
 
 impl InstalledUpdate {
-    pub(super) fn watch(cx: &mut App, restart: impl Fn() + 'static) {
+    pub(super) fn watch(
+        cx: &mut App,
+        state: PathBuf,
+        mut engine_needs_restart: bool,
+        restart: impl Fn() + 'static,
+    ) {
         let monitor = amplefile_platform::installed_update::Monitor::for_running_installation();
+        let version = amplefile_core::identity::VERSION;
         cx.set_global(Self {
-            status: if monitor.is_some() {
+            status: if monitor.is_some() && engine_needs_restart {
+                Status::Ready(version.to_owned())
+            } else if monitor.as_ref().is_some_and(|monitor| monitor.enrolled()) {
                 Status::Enrolled
             } else {
                 Status::Unavailable
@@ -36,20 +49,32 @@ impl InstalledUpdate {
             let executor = cx.background_executor().clone();
             loop {
                 executor.timer(Duration::from_secs(2)).await;
-                let (next, version) = executor
+                let state = state.clone();
+                let (next, status, outdated) = executor
                     .spawn(async move {
-                        let version = monitor.poll();
-                        (monitor, version)
+                        let outdated = engine_needs_restart
+                            && HostClient::connect(&state)
+                                .is_ok_and(|host| host.engine_needs_restart());
+                        let status = if let Some(available) = monitor.poll() {
+                            Status::Ready(available)
+                        } else if outdated {
+                            Status::Ready(version.to_owned())
+                        } else if monitor.enrolled() {
+                            Status::Enrolled
+                        } else {
+                            Status::Unavailable
+                        };
+                        (monitor, status, outdated)
                     })
                     .await;
                 monitor = next;
+                engine_needs_restart = outdated;
                 if !cx
                     .update(|cx| {
                         let current = &cx.global::<Self>().status;
                         if *current == Status::Restarting {
                             return false;
                         }
-                        let status = version.map_or(Status::Enrolled, Status::Ready);
                         if *current != status {
                             cx.update_global::<Self, _>(|current, _| current.status = status);
                         }

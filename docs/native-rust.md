@@ -295,7 +295,9 @@ Click the tray icon to open the menu, then choose **AmpleFile Agent**,
 **Open AmpleFile**, or **Quit AmpleFile**. The Agent menu entry uses the
 current pointer on X11. When the system replaces the installed preview package,
 **Settings → About** and the sidebar offer **Restart to Update**. The
-confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
+offer also appears when a new window meets an older background Engine or when
+the AmpleFile repository is disabled. The confirmation names running Worker
+Chats and the AmpleFile Agent. Restart saves
 the windows, lets the Engine settle its work, and opens the installed preview
 again. The Rust packages share the 0.4.1 package and profile identity. [Linux upgrade and rollback](linux-build.md)
 

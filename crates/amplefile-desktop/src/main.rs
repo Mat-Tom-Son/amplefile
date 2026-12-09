@@ -853,12 +853,13 @@ fn main() {
         std::process::exit(1)
     });
     #[cfg(target_os = "linux")]
-    if amplefile_core::identity::RELEASED_LINUX
-        && let Err(error) = amplefile_host::HostClient::launch(&state)
-    {
-        eprintln!("AmpleFile could not open this profile: {error}");
-        std::process::exit(1)
-    }
+    let engine_needs_restart = amplefile_core::identity::RELEASED_LINUX
+        && amplefile_host::HostClient::launch(&state)
+            .unwrap_or_else(|error| {
+                eprintln!("AmpleFile could not open this profile: {error}");
+                std::process::exit(1)
+            })
+            .engine_needs_restart();
     #[cfg(target_os = "linux")]
     let _ = amplefile_host::HostClient::desktop_backgrounded(&state, false);
     let home = env::var_os("HOME")
@@ -890,7 +891,7 @@ fn main() {
         #[cfg(target_os = "linux")]
         {
             let restart = quit.clone();
-            installed_updates::InstalledUpdate::watch(cx, move || {
+            installed_updates::InstalledUpdate::watch(cx, state.clone(), engine_needs_restart, move || {
                 let _ = restart.try_send(QuitRequest::Restart);
             });
         }

@@ -178,6 +178,7 @@ fn cli_transport_error(
 
 #[derive(Clone)]
 pub struct HostClient {
+    engine_needs_restart: bool,
     parent: Option<String>,
     receipt_warning: Option<fn()>,
     cli_timeout: Option<Duration>,
@@ -204,8 +205,17 @@ impl HostClient {
     pub fn connect_cli_with_timeout(root: &Path, timeout: Duration) -> io::Result<Self> {
         let mut client = Self::client_for(root, "cli-session")?;
         client.cli_timeout = Some(timeout);
-        client.call::<()>(Command::Ping)?;
+        client.read_build()?;
+        #[cfg(target_os = "linux")]
+        if client.engine_needs_restart() {
+            return Err(io::Error::other(
+                amplefile_core::rpm_installation::RESTART_REQUIRED,
+            ));
+        }
         Ok(client)
+    }
+    pub fn engine_needs_restart(&self) -> bool {
+        self.engine_needs_restart
     }
     /// A vendor's MCP process may call tools for its one live turn.
     pub fn for_harness(root: &Path, token: &str) -> io::Result<Self> {
@@ -216,6 +226,7 @@ impl HostClient {
             ));
         }
         Ok(Self {
+            engine_needs_restart: false,
             socket: Endpoint::locate(&state_directory(root)?)?,
             token: token.to_owned(),
             parent: None,
@@ -224,9 +235,16 @@ impl HostClient {
         })
     }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
-        let client = Self::client_for(root, name)?;
-        client.call::<()>(Command::Ping)?;
+        let mut client = Self::client_for(root, name)?;
+        client.read_build()?;
         Ok(client)
+    }
+
+    fn read_build(&mut self) -> io::Result<()> {
+        let engine: Option<wire::Build> = self.call(Command::Ping)?;
+        self.engine_needs_restart =
+            wire::Build::current().is_some_and(|build| Some(build) != engine);
+        Ok(())
     }
     pub(super) fn client_for(root: &Path, name: &str) -> io::Result<Self> {
         let state = state_directory(root)?;
@@ -244,6 +262,7 @@ impl HostClient {
             ));
         }
         Ok(Self {
+            engine_needs_restart: false,
             socket: endpoint,
             token,
             parent: None,
@@ -340,6 +359,7 @@ impl HostClient {
             deadline.map(remaining).transpose()?.unwrap_or(IO_TIMEOUT),
         ))?;
         let receipt = command.cli_receipt_id();
+        let report_build = matches!(&command, Command::Ping);
         let request_id = self
             .cli_timeout
             .map(|_| receipt.unwrap_or_else(Uuid::new_v4));
@@ -348,6 +368,7 @@ impl HostClient {
             &Request {
                 version: wire::VERSION,
                 token: self.token.clone(),
+                report_build,
                 request_id,
                 created_at_ms: request_id.map(|_| chrono::Utc::now().timestamp_millis()),
                 command,
@@ -842,6 +863,7 @@ mod transport_tests {
                     &Request {
                         version: wire::VERSION,
                         token: client.token.clone(),
+                        report_build: false,
                         request_id: Some(id),
                         created_at_ms: Some(created_at_ms),
                         command: Command::Register {
@@ -897,6 +919,7 @@ mod transport_tests {
                 &Request {
                     version: wire::VERSION,
                     token: client.token.clone(),
+                    report_build: false,
                     request_id: Some(Uuid::new_v4()),
                     created_at_ms: Some(chrono::Utc::now().timestamp_millis()),
                     command: Command::Ping,

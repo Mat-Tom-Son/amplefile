@@ -69,16 +69,15 @@ fn repository_enabled(text: &str, id: &str) -> bool {
 impl Monitor {
     pub fn for_running_installation() -> Option<Self> {
         rpm_installation::running()?;
-        if !fs::read_to_string(RPM_REPO_PATH)
-            .is_ok_and(|repo| repository_enabled(&repo, RPM_REPO_ID))
-        {
-            return None;
-        }
         Self::new(
             Path::new(INSTALLED_DESKTOP),
             Path::new("/proc/self/exe"),
             VERSION,
         )
+    }
+
+    pub fn enrolled(&self) -> bool {
+        fs::read_to_string(RPM_REPO_PATH).is_ok_and(|repo| repository_enabled(&repo, RPM_REPO_ID))
     }
 
     fn new(desktop: &Path, process: &Path, current: &str) -> Option<Self> {

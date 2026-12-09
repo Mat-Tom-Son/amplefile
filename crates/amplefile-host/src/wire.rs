@@ -111,11 +111,28 @@ pub(super) fn cli_admission_deadline(created_at_ms: Option<i64>) -> io::Result<I
 pub struct Request {
     pub version: u8,
     pub token: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub report_build: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at_ms: Option<i64>,
     pub command: Command,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct Build {
+    pub version: String,
+    pub release: u32,
+}
+
+impl Build {
+    pub fn current() -> Option<Self> {
+        Some(Self {
+            version: amplefile_core::identity::VERSION.to_owned(),
+            release: amplefile_core::identity::LINUX_RPM_RELEASE?,
+        })
+    }
 }
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
@@ -655,6 +672,7 @@ mod tests {
         let request = Request {
             version: VERSION,
             token: "test".to_owned(),
+            report_build: false,
             request_id: None,
             created_at_ms: None,
             command: Command::Ping,
@@ -734,6 +752,7 @@ mod tests {
         let request = Request {
             version: VERSION,
             token: "fixture".into(),
+            report_build: false,
             request_id: None,
             created_at_ms: None,
             command: Command::Ping,
