@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor" / "gpui"
 RELEASE = "gpui-0.2.2"
 CHECKSUM = "979b45cfa6ec723b6f42330915a1b3769b930d02b2d505f9697f8ca602bee707"
-PATCHES = ()
+PATCHES = ("patches/01-native-file-drag.patch",)
 
 
 def cached_archive():
@@ -44,10 +44,11 @@ def main():
                     target = expected / path
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(source.extractfile(member).read())
-        if PATCHES:
+        for patch in PATCHES:
             subprocess.run(
-                ["git", "apply", "--no-index", *(VENDOR / path for path in PATCHES)],
+                ["git", "apply", "--no-index", VENDOR / patch],
                 cwd=expected,
+                env={**os.environ, "GIT_CEILING_DIRECTORIES": str(expected.parent)},
                 check=True,
             )
         expected_files = {

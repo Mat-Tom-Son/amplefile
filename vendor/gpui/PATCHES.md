@@ -6,7 +6,10 @@ including its Apache 2.0 license. The archive SHA-256 is
 Cargo records upstream commit `69e2130295c2649963eb639fc70b4f2ee8ea1624`
 and marks its publication checkout as dirty.
 
-There are no local patches yet.
+1. [Native file drag sources](patches/01-native-file-drag.patch) offer local
+   paths to other applications on X11 and Wayland. The protocol state and
+   icon resources follow the initiating pointer gesture and have no effect
+   on the clipboard. The application can retain its typed in-window drag.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

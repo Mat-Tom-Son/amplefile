@@ -1,3 +1,4 @@
+// Modified by AmpleFile. See PATCHES.md.
 use crate::{Capslock, xcb_flush};
 use anyhow::{Context as _, anyhow};
 use ashpd::WindowIdentifier;
@@ -216,6 +217,8 @@ pub struct X11ClientState {
     pub(crate) clipboard: Clipboard,
     pub(crate) clipboard_item: Option<ClipboardItem>,
     pub(crate) xdnd_state: Xdnd,
+    file_drag: Option<super::file_drag::OutgoingDrag>,
+    drag_button_window: Option<xproto::Window>,
 }
 
 #[derive(Clone)]
@@ -226,11 +229,49 @@ impl X11ClientStatePtr {
         self.0.upgrade().map(X11Client)
     }
 
+    pub(crate) fn start_file_drag(
+        &self,
+        source: xproto::Window,
+        paths: &[PathBuf],
+        image: Option<&crate::FileDragImage>,
+    ) -> bool {
+        let Some(client) = self.get_client() else {
+            return false;
+        };
+        let mut state = client.0.borrow_mut();
+        if state.drag_button_window != Some(source) || state.file_drag.is_some() {
+            return false;
+        }
+        let root = state.xcb_connection.setup().roots[state.x_root_index].root;
+        let drag = super::file_drag::OutgoingDrag::start(
+            state.xcb_connection.clone(),
+            state.atoms,
+            source,
+            root,
+            paths,
+            image,
+        )
+        .log_err();
+        state.file_drag = drag;
+        state.file_drag.is_some()
+    }
+
     pub fn drop_window(&self, x_window: u32) {
         let Some(client) = self.get_client() else {
             return;
         };
         let mut state = client.0.borrow_mut();
+
+        if state
+            .file_drag
+            .as_ref()
+            .is_some_and(|drag| drag.source == x_window)
+        {
+            state.file_drag.take();
+        }
+        if state.drag_button_window == Some(x_window) {
+            state.drag_button_window.take();
+        }
 
         if let Some(window_ref) = state.windows.remove(&x_window)
             && let Some(RefreshState::PeriodicRefresh {
@@ -514,6 +555,8 @@ impl X11Client {
             clipboard,
             clipboard_item: None,
             xdnd_state: Xdnd::default(),
+            file_drag: None,
+            drag_button_window: None,
         }))))
     }
 
@@ -617,6 +660,9 @@ impl X11Client {
             }
 
             for event in events.into_iter() {
+                if self.0.borrow().file_drag.is_some() && self.handle_file_drag_event(&event) {
+                    continue;
+                }
                 let mut state = self.0.borrow_mut();
                 if !state.has_xim() {
                     drop(state);
@@ -733,6 +779,95 @@ impl X11Client {
             .get(&win)
             .filter(|window_reference| !window_reference.window.state.borrow().destroyed)
             .map(|window_reference| window_reference.window.clone())
+    }
+
+    fn finish_file_drag(&self) {
+        let drag = self.0.borrow_mut().file_drag.take();
+        if let Some(drag) = drag {
+            let source = drag.source;
+            drop(drag);
+            if let Some(window) = self.get_window(source) {
+                window.handle_input(PlatformInput::FileDrop(FileDropEvent::Ended));
+            }
+        }
+    }
+
+    fn handle_file_drag_event(&self, event: &Event) -> bool {
+        use super::file_drag::DragEvent;
+        let mut state = self.0.borrow_mut();
+        let escape = matches!(event, Event::KeyPress(key)
+            if state.xkb.key_get_one_sym(key.detail.into()) == xkbc::keysyms::KEY_Escape.into());
+        let Some(mut drag) = state.file_drag.take() else {
+            return false;
+        };
+        let response = if escape {
+            DragEvent::End
+        } else {
+            drag.handle_event(event, |xid| state.windows.contains_key(&xid))
+        };
+        if matches!(event, Event::XinputButtonRelease(event) if event.detail == 1) {
+            state.drag_button_window.take();
+        }
+        let source = drag.source;
+        let generation = drag.generation;
+        state.file_drag = Some(drag);
+        let handle = state.loop_handle.clone();
+        let scale = state.scale_factor;
+        drop(state);
+        match response {
+            DragEvent::Pass => false,
+            DragEvent::Consume => true,
+            DragEvent::End => {
+                self.finish_file_drag();
+                true
+            }
+            DragEvent::EndAndPass => {
+                self.finish_file_drag();
+                false
+            }
+            DragEvent::WaitForFinish => {
+                handle
+                    .insert_source(
+                        calloop::timer::Timer::from_duration(Duration::from_secs(5)),
+                        move |_, _, client| {
+                            if client.0.borrow().file_drag.as_ref().is_some_and(|drag| {
+                                drag.source == source && drag.generation == generation
+                            }) {
+                                client.finish_file_drag();
+                            }
+                            calloop::timer::TimeoutAction::Drop
+                        },
+                    )
+                    .log_err();
+                true
+            }
+            DragEvent::Local {
+                window,
+                x,
+                y,
+                submit,
+            } => {
+                if window == source {
+                    if submit {
+                        self.0.borrow_mut().file_drag.take();
+                    }
+                    return false;
+                }
+                if let Some(window) = self.get_window(window) {
+                    let position = point(px(f32::from(x) / scale), px(f32::from(y) / scale));
+                    let event = if submit {
+                        FileDropEvent::Submit { position }
+                    } else {
+                        FileDropEvent::Pending { position }
+                    };
+                    window.handle_input(PlatformInput::FileDrop(event));
+                }
+                if submit {
+                    self.finish_file_drag();
+                }
+                true
+            }
+        }
     }
 
     fn handle_event(&self, event: Event) -> Option<()> {
@@ -1114,6 +1249,9 @@ impl X11Client {
 
                         state.last_click = Instant::now();
                         state.last_mouse_button = Some(button);
+                        if button == MouseButton::Left {
+                            state.drag_button_window = Some(event.event);
+                        }
                         state.last_location = position;
                         let current_count = state.current_count;
 
@@ -1162,6 +1300,9 @@ impl X11Client {
                 );
                 match button_or_scroll_from_event_detail(event.detail) {
                     Some(ButtonOrScroll::Button(button)) => {
+                        if button == MouseButton::Left {
+                            state.drag_button_window.take();
+                        }
                         let click_count = state.current_count;
                         drop(state);
                         window.handle_input(PlatformInput::MouseUp(crate::MouseUpEvent {

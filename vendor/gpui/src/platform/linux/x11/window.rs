@@ -1,3 +1,4 @@
+// Modified by AmpleFile. See PATCHES.md.
 use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
 
@@ -47,6 +48,12 @@ x11rb::atom_manager! {
         XdndFinished,
         XdndTypeList,
         XdndActionCopy,
+        XdndActionMove,
+        XdndActionLink,
+        XdndActionList,
+        XdndProxy,
+        GnomeCopiedFiles: b"x-special/gnome-copied-files",
+        TARGETS,
         TextUriList: b"text/uri-list",
         UTF8_STRING,
         TEXT,
@@ -1147,6 +1154,15 @@ impl X11WindowStatePtr {
 }
 
 impl PlatformWindow for X11Window {
+    fn start_file_drag(
+        &self,
+        paths: &[std::path::PathBuf],
+        image: Option<&crate::FileDragImage>,
+    ) -> bool {
+        let state = self.0.state.borrow();
+        state.client.start_file_drag(self.0.x_window, paths, image)
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.state.borrow().bounds
     }

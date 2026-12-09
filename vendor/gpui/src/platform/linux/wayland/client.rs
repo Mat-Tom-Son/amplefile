@@ -1,3 +1,4 @@
+// Modified by AmpleFile. See PATCHES.md.
 use std::{
     cell::{RefCell, RefMut},
     hash::Hash,
@@ -199,6 +200,8 @@ pub(crate) struct WaylandClientState {
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
+    file_drag: Option<super::file_drag::OutgoingDrag>,
+    drag_press: Option<(ObjectId, u32)>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
     pre_edit_text: Option<String>,
@@ -370,10 +373,51 @@ impl WaylandClientStatePtr {
         }
     }
 
+    pub(crate) fn start_file_drag(
+        &self,
+        surface: &wl_surface::WlSurface,
+        paths: &[PathBuf],
+        image: Option<&crate::FileDragImage>,
+    ) -> bool {
+        let client = self.get_client();
+        let mut state = client.borrow_mut();
+        let (Some(manager), Some(device), Some((origin, serial))) = (
+            state.globals.data_device_manager.as_ref(),
+            state.data_device.as_ref(),
+            state.drag_press.as_ref(),
+        ) else {
+            return false;
+        };
+        if origin != &surface.id() || state.file_drag.is_some() {
+            return false;
+        }
+        let Some(drag) = super::file_drag::OutgoingDrag::start(
+            &state.globals,
+            manager,
+            device,
+            surface,
+            *serial,
+            paths,
+            image,
+        ) else {
+            return false;
+        };
+        state.drag_press.take();
+        state.file_drag = Some(drag);
+        true
+    }
+
     pub fn drop_window(&self, surface_id: &ObjectId) {
         let mut client = self.get_client();
         let mut state = client.borrow_mut();
         let closed_window = state.windows.remove(surface_id).unwrap();
+        if state
+            .file_drag
+            .as_ref()
+            .is_some_and(|drag| &drag.origin == surface_id)
+        {
+            state.file_drag.take();
+        }
         if let Some(window) = state.mouse_focused_window.take()
             && !window.ptr_eq(&closed_window)
         {
@@ -559,6 +603,8 @@ impl WaylandClient {
             wl_keyboard: None,
             cursor_shape_device: None,
             data_device,
+            file_drag: None,
+            drag_press: None,
             primary_selection,
             text_input: None,
             pre_edit_text: None,
@@ -1569,6 +1615,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     state.mouse_focused_window = None;
                     state.mouse_location = None;
                     state.button_pressed = None;
+                    state.drag_press.take();
 
                     drop(state);
                     focused_window.handle_input(input);
@@ -1655,6 +1702,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         state.click.last_location = state.mouse_location.unwrap();
 
                         state.button_pressed = Some(button);
+                        if button == MouseButton::Left {
+                            state.drag_press = state
+                                .mouse_focused_window
+                                .as_ref()
+                                .map(|window| (window.surface().id(), serial));
+                        }
 
                         if let Some(window) = state.mouse_focused_window.clone() {
                             let input = PlatformInput::MouseDown(MouseDownEvent {
@@ -1669,6 +1722,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         }
                     }
                     wl_pointer::ButtonState::Released => {
+                        if button == MouseButton::Left {
+                            state.drag_press.take();
+                        }
                         state.button_pressed = None;
 
                         if let Some(window) = state.mouse_focused_window.clone() {
@@ -1908,6 +1964,20 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
 
                     const ACTIONS: DndAction = DndAction::Copy;
                     data_offer.set_actions(ACTIONS, ACTIONS);
+                    data_offer.accept(serial, Some(FILE_LIST_MIME_TYPE.to_owned()));
+                    if state.file_drag.is_some() {
+                        let position = Point::new(x.into(), y.into());
+                        state.drag = DragState {
+                            data_offer: Some(data_offer),
+                            window: Some(drag_window.clone()),
+                            position,
+                        };
+                        drop(state);
+                        drag_window.handle_input(PlatformInput::FileDrop(FileDropEvent::Pending {
+                            position,
+                        }));
+                        return;
+                    }
 
                     let pipe = Pipe::new().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
@@ -1986,9 +2056,10 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 state.drag.data_offer = None;
                 state.drag.window = None;
 
-                let input = PlatformInput::FileDrop(FileDropEvent::Exited {});
-                drop(state);
-                drag_window.handle_input(input);
+                if state.file_drag.is_none() {
+                    drop(state);
+                    drag_window.handle_input(PlatformInput::FileDrop(FileDropEvent::Exited));
+                }
             }
             wl_data_device::Event::Drop => {
                 let Some(drag_window) = state.drag.window.clone() else {
@@ -2044,6 +2115,54 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
             {
                 offer.add_mime_type(mime_type);
             }
+        }
+    }
+}
+
+impl Dispatch<wl_data_source::WlDataSource, std::sync::Arc<super::super::file_drag::FileDragData>>
+    for WaylandClientStatePtr
+{
+    fn event(
+        this: &mut Self,
+        source: &wl_data_source::WlDataSource,
+        event: wl_data_source::Event,
+        payload: &std::sync::Arc<super::super::file_drag::FileDragData>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        match event {
+            wl_data_source::Event::Send { mime_type, fd } => {
+                let payload = payload.clone();
+                state
+                    .common
+                    .background_executor
+                    .spawn(async move {
+                        use std::io::Write;
+                        if let Some(bytes) = payload.bytes(&mime_type) {
+                            let _ = std::fs::File::from(fd).write_all(bytes);
+                        }
+                    })
+                    .detach();
+            }
+            wl_data_source::Event::Cancelled | wl_data_source::Event::DndFinished => {
+                if state
+                    .file_drag
+                    .as_ref()
+                    .is_some_and(|drag| &drag.source == source)
+                {
+                    let Some(drag) = state.file_drag.take() else {
+                        return;
+                    };
+                    let origin = state.windows.get(&drag.origin).cloned();
+                    drop(state);
+                    if let Some(origin) = origin {
+                        origin.handle_input(PlatformInput::FileDrop(FileDropEvent::Ended));
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }

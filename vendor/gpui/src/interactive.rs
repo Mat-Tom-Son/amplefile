@@ -1,3 +1,4 @@
+// Modified by AmpleFile. See PATCHES.md.
 use crate::{
     Bounds, Capslock, Context, Empty, IntoElement, Keystroke, Modifiers, Pixels, Point, Render,
     Window, point, seal::Sealed,
@@ -510,6 +511,36 @@ impl Render for ExternalPaths {
     }
 }
 
+/// An RGBA image for an operating-system file drag, with a top-left hotspot.
+#[derive(Clone)]
+pub struct FileDragImage(image::RgbaImage);
+
+impl FileDragImage {
+    /// Creates an image up to 256 pixels wide and tall.
+    pub fn new(image: image::RgbaImage) -> Option<Self> {
+        let (width, height) = image.dimensions();
+        ((1..=256).contains(&width) && (1..=256).contains(&height)).then_some(Self(image))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub(crate) fn argb(&self) -> (u16, u16, Vec<u8>) {
+        let bytes = self
+            .0
+            .pixels()
+            .flat_map(|pixel| {
+                let [r, g, b, a] = pixel.0;
+                let premultiply = |channel: u8| u32::from(channel) * u32::from(a) / 255;
+                ((u32::from(a) << 24)
+                    | (premultiply(r) << 16)
+                    | (premultiply(g) << 8)
+                    | premultiply(b))
+                .to_ne_bytes()
+            })
+            .collect();
+        (self.0.width() as u16, self.0.height() as u16, bytes)
+    }
+}
+
 /// A file drop event from the platform, generated when files are dragged and dropped onto the window.
 #[derive(Debug, Clone)]
 pub enum FileDropEvent {
@@ -532,6 +563,8 @@ pub enum FileDropEvent {
     },
     /// The user has stopped dragging the files over the window.
     Exited,
+    /// A platform-owned drag finished or was cancelled.
+    Ended,
 }
 
 impl Sealed for FileDropEvent {}

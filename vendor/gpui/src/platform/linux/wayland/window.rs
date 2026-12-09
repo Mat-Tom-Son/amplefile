@@ -1,3 +1,4 @@
+// Modified by AmpleFile. See PATCHES.md.
 use std::{
     cell::{Ref, RefCell, RefMut},
     ffi::c_void,
@@ -801,6 +802,15 @@ impl rwh::HasDisplayHandle for WaylandWindow {
 }
 
 impl PlatformWindow for WaylandWindow {
+    fn start_file_drag(
+        &self,
+        paths: &[std::path::PathBuf],
+        image: Option<&crate::FileDragImage>,
+    ) -> bool {
+        let state = self.borrow();
+        state.client.start_file_drag(&state.surface, paths, image)
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.borrow().bounds
     }

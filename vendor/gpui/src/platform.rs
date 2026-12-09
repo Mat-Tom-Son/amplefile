@@ -1,3 +1,4 @@
+// Modified by AmpleFile. See PATCHES.md.
 mod app_menu;
 mod keyboard;
 mod keystroke;
@@ -458,6 +459,14 @@ pub(crate) struct RequestFrameOptions {
 }
 
 pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+    fn start_file_drag(
+        &self,
+        _paths: &[std::path::PathBuf],
+        _image: Option<&crate::FileDragImage>,
+    ) -> bool {
+        false
+    }
+
     fn bounds(&self) -> Bounds<Pixels>;
     fn is_maximized(&self) -> bool;
     fn window_bounds(&self) -> WindowBounds;

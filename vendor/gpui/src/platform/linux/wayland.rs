@@ -1,7 +1,9 @@
+// Modified by AmpleFile. See PATCHES.md.
 mod client;
 mod clipboard;
 mod cursor;
 mod display;
+mod file_drag;
 mod serial;
 mod window;
 

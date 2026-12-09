@@ -1,3 +1,4 @@
+// Modified by AmpleFile. See PATCHES.md.
 #[cfg(any(feature = "inspector", debug_assertions))]
 use crate::Inspector;
 use crate::{
@@ -3576,6 +3577,18 @@ impl Window {
             .unwrap_or_else(|| action.name().to_string())
     }
 
+    /// Offers absolute file paths to other applications during an `on_drag` callback.
+    ///
+    /// A true result means the platform took ownership of the pointer gesture.
+    /// The platform never removes the original paths on completion.
+    pub fn start_file_drag(
+        &self,
+        paths: &[std::path::PathBuf],
+        image: Option<&crate::FileDragImage>,
+    ) -> bool {
+        self.platform_window.start_file_drag(paths, image)
+    }
+
     /// Dispatch a mouse or keyboard event on the window.
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
@@ -3654,8 +3667,9 @@ impl Window {
                         click_count: 1,
                     })
                 }
-                FileDropEvent::Exited => {
+                FileDropEvent::Ended | FileDropEvent::Exited => {
                     cx.active_drag.take();
+                    self.refresh();
                     PlatformInput::FileDrop(FileDropEvent::Exited)
                 }
             },

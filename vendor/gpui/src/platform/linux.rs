@@ -1,4 +1,7 @@
+// Modified by AmpleFile. See PATCHES.md.
 mod dispatcher;
+#[cfg(any(feature = "wayland", feature = "x11"))]
+mod file_drag;
 mod headless;
 mod keyboard;
 mod platform;
