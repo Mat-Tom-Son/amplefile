@@ -13,7 +13,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[4]
 AT = runpy.run_path(str(ROOT / "benchmarks/native/accessibility/parity.py"))
-RELEASE = Path("/opt/AmpleFile/amplefile-desktop")
+RELEASE = Path(os.environ.get("AMPLEFILE_JOURNEY_RELEASE_DESKTOP", "/opt/AmpleFile/amplefile-desktop"))
 
 
 def command(*args, check=True, input=None):

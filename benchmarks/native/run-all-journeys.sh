@@ -10,6 +10,7 @@ parity="$native/product-parity"
 build="$root/target/debug"
 smoke="$build/examples/window-smoke"
 release=/opt/AmpleFile/amplefile-desktop
+window_reference=${AMPLEFILE_JOURNEY_RELEASE_DESKTOP:-$release}
 release_cli=/opt/AmpleFile/bin/amplefile
 filter=${1:-'*'}
 child_entry=${AMPLEFILE_JOURNEY_CHILD:-0}
@@ -374,7 +375,7 @@ for mode in dialog-motion panel-motion pointer-feedback; do
     journey "window-$mode" self window_pilot "--$mode" "$build/amplefile-desktop"
 done
 for mode in file-undo file-undo-burst appearance; do
-    journey "window-$mode" self window_pilot "--$mode" "$release" "$build/amplefile-desktop" '{evidence}' 1
+    journey "window-$mode" self window_pilot "--$mode" "$window_reference" "$build/amplefile-desktop" '{evidence}' 1
 done
 
 # The Rust probe runs its own D-Bus around its child. The Python walks own both
