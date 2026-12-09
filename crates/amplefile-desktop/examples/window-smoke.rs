@@ -317,7 +317,9 @@ fn wait_for_first_paint(window: &str) -> Result<()> {
                 .is_some_and(|image| {
                     image
                         .data
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .any(|pixel| pixel[..3].iter().any(|&b| b > 12))
                 });
             if !painted {
