@@ -237,6 +237,7 @@ fn menu_paint(progress: f32, opens_up: bool) -> (PaintTransform, f32) {
 pub(crate) enum OverlayExit {
     Dialog,
     Menu { origin: gpui::Point<f32> },
+    TourStep,
 }
 
 pub(crate) struct OutgoingOverlay {
@@ -259,6 +260,14 @@ impl OutgoingOverlay {
     }
 
     pub fn paint(&mut self, window: &Window) -> Option<gpui::AnyElement> {
+        self.paint_in(window, false)
+    }
+
+    pub fn paint_in_place(&mut self, window: &Window) -> Option<gpui::AnyElement> {
+        self.paint_in(window, true)
+    }
+
+    fn paint_in(&mut self, window: &Window, follow_bounds: bool) -> Option<gpui::AnyElement> {
         use gpui::prelude::*;
         if appearance::reduce_motion() {
             return None;
@@ -270,7 +279,11 @@ impl OutgoingOverlay {
         Some(
             gpui::canvas(
                 |_, _, _| (),
-                move |_, (), window, _| {
+                move |bounds, (), window, _| {
+                    let mut transform = transform;
+                    if follow_bounds {
+                        transform.translation += bounds.origin - capture.bounds().origin;
+                    }
                     capture.replay(window, transform, opacity);
                 },
             )
@@ -289,22 +302,27 @@ impl OverlayExit {
         let (duration, origin) = match self {
             Self::Dialog => (DIALOG_EXIT, point(0.5, 0.5)),
             Self::Menu { origin } => (Duration::from_millis(110), *origin),
+            Self::TourStep => (BASE, point(0., 0.)),
         };
         if elapsed >= duration {
             return None;
         }
         let time = elapsed.as_secs_f32() / duration.as_secs_f32();
-        let alpha = ease_out(time);
+        let opacity = match self {
+            Self::TourStep => smooth(1. - time),
+            _ => 1. - ease_out(time),
+        };
         let (scale, y) = match self {
             Self::Dialog => {
                 let progress = smooth(time);
                 (1. - 0.02 * progress, 4. * progress)
             }
-            Self::Menu { .. } => (1. - 0.03 * alpha, 0.),
+            Self::Menu { .. } => (0.97 + 0.03 * opacity, 0.),
+            Self::TourStep => (1., 0.),
         };
         Some((
             PaintTransform::new(scale, point(px(0.), px(y)), origin),
-            1. - alpha,
+            opacity,
         ))
     }
 }
@@ -571,7 +589,7 @@ pub fn disclosure_chevron(fraction: f32) -> gpui::Svg {
 
 /// Begin timing after GPUI has prepared the overlay's first frame.
 #[derive(Default)]
-enum FrameStart {
+pub(crate) enum FrameStart {
     #[default]
     Pending,
     Awaiting(Rc<Cell<Option<Instant>>>),
@@ -579,7 +597,7 @@ enum FrameStart {
 }
 
 impl FrameStart {
-    fn elapsed(&mut self, window: &Window) -> Duration {
+    pub(crate) fn elapsed(&mut self, window: &Window) -> Duration {
         match self {
             Self::Pending => {
                 let ready = Rc::new(Cell::new(None));
@@ -933,6 +951,25 @@ mod tests {
             near(x, 16. * fade);
             near(opacity, 1. - fade);
         }
+    }
+
+    #[test]
+    fn tour_exit_rewinds_the_entry_easing_without_moving_the_body() {
+        for (ms, expected) in [
+            (18, 0.996459),
+            (45, 0.975480),
+            (90, 0.877834),
+            (135, 0.607220),
+        ] {
+            let (transform, opacity) = OverlayExit::TourStep
+                .frame(Duration::from_millis(ms), false)
+                .expect("Tour body still visible");
+            near(opacity, expected);
+            assert_eq!(transform.translation, point(px(0.), px(0.)));
+            assert_eq!(transform.scale, 1.);
+        }
+        assert!(OverlayExit::TourStep.frame(BASE, false).is_none());
+        assert!(OverlayExit::TourStep.frame(Duration::ZERO, true).is_none());
     }
 
     #[test]

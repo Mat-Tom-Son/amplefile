@@ -71,7 +71,7 @@ impl FileManager {
                 .into_any_element()
         }
     }
-    pub fn tour_overlay(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
+    pub fn tour_overlay(&mut self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let step = self.visible_tour()?;
         let (title, body) = self.tour_copy(step);
         let bounds = self.tour.container.get();
@@ -275,7 +275,13 @@ impl FileManager {
                 cx,
             ));
         }
-        content = content.child(footer);
+        content = content
+            .child(footer)
+            .bg(crate::appearance::rgb(Color::Sidebar))
+            .when(!appearance::reduce_motion(), |body| {
+                body.capture_paint(self.tour.motion.body.clone())
+            });
+        let outgoing = self.tour.motion.outgoing(w);
         let view = cx.entity_id();
         let card_size = self.tour.card.clone();
         let card = div()
@@ -309,6 +315,9 @@ impl FileManager {
             .bg(crate::appearance::rgb(Color::Sidebar))
             .text_color(crate::appearance::rgb(Color::Text))
             .child(content)
+            .when_some(outgoing, |card, outgoing| {
+                card.child(div().absolute().inset_0().overflow_hidden().child(outgoing))
+            })
             .child(
                 gpui::canvas(
                     move |b, w, _| {
@@ -347,6 +356,7 @@ impl FileManager {
                 .occlude()
                 .bg(appearance::theme::tour_backdrop(appearance::is_light()))
         };
+        let outline_opacity = self.tour.motion.outline(w, anchor.is_some());
         if let Some((x, y, sw, sh)) = anchor {
             shell = shell
                 .child(shade().top_0().left_0().right_0().h(px(y.max(0.))))
@@ -361,13 +371,44 @@ impl FileManager {
                         .w(px(sw))
                         .h(px(sh))
                         .rounded(px(8.))
-                        .border_2()
                         .when(
                             !matches!(step, Open | Connect | Chats | History | Settings)
                                 && !(step == Message && self.tour.has_ready()),
                             |ring| ring.occlude(),
                         )
-                        .border_color(gpui::rgb(accent.focus)),
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(8.))
+                                .opacity(outline_opacity)
+                                .map(|mut outline| {
+                                    let shadow = |spread, color: gpui::Rgba| gpui::BoxShadow {
+                                        color: color.into(),
+                                        offset: gpui::point(px(0.), px(0.)),
+                                        blur_radius: px(0.),
+                                        spread_radius: px(spread),
+                                    };
+                                    outline.style().box_shadow = Some(vec![
+                                        shadow(
+                                            5.,
+                                            gpui::Rgba {
+                                                a: 0.14,
+                                                ..gpui::rgb(accent.solid)
+                                            },
+                                        ),
+                                        shadow(
+                                            2.,
+                                            gpui::rgb(amplefile_core::mix_color(
+                                                accent.solid,
+                                                0xffffff,
+                                                0.78,
+                                            )),
+                                        ),
+                                    ]);
+                                    outline
+                                }),
+                        ),
                 );
         } else {
             shell = shell.child(shade().inset_0());
