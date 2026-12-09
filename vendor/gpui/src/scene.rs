@@ -362,13 +362,10 @@ impl SceneTransform {
     }
 
     fn bounds(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
-        Bounds::new(self.point(bounds.origin), bounds.size * self.scale)
-    }
-
-    fn mask(self, mask: ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
-        ContentMask {
-            bounds: self.bounds(mask.bounds),
-        }
+        Bounds::new(
+            self.point(bounds.origin),
+            bounds.size.map(|value| value * self.scale),
+        )
     }
 }
 
@@ -437,7 +434,7 @@ impl Primitive {
                     .translate(transform.offset)
                     .scale(crate::size(scale, scale))
                     .compose(p.transformation);
-                p.content_mask = transform.mask(p.content_mask);
+                p.content_mask.bounds = transform.bounds(p.content_mask.bounds);
                 return;
             }
             Self::PolychromeSprite(p) => {
@@ -447,7 +444,7 @@ impl Primitive {
             Self::Surface(p) => (&mut p.bounds, &mut p.content_mask),
         };
         *bounds = transform.bounds(*bounds);
-        *mask = transform.mask(*mask);
+        mask.bounds = transform.bounds(mask.bounds);
     }
 
     pub fn bounds(&self) -> &Bounds<ScaledPixels> {

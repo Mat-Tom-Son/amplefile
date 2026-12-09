@@ -29,6 +29,7 @@ PATCHES = (
     "patches/09-external-drop-and-popup-hooks.patch",
     "patches/10-paint-transform.patch",
     "patches/11-paint-capture.patch",
+    "patches/12-style-transitions.patch",
 )
 
 

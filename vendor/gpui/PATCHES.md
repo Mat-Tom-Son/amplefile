@@ -47,6 +47,10 @@ and marks its publication checkout as dirty.
     commands for short-lived transitions. Replay has no input or focus hooks
     and is limited to the originating window, device scale, and atlas revision.
 
+12. [Resolved style transitions](patches/12-style-transitions.patch) opt
+    stateful controls into interpolated foreground, background, border,
+    opacity, and paint-only press scale after hover and press resolution.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
