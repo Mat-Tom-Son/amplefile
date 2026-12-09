@@ -10324,5 +10324,2608 @@
         }
       }
     }
+  },
+  "serialVerification": {
+    "candidate": "613febb2",
+    "documentationIntegration": "7749d207",
+    "workspace": {
+      "passed": 644,
+      "failed": 0,
+      "ignored": 21,
+      "cargoJobs": 1
+    },
+    "atSpiAggregate": {
+      "passed": 27,
+      "failed": 0,
+      "initialTreeRetries": 1
+    },
+    "windowSweep": {
+      "passed": 44,
+      "failed": 2,
+      "blocked": 0,
+      "retries": {
+        "window-eject-loop-reference": "The released app lost its accessibility connection during the busy-volume check.",
+        "window-recorder": "The OCR step did not read the Appearance label in either run."
+      },
+      "baselineRecorderDiagnostic": "The frozen baseline failed earlier, waiting for Connect This Folder. It did not reach the same navigation step."
+    },
+    "results": {
+      "format": 0,
+      "workspace-check": 0,
+      "workspace-clippy": 0,
+      "workspace-test": 0,
+      "window-binaries": 0,
+      "window-examples": 0,
+      "pilot-test": 0,
+      "pilot-binaries": 0,
+      "gpui-drift": 0,
+      "accesskit-drift": 0,
+      "atspi": 0,
+      "window-sweep": 1,
+      "list-idle": 0,
+      "brand-wm-normal": 1,
+      "brand-wm-app": 0,
+      "brand-wm-system": 0,
+      "revisit-chats-normal": 1,
+      "revisit-chats-app": 1,
+      "revisit-chats-system": 1,
+      "revisit-tabs-normal": 1,
+      "retry-window-eject-loop-reference": 1,
+      "retry-window-recorder": 1,
+      "chat-list-normal": 1,
+      "chat-list-app": 0,
+      "chat-list-system": 0,
+      "brand-wm-final": 0,
+      "idle-isolated-base": 0,
+      "idle-isolated-tip": 0,
+      "final-probe-brand-normal": 0,
+      "final-probe-brand-app": 0,
+      "final-probe-brand-system": 0,
+      "final-probe-chats-normal": 1,
+      "final-probe-chats-app": 0,
+      "final-probe-chats-system": 0,
+      "chat-list-onset": 0,
+      "curve-tabs-normal": 0,
+      "curve-tabs-app": 0,
+      "curve-tabs-system": 0,
+      "curve-drops-normal": 1,
+      "curve-drops-app": 0,
+      "curve-drops-system": 0,
+      "edge-drops-normal": 0,
+      "edge-updates-normal": 1,
+      "card-normal": 0,
+      "card-app": 0,
+      "card-system": 0,
+      "baseline-recorder-smoke": 1,
+      "standalone-gpui-test": 101
+    },
+    "performance": {
+      "binaries": {
+        "base": {
+          "amplefile-desktop": "91c70a1e0e30343479ac8a3f9d2a1f1b0fcdbd91369f7785e831dcbd74afcf0d",
+          "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+        },
+        "tip": {
+          "amplefile-desktop": "c6d254447ec7518fa3f16abf8fe5343b042c1912bba58096d918e11b11dc7ee6",
+          "amplefile-engine": "af8a9bff2693f21389963d8ac722565df3533898825ad7abf25bbba82fde41aa"
+        }
+      },
+      "vulkanDriver": "lvp_icd.x86_64.json",
+      "lavapipeThreads": "4",
+      "pairs": [
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.00038549702731,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 8,
+                "engineTicks": 2
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 26.951,
+                "wheelMs": [
+                  25.09,
+                  25.493,
+                  25.075,
+                  24.941,
+                  25.678,
+                  26.056,
+                  26.645,
+                  25.113
+                ],
+                "load": 3.00244140625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.00033918299596,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 30,
+                "engineTicks": 1
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 26.116,
+                "wheelMs": [
+                  24.791,
+                  24.888,
+                  24.904,
+                  25.71,
+                  24.864,
+                  24.888,
+                  24.955,
+                  25.06
+                ],
+                "load": 2.697265625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.000924469000893,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 8,
+                "engineTicks": 0
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 33.559,
+                "wheelMs": [
+                  26.205,
+                  35.007,
+                  25.079,
+                  26.001,
+                  25.143,
+                  25.165,
+                  25.406,
+                  27.44
+                ],
+                "load": 2.818359375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.000363822997315,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 24,
+                "engineTicks": 1
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 25.005,
+                "wheelMs": [
+                  24.999,
+                  24.952,
+                  33.426,
+                  24.963,
+                  17.157,
+                  33.825,
+                  25.321,
+                  24.816
+                ],
+                "load": 2.306640625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.000516992004123,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 14,
+                "engineTicks": 1
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 25.183,
+                "wheelMs": [
+                  25.509,
+                  24.943,
+                  24.934,
+                  26.006,
+                  25.023,
+                  24.998,
+                  24.948,
+                  24.958
+                ],
+                "load": 2.7294921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.000549332995433,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 12,
+                "engineTicks": 0
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 33.739,
+                "wheelMs": [
+                  24.927,
+                  24.905,
+                  24.79,
+                  24.857,
+                  25.004,
+                  25.068,
+                  25.065,
+                  25.046
+                ],
+                "load": 1.9912109375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.000344638014212,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 8,
+                "engineTicks": 0
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 33.11,
+                "wheelMs": [
+                  18.332,
+                  24.965,
+                  25.129,
+                  25.336,
+                  25.174,
+                  24.899,
+                  25.68,
+                  25.376
+                ],
+                "load": 1.9716796875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.000432853994425,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 12,
+                "engineTicks": 1
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 25.205,
+                "wheelMs": [
+                  27.713,
+                  26.463,
+                  26.114,
+                  35.657,
+                  34.605,
+                  34.976,
+                  28.944,
+                  35.638
+                ],
+                "load": 1.654296875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.00035453599412,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 14,
+                "engineTicks": 1
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 33.296,
+                "wheelMs": [
+                  16.833,
+                  25.894,
+                  26.268,
+                  33.284,
+                  24.876,
+                  16.725,
+                  33.277,
+                  18.349
+                ],
+                "load": 2.42919921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "list": {
+              "attempt": 1,
+              "cpu": {
+                "idleSeconds": 30.00034592000884,
+                "clockTicksPerSecond": 100,
+                "desktopTicks": 10,
+                "engineTicks": 0
+              },
+              "wheel": {
+                "files": 100000,
+                "mode": "list",
+                "selectedMs": 33.376,
+                "wheelMs": [
+                  25.516,
+                  25.066,
+                  25.076,
+                  25.106,
+                  25.276,
+                  25.846,
+                  25.688,
+                  25.097
+                ],
+                "load": 2.61474609375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        }
+      ],
+      "summary": {
+        "listWheelMs": {
+          "base": 25.303,
+          "tip": 24.981,
+          "medianPairedChange": -0.194,
+          "pairedChanges": [
+            -0.407,
+            -0.722,
+            -0.013,
+            6.623,
+            -0.194
+          ]
+        },
+        "stillDesktopCpuPercent": {
+          "base": 0.267,
+          "tip": 0.4,
+          "medianPairedChange": 0.133,
+          "pairedChanges": [
+            0.733,
+            0.533,
+            -0.067,
+            0.133,
+            -0.133
+          ]
+        },
+        "stillEngineCpuPercent": {
+          "base": 0.033,
+          "tip": 0.033,
+          "medianPairedChange": -0.033,
+          "pairedChanges": [
+            -0.033,
+            0.033,
+            -0.033,
+            0.033,
+            -0.033
+          ]
+        }
+      }
+    },
+    "brand": {
+      "normal": {
+        "positions": [
+          [
+            342.73,
+            119,
+            44.431
+          ],
+          [
+            359.71,
+            122,
+            44.339
+          ],
+          [
+            376.63,
+            124,
+            44.298
+          ],
+          [
+            385.35,
+            125,
+            44.252
+          ],
+          [
+            402.31,
+            126,
+            44.208
+          ],
+          [
+            419.3,
+            129,
+            44.159
+          ],
+          [
+            436.27,
+            129,
+            44.111
+          ],
+          [
+            454.0,
+            130,
+            44.076
+          ],
+          [
+            470.94,
+            130,
+            44.042
+          ],
+          [
+            487.82,
+            132,
+            43.97
+          ],
+          [
+            505.09,
+            132,
+            43.954
+          ],
+          [
+            513.57,
+            132,
+            43.936
+          ],
+          [
+            531.01,
+            132,
+            43.917
+          ],
+          [
+            547.9,
+            132,
+            43.898
+          ],
+          [
+            565.0,
+            133,
+            43.896
+          ],
+          [
+            582.55,
+            133,
+            43.885
+          ],
+          [
+            599.45,
+            133,
+            43.882
+          ],
+          [
+            608.89,
+            133,
+            43.884
+          ]
+        ],
+        "opacity": {
+          "samples": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              342.73,
+              0.8947368421052632
+            ],
+            [
+              359.71,
+              0.9172932330827067
+            ],
+            [
+              376.63,
+              0.9323308270676691
+            ],
+            [
+              385.35,
+              0.9398496240601504
+            ],
+            [
+              402.31,
+              0.9473684210526315
+            ],
+            [
+              419.3,
+              0.9699248120300752
+            ],
+            [
+              436.27,
+              0.9699248120300752
+            ],
+            [
+              454.0,
+              0.9774436090225563
+            ],
+            [
+              470.94,
+              0.9774436090225563
+            ],
+            [
+              487.82,
+              0.9924812030075187
+            ],
+            [
+              505.09,
+              0.9924812030075187
+            ],
+            [
+              513.57,
+              0.9924812030075187
+            ],
+            [
+              531.01,
+              0.9924812030075187
+            ],
+            [
+              547.9,
+              0.9924812030075187
+            ],
+            [
+              565.0,
+              1.0
+            ],
+            [
+              608.89,
+              1.0
+            ]
+          ],
+          "durationMs": 460,
+          "presentationDelayMs": 150,
+          "maxError": 0.007,
+          "linearMaxError": 0.15
+        },
+        "rise": {
+          "samples": [
+            [
+              342.73,
+              0.547,
+              0.589
+            ],
+            [
+              359.71,
+              0.455,
+              0.48
+            ],
+            [
+              376.63,
+              0.414,
+              0.389
+            ],
+            [
+              385.35,
+              0.368,
+              0.349
+            ],
+            [
+              402.31,
+              0.324,
+              0.28
+            ],
+            [
+              419.3,
+              0.275,
+              0.222
+            ],
+            [
+              436.27,
+              0.227,
+              0.174
+            ],
+            [
+              454.0,
+              0.192,
+              0.133
+            ],
+            [
+              470.94,
+              0.158,
+              0.101
+            ],
+            [
+              487.82,
+              0.086,
+              0.074
+            ],
+            [
+              505.09,
+              0.07,
+              0.052
+            ],
+            [
+              513.57,
+              0.052,
+              0.043
+            ],
+            [
+              531.01,
+              0.033,
+              0.028
+            ],
+            [
+              547.9,
+              0.014,
+              0.016
+            ],
+            [
+              565.0,
+              0.012,
+              0.008
+            ],
+            [
+              582.55,
+              0.001,
+              0.003
+            ],
+            [
+              599.45,
+              -0.002,
+              0.0
+            ],
+            [
+              608.89,
+              0.0,
+              0.0
+            ]
+          ],
+          "maxErrorPx": 0.059
+        }
+      },
+      "app": {
+        "samples": [
+          [
+            336.33,
+            133,
+            43.884
+          ]
+        ],
+        "stable": true
+      },
+      "system": {
+        "samples": [
+          [
+            304.93,
+            133,
+            43.884
+          ]
+        ],
+        "stable": true
+      }
+    },
+    "chatList": {
+      "normal": {
+        "height": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              20.31,
+              0
+            ],
+            [
+              51.27,
+              19
+            ],
+            [
+              82.66,
+              32
+            ],
+            [
+              114.74,
+              38
+            ],
+            [
+              145.65,
+              41
+            ],
+            [
+              162.02,
+              41
+            ],
+            [
+              193.76,
+              42
+            ],
+            [
+              630.44,
+              42
+            ]
+          ],
+          "durationMs": 180,
+          "presentationDelayMs": 18,
+          "maxError": 0.438,
+          "linearMaxError": 12.713
+        },
+        "rowEntrance": {
+          "samples": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              82.66,
+              0.493
+            ],
+            [
+              114.74,
+              0.707
+            ],
+            [
+              145.65,
+              0.8742
+            ],
+            [
+              162.02,
+              0.9349
+            ],
+            [
+              193.76,
+              0.9992
+            ],
+            [
+              210.59,
+              1.0
+            ],
+            [
+              630.44,
+              1.0
+            ]
+          ],
+          "durationMs": 180,
+          "presentationDelayMs": 21,
+          "maxError": 0.01,
+          "linearMaxError": 0.125
+        }
+      },
+      "app": {
+        "height": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              40.24,
+              42
+            ],
+            [
+              630.42,
+              42
+            ]
+          ],
+          "reduced": true
+        },
+        "rowEntrance": {
+          "samples": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              40.24,
+              1.0
+            ],
+            [
+              630.42,
+              1.0
+            ]
+          ],
+          "reduced": true
+        }
+      },
+      "system": {
+        "height": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              47.34,
+              42
+            ],
+            [
+              630.5,
+              42
+            ]
+          ],
+          "reduced": true
+        },
+        "rowEntrance": {
+          "samples": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              47.34,
+              1.0
+            ],
+            [
+              630.5,
+              1.0
+            ]
+          ],
+          "reduced": true
+        }
+      }
+    },
+    "idleProfile": {
+      "rateHz": 500,
+      "samples": {
+        "base": 8,
+        "tip": 14
+      },
+      "motionStacks": {
+        "base": 0,
+        "tip": 0
+      },
+      "base": {
+        "idleSeconds": 45.00036372899194,
+        "clockTicksPerSecond": 100,
+        "desktopTicks": 19,
+        "engineTicks": 2
+      },
+      "tip": {
+        "idleSeconds": 45.000377185002435,
+        "clockTicksPerSecond": 100,
+        "desktopTicks": 20,
+        "engineTicks": 2
+      }
+    },
+    "tabs": {
+      "normal": {
+        "open": {
+          "samples": [
+            [
+              0.0,
+              430
+            ],
+            [
+              34.53,
+              432
+            ],
+            [
+              58.0,
+              494
+            ],
+            [
+              86.85,
+              574
+            ],
+            [
+              120.41,
+              606
+            ],
+            [
+              153.66,
+              622
+            ],
+            [
+              186.7,
+              629
+            ],
+            [
+              217.06,
+              631
+            ],
+            [
+              635.81,
+              631
+            ]
+          ],
+          "durationMs": 180,
+          "presentationDelayMs": 32,
+          "maxError": 4.365,
+          "linearMaxError": 47.018
+        },
+        "close": {
+          "samples": [
+            [
+              0.0,
+              631
+            ],
+            [
+              28.6,
+              626
+            ],
+            [
+              58.62,
+              515
+            ],
+            [
+              93.24,
+              465
+            ],
+            [
+              124.96,
+              442
+            ],
+            [
+              154.19,
+              432
+            ],
+            [
+              189.27,
+              430
+            ],
+            [
+              218.75,
+              430
+            ],
+            [
+              626.97,
+              430
+            ]
+          ],
+          "durationMs": 170,
+          "presentationDelayMs": 19,
+          "maxError": 2.654,
+          "linearMaxError": 55.757
+        },
+        "selection": {
+          "samples": [
+            [
+              0.0,
+              210
+            ],
+            [
+              25.24,
+              210
+            ],
+            [
+              52.41,
+              129
+            ],
+            [
+              84.99,
+              59
+            ],
+            [
+              115.84,
+              30
+            ],
+            [
+              149.6,
+              16
+            ],
+            [
+              182.72,
+              10
+            ],
+            [
+              213.9,
+              8
+            ],
+            [
+              636.94,
+              8
+            ]
+          ],
+          "durationMs": 180,
+          "presentationDelayMs": 23,
+          "maxError": 1.085,
+          "linearMaxError": 55.622
+        },
+        "closeReveal": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              35.12,
+              81
+            ],
+            [
+              560.28,
+              81
+            ]
+          ],
+          "stableEndpoints": true
+        },
+        "closeHover": {
+          "samples": [
+            [
+              0.0,
+              52.0
+            ],
+            [
+              12.43,
+              52.0
+            ],
+            [
+              31.4,
+              52.0
+            ],
+            [
+              64.19,
+              64.0
+            ],
+            [
+              93.24,
+              73.6667
+            ],
+            [
+              130.35,
+              80.0
+            ],
+            [
+              158.98,
+              80.6667
+            ],
+            [
+              560.28,
+              80.6667
+            ]
+          ],
+          "durationMs": 110,
+          "presentationDelayMs": 32,
+          "maxError": 0.484,
+          "linearMaxError": 2.84
+        },
+        "closeHoverInk": {
+          "samples": [
+            [
+              0.0,
+              131.0
+            ],
+            [
+              12.43,
+              131.0
+            ],
+            [
+              31.4,
+              131.0
+            ],
+            [
+              64.19,
+              154.6667
+            ],
+            [
+              93.24,
+              176.6667
+            ],
+            [
+              130.35,
+              192.3333
+            ],
+            [
+              158.98,
+              193.6667
+            ],
+            [
+              560.28,
+              193.6667
+            ]
+          ],
+          "durationMs": 110,
+          "presentationDelayMs": 35,
+          "maxError": 1.339,
+          "linearMaxError": 5.355
+        },
+        "roundToolHover": {
+          "samples": [
+            [
+              0.0,
+              39.0
+            ],
+            [
+              5.87,
+              39.0
+            ],
+            [
+              26.04,
+              39.0
+            ],
+            [
+              62.94,
+              52.6667
+            ],
+            [
+              92.98,
+              62.6667
+            ],
+            [
+              122.48,
+              68.6667
+            ],
+            [
+              154.07,
+              69.6667
+            ],
+            [
+              560.29,
+              69.6667
+            ]
+          ],
+          "durationMs": 110,
+          "presentationDelayMs": 29,
+          "maxError": 0.329,
+          "linearMaxError": 2.52
+        },
+        "roundToolHoverInk": {
+          "samples": [
+            [
+              0.0,
+              134.0
+            ],
+            [
+              5.87,
+              134.0
+            ],
+            [
+              26.04,
+              134.0
+            ],
+            [
+              62.94,
+              159.6667
+            ],
+            [
+              92.98,
+              184.0
+            ],
+            [
+              122.48,
+              197.6667
+            ],
+            [
+              154.07,
+              200.0
+            ],
+            [
+              560.29,
+              200.0
+            ]
+          ],
+          "durationMs": 110,
+          "presentationDelayMs": 33,
+          "maxError": 1.696,
+          "linearMaxError": 5.012
+        },
+        "roundToolPress": {
+          "samples": [
+            [
+              0.0,
+              25.0769
+            ],
+            [
+              53.34,
+              23.5385
+            ],
+            [
+              610.43,
+              23.5385
+            ]
+          ],
+          "spanRatio": 0.9387
+        },
+        "reorder": {
+          "samples": [
+            [
+              0.0,
+              8
+            ],
+            [
+              19.61,
+              212
+            ],
+            [
+              186.6,
+              212
+            ],
+            [
+              630.27,
+              212
+            ]
+          ],
+          "stableEndpoints": true
+        },
+        "compactCloseControls": {
+          "wideWidths": [
+            119,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            132
+          ],
+          "narrowWidths": [
+            59,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            132
+          ],
+          "justBelowCutoff": [
+            71,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            132
+          ],
+          "justAboveCutoff": [
+            74,
+            74,
+            74,
+            74,
+            74,
+            74,
+            75,
+            75,
+            75,
+            132
+          ],
+          "restoredWidths": [
+            119,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            132
+          ]
+        }
+      },
+      "app": {
+        "open": {
+          "samples": [
+            [
+              0.0,
+              430
+            ],
+            [
+              42.6,
+              631
+            ],
+            [
+              633.97,
+              631
+            ]
+          ],
+          "reduced": true
+        },
+        "close": {
+          "samples": [
+            [
+              0.0,
+              631
+            ],
+            [
+              39.49,
+              430
+            ],
+            [
+              637.17,
+              430
+            ]
+          ],
+          "reduced": true
+        },
+        "selection": {
+          "samples": [
+            [
+              0.0,
+              210
+            ],
+            [
+              36.76,
+              8
+            ],
+            [
+              636.14,
+              8
+            ]
+          ],
+          "reduced": true
+        },
+        "closeReveal": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              18.23,
+              81
+            ],
+            [
+              560.19,
+              81
+            ]
+          ],
+          "stableEndpoints": true
+        },
+        "closeHover": {
+          "samples": [
+            [
+              0.0,
+              52.0
+            ],
+            [
+              16.24,
+              80.6667
+            ],
+            [
+              560.2,
+              80.6667
+            ]
+          ],
+          "reduced": true
+        },
+        "closeHoverInk": {
+          "samples": [
+            [
+              0.0,
+              131.0
+            ],
+            [
+              16.24,
+              193.6667
+            ],
+            [
+              560.2,
+              193.6667
+            ]
+          ],
+          "reduced": true
+        },
+        "roundToolHover": {
+          "samples": [
+            [
+              0.0,
+              39.0
+            ],
+            [
+              18.7,
+              69.6667
+            ],
+            [
+              560.2,
+              69.6667
+            ]
+          ],
+          "reduced": true
+        },
+        "roundToolHoverInk": {
+          "samples": [
+            [
+              0.0,
+              134.0
+            ],
+            [
+              18.7,
+              200.0
+            ],
+            [
+              560.2,
+              200.0
+            ]
+          ],
+          "reduced": true
+        },
+        "roundToolPress": {
+          "samples": [
+            [
+              0.0,
+              25.0769
+            ],
+            [
+              17.88,
+              23.5385
+            ],
+            [
+              610.35,
+              23.5385
+            ]
+          ],
+          "spanRatio": 0.9387
+        },
+        "reorder": {
+          "samples": [
+            [
+              0.0,
+              8
+            ],
+            [
+              24.52,
+              212
+            ],
+            [
+              166.08,
+              212
+            ],
+            [
+              630.41,
+              212
+            ]
+          ],
+          "stableEndpoints": true
+        },
+        "compactCloseControls": {
+          "wideWidths": [
+            119,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            132
+          ],
+          "narrowWidths": [
+            59,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            132
+          ],
+          "justBelowCutoff": [
+            71,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            132
+          ],
+          "justAboveCutoff": [
+            74,
+            74,
+            74,
+            74,
+            74,
+            74,
+            75,
+            75,
+            75,
+            132
+          ],
+          "restoredWidths": [
+            119,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            132
+          ]
+        }
+      },
+      "system": {
+        "open": {
+          "samples": [
+            [
+              0.0,
+              430
+            ],
+            [
+              40.95,
+              631
+            ],
+            [
+              634.57,
+              631
+            ]
+          ],
+          "reduced": true
+        },
+        "close": {
+          "samples": [
+            [
+              0.0,
+              631
+            ],
+            [
+              37.06,
+              430
+            ],
+            [
+              625.99,
+              430
+            ]
+          ],
+          "reduced": true
+        },
+        "selection": {
+          "samples": [
+            [
+              0.0,
+              210
+            ],
+            [
+              38.34,
+              8
+            ],
+            [
+              635.1,
+              8
+            ]
+          ],
+          "reduced": true
+        },
+        "closeReveal": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              18.87,
+              81
+            ],
+            [
+              560.35,
+              81
+            ]
+          ],
+          "stableEndpoints": true
+        },
+        "closeHover": {
+          "samples": [
+            [
+              0.0,
+              52.0
+            ],
+            [
+              8.51,
+              52.0
+            ],
+            [
+              37.57,
+              80.6667
+            ],
+            [
+              560.28,
+              80.6667
+            ]
+          ],
+          "reduced": true
+        },
+        "closeHoverInk": {
+          "samples": [
+            [
+              0.0,
+              131.0
+            ],
+            [
+              8.51,
+              131.0
+            ],
+            [
+              37.57,
+              193.6667
+            ],
+            [
+              560.28,
+              193.6667
+            ]
+          ],
+          "reduced": true
+        },
+        "roundToolHover": {
+          "samples": [
+            [
+              0.0,
+              39.0
+            ],
+            [
+              4.16,
+              39.0
+            ],
+            [
+              23.35,
+              69.6667
+            ],
+            [
+              560.27,
+              69.6667
+            ]
+          ],
+          "reduced": true
+        },
+        "roundToolHoverInk": {
+          "samples": [
+            [
+              0.0,
+              134.0
+            ],
+            [
+              4.16,
+              134.0
+            ],
+            [
+              23.35,
+              200.0
+            ],
+            [
+              560.27,
+              200.0
+            ]
+          ],
+          "reduced": true
+        },
+        "roundToolPress": {
+          "samples": [
+            [
+              0.0,
+              25.0769
+            ],
+            [
+              18.04,
+              23.5385
+            ],
+            [
+              610.43,
+              23.5385
+            ]
+          ],
+          "spanRatio": 0.9387
+        },
+        "reorder": {
+          "samples": [
+            [
+              0.0,
+              8
+            ],
+            [
+              25.6,
+              212
+            ],
+            [
+              184.48,
+              212
+            ],
+            [
+              630.48,
+              212
+            ]
+          ],
+          "stableEndpoints": true
+        },
+        "compactCloseControls": {
+          "wideWidths": [
+            119,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            132
+          ],
+          "narrowWidths": [
+            59,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            132
+          ],
+          "justBelowCutoff": [
+            71,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            72,
+            132
+          ],
+          "justAboveCutoff": [
+            74,
+            74,
+            74,
+            74,
+            74,
+            74,
+            75,
+            75,
+            75,
+            132
+          ],
+          "restoredWidths": [
+            119,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            132
+          ]
+        }
+      }
+    },
+    "drops": {
+      "normal": {
+        "rootEdge": [
+          [
+            0.0,
+            9
+          ],
+          [
+            42.05,
+            14
+          ],
+          [
+            50.61,
+            42
+          ],
+          [
+            85.1,
+            147
+          ],
+          [
+            99.56,
+            205
+          ],
+          [
+            115.22,
+            274
+          ],
+          [
+            132.32,
+            344
+          ],
+          [
+            163.98,
+            411
+          ],
+          [
+            590.38,
+            411
+          ]
+        ],
+        "edgeYieldsToFolder": [
+          [
+            0.0,
+            411
+          ],
+          [
+            1.46,
+            411
+          ],
+          [
+            21.0,
+            411
+          ],
+          [
+            36.07,
+            237
+          ],
+          [
+            51.72,
+            150
+          ],
+          [
+            66.55,
+            109
+          ],
+          [
+            82.81,
+            47
+          ],
+          [
+            98.75,
+            20
+          ],
+          [
+            115.25,
+            11
+          ],
+          [
+            130.37,
+            9
+          ],
+          [
+            590.23,
+            9
+          ]
+        ],
+        "rootAppearance": {
+          "samples": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              42.05,
+              0.11152493418636764
+            ],
+            [
+              50.61,
+              0.28651274358884277
+            ],
+            [
+              85.1,
+              0.5859040724295678
+            ],
+            [
+              99.56,
+              0.698256535275343
+            ],
+            [
+              115.22,
+              0.8119137762715339
+            ],
+            [
+              132.32,
+              0.9128709291752769
+            ],
+            [
+              163.98,
+              1.0
+            ],
+            [
+              590.38,
+              1.0
+            ]
+          ],
+          "durationMs": 140,
+          "presentationDelayMs": 29,
+          "maxError": 0.044,
+          "linearMaxError": 0.089
+        },
+        "rootDeparture": {
+          "samples": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.46,
+              1.0
+            ],
+            [
+              21.0,
+              1.0
+            ],
+            [
+              36.07,
+              0.7531030335249471
+            ],
+            [
+              51.72,
+              0.5922383545978058
+            ],
+            [
+              66.55,
+              0.49875466805381646
+            ],
+            [
+              82.81,
+              0.30745302597970897
+            ],
+            [
+              98.75,
+              0.1654182096372766
+            ],
+            [
+              115.25,
+              0.07053456158585983
+            ],
+            [
+              130.37,
+              0.0
+            ],
+            [
+              590.23,
+              0.0
+            ]
+          ],
+          "durationMs": 140,
+          "presentationDelayMs": 16,
+          "maxError": 0.059,
+          "linearMaxError": 0.143
+        },
+        "folderFill": {
+          "samples": [
+            [
+              0.0,
+              3
+            ],
+            [
+              1.46,
+              3
+            ],
+            [
+              21.0,
+              3
+            ],
+            [
+              36.07,
+              10
+            ],
+            [
+              51.72,
+              15
+            ],
+            [
+              66.55,
+              20
+            ],
+            [
+              82.81,
+              25
+            ],
+            [
+              98.75,
+              29
+            ],
+            [
+              115.25,
+              30
+            ],
+            [
+              130.37,
+              31
+            ],
+            [
+              590.23,
+              31
+            ]
+          ],
+          "durationMs": 110,
+          "presentationDelayMs": 19,
+          "maxError": 1.106,
+          "linearMaxError": 3.212
+        }
+      },
+      "app": {
+        "rootEdge": [
+          [
+            0.0,
+            9
+          ],
+          [
+            40.64,
+            411
+          ],
+          [
+            590.37,
+            411
+          ]
+        ],
+        "edgeYieldsToFolder": [
+          [
+            0.0,
+            411
+          ],
+          [
+            8.82,
+            411
+          ],
+          [
+            27.16,
+            9
+          ],
+          [
+            590.23,
+            9
+          ]
+        ],
+        "rootAppearance": {
+          "samples": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              40.64,
+              1.0
+            ],
+            [
+              590.37,
+              1.0
+            ]
+          ],
+          "reduced": true
+        },
+        "rootDeparture": {
+          "samples": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              8.82,
+              1.0
+            ],
+            [
+              27.16,
+              0.0
+            ],
+            [
+              590.23,
+              0.0
+            ]
+          ],
+          "reduced": true
+        },
+        "folderFill": {
+          "samples": [
+            [
+              0.0,
+              3
+            ],
+            [
+              8.82,
+              3
+            ],
+            [
+              27.16,
+              31
+            ],
+            [
+              590.23,
+              31
+            ]
+          ],
+          "reduced": true
+        }
+      },
+      "system": {
+        "rootEdge": [
+          [
+            0.0,
+            9
+          ],
+          [
+            40.42,
+            411
+          ],
+          [
+            590.37,
+            411
+          ]
+        ],
+        "edgeYieldsToFolder": [
+          [
+            0.0,
+            411
+          ],
+          [
+            13.38,
+            411
+          ],
+          [
+            31.05,
+            9
+          ],
+          [
+            590.22,
+            9
+          ]
+        ],
+        "rootAppearance": {
+          "samples": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              40.42,
+              1.0
+            ],
+            [
+              590.37,
+              1.0
+            ]
+          ],
+          "reduced": true
+        },
+        "rootDeparture": {
+          "samples": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              13.38,
+              1.0
+            ],
+            [
+              31.05,
+              0.0
+            ],
+            [
+              590.22,
+              0.0
+            ]
+          ],
+          "reduced": true
+        },
+        "folderFill": {
+          "samples": [
+            [
+              0.0,
+              3
+            ],
+            [
+              13.38,
+              3
+            ],
+            [
+              31.05,
+              31
+            ],
+            [
+              590.22,
+              31
+            ]
+          ],
+          "reduced": true
+        }
+      }
+    },
+    "updates": {
+      "normal": {
+        "hideReveal": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              18.73,
+              0
+            ],
+            [
+              32.83,
+              42
+            ],
+            [
+              47.94,
+              79
+            ],
+            [
+              63.36,
+              113
+            ],
+            [
+              79.64,
+              143
+            ],
+            [
+              96.49,
+              168
+            ],
+            [
+              112.42,
+              188
+            ],
+            [
+              128.0,
+              198
+            ],
+            [
+              144.09,
+              201
+            ],
+            [
+              570.16,
+              201
+            ]
+          ],
+          "durationMs": 120,
+          "presentationDelayMs": 18,
+          "maxError": 3.612,
+          "linearMaxError": 21.323
+        },
+        "neighborFocus": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              20.14,
+              0
+            ],
+            [
+              50.33,
+              78
+            ],
+            [
+              66.42,
+              113
+            ],
+            [
+              81.78,
+              143
+            ],
+            [
+              99.23,
+              168
+            ],
+            [
+              115.33,
+              189
+            ],
+            [
+              130.34,
+              199
+            ],
+            [
+              146.36,
+              201
+            ],
+            [
+              570.42,
+              201
+            ]
+          ],
+          "durationMs": 120,
+          "presentationDelayMs": 20,
+          "maxError": 2.214,
+          "linearMaxError": 20.335
+        },
+        "cardDepartureOpacity": {
+          "samples": [
+            [
+              0.0,
+              237
+            ],
+            [
+              9.59,
+              237
+            ],
+            [
+              28.34,
+              237
+            ],
+            [
+              44.72,
+              209
+            ],
+            [
+              59.8,
+              183
+            ],
+            [
+              75.99,
+              158
+            ],
+            [
+              91.65,
+              103
+            ],
+            [
+              108.68,
+              40
+            ],
+            [
+              630.12,
+              40
+            ]
+          ],
+          "durationMs": 180,
+          "presentationDelayMs": 29,
+          "maxError": 1.54,
+          "linearMaxError": 24.289
+        },
+        "cardDepartureHeight": {
+          "samples": [
+            [
+              0.0,
+              237
+            ],
+            [
+              9.59,
+              237
+            ],
+            [
+              28.34,
+              237
+            ],
+            [
+              44.72,
+              209
+            ],
+            [
+              59.8,
+              183
+            ],
+            [
+              75.99,
+              158
+            ],
+            [
+              91.65,
+              103
+            ],
+            [
+              108.68,
+              40
+            ],
+            [
+              630.12,
+              40
+            ]
+          ],
+          "durationMs": 180,
+          "presentationDelayMs": 29,
+          "maxError": 1.54,
+          "linearMaxError": 44.72
+        }
+      },
+      "app": {
+        "hideReveal": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              5.04,
+              0
+            ],
+            [
+              26.59,
+              201
+            ],
+            [
+              570.22,
+              201
+            ]
+          ],
+          "reduced": true
+        },
+        "neighborFocus": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              12.0,
+              0
+            ],
+            [
+              31.84,
+              201
+            ],
+            [
+              570.56,
+              201
+            ]
+          ],
+          "reduced": true
+        },
+        "cardDepartureOpacity": {
+          "samples": [
+            [
+              0.0,
+              237
+            ],
+            [
+              18.69,
+              40
+            ],
+            [
+              630.25,
+              40
+            ]
+          ],
+          "reduced": true
+        },
+        "cardDepartureHeight": {
+          "samples": [
+            [
+              0.0,
+              237
+            ],
+            [
+              18.69,
+              40
+            ],
+            [
+              630.25,
+              40
+            ]
+          ],
+          "reduced": true
+        }
+      },
+      "system": {
+        "hideReveal": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              1.5,
+              0
+            ],
+            [
+              23.05,
+              201
+            ],
+            [
+              570.21,
+              201
+            ]
+          ],
+          "reduced": true
+        },
+        "neighborFocus": {
+          "samples": [
+            [
+              0.0,
+              0
+            ],
+            [
+              9.41,
+              0
+            ],
+            [
+              29.07,
+              201
+            ],
+            [
+              570.38,
+              201
+            ]
+          ],
+          "reduced": true
+        },
+        "cardDepartureOpacity": {
+          "samples": [
+            [
+              0.0,
+              237
+            ],
+            [
+              12.37,
+              237
+            ],
+            [
+              32.82,
+              40
+            ],
+            [
+              630.27,
+              40
+            ]
+          ],
+          "reduced": true
+        },
+        "cardDepartureHeight": {
+          "samples": [
+            [
+              0.0,
+              237
+            ],
+            [
+              12.37,
+              237
+            ],
+            [
+              32.82,
+              40
+            ],
+            [
+              630.27,
+              40
+            ]
+          ],
+          "reduced": true
+        }
+      }
+    },
+    "frameRetention": "The serial traces keep each moving sample and the first and last frames in long settled runs."
   }
 }

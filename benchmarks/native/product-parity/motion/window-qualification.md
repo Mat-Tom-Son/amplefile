@@ -133,15 +133,15 @@ The first merged comparison used `3497c52f` and its integration parent `b801c6eb
 
 The resumed 100,000-file comparison used the optimized `613febb2` candidate and `962298a4` baseline. The integration head `f811e71a` adds a terminal test fixture change under `#[cfg(test)]`, so the frozen baseline has the same release code. The host was 85.96% idle immediately before the run. One-minute load ranged from 3.34 to 3.98 across 12 logical CPUs during the trials. All nine interleaved pairs used private session and system buses. The baseline median was 25.079 ms, the candidate median was 25.098 ms, and the median paired change was −0.001 ms. The paired changes ranged from −0.798 to +0.576 ms. [Paired wheel data](window-followup.json)
 
-The follow-up shares the released brand raster directly with GPUI. The native picker uses the same raster at its existing size. Startup playback can now begin with the artwork available to the painter.
+The follow-up shares the released brand raster directly with GPUI. The native picker uses the same raster at its existing size. With a private X11 window manager, the first file window presented the 460 ms lockup entrance. The tagged opacity curve missed by 0.007 of full opacity and the linear alternative missed by 0.150. The measured vertical travel was within 0.059 px of the predicted rise. Both Reduce Motion settings showed the same settled color and vertical position on the first visible brand frame. [Follow-up frames](window-followup.json)
 
-The compact-tab probe resized one window without another pointer event. Inactive widths of 71–72 px removed Close, widths of 74–75 px restored it, and the 132 px active tab kept Close throughout. Ordinary motion, app Reduce Motion and system Reduce Motion passed the same resize probe. The tagged Close and New Tab fills snap under both Reduce Motion settings. The ordinary hover traces on `c834f860` fit a linear alternative within tolerance. [Follow-up frames](window-followup.json)
+The compact-tab probe resized one window without another pointer event. Inactive widths of 71–72 px removed Close, widths of 74–75 px restored it, and the 132 px active tab kept Close throughout. Ordinary motion, app Reduce Motion and system Reduce Motion passed the same resize probe. Close and New Tab both passed the 110 ms Ease Out fill and glyph-color comparisons against linear and snapped under both Reduce Motion settings. [Follow-up frames](window-followup.json)
 
 A real compression operation was captured while its width moved from 21 to 58 px. The best 120 ms linear fit missed by 2.292 px, versus 7.951 px for Smooth. A smaller progress step also separated the two curves. Both Reduce Motion settings jumped between reported widths. The desktop suite exercises interrupted width changes. [Follow-up frames](window-followup.json)
 
-Archiving a Chat produced an opacity trace with a 0.138 maximum deviation from 180 ms Ease Out. The linear fit missed by 0.204, outside the probe's 0.15 tolerance. Both Reduce Motion settings showed a single change from the resting paint to the final paint. The ordinary badge, count, Chats section, and update-card curves remain open. The drop capture showed the content ring yield to a folder tile. The ordinary tint and outline fits and the brand entrance still need qualifying frames. The missing generic `.fm-field` rule at `file-manager.css:3714` belongs to the composer in `FileManagerPanel.tsx`. Automations and Inspector entries are also shared with other lanes. [Motion inventory](inventory.md) [Follow-up frames](window-followup.json)
+Archiving a Chat produced an opacity trace with a 0.138 maximum deviation from 180 ms Ease Out. The linear fit missed by 0.204, outside the probe's 0.15 tolerance. Both Reduce Motion settings showed a single change from the resting paint to the final paint. Show All grew the visible list by 42 px and mounted the next row. The button travel fit 180 ms Smooth within 0.438 px, compared with 12.713 px for linear. Aligned to the list's onset, the arriving row's title opacity fit Ease Out within 0.010 and missed linear by 0.125. Both Reduce Motion settings snapped. The ordinary badge, count, and whole Chats departure curves still need coverage. The missing generic `.fm-field` rule at `file-manager.css:3714` belongs to the composer in `FileManagerPanel.tsx`. The shared Automations and Inspector entries are on the panel. [Motion inventory](inventory.md) [Follow-up frames](window-followup.json)
 
-On the merged build, the Hide Update opacity fit 120 ms Ease Out with a maximum error of 3.559 gray levels on hover and 3.407 on focus of the neighboring command. A linear fit missed by 17.209 and 19.502 levels. The folder drop tint also qualified on 110 ms Ease Out. The 140 ms content outline still accepted a linear alternative. [Follow-up frames](window-followup.json)
+The Hide Update opacity fit 120 ms Ease Out with a maximum error of 3.612 gray levels on hover and 2.214 on neighboring focus. A linear fit missed by 21.323 and 20.335 levels. The update card leaves the accessibility tree immediately. Its clipped paint fit the combined 180 ms Smooth height and Ease Out fade within 1.54 gray levels. Making only opacity linear missed by 24.289 levels, and making only height linear missed by 44.720. Both reduced captures skipped the departure. The folder drop tint fit 110 ms Ease Out, and the content ring's appearance and departure fit 140 ms Ease Out and rejected linear. [Follow-up frames](window-followup.json)
 
 ```sh
 capture=benchmarks/native/product-parity/motion/capture.sh
@@ -149,6 +149,7 @@ build=target/motion-window/followup/resumed/bin/amplefile-desktop
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs --compact-only --reduced app
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window operations --determinate
+LP_NUM_THREADS=3 bash "$capture" "$build" --file-window chats --chat-list
 for component in chats updates drops brand; do
   LP_NUM_THREADS=2 bash "$capture" "$build" --file-window "$component"
 done
@@ -160,12 +161,25 @@ The aggregate window sweep passed 39 of 46 cases on `6b8e80b6`. The other seven 
 
 The resumed checks use the order build, accessibility, window sweep, then paired List and idle measurements. The final workspace run at `613febb2` passed 644 tests with 21 ignored. There were zero OOM kills during the serial build and test phase. All 27 AT-SPI walks passed together on the corresponding release binary with one initial-tree retry. Merge `ea096985` carries `7749d207`, a documentation-only update to the integration parent.
 
+The restarted sweep finished all 46 journeys with 44 passes. The installed 0.4.1 binary lost its accessibility connection during the busy-volume check in `window-eject-loop-reference`. In `window-recorder`, the file window was in the `concepts` folder when its OCR checkpoint looked for `appearance` in the parent listing. Both outcomes repeated in fresh sessions. The baseline smoke diagnostic stopped earlier waiting for Connect This Folder. The native eject journey, File Window, Dialog Motion, Panel Motion, Pointer Feedback, Mutter, and Niri passed.
+
+Five additional 100,000-file release pairs ran serially after the sweep. CPU figures are percentages of one logical core. The desktop idle median difference represents four CPU ticks in 30 seconds. Individual paired differences ranged from −0.133 to +0.733 percentage points. [Paired measurements](window-followup.json)
+
+| Workload | Baseline median | Candidate median | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel | 25.303 ms | 24.981 ms | −0.194 ms |
+| Idle desktop CPU | 0.267% | 0.400% | +0.133 percentage points |
+| Idle Engine CPU | 0.033% | 0.033% | −0.033 percentage points |
+
+A separate 45-second idle profile measured 19 desktop ticks on the baseline and 20 on the candidate. Both Engine runs used two ticks. The profiler recorded eight baseline and 14 candidate samples. Neither capture included a resolved transition, drop outline, or deferred caption stack. The sample count is too small to attribute the paired idle difference to a specific call path. [Idle samples](window-followup.json)
+
 ```sh
 cargo fmt --all
 cargo fmt --all --check
 cargo check --workspace --all-targets --locked --offline -j 1
 cargo test --workspace --locked --offline -j 1 --no-fail-fast
 cargo clippy --workspace --all-targets --locked --offline -j 1 -- -D warnings
+cargo test --manifest-path vendor/gpui/Cargo.toml --target-dir target/motion-window/gpui-test-artifacts --locked --offline -j 1 --no-fail-fast
 cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 1 --no-fail-fast
 python3 scripts/check-gpui-vendor.py
 python3 scripts/check-accesskit-vendor.py
@@ -173,3 +187,5 @@ export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey"
 bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/resumed/bin/amplefile-desktop all
 bash benchmarks/native/run-all-journeys.sh 'window-*'
 ```
+
+The standalone vendored GPUI suite still stops at offline resolution of `backtrace`. The workspace suites and both drift checks passed. The final fixture audit found no lane-owned mounts and the cgroup recorded zero OOM kills.
