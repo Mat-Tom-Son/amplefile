@@ -51,10 +51,6 @@ fixture() (
     export HOME="$dir/home" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data"
     export XDG_CACHE_HOME="$dir/cache" XDG_RUNTIME_DIR="$dir/runtime"
     export XDG_STATE_HOME="$dir/xdg-state"
-    # Chromium appends its singleton socket name to TMPDIR. Keep this path
-    # short and on disk, even when the journey stores evidence several levels deep.
-    export TMPDIR
-    TMPDIR=$(mktemp -d "$root/target/t.XXXXXX")
     export AMPLEFILE_DESKTOP_STATE_DIR="$dir/state" AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1
     unset AMPLEFILE_CLI_STATE_DIR AMPLEFILE_STATE_DIR
     export GSETTINGS_BACKEND=memory XDG_SESSION_TYPE=x11 LC_ALL=C.UTF-8
@@ -64,8 +60,21 @@ fixture() (
     "$@"
 )
 
+unmount_fixture_portals() {
+    local fixture=$1 scratch=$2 encoded path status=0
+    while IFS= read -r encoded; do
+        printf -v path '%b' "$encoded"
+        case $path in
+            "$fixture"/*|"$scratch"/*)
+                fusermount3 -uz "$path" || status=1
+                ;;
+        esac
+    done < <(findmnt -rn -t fuse.portal,fuse.gvfsd-fuse -o TARGET)
+    return "$status"
+}
+
 journey() {
-    local name=$1 isolation=$2 status dir reason manager tool
+    local name=$1 isolation=$2 status dir reason manager tool scratch
     shift 2
     if [[ $filter == --list ]]; then
         printf '%-31s %-9s' "$name" "$isolation"
@@ -85,6 +94,12 @@ journey() {
     printf -v dir '%s/%02d' "$output" "${#names[@]}"
     printf 'Running %s (%s)\n' "$name" "$dir"
     case $name in
+        window-file-window)
+            manager=$(command -v "${AMPLEFILE_PILOT_OPENBOX:-openbox}") || {
+                printf 'blocked: needs Openbox or another window manager with X11 Full Screen support\n' >"$output/$name.log"
+                status=77
+            }
+            ;;
         window-child-chats|window-chat-focus|window-rich-links|window-trash|window-tour|window-setup|window-pictures|window-questions*|window-recorder*|window-dialog-motion|window-panel-motion|window-pointer-feedback|window-file-undo*|window-appearance|clipboard-x11)
             manager=$(select_fixture_manager "$native/window" "$output/tools" 2>"$output/$name.log") || status=$?
             ;;
@@ -112,12 +127,16 @@ journey() {
             fi
             ;;
     esac
-    if [[ -z ${status:-} ]] && AMPLEFILE_PILOT_OPENBOX="${manager:-${AMPLEFILE_PILOT_OPENBOX:-}}" \
-        AMPLEFILE_JOURNEY_CHILD=1 /usr/bin/python3 "$native/journey-process.py" \
-        "$BASH" "$0" "$dir" "$isolation" "$@" >"$output/$name.log" 2>&1; then
+    if [[ -z ${status:-} ]]; then
+        scratch=$(mktemp -d "$root/target/t.XXXXXX")
+        TMPDIR="$scratch" AMPLEFILE_PILOT_OPENBOX="${manager:-${AMPLEFILE_PILOT_OPENBOX:-}}" \
+            AMPLEFILE_JOURNEY_CHILD=1 /usr/bin/python3 "$native/journey-process.py" \
+            "$BASH" "$0" "$dir" "$isolation" "$@" >"$output/$name.log" 2>&1 || status=$?
+        unmount_fixture_portals "$dir" "$scratch" >>"$output/$name.log" 2>&1 || status=1
+    fi
+    if [[ -z ${status:-} ]]; then
         results+=("PASS")
     else
-        status=${status:-$?}
         if [[ $status == 77 ]]; then
             reason=$(sed -n 's/^blocked: //p' "$output/$name.log" | paste -sd ';')
             results+=("BLOCKED (${reason:-dependency unavailable})")
@@ -323,7 +342,7 @@ fi
 # window/README.md and the per-feature READMEs in product-parity.
 journey window-smoke 1280x800 drive_smoke --isolated-display
 journey window-folder-actions 1280x800 folder_actions --folder-actions-display
-for mode in file-navigation background-menu open-with engine-crash trash child-chats chat-focus \
+for mode in file-navigation file-window transfer-jobs background-menu open-with engine-crash trash child-chats chat-focus \
     still-running tray archives watch rich-links long-chat tour setup pictures attach; do
     journey "window-$mode" 1280x800 drive_smoke "--$mode-display"
 done

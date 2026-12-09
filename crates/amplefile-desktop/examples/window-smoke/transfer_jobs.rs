@@ -21,7 +21,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let profile = evidence.join("profile");
     previously_onboarded(&profile)?;
     let exe = env::current_exe()?.with_file_name("../amplefile-desktop");
-    let _app = WindowProcess(
+    let app = WindowProcess(
         Command::new(exe)
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", evidence.join("config"))
@@ -34,15 +34,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?,
         profile,
     );
-    let mut id = String::new();
-    wait_until(
-        || {
-            id = xd(&["search", "--onlyvisible", "--name", "^Transfer Source"]).unwrap_or_default();
-            !id.is_empty()
-        },
-        "the file jobs fixture",
-    )?;
+    let id = app.file_window("^AmpleFile$")?;
     xd(&["windowfocus", &id])?;
+    window_place(&id, evidence, "Transfer Source")?;
     let click = |label: &[&str], region| click_label_in(&id, evidence, label, None, region, "1");
     let visit = |label: &[&str]| -> Result<()> {
         xd(&["key", "ctrl+Up", "mousemove", "--window", &id, "160", "680"])?;
@@ -85,20 +79,30 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["mousemove", "--window", &id, "160", "680", "sleep", "0.1"])?;
     capture(&id, evidence, "uncut-file.png")?;
     xd(&["key", "ctrl+n"])?;
+    let pid = app.0.id().to_string();
     let mut second = String::new();
     wait_until(
         || {
-            second = xd(&["search", "--onlyvisible", "--name", "^Transfer Source"])
-                .unwrap_or_default()
-                .lines()
-                .find(|window| *window != id)
-                .unwrap_or_default()
-                .to_owned();
+            second = xd(&[
+                "search",
+                "--onlyvisible",
+                "--all",
+                "--pid",
+                &pid,
+                "--name",
+                "^AmpleFile$",
+            ])
+            .unwrap_or_default()
+            .lines()
+            .find(|window| *window != id)
+            .unwrap_or_default()
+            .to_owned();
             !second.is_empty()
         },
         "second window showing the source folder",
     )?;
     xd(&["windowfocus", &second, "sleep", "0.15"])?;
+    window_place(&second, evidence, "Transfer Source")?;
     let (second_x, second_y) = label_position(&second, evidence, &["QuickCopy.txt"], ROWS)?;
     let second_crop = format!("104x16+{}+{}", second_x - 51, second_y - 8);
     capture(&second, evidence, "second-uncut.png")?;

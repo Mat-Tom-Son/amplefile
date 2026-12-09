@@ -23,6 +23,7 @@ pub(crate) enum Role {
     ProgressBar = 42,
     Button = 43,
     RadioMenuItem = 45,
+    StatusBar = 54,
     ToggleButton = 62,
     Entry = 79,
     Heading = 83,
