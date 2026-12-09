@@ -912,6 +912,45 @@ def drive_menu(exe, folder, scratch):
     print("Drive menu matches the released command order and opens the selected drive in a new tab")
 
 
+def trash_coverage(exe, folder, scratch):
+    mounted = scratch / "Cedar Drive"
+    bin_path = mounted / f".Trash-{os.getuid()}"
+    blocked = bin_path / "files"
+    blocked.mkdir(parents=True)
+    (blocked / "On Cedar.txt").write_text("disposable volume fixture")
+    (bin_path / "info").mkdir()
+    blocked.chmod(0)
+    home_files = scratch / "data/Trash/files"
+    home_files.mkdir(parents=True)
+    (home_files / "In Home Trash.txt").touch()
+    (home_files.parent / "info").mkdir()
+    command = [
+        "bwrap", "--unshare-user", "--die-with-parent", "--ro-bind", "/", "/",
+        "--dev-bind", "/dev", "/dev", "--bind", str(scratch), str(scratch),
+        "--tmpfs", "/mnt", "--bind", str(mounted), "/mnt/Cedar Drive",
+        "--setenv", "AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1",
+        exe,
+    ]
+    with process(*command, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            activate(named("Trash", "button", named("Sidebar", "landmark")))
+            named("In Home Trash.txt", "list item")
+            label = "AmpleFile couldn’t check the Trash on “Cedar Drive”."
+            named(label, "status bar")
+            assert not any(node.name == "On Cedar.txt" for node in tree())
+            blocked.chmod(0o700)
+            activate(named("Try Again", "button"))
+            named("On Cedar.txt", "list item")
+            named("In Home Trash.txt", "list item")
+            eventually("coverage cleared after retry", lambda: not any(
+                node.name == label for node in tree()))
+        finally:
+            blocked.chmod(0o700)
+            subprocess.run([*command, "--quit"], timeout=8, check=False)
+    print("Trash named the inaccessible volume, kept readable items, and recovered on Try Again")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -2953,6 +2992,8 @@ def isolated(mode, exe):
                     notice_timeout(exe, folder, scratch)
                 elif mode == "trash-show":
                     trash_show(exe, folder, scratch)
+                elif mode == "trash-coverage":
+                    trash_coverage(exe, folder, scratch)
                 elif mode == "drive-menu":
                     drive_menu(exe, folder, scratch)
                 elif mode == "folder-tabs":

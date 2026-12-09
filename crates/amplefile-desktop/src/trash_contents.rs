@@ -192,7 +192,9 @@ impl FileManager {
         }
         list = list.child(head);
         if self.trash.visible.is_empty() {
-            let message = if contents.items.is_empty() {
+            let message = if contents.items.is_empty() && !contents.unavailable_volumes.is_empty() {
+                "No items found on the drives AmpleFile checked.".into()
+            } else if contents.items.is_empty() {
                 "The Trash is empty.".into()
             } else {
                 format!(
@@ -378,6 +380,26 @@ impl FileManager {
                 contents.items.len(),
                 contents.total_items
             )));
+        }
+        if !contents.unavailable_volumes.is_empty() {
+            let notice = trash::unavailable_trash_notice(&contents.unavailable_volumes);
+            list = list.child(
+                row()
+                    .gap(px(8.))
+                    .px(px(4.))
+                    .py(px(5.))
+                    .child(
+                        Description::new("trash-unavailable-volumes", Role::Status, notice.clone())
+                            .properties(|node| node.set_live(accesskit::Live::Polite))
+                            .wrap(caption(notice).min_w_0()),
+                    )
+                    .child(
+                        Description::new("trash-retry-volumes", Role::Button, "Try Again").press(
+                            text_button("trash-retry-volumes", "Try Again"),
+                            cx.listener(|v, _, w, cx| v.read_trash(w, cx)),
+                        ),
+                    ),
+            );
         }
         area.child(list).child(self.path_bar(w, cx))
     }

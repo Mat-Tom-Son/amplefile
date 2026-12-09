@@ -82,7 +82,9 @@ Search routing and cancellation. The Worker walks use the bundled CLI and a
 local Pi protocol fixture. `notice-cards`, `ordinary-notice` and
 `notice-timeout` check painted error, ordinary and success cards, independent
 dismissal, hover pause and warning suppression on reload. `trash-show` follows
-a Put Back notice to the restored file. `drive-menu` checks the released
+a Put Back notice to the restored file. `trash-coverage` mounts a disposable
+volume with an unreadable Trash, checks the named warning and readable items,
+then restores access and uses Try Again. `drive-menu` checks the released
 drive menu. `folder-tabs` checks the full path descriptions, keyboard
 navigation and dragging. `tab-limit` checks the notice on a 65th tab request.
 `chat-status-order` starts three local Worker turns for the sidebar status

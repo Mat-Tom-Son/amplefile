@@ -229,6 +229,21 @@ pub fn size_text(item: &TrashItem) -> String {
     item.size_bytes.map_or_else(|| "--".into(), places::bytes)
 }
 
+pub(super) fn unavailable_trash_notice(volumes: &[String]) -> String {
+    let names = volumes
+        .iter()
+        .take(3)
+        .map(|name| format!("“{name}”"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = volumes.len().saturating_sub(3);
+    if more > 0 {
+        format!("AmpleFile couldn’t check the Trash on {names} and {more} more.")
+    } else {
+        format!("AmpleFile couldn’t check the Trash on {names}.")
+    }
+}
+
 fn purge_notice(result: &PurgeResult, empty: bool, remaining: usize) -> String {
     let gone = result.removed.len();
     if empty
@@ -290,12 +305,22 @@ impl FileManager {
                 match result {
                     Ok((listing, folders)) => {
                         if let Some((result, empty)) = v.trash.completed.take() {
-                            let notice = purge_notice(&result, empty, listing.total_items);
-                            v.operation_notice = Some(if result.failed.is_empty() {
-                                OperationNotice::Success(notice)
+                            let partial_empty = empty && !listing.unavailable_volumes.is_empty();
+                            let notice = if partial_empty {
+                                format!(
+                                    "{} {}",
+                                    purge_notice(&result, false, listing.total_items),
+                                    unavailable_trash_notice(&listing.unavailable_volumes),
+                                )
                             } else {
-                                OperationNotice::Error(notice)
-                            });
+                                purge_notice(&result, empty, listing.total_items)
+                            };
+                            v.operation_notice =
+                                Some(if result.failed.is_empty() && !partial_empty {
+                                    OperationNotice::Success(notice)
+                                } else {
+                                    OperationNotice::Error(notice)
+                                });
                         }
                         v.trash.list = Some(listing);
                         v.replace_folders(folders, cx);
@@ -471,8 +496,8 @@ impl FileManager {
         } else {
             places::bytes(known)
         };
-        let mut body = format!(
-            "Everything in the Trash ({}{}, {}) will be deleted for good, including items on connected drives.",
+        let summary = format!(
+            "{}{}, {}",
             places::item_count(l.total_items),
             if l.stray_records > 0 {
                 format!(" and {} orphaned Trash records", l.stray_records)
@@ -481,6 +506,16 @@ impl FileManager {
             },
             size
         );
+        let mut body = if l.unavailable_volumes.is_empty() {
+            format!(
+                "Everything in the Trash ({summary}) will be deleted for good, including items on connected drives."
+            )
+        } else {
+            format!(
+                "AmpleFile found {summary}. Empty Trash deletes items for good from every drive AmpleFile can check. {}",
+                unavailable_trash_notice(&l.unavailable_volumes),
+            )
+        };
         body.push_str(" You can’t undo this.");
         self.confirm_trash(
             "Empty the Trash?".into(),
