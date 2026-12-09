@@ -85,11 +85,28 @@ regions. The focused Recorder Pictures run passed, and a subsequent
 aggregate Recorder run passed all nine of its scenarios. The sweep and
 retries cover all 46 window journeys.
 
+After merging `b801c6eb` in `02896b12`, the 27-walk AT-SPI aggregate
+passed 26 walks. Notice Timeout passed on a fresh display after the
+aggregate encountered a stale accessibility-tree proxy. Formatting,
+workspace check, strict workspace Clippy, the complete workspace suite,
+and both vendor drift checks passed on the merge. The merged shimmer
+passed the four normal and reduced frame probes. The merged window sweep
+passed 45 of 46 journeys. Smoke passed on a fresh display after its earlier
+Settings focus and PDF preview timeouts, completing all 46.
+
 ```sh
 AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey" \
     bash benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop all
 bash benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop nested-folders
+bash benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop notice-timeout
 bash benchmarks/native/run-all-journeys.sh 'window-*'
+bash benchmarks/native/run-all-journeys.sh window-smoke
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+cargo test --workspace --locked --offline -j 2 --no-fail-fast
+python3 scripts/check-gpui-vendor.py
+python3 scripts/check-accesskit-vendor.py
 ```
 
 ## Release performance
@@ -133,9 +150,16 @@ now uses separate entry points for the glyph ramp. Naga's stage validation
 shows the original monochrome vertex and fragment stages have no ramp
 binding, and both animated stages use it.
 
-The five [active Worker pairs](chat-worker-performance.json) measured
-24.63% base and 25.87% candidate desktop CPU, with a +1.10 percentage
-point median paired change. Engine CPU was 0.37% in both builds.
+The [release comparison](chat-worker-performance.json) includes five
+30-second active Worker pairs on the merge against `f3ec11c9`. Median
+desktop CPU was 24.10% at base and 24.03% on the candidate. The median
+of the paired changes was +0.53 percentage points. Each paired change
+was between −1.00 and +1.43 points.
+
+The same builds ran five pairs against the 100,000-file fixture. Median
+paired wheel latency improved by 0.78 ms in List and 0.11 ms in Icons.
+Idle desktop CPU shifted by +0.05 percentage points, one process clock
+tick per 20-second sample.
 
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
@@ -147,6 +171,12 @@ LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualif
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
     target/motion-chat-base/amplefile-desktop target/motion-chat-x11/amplefile-desktop \
     target/motion-chat-x11-perf --mode worker --pairs 5 --seconds 30
+LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+    target/motion-chat-base/amplefile-desktop target/motion-chat-merged-bin/amplefile-desktop \
+    target/motion-chat-merged-worker --mode worker --pairs 5 --seconds 30
+LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+    target/motion-chat-base/amplefile-desktop target/motion-chat-merged-bin/amplefile-desktop \
+    target/motion-chat-merged-scroll --mode list --mode icons --pairs 5 --seconds 20
 ```
 
 The active-turn comparator confirms the fixture received the prompt and
