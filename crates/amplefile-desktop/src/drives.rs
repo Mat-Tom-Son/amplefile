@@ -1,83 +1,314 @@
+pub(super) mod capacity;
+#[cfg(target_os = "linux")]
+mod monitor;
+
 use super::*;
 use amplefile_platform::Drive;
-use std::time::{Duration, Instant};
+use async_channel::Sender;
+use std::time::Duration;
 
-#[derive(Default)]
-pub struct Drives {
-    pub rows: Vec<Drive>,
-    pub pending: BTreeSet<String>,
-    refreshed: Option<Instant>,
-    reading: bool,
+pub(super) struct DriveInventory {
+    rows: Vec<Drive>,
+    space: HashMap<String, String>,
+    refresh: Sender<()>,
+    pending: RefCell<HashMap<(String, PathBuf), bool>>,
+    #[cfg(target_os = "linux")]
+    _monitors: monitor::Monitors,
 }
-impl FileManager {
-    pub fn refresh_drives(&mut self, force: bool, cx: &mut Context<Self>) {
-        if self.agent
-            || self.drives.reading
-            || (!force
-                && self
-                    .drives
-                    .refreshed
-                    .is_some_and(|start| start.elapsed() < Duration::from_secs(15)))
-        {
-            return;
-        }
-        self.drives.reading = true;
-        let read = cx
-            .background_executor()
-            .spawn(async { amplefile_platform::drives() });
-        cx.spawn(async move |this, cx| {
-            let result = read.await;
-            let _ = this.update(cx, |this, cx| {
-                this.drives.reading = false;
-                this.drives.refreshed = Some(Instant::now());
-                match result {
-                    Ok(drives) => this.drives.rows = drives,
-                    Err(e) => this.error = Some(e.to_string()),
+
+impl gpui::Global for DriveInventory {}
+
+impl DriveInventory {
+    pub(super) fn observe(cx: &mut Context<FileManager>) {
+        if !cx.has_global::<Self>() {
+            let (refresh, events) = async_channel::bounded(1);
+            let _ = refresh.try_send(());
+            #[cfg(target_os = "linux")]
+            let monitors = monitor::Monitors::start(refresh.clone(), cx);
+            cx.set_global(Self {
+                rows: Vec::new(),
+                space: HashMap::new(),
+                refresh: refresh.clone(),
+                pending: RefCell::new(HashMap::new()),
+                #[cfg(target_os = "linux")]
+                _monitors: monitors,
+            });
+            #[cfg(target_os = "linux")]
+            App::on_app_quit(cx, |cx| {
+                drop(cx.remove_global::<DriveInventory>());
+                async {}
+            })
+            .detach();
+            #[cfg(target_os = "linux")]
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(error) = listen_for_drive_changes(refresh).await {
+                        eprintln!("Could not watch UDisks2 drive changes: {error}");
+                    }
+                })
+                .detach();
+
+            cx.spawn(async move |_, cx| {
+                let background = cx.background_executor().clone();
+                while events.recv().await.is_ok() {
+                    // A single disk can bring several block and filesystem signals.
+                    background.timer(Duration::from_millis(65)).await;
+                    let _ = events.try_recv();
+                    let result = background
+                        .spawn(async { amplefile_platform::drives() })
+                        .await;
+                    if cx
+                        .update(|cx| match result {
+                            Ok(rows) => Self::refresh_rows(rows, cx),
+                            Err(error) => eprintln!("Could not read drives: {error}"),
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
-                cx.notify()
+            })
+            .detach();
+        }
+        cx.observe_global::<Self>(|_, cx| cx.notify()).detach();
+    }
+
+    fn refresh_rows(rows: Vec<Drive>, cx: &mut App) {
+        let Some(inventory) = cx.try_global::<Self>() else {
+            return;
+        };
+        // Capacity changes independently. Repaint the inventory only for changed rows.
+        if rows.len() != inventory.rows.len()
+            || rows.iter().zip(&inventory.rows).any(|(next, previous)| {
+                next.id != previous.id
+                    || next.name != previous.name
+                    || next.mount_point != previous.mount_point
+                    || next.mountable != previous.mountable
+                    || next.ejectable != previous.ejectable
+            })
+        {
+            cx.update_global::<Self, _>(|inventory, _| {
+                inventory.space.retain(|id, _| {
+                    let old = inventory.rows.iter().find(|row| &row.id == id);
+                    rows.iter().find(|row| &row.id == id).is_some_and(|row| {
+                        old.is_some_and(|old| old.mount_point == row.mount_point)
+                    })
+                });
+                inventory.rows = rows.clone();
+            });
+        }
+        for drive in rows {
+            if let Some(path) = drive.mount_point {
+                Self::probe((drive.id, path), false, cx);
+            }
+        }
+    }
+
+    fn probe(key: (String, PathBuf), retry: bool, cx: &mut App) {
+        use std::collections::hash_map::Entry;
+        match cx.global::<Self>().pending.borrow_mut().entry(key.clone()) {
+            Entry::Occupied(mut pending) => {
+                // A mount notification arriving during a probe deserves a
+                // fresh result even if the current call times out.
+                *pending.get_mut() = true;
+                return;
+            }
+            Entry::Vacant(pending) => {
+                pending.insert(false);
+            }
+        }
+        let executor = cx.background_executor().clone();
+        let probe = cx.background_executor().spawn(async move {
+            if retry {
+                // Give a killed stat process a turn to release its slot.
+                executor.timer(Duration::from_millis(30)).await;
+            }
+            let result = capacity::read(&key.1, &executor)
+                .await
+                .map(|(free, total)| places::drive_capacity(free, total));
+            (key, result)
+        });
+        cx.spawn(async move |cx| {
+            let (key, result) = probe.await;
+            let _ = cx.update(|cx| {
+                let Some(inventory) = cx.try_global::<Self>() else {
+                    return;
+                };
+                let current = inventory
+                    .rows
+                    .iter()
+                    .any(|row| row.id == key.0 && row.mount_point.as_ref() == Some(&key.1));
+                let retry = inventory.pending.borrow_mut().remove(&key).unwrap_or(false);
+                if current && inventory.space.get(&key.0) != result.as_ref() {
+                    cx.update_global::<Self, _>(|inventory, _| {
+                        if let Some(detail) = result {
+                            inventory.space.insert(key.0.clone(), detail);
+                        } else {
+                            inventory.space.remove(&key.0);
+                        }
+                    });
+                }
+                if current && retry {
+                    Self::probe(key, true, cx);
+                }
             });
         })
-        .detach()
+        .detach();
     }
+
+    pub(super) fn rows(cx: &App) -> &[Drive] {
+        cx.try_global::<Self>()
+            .map_or(&[], |inventory| &inventory.rows)
+    }
+
+    pub(super) fn space<'a>(id: &str, cx: &'a App) -> Option<&'a str> {
+        cx.try_global::<Self>()?.space.get(id).map(String::as_str)
+    }
+
+    pub(super) fn refresh(cx: &App) {
+        if let Some(inventory) = cx.try_global::<Self>() {
+            let _ = inventory.refresh.try_send(());
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn listen_for_drive_changes(refresh: Sender<()>) -> zbus::Result<()> {
+    use std::{future::poll_fn, pin::Pin};
+    use zbus::{Connection, MatchRule, MessageStream, export::futures_core::Stream, message::Type};
+
+    let system = Connection::system().await?;
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.freedesktop.UDisks2")?
+        .path_namespace("/org/freedesktop/UDisks2")?
+        .build();
+    let mut messages = MessageStream::for_match_rule(rule, &system, Some(64)).await?;
+    // Cover device changes between the initial inventory read and subscription.
+    let _ = refresh.try_send(());
+    while let Some(message) = poll_fn(|cx| Pin::new(&mut messages).poll_next(cx)).await {
+        if drive_change(&message?) {
+            let _ = refresh.try_send(());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn drive_change(message: &zbus::Message) -> bool {
+    let header = message.header();
+    match (
+        header.interface().map(|part| part.as_str()),
+        header.member().map(|part| part.as_str()),
+    ) {
+        (
+            Some("org.freedesktop.DBus.ObjectManager"),
+            Some("InterfacesAdded" | "InterfacesRemoved"),
+        ) => true,
+        (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => message
+            .body()
+            .deserialize::<(&str, HashMap<&str, zbus::zvariant::Value<'_>>, Vec<&str>)>()
+            .is_ok_and(|(interface, changed, invalidated)| {
+                interface == "org.freedesktop.UDisks2.Filesystem"
+                    && (changed.contains_key("MountPoints") || invalidated.contains(&"MountPoints"))
+            }),
+        _ => false,
+    }
+}
+
+enum DriveAction {
+    Mounted(PathBuf),
+    Ejected(Vec<PathBuf>),
+}
+
+impl FileManager {
     pub fn drive_action(&mut self, drive: Drive, eject: bool, w: &Window, cx: &mut Context<Self>) {
-        if !self.drives.pending.insert(drive.id.clone()) {
+        if !self.pending_drives.insert(drive.id.clone()) {
             return;
         }
         let id = drive.id.clone();
         let state = self.state.clone();
         let work = cx.background_executor().spawn(async move {
             if eject {
+                let plan = amplefile_platform::EjectPlan::prepare(&id)?;
+                let mounts = plan
+                    .disk_mounts()
+                    .iter()
+                    .map(|mount| mount.path.clone())
+                    .collect();
                 amplefile_host::HostClient::launch(&state)?
-                    .window_action(amplefile_host::WindowAction::EjectDrive { id })
-                    .map(|_| None)
+                    .window_action(amplefile_host::WindowAction::EjectDrive { id })?;
+                Ok(DriveAction::Ejected(mounts))
             } else {
-                amplefile_platform::mount_drive(&id).map(Some)
+                amplefile_platform::mount_drive(&id).map(DriveAction::Mounted)
             }
         });
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
             let _ = this.update_in(w, |this, w, cx| {
-                this.drives.pending.remove(&drive.id);
+                this.pending_drives.remove(&drive.id);
                 match result {
-                    Ok(Some(path)) => this.go(path, w, cx),
-                    Ok(None) => {
-                        if this.special.is_none()
-                            && drive
-                                .mount_point
-                                .as_ref()
-                                .is_some_and(|p| this.path.starts_with(p))
-                            && let Some(home) = env::var_os("HOME")
-                        {
-                            this.go(home.into(), w, cx);
-                        }
+                    Ok(DriveAction::Mounted(path)) => this.go(path, w, cx),
+                    Ok(DriveAction::Ejected(mounts)) => {
+                        let active = this.active_connected_folder.borrow();
+                        let fallback = this
+                            .folders
+                            .iter()
+                            .find(|folder| {
+                                Some(&folder.id) == active.as_ref()
+                                    && !mounts.iter().any(|mount| folder.root.starts_with(mount))
+                            })
+                            .map(|folder| folder.root.clone())
+                            .unwrap_or_else(home_folder);
+                        cx.emit(tabs::TabEvent::DriveEjected {
+                            mounts,
+                            fallback,
+                            name: drive.name,
+                        });
                     }
                     Err(e) => this.error = Some(e.to_string()),
                 }
-                this.refresh_drives(true, cx);
+                DriveInventory::refresh(cx);
                 cx.notify()
             });
         })
         .detach();
         cx.notify()
+    }
+}
+
+fn home_folder() -> PathBuf {
+    env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn udisks_signals_refresh_on_device_and_mount_changes() -> zbus::Result<()> {
+        use zbus::{Message, zvariant::Value};
+
+        let path = "/org/freedesktop/UDisks2/block_devices/fixture";
+        for member in ["InterfacesAdded", "InterfacesRemoved"] {
+            let event =
+                Message::signal(path, "org.freedesktop.DBus.ObjectManager", member)?.build(&())?;
+            assert!(drive_change(&event));
+        }
+        let interface = "org.freedesktop.UDisks2.Filesystem";
+        let changes = |interface: &str, key: &str| {
+            Message::signal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged")?.build(&(
+                interface,
+                HashMap::from([(key, Value::from(0_u64))]),
+                Vec::<&str>::new(),
+            ))
+        };
+        assert!(drive_change(&changes(interface, "MountPoints")?));
+        assert!(!drive_change(&changes(interface, "Size")?));
+        assert!(!drive_change(&changes(
+            "org.freedesktop.UDisks2.Drive.Ata",
+            "SmartUpdated"
+        )?));
+        Ok(())
     }
 }

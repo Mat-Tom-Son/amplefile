@@ -13,6 +13,7 @@ use std::{
 struct Changes {
     all: bool,
     directory_changed: bool,
+    membership_changed: bool,
     paths: BTreeSet<PathBuf>,
     renames: Vec<(PathBuf, PathBuf)>,
 }
@@ -165,6 +166,14 @@ fn service() -> io::Result<&'static Hub> {
                                 && p.file_name()
                                     .is_some_and(|name| target.names.includes(folder, name))
                             {
+                                pending.membership_changed |= matches!(
+                                    e.kind,
+                                    EventKind::Create(_)
+                                        | EventKind::Remove(_)
+                                        | EventKind::Modify(ModifyKind::Name(_))
+                                        | EventKind::Any
+                                        | EventKind::Other
+                                );
                                 pending.paths.insert(p.clone());
                                 if pending.paths.len() > 512 {
                                     pending.paths.clear();
@@ -268,7 +277,7 @@ impl Drop for Subscription {
 
 enum Rows {
     Replace(file_list::Listing),
-    Patch(HashMap<PathBuf, Option<FileEntry>>),
+    Patch(file_list::Updates),
 }
 pub struct FileWatch {
     path: PathBuf,
@@ -343,16 +352,20 @@ impl FileManager {
                             v.revision,
                             v.sort,
                             v.descending,
+                            v.entries.truncated,
+                            v.measured_folder_sizes(),
                         )
                     });
-                    let Ok((loading, current, revision, sort, desc)) = state else {
+                    let Ok((loading, current, revision, sort, desc, truncated, folder_sizes)) =
+                        state
+                    else {
                         return;
                     };
                     if !current {
                         return;
                     }
                     if !loading {
-                        snapshot = (revision, sort, desc);
+                        snapshot = (revision, sort, desc, truncated, folder_sizes);
                         break;
                     }
                     w.background_executor()
@@ -360,23 +373,26 @@ impl FileManager {
                         .await;
                 }
                 let root = path.clone();
-                let (revision, sort, descending) = snapshot;
+                let (revision, sort, descending, truncated, folder_sizes) = snapshot;
+                let full = full || truncated && changes.membership_changed;
+                let executor = w.background_executor().clone();
                 let work = w
                     .background_executor()
                     .spawn(async move {
                         let rows = if full {
                             let mut entries = list_folder(&root, hidden)?;
-                            sort.apply(&mut entries, descending);
-                            Rows::Replace(file_list::Listing::new(entries))
+                            sort.apply_with_sizes(&mut entries, descending, &folder_sizes);
+                            Rows::Replace(file_list::Listing::folder(entries))
                         } else {
                             let mut updates = HashMap::new();
                             for path in changes.paths {
                                 let entry = read_folder_entry(&path, hidden)?;
-                                updates.insert(path, entry);
+                                let link = entry.as_ref().and_then(file_list::link_kind);
+                                updates.insert(path, (entry, link));
                             }
                             Rows::Patch(updates)
                         };
-                        Ok::<_, io::Error>((rows, places::free_space(&root)))
+                        Ok::<_, io::Error>((rows, places::free_space(&root, &executor).await))
                     })
                     .await;
                 if view
@@ -397,6 +413,17 @@ impl FileManager {
                         }
                         match work {
                             Ok((rows, space)) => {
+                                if let Rows::Patch(updates) = &rows
+                                    && v.entries.needs_refill(
+                                        updates,
+                                        sort,
+                                        descending,
+                                        &v.measured_folder_sizes(),
+                                    )
+                                {
+                                    first = true;
+                                    return;
+                                }
                                 v.drive_space = space;
                                 v.update_watched_rows(rows, changes.renames, cx);
                             }
@@ -425,6 +452,7 @@ impl FileManager {
         renames: Vec<(PathBuf, PathBuf)>,
         cx: &mut Context<Self>,
     ) {
+        self.finish_rectangle(cx);
         let mut cursor = self
             .cursor
             .and_then(|i| self.entries.get(i))
@@ -444,7 +472,9 @@ impl FileManager {
                     self.entry_icons.invalidate(path);
                 }
                 let selected = updates.keys().any(|p| self.selected.contains(p));
-                self.entries.patch(updates, self.sort, self.descending);
+                let sizes = self.measured_folder_sizes();
+                self.entries
+                    .patch(updates, self.sort, self.descending, &sizes);
                 selected
             }
         };

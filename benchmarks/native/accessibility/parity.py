@@ -2,6 +2,7 @@
 """Walk the real AT-SPI tree on an isolated X11 display and D-Bus session."""
 
 import ctypes as c
+import errno
 import hashlib
 import json
 import os
@@ -38,9 +39,10 @@ class InitialTreeUnavailable(RuntimeError):
 
 
 @contextmanager
-def process(*args, **options):
+def process(*args, fresh_tree=False, **options):
     global observed_frame
-    if Path(args[0]).name == "amplefile-desktop":
+    if fresh_tree or Path(args[0]).name == "amplefile-desktop":
+        # A deliberate relaunch has its own AT-SPI startup, even on the same bus.
         observed_frame = False
     child = subprocess.Popen(args, start_new_session=True, **options)
     try:
@@ -96,6 +98,8 @@ def eventually(description, predicate, timeout=12):
             result = predicate()
             if result:
                 return result
+        except InitialTreeUnavailable:
+            raise
         except (GLib.Error, RuntimeError, FileNotFoundError) as error:
             last = error
         time.sleep(0.08)
@@ -264,6 +268,9 @@ def focus_window(title, size=None, expected_size=None):
                              c.POINTER(c.POINTER(xid)), c.POINTER(c.c_uint)]
     x.XFetchName.argtypes = [display_type, xid, c.POINTER(c.c_char_p)]
     x.XFree.argtypes = [c.c_void_p]
+    class ClassHint(c.Structure):
+        _fields_ = [("name", c.c_void_p), ("kind", c.c_void_p)]
+    x.XGetClassHint.argtypes = [display_type, xid, c.POINTER(ClassHint)]
     x.XSetInputFocus.argtypes = [display_type, xid, c.c_int, c.c_ulong]
     x.XResizeWindow.argtypes = [display_type, xid, c.c_uint, c.c_uint]
     x.XGetGeometry.argtypes = [display_type, xid, c.POINTER(xid), c.POINTER(c.c_int),
@@ -292,6 +299,7 @@ def focus_window(title, size=None, expected_size=None):
             x.XQueryTree(display, root, c.byref(actual_root), c.byref(parent),
                          c.byref(children), c.byref(count))
             try:
+                preview_windows = []
                 for window in children[:count.value] if children else ():
                     name = c.c_char_p()
                     if x.XFetchName(display, window, c.byref(name)) and name.value:
@@ -300,6 +308,18 @@ def focus_window(title, size=None, expected_size=None):
                                 return window
                         finally:
                             x.XFree(name)
+                    if title == "AmpleFile":
+                        hint = ClassHint()
+                        if x.XGetClassHint(display, window, c.byref(hint)):
+                            try:
+                                if any(value and c.string_at(value) == b"com.amplefile.desktop.rust-development"
+                                       for value in (hint.name, hint.kind)):
+                                    preview_windows.append(window)
+                            finally:
+                                x.XFree(hint.name)
+                                x.XFree(hint.kind)
+                if len(preview_windows) == 1:
+                    return preview_windows[0]
             finally:
                 if children:
                     x.XFree(children)
@@ -515,7 +535,7 @@ def nested_folders(exe, folder, scratch):
 
     log = scratch / "desktop.log"
     for relaunch in (False, True):
-        with process(exe, str(folder), stderr=log.open("a")) as desktop:
+        with process(exe, str(folder), fresh_tree=relaunch, stderr=log.open("a")) as desktop:
             try:
                 focus_window("AmpleFile", (1100, 740))
                 scope = places()
@@ -623,6 +643,50 @@ def folder_activity(exe, folder, scratch):
     print("Collapsed parent relayed the nested Worker's pulse and unread reply")
 
 
+def chat_status_order(exe, folder, scratch):
+    child, grandchild = seed_nested_folders(folder, scratch)
+    commands = scratch / "commands"
+    commands.mkdir()
+    peer = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    (commands / "pi").symlink_to(peer)
+    os.environ["PATH"] = f"{commands}:{os.environ['PATH']}"
+    os.environ["AMPLEFILE_DISABLE_LOGIN_SHELL_ENV"] = "1"
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1280, 800))
+            chats = named("Chats", "panel", named("Sidebar", "landmark"))
+
+            def send(where, message):
+                scope = ("--connected-folder", where.name)
+                choose_fixture_worker(exe, scope)
+                task = cli(exe, "chat", "send", *scope, "--new", "--message", message)["data"]["taskId"]
+                return scope, task
+
+            scope, reply = send(folder, "An unread sidebar reply.")
+            cli(exe, "chat", "wait", *scope, "--task", reply, "--timeout", "10")
+            send(child, "fixture waiting")
+            send(grandchild, "fixture sidebar question")
+
+            def positions():
+                labels = [n.name for n in tree(chats) if n.getRoleName() == "button"]
+                states = ("Asked You a Question", "New Reply", "Working")
+                found = [i for i, label in enumerate(labels)
+                         if any(label.endswith(f" · {state}") for state in states)]
+                kinds = {labels[i].rsplit(" · ", 1)[1] for i in found}
+                return (found, labels) if kinds == set(states) else None
+
+            indices, labels = eventually("three sidebar attention groups", positions)
+            assert [labels[i].rsplit(" · ", 1)[1] for i in indices] == [
+                "Asked You a Question", "New Reply", "Working",
+            ], labels
+        finally:
+            settle = scratch / "home/peer/settle"
+            if settle.parent.exists():
+                settle.touch()
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Sidebar grouped Question, New Reply, and Working from three real Worker turns")
+
+
 def search_worker(exe, folder, scratch):
     child, _ = seed_nested_folders(folder, scratch)
     commands = scratch / "commands"
@@ -714,7 +778,7 @@ def notice_cards(exe, folder, scratch):
                 key("v", "Control_L")
                 notice = named(message, "notification")
                 heard(message, 2)
-            notice_geometry(notice, listing, named(f"{folder.name} — AmpleFile", "frame"))
+            notice_geometry(notice, listing, named(folder.name, "frame"))
             eventually("the error card paints its red inset",
                        lambda: notice_color_count(notice, 0, 4, "red") >= 8)
             activate(named("Dismiss Notification", "button", notice))
@@ -761,7 +825,7 @@ def ordinary_notice(exe, folder, scratch):
         try:
             focus_window("AmpleFile", (1100, 740))
             listing = named(f"{folder.name} contents", "list box")
-            frame = named(f"{folder.name} — AmpleFile", "frame")
+            frame = named(folder.name, "frame")
             places = named("Standard Folders", "panel", named("Sidebar", "landmark"))
             pointer(named(added.name, "button", places), "b3c")
             with announcements() as heard:
@@ -872,6 +936,45 @@ def drive_menu(exe, folder, scratch):
     print("Drive menu matches the released command order and opens the selected drive in a new tab")
 
 
+def trash_coverage(exe, folder, scratch):
+    mounted = scratch / "Cedar Drive"
+    bin_path = mounted / f".Trash-{os.getuid()}"
+    blocked = bin_path / "files"
+    blocked.mkdir(parents=True)
+    (blocked / "On Cedar.txt").write_text("disposable volume fixture")
+    (bin_path / "info").mkdir()
+    blocked.chmod(0)
+    home_files = scratch / "data/Trash/files"
+    home_files.mkdir(parents=True)
+    (home_files / "In Home Trash.txt").touch()
+    (home_files.parent / "info").mkdir()
+    command = [
+        "bwrap", "--unshare-user", "--die-with-parent", "--ro-bind", "/", "/",
+        "--dev-bind", "/dev", "/dev", "--bind", str(scratch), str(scratch),
+        "--tmpfs", "/mnt", "--bind", str(mounted), "/mnt/Cedar Drive",
+        "--setenv", "AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1",
+        exe,
+    ]
+    with process(*command, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            activate(named("Trash", "button", named("Sidebar", "landmark")))
+            named("In Home Trash.txt", "list item")
+            label = "AmpleFile couldn’t check the Trash on “Cedar Drive”."
+            named(label, "status bar")
+            assert not any(node.name == "On Cedar.txt" for node in tree())
+            blocked.chmod(0o700)
+            activate(named("Try Again", "button"))
+            named("On Cedar.txt", "list item")
+            named("In Home Trash.txt", "list item")
+            eventually("coverage cleared after retry", lambda: not any(
+                node.name == label for node in tree()))
+        finally:
+            blocked.chmod(0o700)
+            subprocess.run([*command, "--quit"], timeout=8, check=False)
+    print("Trash named the inaccessible volume, kept readable items, and recovered on Try Again")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -879,19 +982,47 @@ def drives(exe, folder, scratch):
     mount = scratch / "mount"
     volume = mount / "AT-SPI Drive"
     volume.mkdir(parents=True)
+    (mount / "AT-SPI Second Drive").mkdir()
     (volume / "Disposable drive file.txt").touch()
     worker = volume / "Drive Worker"
     worker.mkdir()
     state = scratch / "drive-mounted"
+    present = scratch / "drive-present"
+    system_bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    acquired = system_bus.call_sync(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "RequestName", GLib.Variant("(su)", ("org.freedesktop.UDisks2", 0)), None,
+        Gio.DBusCallFlags.NONE, 1000, None,
+    ).unpack()
+    assert acquired == (1,)
     fixture = ROOT / "benchmarks/native/accessibility/drive-commands.py"
     commands = scratch / "commands"
     commands.mkdir()
     peer = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
     (commands / "pi").symlink_to(peer)
+    (commands / "stat").symlink_to(fixture)
+    (commands / "findmnt").symlink_to(fixture)
+    events = state.with_suffix(".mount-events")
+    os.mkfifo(events)
+
+    def mount_event():
+        def send():
+            try:
+                descriptor = os.open(events, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as error:
+                if error.errno == errno.ENXIO:
+                    return False
+                raise
+            with os.fdopen(descriptor, "w") as pipe:
+                pipe.write("mount\n")
+            return True
+        eventually("findmnt is listening for mount changes", send)
     command = [
         "bwrap", "--unshare-user", "--die-with-parent", "--ro-bind", "/", "/",
         "--dev-bind", "/dev", "/dev", "--bind", str(scratch), str(scratch),
         "--bind", str(mount), "/mnt", "--setenv", "AMPLEFILE_TEST_DRIVE", str(state),
+        "--setenv", "AMPLEFILE_TEST_DRIVE_PRESENT", str(present),
+        "--setenv", "DBUS_SYSTEM_BUS_ADDRESS", os.environ["DBUS_SESSION_BUS_ADDRESS"],
         "--setenv", "AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1",
         "--setenv", "AMPLEFILE_WORK_JOURNEY", "1",
         "--setenv", "PATH", f"{commands}:{os.environ['PATH']}",
@@ -903,10 +1034,40 @@ def drives(exe, folder, scratch):
             focus_window("AmpleFile", (1100, 740))
             group = named("Drives", "panel", named("Sidebar", "landmark"))
             named("File System", "button", group)
-            activate(named("Mount AT-SPI Drive", "button", group))
+            assert not any(n.name == "Mount AT-SPI Drive" for n in tree(group))
+            present.touch()
+            system_bus.emit_signal(
+                None, "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
+                "InterfacesAdded", GLib.Variant("(oa{sa{sv}})", (
+                    "/org/freedesktop/UDisks2/block_devices/fixture",
+                    {"org.freedesktop.UDisks2.Filesystem": {}},
+                )),
+            )
+            system_bus.flush_sync(None)
+            added = eventually("UDisks2 adds the drive within one second without input", lambda: next(
+                (n for n in tree(group) if n.name == "Mount AT-SPI Drive"), None), timeout=1)
+            slow = state.with_suffix(".slow")
+            slow.touch()
+            activate(added)
             eventually("mount command reached the disposable volume", state.is_file)
-            named("AT-SPI Drive — AmpleFile", "frame")
+            named("AmpleFile", "frame")
             named("Disposable drive file.txt", "list item")
+            eventually("slow drive capacity probe started", state.with_suffix(".probing").is_file)
+            assert not named("AT-SPI Drive", "button", group).description
+            second = state.with_suffix(".second")
+            second.touch()
+            mount_event()
+            added = eventually("findmnt updates the inventory while another drive is unresponsive",
+                               lambda: next((n for n in tree(group)
+                                             if n.name == "AT-SPI Second Drive"), None), timeout=2)
+            eventually("the second drive can still report capacity",
+                       lambda: " free of " in added.description)
+            assert not named("AT-SPI Drive", "button", group).description
+            second.unlink()
+            slow.unlink()
+            mount_event()
+            eventually("capacity can recover on a later refresh",
+                       lambda: " free of " in named("AT-SPI Drive", "button", group).description)
             cli(exe, "connected-folders", "register", "--path", f"/mnt/{volume.name}/{worker.name}",
                 prefix=command)
             scope = ("--connected-folder", worker.name)
@@ -931,11 +1092,260 @@ def drives(exe, folder, scratch):
             activate(eject)
             eventually("eject command reached the mounted volume", lambda: not state.exists())
             named("Mount AT-SPI Drive", "button", group)
-            eventually("eject returned the file window to Home", lambda:
-                       not any(n.name == "Disposable drive file.txt" for n in tree()))
+            named(folder.name, "frame")
+            named("Parity note.txt", "list item")
             print("Mount, the busy Worker refusal, and Eject passed through AT-SPI and the private drive fixture")
         finally:
             subprocess.run([*command, exe, "--quit"], timeout=8, check=False)
+
+
+def folder_tabs(exe, folder, scratch, at_limit=False):
+    home = scratch / "home"
+    lab, work = (home / parent / "Notes" for parent in ("Lab", "Work"))
+    for path in (lab, work):
+        path.mkdir(parents=True)
+        (path / f"{path.parent.name} note.txt").touch()
+    tabs_file = scratch / "state/native-window/tabs.json"
+
+    def seed_tabs(paths):
+        tabs_file.write_text(json.dumps({
+            "version": 1, "active": 0, "show_bar": True, "tabs": [
+                {"location": list(os.fsencode(path)), "back": [], "forward": []}
+                for path in paths
+            ],
+        }))
+
+    if at_limit:
+        seed_tabs([lab, work] + [lab] * 62)
+        with process(exe, stderr=(scratch / "desktop.log").open("w")) as desktop:
+            try:
+                focus_window("AmpleFile", (1280, 800))
+                time.sleep(.8)
+                key("t", "Control_L")
+                limit = "This window has as many tabs as it can hold. Close one to open another."
+                named(limit, "status bar")
+                assert len(json.loads(tabs_file.read_text())["tabs"]) == 64
+            finally:
+                subprocess.run([exe, "--quit"], timeout=8, check=True)
+                desktop.wait(timeout=15)
+        print("The 65th tab request showed the released notice and kept 64 tabs")
+        return
+
+    seed_tabs([lab, work])
+    with process(exe, stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1280, 800))
+            frame = named("AmpleFile", "frame")
+            strip = named("Folder Tabs", "page tab list", frame)
+            lab_tab = named("Notes — Lab", "page tab", strip)
+            work_tab = named("Notes — Work", "page tab", strip)
+            assert lab_tab.description == str(lab)
+            assert work_tab.description == str(work)
+            for _ in range(32):
+                strip.clearCache()
+                if focused(strip):
+                    break
+                key("Tab")
+                time.sleep(.08)
+            assert focused(strip), "Tab traversal never reached the folder tab strip"
+            key("Right")
+            named("Work note.txt", "list item")
+            key("Home")
+            named("Lab note.txt", "list item")
+            key("End")
+            named("Work note.txt", "list item")
+
+            def drag(source, destination, *, after):
+                def center(node):
+                    x, y, w, h = node.queryComponent().getExtents(at.DESKTOP_COORDS)
+                    return x + w // 2, y + h // 2
+                x, y = center(source)
+                dx, dy, dw, dh = destination.queryComponent().getExtents(at.DESKTOP_COORDS)
+                destination_x = dx + dw * (3 if after else 1) // 4
+                destination_y = dy + dh // 2
+                at.Registry.generateMouseEvent(x, y, "b1p")
+                try:
+                    at.Registry.generateMouseEvent((x + destination_x) // 2, y, "abs")
+                    time.sleep(.1)
+                    at.Registry.generateMouseEvent(destination_x, destination_y, "abs")
+                    time.sleep(.1)
+                finally:
+                    at.Registry.generateMouseEvent(destination_x, destination_y, "b1r")
+
+            def first_tab():
+                return json.loads(tabs_file.read_text())["tabs"][0]["location"]
+
+            drag(work_tab, lab_tab, after=False)
+            eventually("the left half inserts before the target", lambda:
+                       first_tab() == list(os.fsencode(work)))
+            named("Work note.txt", "list item")
+            drag(work_tab, lab_tab, after=True)
+            eventually("the right half inserts after the target", lambda:
+                       first_tab() == list(os.fsencode(lab)))
+            named("Work note.txt", "list item")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+
+    print("Folder tab paths, keyboard focus and drag order passed")
+
+
+def listing_details(exe, folder, scratch):
+    from collections import Counter
+    from PIL import Image
+
+    child = folder / "Sized"
+    child.mkdir()
+    (child / "Inside.txt").write_bytes(b"x" * 3072)
+    (folder / "Folder link").symlink_to(child, target_is_directory=True)
+    (folder / "Missing link").symlink_to("missing.txt")
+    (folder / "Smaller.txt").write_bytes(b"s" * 2048)
+    new = scratch / "home" / "New folder"
+    new.mkdir()
+    long_name = "An icon caption with enough distinct words to need more than two lines at the viewport edge when this file is selected.txt"
+    for index in range(34):
+        (new / f"000 Fixture {index:02}.txt").touch()
+    (new / long_name).touch()
+    Image.new("RGB", (400, 250), (224, 24, 150)).save(new / "Fixture picture.png")
+    cache = scratch / "state/native-window/thumbnails"
+
+    def pixels(x, y, w, h):
+        return subprocess.check_output([
+            "import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}",
+            "-depth", "8", "rgb:-",
+        ])
+
+    def thumbnail_visible():
+        picture = named("Fixture picture.png", "table cell")
+        x, y, w, _ = picture.queryComponent().getExtents(at.DESKTOP_COORDS)
+        image = pixels(x + w // 2 - 12, y + 15, 24, 24)
+        return any(image[i:i+3] == bytes((224, 24, 150)) for i in range(0, len(image), 3))
+
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
+        try:
+            window = focus_window("AmpleFile", (1280, 800))
+            frame = named(folder.name, "frame")
+            listing = named(f"{folder.name} contents", "list box", frame)
+            titles = scratch / "window-titles.txt"
+            with titles.open("w") as recorded, process(
+                "xprop", "-spy", "-id", hex(window), "_NET_WM_NAME", stdout=recorded
+            ):
+                eventually("title observer attached", lambda: folder.name in titles.read_text())
+                sized = named("Sized", "list item", listing)
+                activate(sized)
+                eventually("the file list reports Sized selected", lambda:
+                           has_state(sized, at.STATE_SELECTED))
+                key("Down", "Control_L")
+                destination = named("Sized contents", "list box")
+                named("Inside.txt", "list item", destination)
+                named(folder.name, "frame")
+                activate(named("Back", "button"))
+                listing = named(f"{folder.name} contents", "list box")
+            assert '"AmpleFile"' not in titles.read_text(), titles.read_text()
+            link = named("Folder link", "list item", listing)
+            assert link.description.startswith("Link to Folder"), link.description
+            broken = named("Missing link", "list item", listing)
+            assert broken.description.startswith("Broken Link"), broken.description
+            activate(named("Sized", "list item", listing))
+            eventually("the calculated size is exposed in the file row",
+                       lambda: "3.0 KB" in named("Sized", "list item", listing).description)
+            activate(named("Size", "column header"))
+            eventually("measured folders precede smaller files in descending Size order", lambda:
+                       named("Sized", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y
+                       < named("Smaller.txt", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y)
+            upper = named("Sized", "list item", listing)
+            lower = named("Smaller.txt", "list item", listing)
+            x, y, _, h = upper.queryComponent().getExtents(at.DESKTOP_COORDS)
+            _, target, _, _ = lower.queryComponent().getExtents(at.DESKTOP_COORDS)
+            at.Registry.generateMouseEvent(x + 185, y + 3, "abs")
+            at.Registry.generateMouseEvent(x + 185, y + 3, "b1p")
+            try:
+                time.sleep(.15)
+                at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
+                named("2 Items Selected", "heading")
+                assert selected(upper) and selected(lower)
+            finally:
+                at.Registry.generateMouseEvent(x + 178, target + h // 2, "b1r")
+            activate(named("Icons", "toggle button"))
+            named(f"{folder.name} contents", "table")
+            # The secondary launch sends the new path to the same window.
+            subprocess.run([exe, str(new)], timeout=8, check=True)
+            plain = named("AmpleFile", "frame")
+            caption = named(long_name, "table cell", plain)
+            assert not selected(caption)
+            x, y, w, h = caption.queryComponent().getExtents(at.DESKTOP_COORDS)
+            below = (x + 7, y + h + 1, w - 14, 38)
+
+            def text_ink(region=below):
+                patch = pixels(*region)
+                triplets = (patch[i:i+3] for i in range(0, len(patch), 3))
+                return sum(min(rgb) > 160 for rgb in triplets)
+
+            assert text_ink((x + 7, y + 62, w - 14, 15)) > 20
+            assert text_ink((x + 7, y + 78, w - 14, 15)) > 20
+            initial_ink = text_ink()
+            activate(caption)
+            eventually("the selected caption paints past two lines",
+                       lambda: text_ink() > initial_ink + 20)
+            strip = pixels(x + w // 2 - 25, y + 63, 50, 15)
+            selected_color, count = Counter(strip[i:i+3] for i in range(0, len(strip), 3)).most_common(1)[0]
+            assert count >= 100, count
+            path = named("Path", "landmark", plain)
+            clip_y = path.queryComponent().getExtents(at.DESKTOP_COORDS).y
+            height = 800 + y + 78 - clip_y
+            assert 500 <= height < 800, (y, clip_y, height)
+            focus_window("AmpleFile", (1280, height), (1280, height))
+            def clipped():
+                edge = named("Path", "landmark").queryComponent().getExtents(at.DESKTOP_COORDS).y
+                if abs(edge - (y + 78)) > 3:
+                    return False
+                patch = pixels(x + w // 2 - 20, edge + 2, 40, 10)
+                return sum(patch[i:i+3] == selected_color for i in range(0, len(patch), 3)) < 12
+            eventually("the expanded caption cannot paint into the path bar", clipped)
+            eventually("the fixture thumbnail was painted", thumbnail_visible)
+            cached = eventually("the thumbnail was saved in the preview profile",
+                                lambda: next(iter(cache.glob("*.png")), None))
+            saved_mtime = cached.stat().st_mtime_ns
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+            desktop.wait(timeout=15)
+    with process(exe, str(new), fresh_tree=True, stderr=(scratch / "desktop.log").open("a")):
+        try:
+            focus_window("AmpleFile", (1280, 800))
+            eventually("the cached thumbnail was painted after Quit", thumbnail_visible)
+            assert cached.stat().st_mtime_ns > saved_mtime
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+    print("Link Kind, calculated size, inherited Icons, selected caption, thumbnail reuse, and title passed")
+
+
+def new_window_position(exe, _folder, scratch):
+    downloads = scratch / "home" / "Downloads"
+    downloads.mkdir()
+    (downloads / "Test download.txt").touch()
+    windows = scratch / "state/native-window/windows.json"
+
+    def placements():
+        return json.loads(windows.read_text())["windows"]
+
+    with process(exe, str(downloads), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            named("AmpleFile", "frame")
+            named("Test download.txt", "list item")
+            first = eventually("the resized window is saved", lambda:
+                               rows if (rows := placements())[0]["bounds"][2:] == [1100, 740] else None)
+            key("n", "Control_L")
+            eventually("Ctrl+N opens a second AmpleFile window", lambda:
+                       sum(node.name == "AmpleFile" and node.getRoleName() == "frame"
+                           for node in tree()) == 2)
+            eventually("both file windows paint Downloads", lambda:
+                       sum(n.name == "Test download.txt" for n in tree()) == 2)
+            source = first[0]["bounds"]
+            destination = next(row["bounds"] for row in placements() if row["id"] != first[0]["id"])
+            assert destination[:2] == [source[0] + 28, source[1] + 28], (source, destination)
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+    print("Ctrl+N opened a second AmpleFile window 28 pixels down and right of the front window")
 
 
 def tile_color(node, x_offset=4, y_offset=4):
@@ -1018,7 +1428,7 @@ def chats_filter(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as window:
         try:
             focus_window(folder.name, (1100, 740))
-            frame = named(f"{folder.name} — AmpleFile", "frame")
+            frame = named(folder.name, "frame")
             named(active, "button", frame)
             named(cross_folder, "button", frame)
             menu = open_filter(frame)
@@ -1035,7 +1445,7 @@ def chats_filter(exe, folder, scratch):
             assert absent(archived, frame)
             activate(named("Show Archived", "check menu item", open_filter(frame)))
             activate(named(archived, "button", frame))
-            frame = named(f"{other.name} — AmpleFile", "frame")
+            frame = named(other.name, "frame")
             named("An archived transcript", "paragraph", frame)
             named("This Chat is archived", "paragraph", frame)
             assert absent("Send Message", frame) and absent("Message Worker", frame)
@@ -1058,27 +1468,27 @@ def chats_filter(exe, folder, scratch):
             subprocess.run([exe, "--new-window"], timeout=8, check=True)
             separate = eventually("another file window", lambda: next(
                 (node for node in tree() if node.getRoleName() == "frame" and
-                 node.name == f"{other.name} — AmpleFile" and node != frame), None))
+                 node.name == other.name and node != frame), None))
             sidebar = named("Sidebar", "landmark", separate)
             activate(named(folder.name, "button", sidebar))
             focus_window(folder.name, (1100, 740))
-            separate = named(f"{folder.name} — AmpleFile", "frame")
+            separate = named(folder.name, "frame")
             menu = open_filter(separate)
             assert checked(named("All Chats", "radio menu item", menu))
             assert not checked(named("Show Archived", "check menu item", menu))
             key("Escape")
             activate(named("Close", "button", separate))
             eventually("the second window closed", lambda:
-                       not any(node.name == f"{folder.name} — AmpleFile" for node in tree()))
+                       not any(node.getRoleName() == "frame" and node.name == folder.name for node in tree()))
             focus_window(other.name, (1100, 740))
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=True)
             window.wait(timeout=15)
 
-    with process(exe, stderr=(scratch / "desktop.log").open("a")):
+    with process(exe, fresh_tree=True, stderr=(scratch / "desktop.log").open("a")):
         try:
             focus_window(other.name, (1100, 740))
-            restored = named(f"{other.name} — AmpleFile", "frame")
+            restored = named(other.name, "frame")
             menu = open_filter(restored)
             assert checked(named(f"{other.name} Chats", "radio menu item", menu))
             assert checked(named("Show Archived", "check menu item", menu))
@@ -1169,7 +1579,7 @@ def file_window(exe, folder, scratch):
             assert not any(n.name in {"Action", "Refresh"} and n.getRoleName() == "button"
                            for n in tree())
             activate(named("Back", "button"))
-            window = named(f"{folder.name} — AmpleFile", "frame")
+            window = named(folder.name, "frame")
             named(f"{folder.name} contents", "list box", window)
             toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel", "Refresh"}
             toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button"}
@@ -1255,7 +1665,7 @@ def file_window(exe, folder, scratch):
             assert result.queryComponent().grabFocus()
             eventually("the selected Search result is focused", lambda: focused(result))
             key("Return")
-            named(f"{scroll_fixture.name} — AmpleFile", "frame")
+            named(folder.name, "frame")
             files = named(f"{scroll_fixture.name} contents", "list box")
             chosen = named("Scroll 12.txt", "list item", files)
             marker = named("Scroll 09.txt", "list item", files)
@@ -1292,7 +1702,7 @@ def file_window(exe, folder, scratch):
             eventually("keyboard context menu restored file focus", lambda: focused(source_folder))
             path_bar = named("Path", "landmark")
             activate(named("Conflict source", "link", path_bar))
-            named("Conflict source — AmpleFile", "frame")
+            named(folder.name, "frame")
             activate(named("Edit", "menu item"))
             activate(named("Select All", "menu item", named("Edit", "menu")))
             source = named("Parity note.txt", "list item")
@@ -1303,7 +1713,7 @@ def file_window(exe, folder, scratch):
             activate(named("Conflict destination", "list item"))
             path_bar = named("Path", "landmark")
             activate(named("Conflict destination", "link", path_bar))
-            named("Conflict destination — AmpleFile", "frame")
+            named(folder.name, "frame")
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
             conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
@@ -1399,7 +1809,7 @@ def file_window(exe, folder, scratch):
             activate(named("Copy", "menu item", named("Edit", "menu")))
             activate(named("Conflict destination", "list item"))
             activate(named("Conflict destination", "link", named("Path", "landmark")))
-            named("Conflict destination — AmpleFile", "frame")
+            named(folder.name, "frame")
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
             operations = named("File operations", "landmark")
@@ -1511,7 +1921,7 @@ def dialogs(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             focus_window("AmpleFile", (1100, 740))
-            window = named(f"{folder.name} — AmpleFile", "frame")
+            window = named(folder.name, "frame")
             activate(named("Go to Folder", "button", named("Path", "landmark")))
             path_dialog = named("Go to Folder", "dialog")
             path_field = named("Folder or file path", "combo box", path_dialog)
@@ -1561,10 +1971,10 @@ def dialogs(exe, folder, scratch):
                 at.Registry.deregisterEventListener(active_descendant, "object:active-descendant-changed")
             completions = named("Completions", "list box", path_dialog)
             activate(named("Conflict source", "list item", completions))
-            named("Conflict source — AmpleFile", "frame")
+            named(folder.name, "frame")
             sidebar = named("Sidebar", "landmark")
             activate(named(folder.name, "button", sidebar))
-            named(f"{folder.name} — AmpleFile", "frame")
+            named(folder.name, "frame")
             tabs = named("Panel", "page tab list")
             info = named("Info", "page tab", tabs)
             history = named("History", "page tab", tabs)
@@ -1872,7 +2282,7 @@ def tour_failures(exe, folder, scratch):
             activate(named("Make the Folder", "button"))
             open_step = named("AmpleFile", "dialog")
             activate(named("AmpleFile", "list item", open_step))
-            named("AmpleFile — AmpleFile", "frame")
+            named("AmpleFile", "frame")
             connect = named("Connect This Folder", "button")
             (target / ".amplefile").write_text("A file in the way of the Connected Folder record")
             activate(connect)
@@ -2245,14 +2655,23 @@ def app_updates(exe, folder, scratch):
     programs.mkdir(parents=True)
     installed.mkdir(parents=True)
     fixture = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
-    shutil.copy(fixture, installed / "pi")
+    version_file = installed / "version"
+    version_file.write_text("0.62.0")
+    (installed / "pi").write_text(fixture.read_text().replace(
+        'print("0.62.0")', 'print(Path(__file__).resolve().with_name("version").read_text())'))
     (installed / "pi").chmod(0o700)
     (installed / "package.json").write_text(json.dumps({"name": package}))
     (programs / "pi").symlink_to(installed / "pi")
     latest = programs / "offered-version"
     latest.write_text("0.63.0")
     npm = programs / "npm"
-    npm.write_text("#!/bin/sh\n[ \"$1\" = outdated ] || exit 3\n"
+    npm.write_text("#!/bin/sh\n"
+                   'if [ "$1" = install ]; then\n'
+                   '  [ "$2" = --global ] && [ "$3" = --prefix ] || exit 2\n'
+                   f'  [ "$8" = "{package}@0.64.0" ] || exit 2\n'
+                   f'  printf "0.64.0" > "$4/lib/node_modules/{package}/version"\n'
+                   '  exit 0\nfi\n'
+                   '[ "$1" = outdated ] || exit 3\n'
                    "version=$(cat \"${0%/*}/offered-version\")\n"
                    "printf '%s' \"$version\" > \"${0%/*}/queried-version\"\n"
                    f"printf '{{\"{package}\":{{\"latest\":\"%s\"}}}}\\n' \"$version\"\n"
@@ -2275,7 +2694,8 @@ def app_updates(exe, folder, scratch):
         return named("AI Providers", "scroll pane")
 
     for restart in (False, True):
-        with process(exe, str(folder), stderr=(scratch / "desktop.log").open("a")) as desktop:
+        with process(exe, str(folder), fresh_tree=restart,
+                     stderr=(scratch / "desktop.log").open("a")) as desktop:
             try:
                 focus_window("AmpleFile", (1280, 800))
                 if not restart:
@@ -2311,6 +2731,16 @@ def app_updates(exe, folder, scratch):
                     activate(named("Cancel Pi Update", "button"))
                     (scratch / "home/peer/settle").touch()
                     named("The first reply is finished.", "paragraph")
+                    update = named("Update Pi", "button")
+                    settings = named("Settings", "button")
+                    update_y = update.queryComponent().getExtents(at.DESKTOP_COORDS)[1]
+                    settings_y = settings.queryComponent().getExtents(at.DESKTOP_COORDS)[1]
+                    assert update_y < settings_y
+                    activate(update)
+                    eventually("sidebar installed the offered version",
+                               lambda: version_file.read_text() == "0.64.0")
+                    eventually("successful update cleared the offer",
+                               lambda: not any(n.name == "Update Pi" for n in tree()))
             finally:
                 subprocess.run([exe, "--quit"], timeout=8, check=False)
                 desktop.wait(timeout=8)
@@ -2871,7 +3301,7 @@ def caret_idle(exe, folder, scratch, chooser_only=False):
                 focus_window("AmpleFile", (1100, 740))
                 activate(named("Search", "button"))
                 search = named(f"Search {folder.name}", "entry")
-                sample("File window Search", app, search, named(f"{folder.name} — AmpleFile", "frame"), tag)
+                sample("File window Search", app, search, named(folder.name, "frame"), tag)
             finally:
                 subprocess.run([exe, "--quit"], timeout=8, check=False)
 
@@ -2937,7 +3367,9 @@ def isolated(mode, exe):
         "Run in a dedicated Xvfb and D-Bus session"
     target = ROOT / "target"
     target.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="a11y-", dir=target) as tmp:
+    # The window walk needs the large copy to outlast the progress threshold.
+    scratch_root = target if mode == "window" else os.environ.get("AMPLEFILE_ATSPI_SCRATCH", target)
+    with tempfile.TemporaryDirectory(prefix="a11y-", dir=scratch_root) as tmp:
         scratch = Path(tmp)
         for key, leaf in (
             ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
@@ -2973,6 +3405,8 @@ def isolated(mode, exe):
                     nested_folders(exe, folder, scratch)
                 elif mode == "folder-activity":
                     folder_activity(exe, folder, scratch)
+                elif mode == "chat-status-order":
+                    chat_status_order(exe, folder, scratch)
                 elif mode == "search-worker":
                     search_worker(exe, folder, scratch)
                 elif mode == "notice-cards":
@@ -2983,8 +3417,18 @@ def isolated(mode, exe):
                     notice_timeout(exe, folder, scratch)
                 elif mode == "trash-show":
                     trash_show(exe, folder, scratch)
+                elif mode == "trash-coverage":
+                    trash_coverage(exe, folder, scratch)
                 elif mode == "drive-menu":
                     drive_menu(exe, folder, scratch)
+                elif mode == "folder-tabs":
+                    folder_tabs(exe, folder, scratch)
+                elif mode == "tab-limit":
+                    folder_tabs(exe, folder, scratch, at_limit=True)
+                elif mode == "listing-details":
+                    listing_details(exe, folder, scratch)
+                elif mode == "new-window-position":
+                    new_window_position(exe, folder, scratch)
                 elif mode == "drives":
                     drives(exe, folder, scratch)
                 elif mode == "chooser":

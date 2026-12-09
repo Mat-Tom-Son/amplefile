@@ -340,6 +340,23 @@ pub struct Listing<T = TrashItem> {
     pub stray_records: usize,
     pub empty_token: String,
     pub put_back_available: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_volumes: Vec<String>,
+}
+
+#[derive(Default)]
+struct Inventory {
+    items: Vec<Record>,
+    strays: Vec<(PathBuf, String)>,
+    unavailable_volumes: Vec<String>,
+}
+
+#[cfg(target_os = "macos")]
+fn inventory() -> io::Result<Inventory> {
+    Ok(Inventory {
+        items: records()?,
+        ..Inventory::default()
+    })
 }
 fn leftovers() -> io::Result<Vec<(PathBuf, String)>> {
     #[cfg(target_os = "linux")]
@@ -400,11 +417,16 @@ fn digest<'a>(
     format!("{:x}", hash.finalize())
 }
 pub fn listing() -> io::Result<Listing<TrashItemDetails>> {
-    let mut items = records()?;
-    let stray = leftovers()?;
+    #[cfg(target_os = "linux")]
+    use linux_records::inventory;
+    let Inventory {
+        mut items,
+        strays,
+        unavailable_volumes,
+    } = inventory()?;
     let token = digest(
         items.iter().map(|r| r.details.item.id.as_str()),
-        &stray,
+        &strays,
         &size_caches(&items)?,
     );
     items.sort_by(|first, second| {
@@ -422,9 +444,10 @@ pub fn listing() -> io::Result<Listing<TrashItemDetails>> {
         items: items.into_iter().map(|r| r.details).collect(),
         total_items: total,
         truncated: total > MAX_LISTED,
-        stray_records: stray.len(),
+        stray_records: strays.len(),
         empty_token: token,
         put_back_available: cfg!(target_os = "linux"),
+        unavailable_volumes,
     })
 }
 pub fn list() -> io::Result<Vec<TrashItem>> {

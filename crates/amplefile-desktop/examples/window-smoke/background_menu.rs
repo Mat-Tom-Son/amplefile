@@ -37,7 +37,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let mut id = String::new();
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "^Documents"]).unwrap_or_default();
+            id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !id.is_empty()
         },
         "Standard Folder window",
@@ -107,10 +107,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "1",
     )?;
     xd(&["key", "ctrl+Down"])?;
-    wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|s| s == "Ordinary Folder — AmpleFile"),
-        "ordinary folder",
-    )?;
+    window_place(&id, evidence, "Ordinary Folder")?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
     accessibility.activate(atspi::Role::Button, "New Folder…")?;
     accessibility.find(atspi::Role::Dialog, "New Folder")?;
@@ -172,10 +169,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "1",
     )?;
     xd(&["key", "ctrl+Down"])?;
-    wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|s| s == "Created — AmpleFile"),
-        "subfolder inside a Connected Folder",
-    )?;
+    window_place(&id, evidence, "Created")?;
     open_background("Created")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     let nested = ordinary.join("Created");

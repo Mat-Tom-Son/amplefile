@@ -22,7 +22,10 @@ The parity driver uses the installed AT-SPI registry on a private D-Bus
 session and ImageMagick's `import` command for the caret check. Give it a
 GPUI build and the Engine next to that build. It creates
 its Home, XDG directories, Connected Folder, and portal frontend under
-`target/`. X11 supplies initial window focus. The checks discover controls
+`target/` by default. Set `AMPLEFILE_ATSPI_SCRATCH` to an existing directory
+to keep the disposable profiles on another filesystem. The window walk keeps
+its large transfer fixture under `target/` so the progress bar can appear.
+X11 supplies initial window focus. The checks discover controls
 by AT-SPI role and name and invoke their AT-SPI actions. The drive walk
 uses bubblewrap to supply a private removable-volume fixture. The chooser walk
 sends requests to the actual XDG backend and checks the returned URIs and
@@ -82,8 +85,15 @@ Search routing and cancellation. The Worker walks use the bundled CLI and a
 local Pi protocol fixture. `notice-cards`, `ordinary-notice` and
 `notice-timeout` check painted error, ordinary and success cards, independent
 dismissal, hover pause and warning suppression on reload. `trash-show` follows
-a Put Back notice to the restored file. `drive-menu` checks the released
-drive menu. The `all` mode runs these file-window walks.
+a Put Back notice to the restored file. `trash-coverage` mounts a disposable
+volume with an unreadable Trash, checks the named warning and readable items,
+then restores access and uses Try Again. `drive-menu` checks the released
+drive menu. `folder-tabs` checks the full path descriptions, keyboard
+navigation and dragging. `tab-limit` checks the notice on a 65th tab request.
+`chat-status-order` starts three local Worker turns for the sidebar status
+ordering. `listing-details` exercises inherited Icons, measured Size, link
+Kind, painted captions and a thumbnail across launches. `new-window-position`
+checks the native window offsets. The `all` mode runs these file-window walks.
 
 ### Idle CPU with accessibility enabled
 

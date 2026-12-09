@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "baselineRevision": "54f0baa9",
+  "display": "Private Xvfb 1440\u00d7900 at 24-bit, 1280\u00d7800 client, lavapipe, AT-SPI enabled, shared machine",
+  "comment": "Each wheel sample is input to first changed filename-region pixels. Rectangle samples require visible paint and validate crossed entries, additive modifiers and edge autoscroll. The list pair alternated launch order. The icon pair ran baseline first.",
+  "baselineDesktopSha256": "9135d72b444141a6eafd275bc6487b5a64ac71c048acb248658d36b1e8d51f8d",
+  "candidateDesktopSha256": "0fc2c780022c594bab69ec39da0a77a83478e4e13b49b6ec2ad795efcd9957bd",
+  "engineSha256": "612f8aafa79b5706793e3a3d6831d5423d2392120fe970ae538c3b13cc9ad3a5",
+  "releaseDesktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "summary": [
+    {
+      "mode": "list",
+      "build": "baseline",
+      "launches": 2,
+      "selectionMedianMs": 76.337,
+      "wheelMedianMs": 65.109,
+      "rectangleMedianMs": null
+    },
+    {
+      "mode": "list",
+      "build": "candidate",
+      "launches": 2,
+      "selectionMedianMs": 98.189,
+      "wheelMedianMs": 98.691,
+      "rectangleMedianMs": 98.959
+    },
+    {
+      "mode": "icons",
+      "build": "baseline",
+      "launches": 1,
+      "selectionMedianMs": 82.681,
+      "wheelMedianMs": 68.585,
+      "rectangleMedianMs": null
+    },
+    {
+      "mode": "icons",
+      "build": "candidate",
+      "launches": 1,
+      "selectionMedianMs": 83.358,
+      "wheelMedianMs": 80.019,
+      "rectangleMedianMs": 93.507
+    }
+  ],
+  "trials": [
+    {
+      "pair": 1,
+      "build": "baseline",
+      "files": 100000,
+      "mode": "icons",
+      "selectedMs": 82.681,
+      "wheelMs": [
+        49.879,
+        67.251,
+        58.498,
+        88.025,
+        67.91,
+        85.413,
+        69.261,
+        94.92
+      ],
+      "rectangleDrawMs": null,
+      "assertedRectangle": false,
+      "load": 15.041015625
+    },
+    {
+      "pair": 1,
+      "build": "candidate",
+      "files": 100000,
+      "mode": "icons",
+      "selectedMs": 83.358,
+      "wheelMs": [
+        102.235,
+        80.336,
+        67.185,
+        102.105,
+        67.826,
+        79.702,
+        77.998,
+        83.452
+      ],
+      "rectangleDrawMs": 93.507,
+      "assertedRectangle": true,
+      "load": 17.32470703125
+    },
+    {
+      "pair": 1,
+      "build": "baseline",
+      "files": 100000,
+      "mode": "list",
+      "selectedMs": 84.523,
+      "wheelMs": [
+        86.672,
+        69.492,
+        67.918,
+        95.593,
+        87.181,
+        109.332,
+        86.48,
+        74.765
+      ],
+      "rectangleDrawMs": null,
+      "assertedRectangle": false,
+      "load": 17.0908203125
+    },
+    {
+      "pair": 1,
+      "build": "candidate",
+      "files": 100000,
+      "mode": "list",
+      "selectedMs": 84.541,
+      "wheelMs": [
+        130.934,
+        110.955,
+        98.407,
+        82.546,
+        78.38,
+        88.083,
+        90.937,
+        97.287
+      ],
+      "rectangleDrawMs": 79.873,
+      "assertedRectangle": true,
+      "load": 15.03662109375
+    },
+    {
+      "pair": 2,
+      "build": "baseline",
+      "files": 100000,
+      "mode": "list",
+      "selectedMs": 68.151,
+      "wheelMs": [
+        49.641,
+        51.311,
+        62.301,
+        58.919,
+        49.658,
+        43.392,
+        54.124,
+        61.997
+      ],
+      "rectangleDrawMs": null,
+      "assertedRectangle": false,
+      "load": 17.40869140625
+    },
+    {
+      "pair": 2,
+      "build": "candidate",
+      "files": 100000,
+      "mode": "list",
+      "selectedMs": 111.838,
+      "wheelMs": [
+        105.104,
+        84.95,
+        98.976,
+        84.061,
+        104.226,
+        105.146,
+        123.148,
+        105.992
+      ],
+      "rectangleDrawMs": 118.044,
+      "assertedRectangle": true,
+      "load": 19.0869140625
+    }
+  ],
+  "limit": {
+    "files": 250000,
+    "lastVisible": "Item-200000.txt",
+    "note": "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once."
+  }
+}

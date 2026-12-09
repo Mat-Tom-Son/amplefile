@@ -158,7 +158,7 @@ impl Accessibility {
         let title = if view.agent {
             "AmpleFile Agent".to_owned()
         } else {
-            format!("{} — AmpleFile", view.place_name())
+            view.window_title().to_owned()
         };
         if shared
             .pending

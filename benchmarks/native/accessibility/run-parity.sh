@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export GVFS_DISABLE_FUSE=1
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 cd "$root"
@@ -38,7 +39,7 @@ case "$mode" in
             caret=(caret-idle caret-idle-chooser)
         fi
         for journey in drives window dialogs chooser chooser-keys settings-controls tour-failures chats-filter app-updates \
-            nested-folders folder-activity search-worker notice-cards ordinary-notice notice-timeout trash-show drive-menu \
+            nested-folders folder-activity chat-status-order search-worker notice-cards ordinary-notice notice-timeout trash-show trash-coverage drive-menu folder-tabs tab-limit listing-details new-window-position \
             request-work domain-controls "${caret[@]}"; do
             echo "AT-SPI journey: $journey"
             if walk "$journey"; then
@@ -50,6 +51,6 @@ case "$mode" in
         done
         exit "$result"
         ;;
-    drives|window|dialogs|chooser|chooser-keys|settings-controls|tour-failures|chats-filter|app-updates|request-work|domain-controls|caret-idle|caret-idle-chooser|nested-folders|folder-activity|search-worker|notice-cards|ordinary-notice|notice-timeout|trash-show|drive-menu) walk "$mode" ;;
+    drives|window|dialogs|chooser|chooser-keys|settings-controls|tour-failures|chats-filter|app-updates|request-work|domain-controls|caret-idle|caret-idle-chooser|nested-folders|folder-activity|chat-status-order|search-worker|notice-cards|ordinary-notice|notice-timeout|trash-show|trash-coverage|drive-menu|folder-tabs|tab-limit|listing-details|new-window-position) walk "$mode" ;;
     *) echo "Unknown accessibility journey: $mode" >&2; exit 2 ;;
 esac

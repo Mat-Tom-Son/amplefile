@@ -262,6 +262,9 @@ output path for the CPU sample. [Raw samples and executable hashes](filewin4-wor
 
 ## Register disposition
 
+The fifth pass has its own [file-window qualification report](filewin5.md).
+The table below records the prior passes.
+
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 
 | State | IDs | Evidence or remaining work |

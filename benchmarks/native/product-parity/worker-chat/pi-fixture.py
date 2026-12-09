@@ -91,6 +91,9 @@ for line in sys.stdin:
             threading.Thread(target=wait, args=(state / f"{folder}-{phase}release",), daemon=True).start()
         elif message.endswith("fixture waiting"):
             threading.Thread(target=wait, args=(state / "settle",), daemon=True).start()
+        elif message.endswith("fixture sidebar question"):
+            emit({"type": "extension_ui_request", "id": "sidebar-question", "method": "confirm",
+                  "message": "Continue the sidebar fixture?"})
         elif message.endswith("fixture failure"):
             emit({"type": "message_end", "message": {
                 "role": "assistant", "stopReason": "error", "errorMessage": "HTTP 401 Authentication required",

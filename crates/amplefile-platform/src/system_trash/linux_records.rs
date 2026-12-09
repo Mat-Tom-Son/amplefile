@@ -6,7 +6,12 @@ use rustix::{
     fd::OwnedFd,
     fs::{self as unix, AtFlags, Mode, OFlags},
 };
-use std::{collections::HashSet, ffi::OsStr, io::Read, os::unix::ffi::OsStrExt};
+use std::{
+    collections::{BTreeSet, HashSet},
+    ffi::{OsStr, OsString},
+    io::Read,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+};
 
 const MAX_INFO: u64 = 65536;
 
@@ -246,36 +251,269 @@ fn parse(text: &str, base: &Path) -> (Option<PathBuf>, Option<i64>, Option<&'sta
         ),
     }
 }
-fn bins() -> io::Result<Vec<Bin>> {
+#[derive(Default)]
+struct Bins {
+    readable: Vec<Bin>,
+    unchecked: BTreeSet<PathBuf>,
+}
+
+fn volume_for_bin(path: &Path) -> Option<&Path> {
+    let parent = path.parent()?;
+    if parent.file_name() == Some(OsStr::new(".Trash")) {
+        parent.parent()
+    } else {
+        Some(parent)
+    }
+}
+
+fn bins() -> io::Result<Bins> {
     let home = super::linux::data_home()?.join("Trash");
-    // A new profile can have no Trash folder anywhere. Reading that state
-    // neither creates the directory nor reports a failed Trash listing.
-    let mut paths = trash::os_limited::trash_folders()
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<Vec<_>>();
-    paths.sort();
-    paths.insert(0, home.clone());
+    let mut mountinfo = Vec::new();
+    fs::File::open("/proc/self/mountinfo")?
+        .take(4 * 1024 * 1024)
+        .read_to_end(&mut mountinfo)?;
+    discover_bins(&home, volume_tops(&mountinfo))
+}
+
+fn volume_tops(mountinfo: &[u8]) -> impl Iterator<Item = PathBuf> + '_ {
+    mountinfo.split(|&byte| byte == b'\n').filter_map(|line| {
+        let mut fields = line.split(|&byte| byte == b' ');
+        let path = fields.nth(4)?;
+        let filesystem = fields.skip_while(|field| *field != b"-").nth(1)?;
+        if matches!(
+            filesystem,
+            b"autofs"
+                | b"binfmt_misc"
+                | b"bpf"
+                | b"cgroup"
+                | b"cgroup2"
+                | b"configfs"
+                | b"debugfs"
+                | b"devpts"
+                | b"devtmpfs"
+                | b"efivarfs"
+                | b"fusectl"
+                | b"fuse.gvfsd-fuse"
+                | b"fuse.lxcfs"
+                | b"fuse.portal"
+                | b"fuse.snapfuse"
+                | b"hugetlbfs"
+                | b"mqueue"
+                | b"nsfs"
+                | b"overlay"
+                | b"proc"
+                | b"pstore"
+                | b"rpc_pipefs"
+                | b"securityfs"
+                | b"selinuxfs"
+                | b"squashfs"
+                | b"sysfs"
+                | b"tracefs"
+        ) {
+            return None;
+        }
+        let mut decoded = Vec::with_capacity(path.len());
+        let mut rest = path;
+        while let Some((&first, tail)) = rest.split_first() {
+            let (byte, remainder) = match rest {
+                [b'\\', b'0', b'4', b'0', remainder @ ..] => (b' ', remainder),
+                [b'\\', b'0', b'1', b'1', remainder @ ..] => (b'\t', remainder),
+                [b'\\', b'0', b'1', b'2', remainder @ ..] => (b'\n', remainder),
+                [b'\\', b'1', b'3', b'4', remainder @ ..] => (b'\\', remainder),
+                _ => (first, tail),
+            };
+            decoded.push(byte);
+            rest = remainder;
+        }
+        let mount = PathBuf::from(OsString::from_vec(decoded));
+        (mount.is_absolute()
+            // Boot and firmware partitions are system mounts, not user drives.
+            && !["/boot", "/efi", "/dev", "/proc", "/sys"]
+                .iter()
+                .any(|p| mount.starts_with(p))
+            && (!mount.starts_with("/run") || mount.starts_with("/run/media")))
+        .then_some(mount)
+    })
+}
+
+fn discover_bins(home: &Path, volumes: impl IntoIterator<Item = PathBuf>) -> io::Result<Bins> {
+    let uid = rustix::process::getuid().as_raw();
+    let personal_name = format!(".Trash-{uid}");
+    let shared_name = uid.to_string();
+    let mut paths = vec![home.to_owned()];
+    let mut unchecked = BTreeSet::new();
     let mut seen = HashSet::new();
-    let mut bins = vec![];
-    for path in paths {
-        let bin = match Bin::open(&path, &home) {
-            Ok(bin) => bin,
-            Err(error) if path == home && error.kind() != io::ErrorKind::NotFound => {
-                return Err(error);
+    for top in volumes
+        .into_iter()
+        .filter(|top| seen.insert(top.clone()))
+        .take(512)
+    {
+        let shared = top.join(".Trash");
+        let mut check = |path: PathBuf, shared: bool| match fs::symlink_metadata(&path) {
+            Ok(meta) if shared && meta.is_dir() && meta.mode() & 0o1000 != 0 => {
+                match fs::symlink_metadata(path.join(&shared_name)) {
+                    Ok(_) => paths.push(path.join(&shared_name)),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => {
+                        unchecked.insert(top.clone());
+                    }
+                }
             }
-            Err(_) => continue,
+            Ok(_) if !shared => paths.push(path),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => {
+                unchecked.insert(top.clone());
+            }
         };
-        let stat = unix::fstat(&bin.files)?;
-        if seen.insert((stat.st_dev, stat.st_ino)) {
-            bins.push(bin);
+        check(shared, true);
+        check(top.join(&personal_name), false);
+    }
+    let mut bins = open_bins(home, paths)?;
+    bins.unchecked.extend(unchecked);
+    Ok(bins)
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn one_unreadable_root_does_not_lose_readable_trash_and_retry_recovers_it() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let home = fixture.path().join("home/Trash");
+        let cedar = fixture.path().join("Cedar Drive");
+        let oak = fixture.path().join("Oak Drive");
+        let empty = fixture.path().join("Empty Drive");
+        let shared = cedar.join(".Trash");
+        let uid = rustix::process::getuid().as_raw();
+        let cedar_bin = shared.join(uid.to_string());
+        let oak_bin = oak.join(format!(".Trash-{uid}"));
+        for root in [&home, &cedar_bin, &oak_bin] {
+            fs::create_dir_all(root.join("files"))?;
+            fs::create_dir_all(root.join("info"))?;
+        }
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777))?;
+        fs::create_dir(&empty)?;
+        fs::write(home.join("files/Home.txt"), "home")?;
+        fs::write(cedar_bin.join("files/Cedar.txt"), "cedar")?;
+        fs::write(oak_bin.join("files/Oak.txt"), "oak")?;
+        fs::rename(cedar_bin.join("info"), cedar_bin.join("info-recovery"))?;
+        fs::write(cedar_bin.join("info"), "not a directory")?;
+
+        let scan = || {
+            read_bins(discover_bins(
+                &home,
+                [&cedar, &oak, &empty].map(PathBuf::from),
+            )?)
+        };
+        let names = |result: &Inventory| {
+            result
+                .items
+                .iter()
+                .map(|r| r.details.item.name.clone())
+                .collect::<BTreeSet<_>>()
+        };
+        let partial = scan()?;
+        assert_eq!(partial.unavailable_volumes, ["Cedar Drive"]);
+        assert_eq!(
+            names(&partial),
+            BTreeSet::from(["Home.txt".into(), "Oak.txt".into()])
+        );
+
+        fs::remove_file(cedar_bin.join("info"))?;
+        fs::rename(cedar_bin.join("info-recovery"), cedar_bin.join("info"))?;
+        let complete = scan()?;
+        assert!(complete.unavailable_volumes.is_empty());
+        assert_eq!(
+            names(&complete),
+            BTreeSet::from(["Cedar.txt".into(), "Home.txt".into(), "Oak.txt".into(),])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn mount_points_decode_spaces_and_exclude_virtual_mounts() {
+        let mountinfo = b"31 20 8:2 / /media/Cedar\\040Drive rw - ext4 /dev/sdb1 rw\n\
+                         32 20 0:33 / /mnt/Network rw - nfs4 server:/share rw\n\
+                         33 20 0:34 / /sys rw - sysfs sysfs rw\n\
+                         34 20 8:3 / /boot/efi rw - vfat /dev/sda1 rw\n";
+        assert_eq!(
+            volume_tops(mountinfo).collect::<Vec<_>>(),
+            [
+                PathBuf::from("/media/Cedar Drive"),
+                PathBuf::from("/mnt/Network")
+            ]
+        );
+    }
+}
+
+fn open_bins(home: &Path, paths: impl IntoIterator<Item = PathBuf>) -> io::Result<Bins> {
+    let mut seen = HashSet::new();
+    let mut bins = Bins::default();
+    for path in paths {
+        let opened = Bin::open(&path, home).and_then(|bin| {
+            let stat = unix::fstat(&bin.files)?;
+            Ok((bin, (stat.st_dev, stat.st_ino)))
+        });
+        match opened {
+            Ok((bin, identity)) => {
+                if seen.insert(identity) {
+                    bins.readable.push(bin);
+                }
+            }
+            Err(error) if path == home => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Err(error);
+                }
+            }
+            Err(_) => {
+                if let Some(volume) = volume_for_bin(&path) {
+                    bins.unchecked.insert(volume.into());
+                }
+            }
         }
     }
     Ok(bins)
 }
+
+pub(super) fn inventory() -> io::Result<Inventory> {
+    read_bins(bins()?)
+}
+
+fn read_bins(bins: Bins) -> io::Result<Inventory> {
+    let mut out = Inventory::default();
+    let mut unchecked = bins.unchecked;
+    for bin in bins.readable {
+        let mut records = Vec::new();
+        let result = bin.entries(&mut records).and_then(|()| bin.strays());
+        match result {
+            Ok(strays) => {
+                out.items.extend(records);
+                out.strays.extend(strays);
+            }
+            Err(error) if bin.source == TrashSource::Home => return Err(error),
+            Err(_) => {
+                unchecked.insert(bin.base);
+            }
+        }
+    }
+    out.unavailable_volumes = unchecked
+        .into_iter()
+        .map(|top| {
+            top.file_name()
+                .unwrap_or(top.as_os_str())
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    Ok(out)
+}
+
 pub(super) fn records() -> io::Result<Vec<Record>> {
     let mut out = vec![];
-    for bin in bins()? {
+    for bin in bins()?.readable {
         bin.entries(&mut out)?;
     }
     Ok(out)
@@ -386,10 +624,10 @@ fn folder_bytes(dir: &OwnedFd, budget: &mut usize, depth: usize) -> io::Result<u
     }
     Ok(total)
 }
-pub(super) fn strays() -> io::Result<Vec<(PathBuf, String)>> {
-    let mut out = vec![];
-    for bin in bins()? {
-        for entry in unix::Dir::read_from(&bin.info)? {
+impl Bin {
+    fn strays(&self) -> io::Result<Vec<(PathBuf, String)>> {
+        let mut out = vec![];
+        for entry in unix::Dir::read_from(&self.info)? {
             let entry = entry?;
             let name = OsStr::from_bytes(entry.file_name().to_bytes());
             let Some(stem) = name.as_bytes().strip_suffix(b".trashinfo") else {
@@ -397,17 +635,24 @@ pub(super) fn strays() -> io::Result<Vec<(PathBuf, String)>> {
             };
             let data = OsStr::from_bytes(stem);
             if crate::checked_name(data).is_err()
-                || !matches!(metadata(&bin.files,data),Err(e) if e.kind()==io::ErrorKind::NotFound)
+                || !matches!(metadata(&self.files,data),Err(e) if e.kind()==io::ErrorKind::NotFound)
             {
                 continue;
             }
-            let m = metadata(&bin.info, name)?;
+            let m = metadata(&self.info, name)?;
             if m.is_dir() {
                 continue;
             }
-            let path = bin.path.join("info").join(name);
+            let path = self.path.join("info").join(name);
             out.push((path.clone(), identifier(&path, &m)));
         }
+        Ok(out)
+    }
+}
+pub(super) fn strays() -> io::Result<Vec<(PathBuf, String)>> {
+    let mut out = vec![];
+    for bin in bins()?.readable {
+        out.extend(bin.strays()?);
     }
     Ok(out)
 }

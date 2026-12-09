@@ -1,10 +1,13 @@
+mod icon_caption;
 mod listing;
-pub(crate) use listing::Listing;
+mod selection_rectangle;
+pub(crate) use listing::{Listing, Updates, link_kind};
+pub(crate) use selection_rectangle::SelectionRectangle;
 
 use super::*;
 use crate::appearance::{rgb, theme::Color};
 use crate::controls::{ControlFeedback, text_button};
-use crate::places::{bytes, date, kind_label};
+use crate::places::{bytes, friendly_date, kind_label};
 use crate::semantics::Description;
 use crate::views::{BLUE, MUTED, caption, column, row, styled_glyph, with_separator};
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
@@ -12,6 +15,25 @@ use amplefile_core::EntryKind;
 use gpui::{ClickEvent, Div, ScrollStrategy, SharedString, Stateful, div, uniform_list};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::rc::Rc;
+
+struct RowLayout {
+    columns: usize,
+    grid: bool,
+    focused: bool,
+    accessible: bool,
+    compact: bool,
+    column_widths: [f32; 3],
+    now: Option<chrono::DateTime<chrono::Local>>,
+}
+
+fn measured_size_text(size: &amplefile_core::FolderSize) -> String {
+    let amount = bytes(size.bytes);
+    if size.complete && size.unreadable == 0 && size.other_volumes == 0 {
+        amount
+    } else {
+        format!("≥ {amount}")
+    }
+}
 
 fn row_id(path: &Path) -> NodeId {
     crate::accessibility::id(("file-row", path))
@@ -41,6 +63,25 @@ fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
         })
         .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx))
 }
+fn link_badge(grid: bool) -> Div {
+    let width = if grid { 18. } else { 11. };
+    div()
+        .absolute()
+        .left(px(if grid { 2. } else { -2. }))
+        .bottom(px(-1.))
+        .size(px(width))
+        .rounded(px(3.))
+        .border_1()
+        .bg(rgb(Color::Window))
+        .border_color(rgb(Color::Text))
+        .text_color(rgb(Color::Text))
+        .text_size(px(width - 3.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child("↗")
+}
+
 impl FileManager {
     fn first_row_frame(&mut self, window: &Window) {
         let Some(marker) = self.ready_marker.take() else {
@@ -271,20 +312,42 @@ impl FileManager {
             - if self.panel { self.panel_width(w) } else { 0. }
             < 535.
     }
-    fn list_entry_glyph(&mut self, entry: &FileEntry, size: f32) -> Div {
+    fn entry_glyph(
+        &mut self,
+        entry: &FileEntry,
+        size: f32,
+        opacity: Option<f32>,
+        badge: bool,
+    ) -> gpui::AnyElement {
         match self.entry_icons.get(entry) {
             crate::file_icons::EntryIcon::Folder(id) => styled_glyph(
                 true,
                 id.is_some(),
                 id.as_ref().and_then(|id| self.extras.styles.get(id)),
                 size,
-            ),
+            )
+            .when(badge, |glyph| glyph.child(link_badge(false)))
+            .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
+            .into_any_element(),
             crate::file_icons::EntryIcon::File(icon) => {
-                div().size(px(size)).flex_shrink_0().child(icon.draw(size))
+                let image = icon
+                    .draw(size)
+                    .when_some(opacity, |glyph, opacity| glyph.opacity(opacity));
+                if badge {
+                    div()
+                        .relative()
+                        .size(px(size))
+                        .flex_shrink_0()
+                        .child(image)
+                        .child(link_badge(false))
+                        .into_any_element()
+                } else {
+                    image.into_any_element()
+                }
             }
         }
     }
-    fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn entry(&mut self, i: usize, layout: &RowLayout, cx: &mut Context<Self>) -> gpui::AnyElement {
         let file = self.entries[i].clone();
         let folder = file.kind == EntryKind::Folder;
         let spotlighted = folder && self.tour.is_expected_folder(&file.path);
@@ -299,11 +362,36 @@ impl FileManager {
         } else {
             None
         };
-        let focused = self.focus.is_focused(window)
-            && !crate::dialog::active(window, cx)
-            && window.is_window_active();
-        let grid = self.mode == ViewMode::Icons;
-        let [date_width, size_width, kind_width] = self.table_columns(window);
+        let RowLayout {
+            focused,
+            grid,
+            accessible,
+            compact,
+            column_widths: [date_width, size_width, kind_width],
+            ..
+        } = *layout;
+        let folder = file.kind == EntryKind::Folder;
+        let link = self.entries.link_label(&file.path);
+        let is_link = link.is_some();
+        let icon_opacity = (link == Some("Broken Link"))
+            .then_some(0.5)
+            .or(name_opacity);
+        let kind = (accessible || !grid && !compact && self.special.is_none())
+            .then(|| link.map_or_else(|| kind_label(&file), str::to_owned));
+        let modified = file
+            .modified
+            .zip(layout.now)
+            .map(|(time, now)| friendly_date(chrono::DateTime::from(time), now));
+        let size = if grid && !accessible {
+            None
+        } else if folder {
+            match self.measurement(&file.path) {
+                Some(item_info::Measurement::Ready(value)) => Some(measured_size_text(value)),
+                _ => None,
+            }
+        } else {
+            file.size_bytes.map(bytes)
+        };
         let mut out = div()
             .id(("entry", i))
             .when(selected && spotlighted, |d| {
@@ -316,9 +404,9 @@ impl FileManager {
             .min_w_0()
             .items_center()
             .rounded(px(5.))
-            .overflow_hidden()
+            .when(!grid, |d| d.overflow_hidden())
             .map(|d| {
-                if selected {
+                if selected && !grid {
                     d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
                 } else if !grid && i % 2 == 1 {
                     d.filled_feedback(rgb(Color::Stripe))
@@ -346,48 +434,88 @@ impl FileManager {
                 }
             }));
         if grid {
-            out = out
-                .w(px(104.))
-                .h(px(96.))
-                .flex_col()
-                .justify_center()
-                .gap(px(7.))
-                .child(self.thumbnail(&file, cx).map_or_else(
-                    || {
-                        self.list_entry_glyph(&file, 46.)
-                            .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
-                            .into_any_element()
-                    },
-                    |pic| {
-                        gpui::img(pic)
-                            .w(px(74.))
-                            .h(px(48.))
-                            .object_fit(gpui::ObjectFit::Contain)
-                            .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
-                            .into_any_element()
-                    },
-                ))
-                .child(if changed {
+            const GLYPH: f32 = 46.;
+            const ART_WIDTH: f32 = 74.;
+            const ART_HEIGHT: f32 = 55.;
+            const ART_TOP: f32 = 4.;
+            let picture = self.thumbnail(&file, cx);
+            let artwork = if picture.is_none()
+                && !selected
+                && !is_link
+                && !folder
+                && let crate::file_icons::EntryIcon::File(icon) = self.entry_icons.get(&file)
+            {
+                icon.draw(GLYPH)
+                    .absolute()
+                    .top(px(ART_TOP + (ART_HEIGHT - GLYPH) / 2.))
+                    .left(px((selection_rectangle::GRID_WIDTH - GLYPH) / 2.))
+                    .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
+                    .into_any_element()
+            } else {
+                let art = match picture {
+                    Some(pic) => gpui::img(pic)
+                        .w(px(ART_WIDTH))
+                        .h(px(48.))
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
+                        .into_any_element(),
+                    None => self.entry_glyph(&file, GLYPH, icon_opacity, false),
+                };
+                row()
+                    .justify_center()
+                    .w(px(ART_WIDTH))
+                    .h(px(ART_HEIGHT))
+                    .mt(px(ART_TOP))
+                    .when(selected, |art| {
+                        art.rounded(px(10.)).bg(rgb(Color::ControlSelected))
+                    })
+                    .child(art)
+                    .when(is_link, |icon| icon.relative().child(link_badge(true)))
+                    .into_any_element()
+            };
+            let name = div()
+                .min_w_0()
+                .max_w_full()
+                .text_center()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .px(px(4.))
+                .py(px(1.))
+                .whitespace_normal()
+                .when(!selected, |d| d.line_clamp(2).text_ellipsis())
+                .when(selected, |d| {
+                    d.rounded(px(4.))
+                        .bg(gpui::rgb(crate::appearance::selection_color(focused)))
+                })
+                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
+                .when(changed, |name| {
+                    name.child(worker_change_dot(i, selected && focused))
+                })
+                .child(file.name.clone());
+            let name = if selected {
+                icon_caption::deferred(
                     row()
-                        .w(px(96.))
-                        .min_w_0()
+                        .absolute()
+                        .top(px(61.))
+                        .left(px(3.))
+                        .right(px(3.))
                         .justify_center()
-                        .gap(px(3.))
-                        .child(worker_change_dot(i, selected && focused))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                                .child(file.name.clone()),
-                        )
-                } else {
-                    div()
-                        .max_w(px(96.))
-                        .truncate()
-                        .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                        .child(file.name.clone())
-                });
+                        .child(name),
+                )
+            } else {
+                name.absolute()
+                    .top(px(61.))
+                    .left(px(3.))
+                    .right(px(3.))
+                    .into_any_element()
+            };
+            out = out
+                .relative()
+                .w(px(selection_rectangle::GRID_WIDTH))
+                .h(px(selection_rectangle::GRID_HEIGHT))
+                .flex_col()
+                .child(artwork)
+                .child(name);
         } else if self.special == Some(SpecialPlace::Recents) {
             out = out
                 .h(px(crate::appearance::row_height()))
@@ -399,10 +527,7 @@ impl FileManager {
                         .w(gpui::relative(0.38))
                         .gap(px(7.))
                         .min_w_0()
-                        .child(
-                            self.list_entry_glyph(&file, 19.)
-                                .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
-                        )
+                        .child(self.entry_glyph(&file, 19., icon_opacity, false))
                         .child(
                             div()
                                 .truncate()
@@ -411,7 +536,7 @@ impl FileManager {
                         ),
                 )
                 .child(
-                    caption(file.modified.map(date).unwrap_or_default())
+                    caption(modified.as_deref().unwrap_or_default().to_owned())
                         .flex_1()
                         .truncate(),
                 )
@@ -421,35 +546,44 @@ impl FileManager {
                         .truncate(),
                 );
         } else {
+            let mut name = row()
+                .id(("entry-name", i))
+                .max_w_full()
+                .min_w_0()
+                .mr(px(8.))
+                .gap(px(7.))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.finish_rectangle(cx);
+                    }),
+                )
+                .child(self.entry_glyph(&file, 19., icon_opacity, is_link))
+                .child(
+                    div()
+                        .min_w_0()
+                        .when_some(name_opacity, |name, opacity| name.opacity(opacity))
+                        .truncate()
+                        .child(file.name.clone()),
+                )
+                .when(changed, |r| {
+                    r.child(worker_change_dot(i, selected && focused))
+                });
+            if !self.folders.iter().any(|f| f.root == file.path) {
+                let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
+                name = name.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
+            }
             out = out
                 .h(px(crate::appearance::row_height()))
                 .w_full()
                 .px(px(8.))
-                .child(
-                    row()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(7.))
-                        .pr(px(8.))
-                        .child(
-                            self.list_entry_glyph(&file, 19.)
-                                .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .when(!changed, |d| d.flex_1())
-                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                                .truncate()
-                                .child(file.name.clone()),
-                        )
-                        .when(changed, |r| {
-                            r.child(worker_change_dot(i, selected && focused))
-                        }),
-                );
-            if !self.compact(window) {
+                .child(name);
+            // The first detail column takes up unused width. Keep that space
+            // out of the name hitbox so a drag there starts the rectangle.
+            if !compact {
                 out = out.child(
-                    caption(file.modified.map(date).unwrap_or_default())
+                    caption(modified.as_deref().unwrap_or_default().to_owned())
+                        .ml_auto()
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
@@ -460,7 +594,8 @@ impl FileManager {
                 );
             }
             out = out.child(
-                caption(file.size_bytes.map(bytes).unwrap_or_else(|| "–".into()))
+                caption(size.as_deref().unwrap_or("–").to_owned())
+                    .when(compact, |d| d.ml_auto())
                     .when(selected && focused, |d| {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
@@ -471,9 +606,9 @@ impl FileManager {
                     .text_right()
                     .truncate(),
             );
-            if !self.compact(window) {
+            if !compact {
                 out = out.child(
-                    caption(kind_label(&file))
+                    caption(kind.as_deref().unwrap_or_default().to_owned())
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
@@ -484,7 +619,7 @@ impl FileManager {
                 );
             }
         }
-        if !self.folders.iter().any(|f| f.root == file.path) {
+        if (grid || self.special.is_some()) && !self.folders.iter().any(|f| f.root == file.path) {
             let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
             out = out.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
         }
@@ -513,12 +648,11 @@ impl FileManager {
                 this.open_item_menu(i, event.position, w, cx);
             }),
         );
-        if !self.accessibility.is_listening() {
+        if !accessible {
             return out.into_any_element();
         }
         let key = row_id(&file.path);
-        let kind_label_for_row = kind_label(&file);
-        let columns = self.columns(window);
+        let columns = layout.columns;
         let position = file.path;
         let description = Description::new(
             ("file-row", key.0),
@@ -531,9 +665,9 @@ impl FileManager {
         )
         .identified_by(key)
         .properties(|node| {
-            let mut detail = vec![kind_label_for_row];
-            detail.extend(file.modified.map(date));
-            detail.extend(file.size_bytes.map(bytes));
+            let mut detail = kind.into_iter().collect::<Vec<_>>();
+            detail.extend(modified);
+            detail.extend(size);
             if changed {
                 detail.push("Changed by the Worker".into());
             }
@@ -748,16 +882,29 @@ impl FileManager {
                         if range.contains(&0) {
                             this.first_row_frame(w);
                         }
+                        let accessible = this.accessibility.is_listening();
+                        let layout = RowLayout {
+                            columns,
+                            grid,
+                            accessible,
+                            focused: this.focus.is_focused(w)
+                                && !crate::dialog::active(w, cx)
+                                && w.is_window_active(),
+                            compact: this.compact(w),
+                            column_widths: this.table_columns(w),
+                            now: (!grid || accessible).then(chrono::Local::now),
+                        };
+                        let detents = cx.compositor_name() == "X11";
                         range
                             .map(|line| {
                                 let start = line * columns;
                                 let end = (start + columns).min(this.entries.len());
                                 let row = row()
                                     .w_full()
-                                    .children((start..end).map(|i| this.entry(i, w, cx)));
+                                    .children((start..end).map(|i| this.entry(i, &layout, cx)));
                                 // X11 sends a conventional wheel detent as three lines.
                                 // Pointing devices with continuous deltas keep GPUI's handling.
-                                let row = row.when(cx.compositor_name() == "X11", |row| {
+                                let row = row.when(detents, |row| {
                                     row.on_scroll_wheel(cx.listener(
                                         |this, event: &gpui::ScrollWheelEvent, _, cx| {
                                             let gpui::ScrollDelta::Lines(lines) = event.delta
@@ -784,7 +931,7 @@ impl FileManager {
                                         },
                                     ))
                                 });
-                                if grid {
+                                if grid && accessible {
                                     Description::new(
                                         ("file-icon-row", line),
                                         Role::Row,
@@ -847,12 +994,30 @@ impl FileManager {
                 }
             })),
         )
-        .wrap(list.relative().child(crate::controls::scrollbar(
-            "file-scrollbar",
-            &self.scroll,
-            self.focus.clone(),
-        )));
+        .wrap(
+            list.relative()
+                .when(self.special.is_none() && !self.entries.is_empty(), |list| {
+                    list.capture_any_mouse_down(cx.listener(move |this, event, w, cx| {
+                        this.start_rectangle(columns, event, w, cx);
+                    }))
+                })
+                .when(self.selection_rectangle.is_some(), |list| {
+                    list.child(self.rectangle_overlay(cx))
+                })
+                .child(crate::controls::scrollbar(
+                    "file-scrollbar",
+                    &self.scroll,
+                    self.focus.clone(),
+                )),
+        );
         area = area.child(listing);
+        if self.entries.truncated {
+            let note = "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once.";
+            area = area.child(
+                Description::new("listing-limit", Role::Status, note)
+                    .wrap(caption(note).px(px(12.)).py(px(5.))),
+            );
+        }
         area.child(self.path_bar(window, cx))
     }
 }
@@ -948,5 +1113,35 @@ mod type_select_tests {
         assert_eq!(input('b', 1500, Some(1)), Some(2));
         assert_eq!(input('l', 1600, Some(2)), Some(3));
         assert_eq!(input('é', 3000, Some(3)), Some(4));
+    }
+}
+
+#[cfg(test)]
+mod measured_size_tests {
+    use super::*;
+    use amplefile_core::FolderSize;
+
+    #[test]
+    fn partial_sizes_are_marked_as_a_lower_bound() {
+        let size = FolderSize {
+            bytes: 3072,
+            complete: true,
+            ..FolderSize::default()
+        };
+        assert_eq!(measured_size_text(&size), "3.0 KB");
+        assert_eq!(
+            measured_size_text(&FolderSize {
+                complete: false,
+                ..size.clone()
+            }),
+            "≥ 3.0 KB"
+        );
+        assert_eq!(
+            measured_size_text(&FolderSize {
+                unreadable: 1,
+                ..size
+            }),
+            "≥ 3.0 KB"
+        );
     }
 }

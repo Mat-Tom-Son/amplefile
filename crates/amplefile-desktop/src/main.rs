@@ -161,6 +161,7 @@ struct FileManager {
     path: PathBuf,
     active_connected_folder: Rc<RefCell<Option<String>>>,
     folder: Option<ConnectedFolder>,
+    folder_title: String,
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
     worker_registry: chat_mentions::WorkerRegistry,
@@ -168,6 +169,7 @@ struct FileManager {
     entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
+    selection_rectangle: Option<file_list::SelectionRectangle>,
     background_menu: file_menu_popup::FileMenuPopup,
     item_menu: file_menu_popup::FileMenuPopup,
     reveal_on_load: Option<PathBuf>,
@@ -181,7 +183,7 @@ struct FileManager {
     restoring: Option<tabs::SavedView>,
     preview: Option<preview::Preview>,
     thumbs: preview::Thumbnails,
-    drives: drives::Drives,
+    pending_drives: BTreeSet<String>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
     revision: u64,
@@ -251,12 +253,14 @@ impl FileManager {
             active_connected_folder: Default::default(),
             path,
             folder: None,
+            folder_title: "AmpleFile".into(),
             folders: Vec::new(),
             worker_registry: Default::default(),
             entries: Default::default(),
             entry_icons: Default::default(),
             drive_space: None,
             selected: BTreeSet::new(),
+            selection_rectangle: None,
             background_menu: Default::default(),
             item_menu: Default::default(),
             reveal_on_load: None,
@@ -269,7 +273,7 @@ impl FileManager {
             restoring: None,
             preview: None,
             thumbs: Default::default(),
-            drives: Default::default(),
+            pending_drives: Default::default(),
             forward: Vec::new(),
             scroll: Default::default(),
             focus,
@@ -307,6 +311,7 @@ impl FileManager {
         smart_search::observe(cx);
         if !agent {
             view.observe_sidebar(cx);
+            drives::DriveInventory::observe(cx);
             let host_state = view.state.clone();
             cx.background_executor()
                 .spawn(async move {
@@ -318,6 +323,9 @@ impl FileManager {
             view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx| {
                 view.chat_window_activation(w);
+                if !w.is_window_active() {
+                    view.finish_rectangle(cx);
+                }
                 if w.is_window_active() {
                     if view.front_tab && view.is_trash() {
                         view.read_trash(w, cx);
@@ -360,11 +368,33 @@ impl FileManager {
         self.folders = folders;
     }
 
+    fn window_title(&self) -> &str {
+        if self.special.is_some() {
+            "AmpleFile"
+        } else {
+            &self.folder_title
+        }
+    }
+
+    fn resolve_folder_title(&mut self, window: &mut Window) {
+        let title = self
+            .folder
+            .as_ref()
+            .map_or("AmpleFile", |folder| folder.name.as_str());
+        if self.folder_title != title {
+            self.folder_title = title.to_owned();
+            if self.front_tab && !self.agent {
+                window.set_window_title(title);
+            }
+        }
+    }
+
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.background_menu = Default::default();
         self.item_menu = Default::default();
         self.watch_folder(false, window, cx);
-        self.refresh_drives(false, cx);
+        #[cfg(not(target_os = "linux"))]
+        drives::DriveInventory::refresh(cx);
         if self.is_trash() {
             self.read_trash(window, cx);
             return;
@@ -379,9 +409,10 @@ impl FileManager {
         self.loading = true;
         self.error = None;
         let drive_path = path.clone();
+        let executor = cx.background_executor().clone();
         let disk = cx
             .background_executor()
-            .spawn(async move { places::free_space(&drive_path) });
+            .spawn(async move { places::free_space(&drive_path, &executor).await });
         cx.spawn(async move |manager, cx| {
             let status = disk.await;
             let _ = manager.update(cx, |v, cx| {
@@ -393,16 +424,18 @@ impl FileManager {
         })
         .detach();
         let watching = self.file_watch.as_ref().map(|watch| watch.ready.clone());
+        let measured_sizes = self.measured_folder_sizes();
         let read = cx.background_executor().spawn(async move {
             if let Some(watching) = watching {
                 let _ = watching.recv().await;
             }
             let mut snapshot = FolderSnapshot::read(&path, &state, hidden)?;
-            snapshot
-                .view
-                .sort
-                .apply(&mut snapshot.entries, snapshot.view.descending);
-            let entries = file_list::Listing::new(std::mem::take(&mut snapshot.entries));
+            snapshot.view.sort.apply_with_sizes(
+                &mut snapshot.entries,
+                snapshot.view.descending,
+                &measured_sizes,
+            );
+            let entries = file_list::Listing::folder(std::mem::take(&mut snapshot.entries));
             Ok::<_, std::io::Error>((snapshot, entries))
         });
         cx.spawn_in(window, async move |this, window| {
@@ -427,11 +460,13 @@ impl FileManager {
                             this.chat.reset(window, cx);
                         }
                         this.extras.setup_offer = snapshot.setup_offer;
+                        let old_label = this.place_name();
                         this.folder = snapshot.folder;
-                        this.remember_connected_folder();
-                        if this.front_tab && !this.agent {
-                            window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
+                        if this.place_name() != old_label {
+                            cx.emit(tabs::TabEvent::Navigated);
                         }
+                        this.remember_connected_folder();
+                        this.resolve_folder_title(window);
                         this.read_smart_search(cx);
                         this.replace_folders(snapshot.folders, cx);
                         this.reveal_sidebar_parents(cx);
@@ -494,6 +529,7 @@ impl FileManager {
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;
+                        this.resolve_folder_title(window);
                         this.chat.reset(window, cx);
                         this.error = Some(error.to_string());
                     }
@@ -520,19 +556,17 @@ impl FileManager {
         self.sidebar_location = None;
         self.stash_draft(cx);
         if self.front_tab {
-            window.set_window_title(&format!(
-                "{} — AmpleFile",
-                if let Some(place) = self.special {
-                    place.name().into()
-                } else {
-                    places::folder_name(&path)
-                }
-            ));
+            if self.special.is_some() {
+                window.set_window_title("AmpleFile");
+            }
             self.clear_name(window, cx);
             self.focus.focus(window);
         }
         self.operation_notice = None;
         self.clear_folder_warning();
+        if self.special.is_some() {
+            self.folder_title = "AmpleFile".into();
+        }
         self.path = path;
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
@@ -544,6 +578,7 @@ impl FileManager {
         self.anchor = None;
         self.type_select = Default::default();
         self.scroll = Default::default();
+        self.selection_rectangle = None;
         self.chat.reset(window, cx);
         self.load(window, cx);
     }

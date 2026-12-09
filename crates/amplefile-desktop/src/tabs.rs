@@ -1,10 +1,12 @@
 mod chat_menu;
+mod labels;
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use amplefile_platform::OpenTarget;
-use gpui::{EventEmitter, Subscription, div, svg};
+use gpui::{EventEmitter, ScrollHandle, Subscription, div, svg};
+use gpui_component::tooltip::Tooltip;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -43,13 +45,21 @@ pub fn bind(cx: &mut App) {
         ),
     ]);
 }
+const TAB_LIMIT: usize = 64;
+
 pub enum TabEvent {
     Navigated,
+    MeasuredSizeChanged,
     HiddenFiles(bool),
     ChatsFilter(crate::sidebar_chats::Filter),
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
     OpenLocation(Location, bool),
+    DriveEjected {
+        mounts: Vec<PathBuf>,
+        fallback: PathBuf,
+        name: String,
+    },
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -202,11 +212,20 @@ impl Tab {
             .map_or_else(|| self.saved.path(), |v| v.read(cx).path.clone())
     }
 }
+struct TabLabel {
+    name: gpui::SharedString,
+    tooltip: Option<gpui::SharedString>,
+}
+
 pub struct FileTabs {
     pub(super) dialogs: Entity<crate::dialog::DialogLayer>,
     jobs: Entity<crate::file_jobs::FileJobs>,
     tab_menu: crate::file_menu_popup::FileMenuPopup,
+    strip_focus: FocusHandle,
+    strip_scroll: ScrollHandle,
     tabs: Vec<Tab>,
+    labels: Vec<TabLabel>,
+    drop_mark: Option<(u64, DropSide)>,
     active: usize,
     show_bar: bool,
     hidden: bool,
@@ -248,7 +267,7 @@ impl FileTabs {
         let mut tabs: Vec<_> = saved
             .tabs
             .into_iter()
-            .take(64)
+            .take(TAB_LIMIT)
             .filter(|t| t.path().is_absolute())
             .map(Tab::from)
             .collect();
@@ -268,7 +287,11 @@ impl FileTabs {
             dialogs: cx.new(|_| crate::dialog::DialogLayer::default()),
             jobs: cx.new(|_| crate::file_jobs::FileJobs::new(state.clone())),
             tab_menu: Default::default(),
+            strip_focus: cx.focus_handle().tab_stop(true),
+            strip_scroll: ScrollHandle::new(),
             tabs,
+            labels: Vec::new(),
+            drop_mark: None,
             active,
             show_bar: saved.show_bar,
             chats_filter: saved.chats_filter,
@@ -281,6 +304,49 @@ impl FileTabs {
         view.activate_with_selection(active, selected, window, cx);
         view
     }
+    fn tabs_changed(&mut self, cx: &App) {
+        let paths: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let special = tab
+                    .view
+                    .as_ref()
+                    .map_or_else(|| tab.saved.special(), |view| view.read(cx).special);
+                special.is_none().then(|| tab.path(cx))
+            })
+            .collect();
+        let names: Vec<_> = self
+            .tabs
+            .iter()
+            .zip(&paths)
+            .map(|(tab, path)| {
+                tab.view.as_ref().map_or_else(
+                    || {
+                        tab.saved.special().map_or_else(
+                            || {
+                                path.as_ref()
+                                    .map_or_else(String::new, |path| places::folder_name(path))
+                            },
+                            |place| place.name().into(),
+                        )
+                    },
+                    |view| view.read(cx).place_name(),
+                )
+            })
+            .collect();
+        self.labels = names
+            .iter()
+            .zip(&paths)
+            .enumerate()
+            .map(|(index, (_, path))| TabLabel {
+                name: labels::tab_label(index, &names, &paths).into(),
+                tooltip: path.as_ref().map(|path| path.display().to_string().into()),
+            })
+            .collect();
+        self.save(cx);
+    }
+
     pub fn save(&self, cx: &App) {
         if let Some(tab) = self.tabs.get(self.active).and_then(|tab| tab.view.as_ref()) {
             tab.read(cx).flush_chat_draft(cx);
@@ -332,6 +398,7 @@ impl FileTabs {
                         m.front_tab = i == index;
                         m.chat_window_activation(window);
                         if !m.front_tab {
+                            m.finish_rectangle(cx);
                             m.search.cancel_worker_search();
                             m.cancel_size_walk();
                             m.background_menu = Default::default();
@@ -384,10 +451,20 @@ impl FileTabs {
                 manager
             });
             tab._events = Some(
-                cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
+                    TabEvent::DriveEjected {
+                        mounts,
+                        fallback,
+                        name,
+                    } => {
+                        this.drive_ejected(mounts, fallback, name, window, cx);
+                    }
                     TabEvent::Navigated => {
-                        this.save(cx);
+                        this.tabs_changed(cx);
                         cx.notify()
+                    }
+                    TabEvent::MeasuredSizeChanged => {
+                        view.update(cx, |manager, cx| manager.load(window, cx));
                     }
                     TabEvent::HiddenFiles(hidden) => {
                         this.hidden = *hidden;
@@ -419,9 +496,9 @@ impl FileTabs {
         {
             crate::application_menu::record_recent(folder, cx);
         }
-        window.set_window_title(&format!("{} — AmpleFile", view.place_name()));
+        window.set_window_title(view.window_title());
         view.focus.focus(window);
-        self.save(cx);
+        self.tabs_changed(cx);
         cx.notify();
     }
     pub fn folder_removed(
@@ -483,7 +560,7 @@ impl FileTabs {
                 }
             }
         }
-        self.save(cx);
+        self.tabs_changed(cx);
         cx.notify();
     }
 
@@ -557,7 +634,7 @@ impl FileTabs {
                 }
             }
         }
-        self.save(cx);
+        self.tabs_changed(cx);
         cx.notify();
     }
 
@@ -621,7 +698,14 @@ impl FileTabs {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tabs.len() >= 64 {
+        if self.tabs.len() >= TAB_LIMIT {
+            if let Some(view) = self.front_view() {
+                view.update(cx, |view, cx| {
+                    view.show_operation_notice(OperationNotice::Notice(
+                        "This window has as many tabs as it can hold. Close one to open another.".into(),
+                    ), None, cx);
+                });
+            }
             return;
         }
         let saved = match location {
@@ -638,7 +722,7 @@ impl FileTabs {
         let index = self.active + 1;
         self.tabs.insert(index, Tab::from(saved));
         if behind {
-            self.save(cx);
+            self.tabs_changed(cx);
             cx.notify();
         } else {
             self.activate(index, w, cx);
@@ -660,6 +744,87 @@ impl FileTabs {
             self.active.min(self.tabs.len() - 1)
         };
         self.activate(next, window, cx)
+    }
+
+    fn drive_ejected(
+        &mut self,
+        mounts: &[PathBuf],
+        fallback: &Path,
+        name: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let gone = |path: &Path| mounts.iter().any(|mount| path.starts_with(mount));
+        let keep = |location: &Location| !matches!(location, Location::Folder(path) if gone(path));
+        for tab in &mut self.tabs {
+            if let Some(manager) = &tab.view {
+                manager.update(cx, |view, cx| {
+                    if view.special.is_none() && gone(&view.path) {
+                        view.direction.clear();
+                        view.forward.clear();
+                        view.show_location(Location::Folder(fallback.to_owned()), w, cx);
+                    } else {
+                        view.direction.retain(keep);
+                        view.forward.retain(keep);
+                    }
+                });
+            } else if tab.saved.special().is_none() && gone(&tab.saved.path()) {
+                tab.saved = SavedTab::at(fallback);
+            } else {
+                let keep_saved = |saved: &SavedPlace| saved.read().as_ref().is_some_and(keep);
+                tab.saved.back.retain(keep_saved);
+                tab.saved.forward.retain(keep_saved);
+            }
+        }
+        if let Some(view) = self.front_view() {
+            view.update(cx, |view, cx| {
+                view.show_operation_notice(
+                    OperationNotice::Success(format!(
+                        "“{name}” was ejected. You can disconnect it now."
+                    )),
+                    None,
+                    cx,
+                )
+            });
+        }
+        self.tabs_changed(cx);
+        cx.notify();
+    }
+
+    fn move_tab(&mut self, dragged: u64, target: u64, side: DropSide, cx: &mut Context<Self>) {
+        let (Some(from), Some(over)) = (self.index_of(dragged), self.index_of(target)) else {
+            return;
+        };
+        let Some(to) = drop_index(from, over, side) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let active = self.tabs[self.active].id;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        if let Some(index) = self.index_of(active) {
+            self.active = index;
+        }
+        self.tabs_changed(cx);
+        cx.notify();
+    }
+
+    fn strip_keys(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let Some(next) = tab_key_target(&event.keystroke.key, self.active, self.tabs.len()) else {
+            return;
+        };
+        if next != self.active {
+            self.activate(next, w, cx);
+            self.strip_focus.focus(w);
+            self.strip_scroll.scroll_to_item(next);
+        }
+        cx.stop_propagation();
+        w.prevent_default();
     }
 
     fn transfer_to_tab(
@@ -685,6 +850,50 @@ impl FileTabs {
                 view.review_transfer(paths, destination, cut, w, cx)
             });
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DropSide {
+    Before,
+    After,
+}
+
+fn drop_index(from: usize, over: usize, side: DropSide) -> Option<usize> {
+    if from == over {
+        return None;
+    }
+    Some(over - usize::from(from < over) + usize::from(side == DropSide::After))
+}
+
+fn tab_key_target(key: &str, active: usize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    match key {
+        "left" => Some(active.saturating_sub(1)),
+        "right" => Some((active + 1).min(last)),
+        "home" => Some(0),
+        "end" => Some(last),
+        _ => None,
+    }
+}
+
+#[derive(Clone)]
+struct DraggedTab {
+    id: u64,
+    strip: gpui::EntityId,
+    title: gpui::SharedString,
+}
+
+impl Render for DraggedTab {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded_md()
+            .px_2()
+            .py_1()
+            .bg(rgb(Color::Button))
+            .text_color(rgb(Color::Text))
+            .text_size(px(12.))
+            .child(self.title.clone())
     }
 }
 
@@ -768,6 +977,10 @@ impl Render for FileTabs {
                 ));
             }
         }
+        let dragging = cx.has_active_drag();
+        if !dragging {
+            self.drop_mark = None;
+        }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()
                 .id("folder-tab-strip")
@@ -775,6 +988,9 @@ impl Render for FileTabs {
                 .items_center()
                 .gap(px(4.))
                 .overflow_x_scroll()
+                .track_scroll(&self.strip_scroll)
+                .track_focus(&self.strip_focus)
+                .on_key_down(cx.listener(Self::strip_keys))
                 .px(px(8.))
                 .h(px(35.))
                 .bg(rgb(Color::Stripe))
@@ -783,18 +999,17 @@ impl Render for FileTabs {
                 .flex_shrink_0();
             use crate::semantics::Description;
             use accesskit::Role;
-            for (i, tab) in self.tabs.iter().enumerate() {
+            let owner = cx.entity_id();
+            for (i, (tab, label)) in self.tabs.iter().zip(&self.labels).enumerate() {
                 let tab_id = tab.id;
-                let name = tab.view.as_ref().map_or_else(
-                    || {
-                        tab.saved.special().map_or_else(
-                            || places::folder_name(&tab.path(cx)),
-                            |place| place.name().into(),
-                        )
-                    },
-                    |view| view.read(cx).place_name(),
-                );
+                let name = label.name.clone();
+                let tooltip = label.tooltip.clone();
                 let selected = i == self.active;
+                let drag_source = cx.weak_entity();
+                let marker = self
+                    .drop_mark
+                    .filter(|(id, _)| *id == tab_id)
+                    .map(|(_, side)| side);
                 let close =
                     Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
                         .press(
@@ -816,13 +1031,70 @@ impl Render for FileTabs {
                         );
                 let tab = div()
                     .id(("folder-tab", tab_id))
+                    .relative()
                     .flex()
                     .items_center()
                     .min_w(px(85.))
                     .max_w(px(205.))
                     .flex_1()
+                    .flex_shrink_0()
                     .h(px(26.))
                     .rounded_md()
+                    .when_some(tooltip.clone(), |tab, text| {
+                        tab.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                    })
+                    .on_drag(
+                        DraggedTab {
+                            id: tab_id,
+                            strip: owner,
+                            title: name.clone(),
+                        },
+                        move |tab, _, _, cx| {
+                            let _ = drag_source.update(cx, |tabs, _| tabs.drop_mark = None);
+                            cx.new(|_| tab.clone())
+                        },
+                    )
+                    .when(dragging, |tab| {
+                        tab.on_drag_move::<DraggedTab>(cx.listener(
+                            move |tabs, event: &gpui::DragMoveEvent<DraggedTab>, _, cx| {
+                                let drag = event.drag(cx);
+                                let at = event.event.position;
+                                let next = if drag.strip == owner
+                                    && event.bounds.contains(&at)
+                                    && tabs.strip_scroll.bounds().contains(&at)
+                                {
+                                    (drag.id != tab_id).then_some((
+                                        tab_id,
+                                        if at.x < event.bounds.center().x {
+                                            DropSide::Before
+                                        } else {
+                                            DropSide::After
+                                        },
+                                    ))
+                                } else if tabs.drop_mark.is_some_and(|(id, _)| id == tab_id) {
+                                    None
+                                } else {
+                                    return;
+                                };
+                                if tabs.drop_mark != next {
+                                    tabs.drop_mark = next;
+                                    cx.notify();
+                                }
+                            },
+                        ))
+                    })
+                    .on_drop(cx.listener(move |tabs, drag: &DraggedTab, _, cx| {
+                        if drag.strip == owner {
+                            let side = tabs
+                                .drop_mark
+                                .take()
+                                .filter(|(id, _)| *id == tab_id)
+                                .map_or(DropSide::Before, |(_, side)| side);
+                            tabs.move_tab(drag.id, tab_id, side, cx);
+                            cx.notify();
+                            cx.stop_propagation();
+                        }
+                    }))
                     .map(|d| {
                         if selected {
                             d.filled_feedback(rgb(Color::Button))
@@ -839,6 +1111,19 @@ impl Render for FileTabs {
                             .child(name.clone()),
                     )
                     .child(close)
+                    .when_some(marker, |tab, side| {
+                        let line = div()
+                            .absolute()
+                            .top(px(3.))
+                            .bottom(px(3.))
+                            .w(px(2.))
+                            .rounded_full()
+                            .bg(rgb(Color::ActiveSelection));
+                        tab.child(match side {
+                            DropSide::Before => line.left_0(),
+                            DropSide::After => line.right_0(),
+                        })
+                    })
                     .on_mouse_down(
                         gpui::MouseButton::Middle,
                         cx.listener(move |tabs, _, w, cx| {
@@ -870,7 +1155,12 @@ impl Render for FileTabs {
                     );
                 strip = strip.child(
                     Description::new(("folder-tab-control", tab_id), Role::Tab, name)
-                        .properties(|node| node.set_selected(selected))
+                        .properties(|node| {
+                            node.set_selected(selected);
+                            if let Some(path) = tooltip {
+                                node.set_description(path.to_string());
+                            }
+                        })
                         .press(
                             tab,
                             cx.listener(move |this, _, w, cx| {
@@ -905,6 +1195,7 @@ impl Render for FileTabs {
             );
             body = body.child(
                 Description::new("folder-tabs", Role::TabList, "Folder Tabs")
+                    .focused_with(self.strip_focus.clone())
                     .wrap(strip.child(add)),
             );
         }
@@ -970,6 +1261,48 @@ impl FileManager {
             self.search.open = true;
             self.search.input.update(cx, |s, cx| s.set_value(q, w, cx));
             self.search_files(false, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod strip_tests {
+    use super::*;
+
+    #[test]
+    fn drop_halves_preserve_the_order_of_tabs_that_are_not_dragged() {
+        use DropSide::*;
+        for (from, over, side, expected) in [
+            (0, 2, Before, ['B', 'A', 'C', 'D']),
+            (0, 2, After, ['B', 'C', 'A', 'D']),
+            (3, 1, Before, ['A', 'D', 'B', 'C']),
+            (3, 1, After, ['A', 'B', 'D', 'C']),
+            (1, 2, Before, ['A', 'B', 'C', 'D']),
+            (2, 1, After, ['A', 'B', 'C', 'D']),
+        ] {
+            let mut tabs = vec!['A', 'B', 'C', 'D'];
+            let tab = tabs.remove(from);
+            tabs.insert(drop_index(from, over, side).unwrap(), tab);
+            assert_eq!(tabs, expected);
+        }
+        assert_eq!(drop_index(1, 1, Before), None);
+        assert_eq!(drop_index(1, 1, After), None);
+    }
+
+    #[test]
+    fn keyboard_focus_moves_one_tab_or_to_the_requested_endpoint() {
+        for (key, active, count, expected) in [
+            ("left", 0, 4, Some(0)),
+            ("left", 2, 4, Some(1)),
+            ("right", 1, 4, Some(2)),
+            ("right", 3, 4, Some(3)),
+            ("home", 2, 4, Some(0)),
+            ("end", 1, 4, Some(3)),
+            ("right", 0, 1, Some(0)),
+            ("right", 0, 0, None),
+            ("tab", 0, 4, None),
+        ] {
+            assert_eq!(tab_key_target(key, active, count), expected);
         }
     }
 }

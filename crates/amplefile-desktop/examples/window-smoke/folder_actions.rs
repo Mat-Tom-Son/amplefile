@@ -64,18 +64,10 @@ pub fn scenario(ev: &Path) -> Result<()> {
         .ok()
         .filter(|s| !s.is_empty())
     };
-    wait_until(
-        || visible("Studio.*AmpleFile").is_some(),
-        "Studio file window",
-    )?;
-    let id = visible("Studio.*AmpleFile").unwrap();
+    wait_until(|| visible("^Studio$").is_some(), "Studio file window")?;
+    let id = visible("^Studio$").unwrap();
     xd(&["windowfocus", &id])?;
-    let title = |name: &str| {
-        wait_until(
-            || xd(&["getwindowname", &id]).is_ok_and(|s| s == format!("{name} — AmpleFile")),
-            "folder window title",
-        )
-    };
+    let title = |name: &str| window_place(&id, ev, name);
     let sidebar = |name: &str| {
         accessibility.find_when(atspi::Role::Button, name, |proxy| {
             atspi::inside(proxy, "Sidebar")

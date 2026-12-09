@@ -45,6 +45,7 @@ impl Updates {
             cx.spawn(async move |_, cx| {
                 let executor = cx.background_executor().clone();
                 let mut refresh_at = Instant::now();
+                let mut updating = HashSet::new();
                 loop {
                     executor.timer(Duration::from_secs(2)).await;
                     let state = state.clone();
@@ -86,9 +87,22 @@ impl Updates {
                         })
                         .await;
                     if let Ok(rows) = result {
+                        let live: HashSet<_> = rows
+                            .iter()
+                            .filter_map(|(harness, row)| {
+                                matches!(row, Update::Waiting(_) | Update::Working(_, _))
+                                    .then_some(*harness)
+                            })
+                            .collect();
                         if refresh {
                             refresh_at = Instant::now() + Duration::from_secs(30 * 60);
                         }
+                        if !updating.is_subset(&live) {
+                            // The Engine drops the previous offer when an update settles,
+                            // including after cancellation. Pick up the resulting version.
+                            refresh_at = Instant::now();
+                        }
+                        updating = live;
                         if cx
                             .update(|cx| {
                                 if cx.global::<Self>().rows != rows {

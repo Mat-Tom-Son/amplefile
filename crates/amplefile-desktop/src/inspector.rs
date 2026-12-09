@@ -213,7 +213,10 @@ impl FileManager {
 
     pub(super) fn selection_info(&self) -> Div {
         let mut list = card();
-        for (i, entry) in self.entries.selected_rows(&self.selected, 8).enumerate() {
+        let items = self
+            .rectangle_info_rows()
+            .unwrap_or_else(|| self.entries.selected_rows(&self.selected, 8).collect());
+        for (i, entry) in items.into_iter().enumerate() {
             list = list.child(
                 card_row(i > 0)
                     .child(super::views::entry_glyph(
@@ -682,11 +685,9 @@ impl FileManager {
 }
 
 impl FileManager {
-    pub(crate) fn can_connect_here(&self) -> bool {
+    pub(crate) fn can_connect_here(&self, cx: &App) -> bool {
         self.path.parent().is_some()
-            && !self
-                .drives
-                .rows
+            && !crate::drives::DriveInventory::rows(cx)
                 .iter()
                 .any(|drive| drive.mount_point.as_ref() == Some(&self.path))
     }
@@ -727,7 +728,7 @@ impl FileManager {
         if self.folder.is_some() || self.agent || self.special.is_some() || self.loading {
             return None;
         }
-        let connectable = self.can_connect_here();
+        let connectable = self.can_connect_here(cx);
         let setup = self.setup_ai_needed();
         if !connectable && !setup {
             return None;

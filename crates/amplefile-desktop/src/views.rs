@@ -244,7 +244,7 @@ impl FileManager {
             .folder
             .as_ref()
             .is_some_and(|folder| folder.root == self.path);
-        if !connected && self.can_connect_here() {
+        if !connected && self.can_connect_here(cx) {
             return self.entry_info(
                 &FileEntry {
                     name: self.place_name(),

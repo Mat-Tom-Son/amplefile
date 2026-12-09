@@ -429,6 +429,12 @@ fn click_label_in(
     ])?;
     Ok(())
 }
+fn window_place(window: &str, evidence: &Path, name: &str) -> Result<()> {
+    let words = name.split_whitespace().collect::<Vec<_>>();
+    label_position(window, evidence, &words, Some((270, 38, 690, 115)))?;
+    Ok(())
+}
+
 fn label_position(
     window: &str,
     evidence: &Path,
@@ -668,7 +674,13 @@ fn scenario(evidence: &Path) -> Result<()> {
     let mut id = String::new();
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "AmpleFile$"]).unwrap_or_default();
+            id = xd(&[
+                "search",
+                "--onlyvisible",
+                "--name",
+                "^(AmpleFile|ThinkPad-Desktop)$",
+            ])
+            .unwrap_or_default();
             !id.is_empty()
         },
         "the AmpleFile window",
@@ -806,23 +818,9 @@ fn scenario(evidence: &Path) -> Result<()> {
         "1",
     )?;
     xd(&["key", "ctrl+Down"])?;
-    wait_until(
-        || {
-            xd(&["getwindowname", &id])
-                .as_deref()
-                .is_ok_and(|t| t == "appearance — AmpleFile")
-        },
-        "Open Selection",
-    )?;
+    window_place(&id, evidence, "appearance")?;
     xd(&["key", "ctrl+bracketleft"])?;
-    wait_until(
-        || {
-            xd(&["getwindowname", &id])
-                .as_deref()
-                .is_ok_and(|t| t == "ThinkPad-Desktop — AmpleFile")
-        },
-        "Back",
-    )?;
+    window_place(&id, evidence, "ThinkPad-Desktop")?;
     thread::sleep(Duration::from_millis(220));
     let tabs = || {
         fs::read(profile.join("native-window/tabs.json"))
@@ -920,10 +918,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Tab filled in the absolute folder path",
     )?;
     xd(&["key", "Return"])?;
-    wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "appearance — AmpleFile"),
-        "Go to Folder by relative path",
-    )?;
+    window_place(&id, evidence, "appearance")?;
     let inventory = sample.join("build_inventory.py");
     enter_path(
         "ctrl+shift+g",
@@ -931,7 +926,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         inventory.to_str().ok_or("Invalid test path")?,
     )?;
     wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop — AmpleFile"),
+        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop"),
         "Go to a file in another folder",
     )?;
     #[cfg(target_os = "linux")]
@@ -958,7 +953,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     enter_path("ctrl+alt+n", "New Connected Folder", "Keyboard Workshop")?;
     wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "Keyboard Workshop — AmpleFile"),
+        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "Keyboard Workshop"),
         "New Connected Folder",
     )?;
     enter_path(
@@ -967,7 +962,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         sample.to_str().ok_or("Invalid test path")?,
     )?;
     let returned = wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop — AmpleFile"),
+        || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop"),
         "Return to the original Connected Folder",
     );
     if let Err(error) = returned {
@@ -1189,10 +1184,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         )
     };
     let at = |title: &str| {
-        wait_until(
-            || xd(&["getwindowname", &id]).is_ok_and(|s| s == format!("{title} — AmpleFile")),
-            title,
-        )?;
+        window_place(&id, evidence, title)?;
         thread::sleep(Duration::from_millis(140));
         Ok::<_, Box<dyn std::error::Error>>(())
     };

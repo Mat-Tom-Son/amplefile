@@ -3,28 +3,14 @@ use super::*;
 use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::Listing;
 
-fn title(w: &str, name: &str) -> Result<()> {
-    wait_until(
-        || xd(&["getwindowname", w]).is_ok_and(|s| s == format!("{name} — AmpleFile")),
-        name,
-    )
-}
-fn named(prefix: &str) -> Result<String> {
-    let mut id = String::new();
-    wait_until(
-        || {
-            id = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                &format!("^{prefix}.*AmpleFile$"),
-            ])
-            .unwrap_or_default();
-            !id.is_empty()
-        },
-        prefix,
-    )?;
-    Ok(id.lines().last().unwrap().to_string())
+fn named(prefix: &str, evidence: &Path) -> Result<String> {
+    let ids = xd(&["search", "--sync", "--onlyvisible", "--name", "^AmpleFile$"])?;
+    for id in ids.lines().rev() {
+        if window_place(id, evidence, prefix).is_ok() {
+            return Ok(id.to_owned());
+        }
+    }
+    Err(format!("No file window shows {prefix}").into())
 }
 fn listing(host: &HostClient) -> Result<Listing> {
     Ok(serde_json::from_value(
@@ -96,7 +82,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         start("amplefile-desktop")?.arg(&work).spawn()?,
         state.clone(),
     );
-    let id = named("Documents")?;
+    let id = named("Documents", ev)?;
     xd(&["windowactivate", "--sync", &id])?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
@@ -136,7 +122,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         )
     };
     accessibility.activate(atspi::Role::Button, "Trash")?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     rows(&both, false)?;
     std::thread::sleep(Duration::from_millis(140));
     capture(&id, ev, "trash-list.png")?;
@@ -189,7 +175,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
     xd(&["key", "ctrl+t"])?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     rows(&both, false)?;
     xd(&["key", "ctrl+Tab"])?;
     rows(&filtered, false)?;
@@ -206,7 +192,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     tour::set_accessibility_enabled(false)?;
     app.0 = start("amplefile-desktop")?.spawn()?;
-    let id = named("Trash")?;
+    let id = named("Trash", ev)?;
     xd(&["windowactivate", "--sync", &id])?;
     tour::set_accessibility_enabled(true)?;
     rows(&filtered, true)?;
@@ -216,9 +202,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["key", "ctrl+w"])?;
     rows(&filtered, false)?;
     xd(&["key", "ctrl+bracketleft"])?;
-    title(&id, "Documents")?;
+    window_place(&id, ev, "Documents")?;
     xd(&["key", "ctrl+bracketright"])?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
         "private desktop host",
@@ -238,7 +224,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     fs::write(&budget, b"keep me")?;
     accessibility.activate(atspi::Role::Button, "Put Back")?;
     accessibility.activate(atspi::Role::Button, "Show")?;
-    title(&id, "Documents")?;
+    window_place(&id, ev, "Documents")?;
     if fs::read(&budget)? != b"keep me" {
         return Err("Put Back overwrote a file".into());
     }
@@ -252,7 +238,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         paths: vec![restored.clone()],
     })?;
     accessibility.activate(atspi::Role::Button, "Trash")?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     let restored_name = restored
         .file_name()
         .ok_or("Missing restored filename")?
@@ -305,7 +291,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::MenuItem, "Open in New Tab")?;
     rows(&[], false)?;
     xd(&["key", "ctrl+w"])?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     xd(&["key", "ctrl+n"])?;
     let mut other = String::new();
     wait_until(
@@ -325,10 +311,10 @@ pub fn scenario(ev: &Path) -> Result<()> {
         },
         "an independent second native file window",
     )?;
-    assert_eq!(xd(&["getwindowname", &other])?, "Documents — AmpleFile");
+    window_place(&other, ev, "Documents")?;
     xd(&["windowactivate", "--sync", &other])?;
     // Keyboard commands are routed to the front window; Trash stays in place.
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     xd(&["key", "ctrl+w"])?;
     wait_until(
         || xd(&["getwindowname", &other]).is_err(),

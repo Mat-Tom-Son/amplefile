@@ -69,7 +69,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?,
         state.clone(),
     );
-    let window = app.file_window("^Link Workshop")?;
+    let window = app.file_window("^AmpleFile$")?;
     let w = window.as_str();
     xd(&[
         "windowsize",
@@ -80,7 +80,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "--sync",
         w,
     ])?;
-    tour::press_control(&bus, "Project Ledger — Link Workshop")?;
+    tour::press_control(&bus, title)?;
     let panel = Some((960, 120, 1277, 691));
     let locate = |word: &str| label_position(w, evidence, &[word], panel);
     let click = |label: &str| click_label_in(w, evidence, &[label], None, panel, "1");
