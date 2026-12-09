@@ -481,8 +481,6 @@ impl Sync<'_, '_> {
         Ok(())
     }
     fn reader_tries(&self, path: &str, id: &str) -> io::Result<Option<u32>> {
-        let path_kind = kind(Path::new(path));
-        let picture = reader::format(Path::new(path)) == Some("picture");
         let previous = self
             .db
             .prepare_cached(
@@ -500,7 +498,9 @@ impl Sync<'_, '_> {
             .map_err(sql)?;
         if previous.as_ref().is_some_and(|p| {
             (p.0 == "indexed"
-                && (p.1 == READER_VERSION || (path_kind != Some("markdown") && !picture)))
+                && (p.1 == READER_VERSION
+                    || (kind(Path::new(path)) != Some("markdown")
+                        && reader::format(Path::new(path)) != Some("picture"))))
                 || (p.1 == READER_VERSION
                     && matches!(
                         p.0.as_str(),
