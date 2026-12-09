@@ -4172,11 +4172,16 @@
       },
       "closeWhen": "Ejecting one partition of a two-partition USB stick removes both rows and the device can be unplugged safely.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "resolution": {
+        "merge": "e55c15f0",
+        "note": "Eject releases every filesystem and powers off the disk; qualified on an unprivileged two-partition udisks loop image against installed 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-WIN-015",

@@ -3016,6 +3016,11 @@
   "merge": "54f0baa9",
   "note": "File window, fourth pass"
  },
+ "FE-WIN-013": {
+  "merge": "e55c15f0",
+  "note": "Eject releases every filesystem and powers off the disk; qualified on an unprivileged two-partition udisks loop image against installed 0.4.1",
+  "status": "closed"
+ },
  "FE-WIN-014": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
