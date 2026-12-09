@@ -41,10 +41,10 @@ The shim's request is never executed through the old broker.
 
 An enrolled RPM keeps the same repository URL and public key. The repository
 file is `%config(noreplace)`, which preserves an existing opt-out. DNF handles
-download, signature checking, and installation. The Linux Mac updater feed
-is absent in 0.4.1 and in the Rust package. The Rust app leaves Chromium's
-cache and any `amplefile-desktop-updater` cache untouched. DEB and AppImage
-users should quit the Electron app before replacing it by hand.
+download, signature checking, and installation. The Electron archive updater
+feed serves macOS. The Rust app leaves Chromium's cache and any
+`amplefile-desktop-updater` cache untouched. DEB and AppImage users should
+quit the Electron app before replacing it by hand.
 
 A running 0.4.1 RPM watches `resources/app.asar`. The Rust bundle supplies a
 small ASAR metadata record with the installed version at that path so
@@ -66,23 +66,23 @@ writer in the `linux-0.4.1` source.
 
 | 0.4.1 records | Rust handling |
 | --- | --- |
-| `connected-folder-registry.json`, relocation state, managed `spaces/`, `management/`, and each folder's portable `.amplefile/` | Reads the registration, managed paths, portable identity, Chats and Role in place. |
-| `state/connected-folders/<key>/history/`, `ignore.json`, conversation index and folder preferences, and `state/amplefile-agent/` | Reads the shared stores in place. Rust's extra recovery and cache files have separate names. |
-| `requests/` (request and question journals, rotations, settings and request files), `jobs/`, `turns/turns.jsonl`, `worktrees/` | Uses the shared journals and data. Accepted work uses the Engine's normal settlement and recovery on startup. |
-| `cli/receipts/` | Reads receipts in place. Leaves Electron's old inbox, claims and session token to its broker, and writes a refusal for a live legacy invocation. |
+| `connected-folder-registry.json`, `state-relocation.json`, managed `spaces/`, `management/`, and each folder's portable `.amplefile/` | Reads the registration, managed paths, portable identity, Chats and Role in place. |
+| `state/connected-folders/<key>/history/`, `ignore.json`, `conversation-index.json`, folder preferences and `state/amplefile-agent/` | Reads the shared stores in place. Leaves Electron's History `capture-cache.json` in place and builds a separate cache. |
+| `requests/` (`requests.jsonl`, `questions.jsonl`, rotations, `settings.json` and request files), `jobs/jobs.jsonl`, `turns/turns.jsonl`, `worktrees/records.jsonl` | Uses the shared journals and data. Accepted work uses the Engine's normal settlement and recovery on startup. |
+| `cli/receipts/act.jsonl`, `act-reads.jsonl` and both rotated journals | Reads receipts in place. Leaves Electron's old inbox, claims and `cli/act-token.json` to its broker, and writes a refusal for a live legacy invocation. |
 | `recently-deleted/` | Uses the released entries, payloads, and retention settings in place. |
 | `automations/automations.json`, receipt journals and associated runtime data | Reads the shared declarations and receipts. Rust records its own engine state separately. |
 | `smart-search.json`, `search-index-off`, scope `index/index.sqlite` | Reads opt-ins and the released SQLite schema in place. SQLite journals and live indexing progress are working files. |
-| `appearance.json`, `model-preferences.json`, `image-model.json`, `overview-seen.json` and `engine/` settings, tools and supported caches | Reads shared settings and installed harness state where the adapter uses them. Provider sign-in remains with the harness. |
+| `appearance.json`, `model-preferences.json`, `image-model.json`, `overview-seen.json`, `engine/harness-choices.json` and installed Engine tools | Reads shared settings and installed harness state where the adapter uses them. Provider sign-in remains with the harness. |
 | `sidebar-folders.json` and `recent-connected-folders.json` | Reads and writes the 0.4.1 record formats in place. Open Recent resolves current names and paths from the registry. |
 | `window-state.json` and the per-window folder tabs in `Local Storage/leveldb` | Imports window placements and supported tabs into `native-window/` on first use and leaves the originals. On Wayland the compositor owns final window positions. |
 | `desktop-preferences.json` | Shares the folder picker starting directory and notice flag. Retains other fields, including Electron's `closeToTray`. |
 | `file-manager-integration.json` and Linux portal configuration | Shares the folder association's previous-handler record. The same picker backend name continues to work. A package launch retires the 0.4.1 user service that points at the superseded Python picker, allowing the package's D-Bus entry to take over. |
 | Application appearance, presets, view/sort, hidden files and tour state in Chromium `Local Storage/leveldb` | Reads supported values from a read-only in-memory snapshot. Native edits use Rust's settings files and keep the original LevelDB intact. |
 | `secure-settings/<provider>.bin` and `.bin.bak` | Reads encrypted 0.4.1 image-provider keys in place through Secret Service or the supported KWallet readers. Inherited keys are neither copied nor rotated. An explicit Rust add or remove uses the per-profile native keyring, and leaves the Electron files available for rollback. |
-| Chromium Cookies, Cache, GPUCache, IndexedDB, Session Storage, Preferences, browser history and permissions, and Electron updater cache | Left in place for Electron and rollback. |
+| Chromium Cookies, Cache, GPUCache, IndexedDB, Session Storage and Preferences, `browser-history.json`, `browser-site-permissions.json`, and the Electron updater cache | Left in place for Electron and rollback. |
 | `generated-images/` and shared `guides/` | Reads and writes generated image staging in place. The Engine uses the shared guide location and ships its own guide content. |
-| Electron's old protected-key metadata, thumbnails and Browser pane settings | Left in place. |
+| `image-provider-keys.json`, attachment reference manifests in `attachment-artifacts/` and thumbnails | Leaves Electron's old protected-key metadata and derived records in place. |
 
 ## Owner release steps
 

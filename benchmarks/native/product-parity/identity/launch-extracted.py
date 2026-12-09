@@ -15,7 +15,10 @@ assert Path(os.environ["XDG_CONFIG_HOME"]).is_relative_to(scratch)
 entry = root / "usr/share/applications/amplefile-desktop.desktop"
 data = root / "usr/share"
 target = scratch / "Opened from the Released Launcher"
-target.mkdir()
+pinned = scratch / "Opened from the Desktop Pin"
+shell = scratch / "Opened from the Terminal"
+for folder in (target, pinned, shell):
+    folder.mkdir()
 config = Path(os.environ["XDG_CONFIG_HOME"])
 (config / "mimeapps.list").write_text(
     "[Default Applications]\ninode/directory=amplefile-desktop.desktop;\n")
@@ -33,9 +36,23 @@ desktop = "/opt/AmpleFile/amplefile-desktop"
 selected = subprocess.check_output(namespace + ["xdg-mime", "query", "default", "inode/directory"],
                                   env=env, text=True, timeout=10).strip()
 assert selected == entry.name, selected
-opened = subprocess.run(namespace + ["gio", "open", target], env=env, timeout=10)
+
+
+def wait_for_tab(folder):
+    # An ordinary folder can keep the generic title. Verify the selected
+    # tabs in the same profile the package created at the released location.
+    windows = config / "AmpleFile/native-window"
+    for _ in range(60):
+        for session in windows.glob("tabs*.json"):
+            tabs = json.loads(session.read_text())
+            if Path(os.fsdecode(bytes(tabs["tabs"][tabs["active"]]["location"]))) == folder:
+                return
+        time.sleep(0.2)
+    raise AssertionError(f"The package did not open {folder.name} in the released profile")
+
+
 try:
-    opened.check_returncode()
+    subprocess.run(namespace + ["gio", "open", target], env=env, timeout=10, check=True)
     window = None
     for _ in range(60):
         found = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "^amplefile-desktop$"],
@@ -45,21 +62,22 @@ try:
             break
         time.sleep(0.2)
     assert window, "The retained folder default did not open the package's window"
-    # An ordinary folder can keep the generic window title. Verify the
-    # window's selected tab in the released default profile.
-    profile = config / "AmpleFile"
-    session = profile / "native-window/tabs.json"
-    for _ in range(50):
-        if session.is_file():
-            tabs = json.loads(session.read_text())
-            if Path(os.fsdecode(bytes(tabs["tabs"][tabs["active"]]["location"]))) == target:
-                break
-        time.sleep(0.2)
-    else:
-        raise AssertionError("The package did not open the requested tab in the released profile")
+    wait_for_tab(target)
+    pin_launcher = """
+import sys
+from gi.repository import Gio
+app = Gio.DesktopAppInfo.new(sys.argv[1])
+assert app.launch([Gio.File.new_for_path(sys.argv[2])], None)
+"""
+    subprocess.run(namespace + ["/usr/bin/python3", "-c", pin_launcher, entry.name, pinned],
+                   env=env, timeout=10, check=True)
+    wait_for_tab(pinned)
+    subprocess.run(namespace + [root / "usr/bin/amplefile-desktop", shell],
+                   env=env, timeout=10, check=True)
+    wait_for_tab(shell)
     receipt.write_text(json.dumps({
-        "checks": ["retained XDG folder default", "existing desktop entry",
-                   "released WM class", "package executable opens the requested folder",
+        "checks": ["retained XDG folder default", "existing desktop pin launches by entry ID",
+                   "released WM class", "extracted shell command opens the requested folder",
                    "released default profile"],
     }, indent=2) + "\n")
 finally:
