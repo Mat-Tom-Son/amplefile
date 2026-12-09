@@ -55,7 +55,7 @@ impl FolderSidebarMotion {
         if reduced {
             // The app preference shortens the animations but leaves CSS
             // delays. The system preference shortens the delays as well.
-            if appearance::system_reduces_motion() {
+            if appearance::system_reduce_motion() {
                 self.arriving.clear();
             } else {
                 self.arriving.retain(|_, start| *start > now);
@@ -123,7 +123,7 @@ impl FolderSidebarMotion {
                 row.nested = nested;
                 row.open = open;
             } else {
-                if self.initialized && !appearance::system_reduces_motion() {
+                if self.initialized && !appearance::system_reduce_motion() {
                     self.arriving
                         .insert(id.to_owned(), now + STAGGER * animated_rows);
                     animated_rows += 1;

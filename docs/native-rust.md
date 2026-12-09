@@ -259,7 +259,10 @@ A model's available token counts appear under **Context**. Use **Compact Chat** 
 
 The preview reads the transcript when the Chat opens and draws long Chats
 with a virtual list. Home and End reach the first and last available messages
-in one step. Page Up and Page Down scroll through the transcript. [Worker Chat checks](../benchmarks/native/product-parity/worker-chat/README.md)
+in one step. Page Up and Page Down scroll through the transcript. Chat switches
+can replay the last painted panel while the new Chat takes input. Work Steps
+use the same inert paint when their disclosure closes. Both effects honor
+the app and device Reduce Motion preferences. [Motion inventory](../benchmarks/native/product-parity/motion/inventory.md) [Worker Chat checks](../benchmarks/native/product-parity/worker-chat/README.md)
 
 Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
 

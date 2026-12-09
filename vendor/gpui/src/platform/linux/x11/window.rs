@@ -264,6 +264,7 @@ pub struct X11WindowState {
     bounds: Bounds<Pixels>,
     scale_factor: f32,
     renderer: BladeRenderer,
+    glyph_image_depth: Option<u8>,
     display: Rc<dyn PlatformDisplay>,
     input_handler: Option<PlatformInputHandler>,
     appearance: WindowAppearance,
@@ -416,6 +417,23 @@ impl X11WindowState {
             }
         };
         log::info!("Using {:?}", visual);
+        let setup = xcb.setup();
+        let matching_visual = setup.roots[x_screen_index]
+            .allowed_depths
+            .iter()
+            .flat_map(|depth| &depth.visuals)
+            .find(|entry| entry.visual_id == visual.id)
+            .is_some_and(|entry| {
+                (entry.red_mask, entry.green_mask, entry.blue_mask) == (0xff0000, 0xff00, 0xff)
+            });
+        let glyph_image_depth = (setup.image_byte_order == xproto::ImageOrder::LSB_FIRST
+            && matching_visual
+            && setup.pixmap_formats.iter().any(|format| {
+                format.depth == visual.depth
+                    && format.bits_per_pixel == 32
+                    && format.scanline_pad == 32
+            }))
+        .then_some(visual.depth);
 
         let colormap = if visual.colormap != 0 {
             visual.colormap
@@ -680,6 +698,7 @@ impl X11WindowState {
                 bounds: bounds.to_pixels(scale_factor),
                 scale_factor,
                 renderer,
+                glyph_image_depth,
                 atoms: *atoms,
                 input_handler: None,
                 active: false,
@@ -1488,6 +1507,39 @@ impl PlatformWindow for X11Window {
     fn draw(&self, scene: &Scene) {
         let mut inner = self.0.state.borrow_mut();
         inner.renderer.draw(scene);
+    }
+
+    fn draw_retained_glyphs(&self, scene: &Scene) -> bool {
+        let (depth, damage) = {
+            let mut state = self.0.state.borrow_mut();
+            let Some(depth) = state.glyph_image_depth else { return false };
+            let Some(damage) = state.renderer.read_glyph_damage(scene) else { return false };
+            (depth, damage)
+        };
+        let upload = || -> anyhow::Result<()> {
+            let xcb = &self.0.xcb;
+            let window = self.0.x_window;
+            let rect = damage.rect;
+            let x = i16::try_from(rect.x)?;
+            let y = i16::try_from(rect.y)?;
+            let gc = xcb.generate_id()?;
+            xcb.create_gc(gc, window, &xproto::CreateGCAux::new())?;
+            let upload = check_reply(|| "Upload retained glyph rectangle", xcb.put_image(
+                xproto::ImageFormat::Z_PIXMAP,
+                window,
+                gc,
+                rect.w as u16,
+                rect.h as u16,
+                x,
+                y,
+                0,
+                depth,
+                &damage.pixels,
+            ));
+            xcb.free_gc(gc)?;
+            upload
+        };
+        upload().log_err().is_some()
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {

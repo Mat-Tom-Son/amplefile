@@ -6,9 +6,15 @@ binary=$(realpath "$1")
 shift
 driver=capture.py
 driver_python=python3
+display=(-a)
 if [[ ${1:-} == --file-window ]]; then
   driver=file-window.py
   driver_python=/usr/bin/python3
+  shift
+elif [[ ${1:-} == --chat ]]; then
+  driver=chat_capture.py
+  # Keep simultaneous lane probes away from the default display range.
+  display=(-n "$((2000 + BASHPID % 20000))" -a)
   shift
 fi
 profile=$(mktemp -d "$root/target/motion-frames.XXXXXX")
@@ -25,6 +31,6 @@ unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS DBUS_STARTER_ADDRESS DBUS
 trap 'printf "Frames in %s\n" "$profile"' EXIT
 python3 benchmarks/native/journey-process.py dbus-run-session -- \
   bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec dbus-run-session -- "$@"' bash \
-  xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
+  xvfb-run "${display[@]}" -s '-noreset -screen 0 1280x800x24' \
   bash -c 'dbus-update-activation-environment DISPLAY XAUTHORITY DBUS_SYSTEM_BUS_ADDRESS && exec "$@"' bash \
   "$driver_python" "benchmarks/native/product-parity/motion/$driver" "$binary" "$profile" "$@"

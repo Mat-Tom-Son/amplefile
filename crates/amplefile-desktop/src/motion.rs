@@ -6,10 +6,11 @@ use gpui::{PaintSnapshot, PaintTransform, Window, point, prelude::*, px};
 use std::time::{Duration, Instant};
 use std::{cell::Cell, rc::Rc};
 
+pub(crate) mod chat;
 mod composer;
 mod folder_sidebar;
 mod tab_strip;
-pub(crate) use composer::{InlineCatalog, MotionPopover};
+pub(crate) use composer::{ComposerMotion, InlineCatalog, MotionPopover, SendMotion};
 pub(crate) use folder_sidebar::FolderSidebarMotion;
 pub(crate) use tab_strip::{ClosingTab, TAB_GAP, TAB_HEIGHT, TAB_WIDTH, TabChrome, TabEntry};
 
@@ -54,13 +55,13 @@ pub(crate) fn operation_sweep(t: f32) -> f32 {
     -0.3 + 1.3 * ease_in_out(t)
 }
 
-pub(crate) fn agent_activity_pulse(t: f32) -> (f32, f32) {
-    let midpoint = activity_pulse_level(t);
-    (1. - 0.25 * midpoint, 1. - 0.65 * midpoint)
+pub(crate) fn activity_pulse(t: f32) -> f32 {
+    ease_in_out(1. - (2. * t - 1.).abs())
 }
 
-pub(crate) fn activity_pulse_level(t: f32) -> f32 {
-    ease_in_out(1. - (2. * t - 1.).abs())
+pub(crate) fn agent_activity_pulse(t: f32) -> (f32, f32) {
+    let midpoint = activity_pulse(t);
+    (1. - 0.25 * midpoint, 1. - 0.65 * midpoint)
 }
 
 pub(crate) fn work_step_entry(item: gpui::Div, key: String) -> gpui::AnyElement {

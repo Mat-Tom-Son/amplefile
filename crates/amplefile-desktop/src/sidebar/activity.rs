@@ -184,14 +184,14 @@ impl DotMotion {
     fn pulse(&mut self, frame: &mut DotFrame, window: &Window) {
         if crate::appearance::reduce_motion() {
             self.pulse_started = None;
-            if crate::appearance::system_reduces_motion() {
+            if crate::appearance::system_reduce_motion() {
                 frame.opacity = 0.8;
             }
             return;
         }
         let start = self.pulse_started.get_or_insert_with(Instant::now);
         let phase = (start.elapsed().as_secs_f64() / 1.6).fract() as f32;
-        let level = crate::motion::activity_pulse_level(phase);
+        let level = crate::motion::activity_pulse(phase);
         frame.scale *= 0.8 + 0.2 * level;
         frame.opacity *= 0.38 + 0.62 * level;
         if level > 0. {

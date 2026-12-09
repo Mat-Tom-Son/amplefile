@@ -162,9 +162,9 @@ pub fn current_step_only() -> bool {
     settings().chat_steps == ChatSteps::Current
 }
 pub fn reduce_motion() -> bool {
-    settings().motion == Motion::Reduce || system_reduces_motion()
+    settings().motion == Motion::Reduce || system_reduce_motion()
 }
-pub(super) fn system_reduces_motion() -> bool {
+pub(super) fn system_reduce_motion() -> bool {
     DEVICE.get().motion
 }
 pub fn opaque() -> bool {
@@ -324,6 +324,20 @@ fn resolve(role: theme::Color, p: Appearance, device: Device, colors: Colors) ->
             } else {
                 mix_color(g.text, g.hover, 0.12)
             }
+        }
+        Color::RowHover => {
+            return if original {
+                theme::tint(light, 0.05, 0.06)
+            } else {
+                text_mix(0.06)
+            };
+        }
+        Color::CapHover => {
+            return if original {
+                theme::tint(light, 0.09, 0.14)
+            } else {
+                text_mix(0.11)
+            };
         }
         Color::ControlSelected => return theme::selected_control(light, original, fg),
         Color::ScrollbarThumb => {

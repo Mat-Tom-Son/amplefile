@@ -125,7 +125,8 @@ fn peer() -> Result<()> {
                 if msg.to_string().contains("Crash continuity") {
                     fs::write(gate.with_file_name("turn-started"), b"ready")?;
                 }
-                wait_until(
+                wait_until_for(
+                    Duration::from_secs(60),
                     || gate.exists(),
                     "fixture released after last window closed",
                 )?;
@@ -242,8 +243,11 @@ fn previously_onboarded(profile: &Path) -> Result<()> {
     fs::write(prefs.join("tour-done.json"), b"true")?;
     Ok(())
 }
-fn wait_until(mut ready: impl FnMut() -> bool, what: &str) -> Result<()> {
-    let end = Instant::now() + Duration::from_secs(15);
+fn wait_until(ready: impl FnMut() -> bool, what: &str) -> Result<()> {
+    wait_until_for(Duration::from_secs(15), ready, what)
+}
+fn wait_until_for(timeout: Duration, mut ready: impl FnMut() -> bool, what: &str) -> Result<()> {
+    let end = Instant::now() + timeout;
     while !ready() {
         if Instant::now() >= end {
             return Err(format!("Timed out waiting for {what}").into());

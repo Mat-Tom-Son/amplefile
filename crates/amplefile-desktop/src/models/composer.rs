@@ -615,6 +615,7 @@ impl FileManager {
         let button = Button::new("conversation-context")
             .without_press_scale()
             .feedback_timing(110, crate::motion::ease)
+            .when(expanded, |button| button.bg(rgb(Color::ButtonHover)))
             .accessible_as(Role::Button, format!("Context. {usage}"))
             .accessible_properties(move |node| {
                 node.set_expanded(expanded);

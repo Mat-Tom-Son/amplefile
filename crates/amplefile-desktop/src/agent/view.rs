@@ -16,11 +16,8 @@ impl FileManager {
     }
 
     fn agent_header(&self, cx: &Context<Self>) -> gpui::Div {
-        use crate::{
-            controls::Button,
-            views::{MUTED, icon, row, with_separator},
-        };
-        use gpui_component::{Disableable, tooltip::Tooltip};
+        use crate::views::{row, with_separator};
+        use gpui_component::tooltip::Tooltip;
 
         let history = self
             .agent_history
@@ -32,16 +29,23 @@ impl FileManager {
         } else {
             self.agent_chat_title()
         };
-        let cap = |id, label, glyph| {
-            Button::new(id)
-                .without_press_scale()
-                .ghost()
-                .compact()
+        let cap = |id: &'static str, label: &'static str, glyph: &'static str| {
+            row()
+                .id(id)
+                .justify_center()
                 .size(px(25.))
-                .p_0()
-                .child(icon(glyph, 14., MUTED))
-                .tooltip(label)
-                .accessible_as(Role::Button, label)
+                .rounded_full()
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .text_color(rgb(Color::TextMuted))
+                .hover(|style| style.bg(rgb(Color::CapHover)).text_color(rgb(Color::Text)))
+                .child(crate::motion::chat::control_icon(glyph, 14.))
+                .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                .map(|mut cap| {
+                    cap.interactivity()
+                        .set_style_transition(crate::controls::transition(110, None));
+                    cap
+                })
         };
         let pane = row()
             .w_full()
@@ -51,21 +55,26 @@ impl FileManager {
             .gap(px(5.))
             .when(history, |pane| {
                 pane.child(
-                    cap("agent-back", "Back to Chat", "back")
-                        .on_click(cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx))),
+                    Description::new("agent-back", Role::Button, "Back to Chat").press(
+                        cap("agent-back", "Back to Chat", "back"),
+                        cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx)),
+                    ),
                 )
             })
             .when(!history && child.is_some(), |pane| {
                 pane.child(
-                    cap("agent-parent", "Back to Parent Chat", "back")
-                        .accessible_as(
-                            Role::Button,
-                            child.map_or_else(
-                                || "Back to Parent Chat".to_owned(),
-                                |child| format!("Back to {}", self.parent_chat_title(child)),
-                            ),
-                        )
-                        .on_click(cx.listener(|this, _, w, cx| this.chat_back(w, cx))),
+                    Description::new(
+                        "agent-parent",
+                        Role::Button,
+                        child.map_or_else(
+                            || "Back to Parent Chat".to_owned(),
+                            |child| format!("Back to {}", self.parent_chat_title(child)),
+                        ),
+                    )
+                    .press(
+                        cap("agent-parent", "Back to Parent Chat", "back"),
+                        cx.listener(|this, _, w, cx| this.chat_back(w, cx)),
+                    ),
                 )
             })
             .child(
@@ -84,15 +93,27 @@ impl FileManager {
             )
             .when(!history, |pane| {
                 pane.child(
-                    cap("agent-conversations", "Chats", "history")
-                        .on_click(cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx))),
+                    Description::new("agent-conversations", Role::Button, "Chats").press(
+                        cap("agent-conversations", "Chats", "history"),
+                        cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx)),
+                    ),
                 )
             })
-            .child(
-                cap("agent-new-chat", "New Chat", "agent-new-chat")
-                    .disabled(self.agent_send_pending())
-                    .on_click(cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx))),
-            )
+            .child({
+                let desc = Description::new("agent-new-chat", Role::Button, "New Chat");
+                let button = cap("agent-new-chat", "New Chat", "agent-new-chat");
+                if self.agent_send_pending() {
+                    desc.properties(|node| node.set_disabled())
+                        .wrap(button.opacity(0.45))
+                        .into_any_element()
+                } else {
+                    desc.press(
+                        button,
+                        cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx)),
+                    )
+                    .into_any_element()
+                }
+            })
             .when(!history && child.is_none(), |pane| {
                 pane.children(self.chat_harness_mark())
             });
@@ -105,6 +126,15 @@ impl FileManager {
             views::{caption, column},
         };
 
+        let branch_time = if self
+            .agent_history
+            .as_ref()
+            .is_some_and(|history| history.open)
+        {
+            self.extras.branches.motion.update(w)
+        } else {
+            std::time::Instant::now()
+        };
         let pane = column()
             .relative()
             .track_focus(&self.focus)
@@ -164,7 +194,7 @@ impl FileManager {
                         .wrap(caption("Loading Chat…")),
                 ),
             )
-        } else if let Some(history) = self.agent_history_contents(cx) {
+        } else if let Some(history) = self.agent_history_contents(branch_time, w, cx) {
             pane.child(history)
         } else if self.chat.unavailable {
             pane.child(

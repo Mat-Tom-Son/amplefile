@@ -66,6 +66,7 @@ impl Action {
 }
 
 struct Step<'a> {
+    id: Option<&'a str>,
     name: &'a str,
     detail: Option<&'a str>,
     status: &'a str,
@@ -75,6 +76,10 @@ struct Step<'a> {
 }
 
 impl Step<'_> {
+    fn running(&self) -> bool {
+        matches!(self.status, "running" | "start" | "delta")
+    }
+
     fn recorded_path(&self) -> Option<&str> {
         if self.paths.len() == 1 {
             return self.paths.first().copied();
@@ -103,7 +108,7 @@ impl Step<'_> {
             };
         }
         let action = Action::from_tool(self.name);
-        let running = matches!(self.status, "running" | "start" | "delta");
+        let running = self.running();
         let mut label = if let Some(file) = self.recorded_file() {
             let verb = match (action, running) {
                 (Action::Read, true) => "Reading",
@@ -189,6 +194,7 @@ impl FileManager {
             match row.title.as_str() {
                 "Command" | "File Change" | "Read" | "Thinking" | "Tool" => {
                     let step = Step {
+                        id: Some(&row.id),
                         name: &row.title,
                         detail: Some(&row.text),
                         status: "complete",
@@ -223,6 +229,7 @@ impl FileManager {
                     return None;
                 }
                 Some(Step {
+                    id: row["id"].as_str(),
                     name: row["toolName"].as_str().unwrap_or(kind),
                     detail: row["detail"]
                         .as_str()
@@ -254,6 +261,7 @@ impl FileManager {
             .iter()
             .filter(|tool| tool.image.is_none())
             .map(|tool| Step {
+                id: Some(&tool.id),
                 name: &tool.name,
                 detail: tool.detail.as_deref(),
                 status: &tool.status,
@@ -282,9 +290,14 @@ impl FileManager {
         let expanded = self.chat.expanded_steps.contains(&key);
         let tool_steps = steps.iter().filter(|step| !step.reasoning).count();
         let grouped = !running && tool_steps > 1;
-        let mut list = div().flex().flex_col().gap(px(3.));
+        let mut list = div().flex().flex_col().gap(px(4.));
         if grouped {
-            let label = format!("{}  {}", if expanded { "⌄" } else { "›" }, summary(steps));
+            let label = summary(steps);
+            let chevron = crate::motion::chat::StepChevron {
+                id: SharedString::from(format!("{key}-chevron")).into(),
+                open: expanded,
+                duration: 200,
+            };
             list = list.child(
                 Button::new(SharedString::from(key.clone()))
                     .compact()
@@ -292,17 +305,34 @@ impl FileManager {
                     .w_full()
                     .min_w_0()
                     .justify_start()
-                    .accessible_as(accesskit::Role::Button, summary(steps))
+                    .accessible_as(accesskit::Role::Button, label.clone())
                     .accessible_properties(move |node| node.set_expanded(expanded))
+                    .child(chevron)
                     .child(caption(label).min_w_0().truncate())
-                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
+                    .on_click(cx.listener({
+                        let key = key.clone();
+                        move |v, _, _, cx| v.toggle_step(&key, cx)
+                    })),
             );
         }
-        for (index, step) in steps.iter().enumerate() {
-            if grouped && !expanded && !step.reasoning {
-                continue;
-            }
-            let key = format!("{message}-step-{index}");
+        let open = !grouped || expanded;
+        let mut fold = div().flex().flex_col().gap(px(3.));
+        for (index, step) in steps.iter().enumerate().filter(|_| open) {
+            let key = step.id.map_or_else(
+                || format!("{message}-step-{index}"),
+                |id| format!("{message}-step-{id}"),
+            );
+            let step_label = |text: String| -> gpui::AnyElement {
+                if running && step.running() {
+                    crate::motion::chat::Shimmer {
+                        id: SharedString::from(format!("{key}-shimmer")).into(),
+                        label: text.into(),
+                    }
+                    .into_any_element()
+                } else {
+                    caption(text).into_any_element()
+                }
+            };
             let mut item = div().flex().flex_col().gap(px(3.));
             let label = step.words();
             let detail = step
@@ -331,10 +361,10 @@ impl FileManager {
                 };
                 file_links = file_links.child(
                     Button::new((SharedString::from(key.clone()), index))
-                        .label(title)
+                        .child(step_label(title.clone()))
                         .ghost()
                         .compact()
-                        .accessible()
+                        .accessible_as(accesskit::Role::Button, title)
                         .tooltip(folder.map_or_else(
                             || file.path.clone(),
                             |folder| folder.root.join(path).display().to_string(),
@@ -352,7 +382,7 @@ impl FileManager {
                         .ghost()
                         .accessible_as(accesskit::Role::Button, label.clone())
                         .accessible_properties(move |node| node.set_expanded(open))
-                        .child(caption(label).truncate())
+                        .child(step_label(label))
                         .on_click(cx.listener({
                             let key = key.clone();
                             move |v, _, _, cx| v.toggle_step(&key, cx)
@@ -393,15 +423,30 @@ impl FileManager {
                 item = item.child(crate::semantics::text(
                     SharedString::from(key.clone()),
                     label.clone(),
-                    caption(label),
+                    step_label(label),
                 ));
             }
             if has_links {
                 item = item.child(file_links);
             }
-            list = list.child(crate::motion::work_step_entry(item, key));
+            let row = {
+                let mut mounted = self.chat.mounted_steps.borrow_mut();
+                let start = mounted
+                    .entry(key.clone())
+                    .or_insert_with(std::time::Instant::now);
+                if start.elapsed() < std::time::Duration::from_millis(180) {
+                    crate::motion::work_step_entry(item, key)
+                } else {
+                    item.into_any_element()
+                }
+            };
+            fold = fold.child(row);
         }
-        Some(list)
+        Some(list.child(crate::motion::chat::BlockFold {
+            id: SharedString::from(key).into(),
+            rows: open.then(|| fold.into_any_element()),
+            kind: crate::motion::chat::FoldKind::WorkSteps,
+        }))
     }
 
     fn toggle_step(&mut self, key: &str, cx: &mut Context<Self>) {
@@ -537,6 +582,7 @@ impl FileManager {
                             "Edited"
                         };
                         Button::new((SharedString::from(key.clone()), i))
+                            .feedback_timing(110, crate::motion::ease)
                             .ghost()
                             .compact()
                             .accessible_as(
@@ -559,6 +605,7 @@ impl FileManager {
             .when(files.len() > 5, |list| {
                 list.child(
                     Button::new(SharedString::from(key.clone()))
+                        .feedback_timing(110, crate::motion::ease)
                         .compact()
                         .ghost()
                         .label(label)

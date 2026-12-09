@@ -117,7 +117,7 @@ All 27 AT-SPI walks passed on `60dbfec1`. The 46-case window sweep began on `459
 
 ## Merge follow-up
 
-The first merge check found `f3ec11c9` was already an ancestor. When `codex/rust-rebuild` advanced to `b801c6eb`, merge `3497c52f` brought in the Dialogs lane. Its shadow and brightness patches remain at 21 and 22. The drift checker applies `window-23-inset-outline.patch` next and reproduces the combined vendor tree. [GPUI patch record](../../../../vendor/gpui/PATCHES.md)
+The first merge check found `f3ec11c9` was already an ancestor. Merge `3497c52f` later brought in `b801c6eb` and Dialogs patches 21–22. The next integration head, `962298a4`, included Chat patches 23–26. The window patch is now `window-27-inset-outline.patch`. The drift checker applies it after both sets and reproduces the combined vendor tree. [GPUI patch record](../../../../vendor/gpui/PATCHES.md)
 
 The 100-detent Icons CPU profiles on `f3ec11c9` and `60dbfec1` used gperftools at 500 Hz. They recorded 826 and 870 samples. The stacks included 283 and 233 Taffy samples, four and one resolved transition samples, and zero and one deferred caption samples. The profile did not show dedicated drop-paint work during the scroll. Source inspection found an extra clipping layout container in the settled view and drag-style setup that ran even before a drag. The follow-up removes that extra layout in settled frames and enables the resolved drop feedback only during a drag and its short departure. GPUI allocates the outline only when an element has one.
 

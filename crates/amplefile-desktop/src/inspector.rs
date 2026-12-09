@@ -467,7 +467,7 @@ impl FileManager {
 
     pub(super) fn history_contents(&self, cx: &Context<Self>) -> Stateful<Div> {
         let mut list = body().id("history").flex_1().min_h_0().overflow_y_scroll();
-        if let Some(receipt) = self.visible_worker_receipt() {
+        let receipt = self.visible_worker_receipt().map(|receipt| {
             let count = receipt.count();
             let title = format!("The Worker changed {}", places::item_count(count));
             let mut receipt_card = card().mb(px(16.)).child(
@@ -571,11 +571,13 @@ impl FileManager {
                         ),
                     ),
             );
-            list = list.child(crate::motion::receipt(
-                receipt_card,
-                receipt.after_checkpoint_id.clone(),
-            ));
-        }
+            crate::motion::receipt(receipt_card, receipt.after_checkpoint_id.clone())
+        });
+        list = list.child(crate::motion::chat::BlockFold {
+            id: "worker-receipt-slot".into(),
+            rows: receipt,
+            kind: crate::motion::chat::FoldKind::Receipt,
+        });
         if self.chat.history_loading {
             return list.child(
                 Description::new("history-loading", Role::Status, "Loading History…")

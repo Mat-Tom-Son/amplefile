@@ -98,7 +98,27 @@ follows patch dependencies.
     zero-blur spreads as clipped quads. Focus rings never enter the Gaussian
     shader with a zero-width kernel.
 
-23. [Inset outlines](patches/window-23-inset-outline.patch) paint solid strokes
+23. [Retained glyph highlights](patches/23-retained-glyph-ramp.patch) keep
+    monochrome glyph positions and the static scene across Blade frames.
+    The shader samples the highlight on the glyphs while it crosses them.
+    Covered runs stay in the static scene, and exit snapshots retain their
+    base ink.
+
+24. [Glyph highlight damage](patches/24-glyph-patch-transfer.patch) draws each
+    retained run in a small scratch texture. Blade transfers the cached scene
+    to the Linux swapchain and copies the changed rectangles onto it, keeping
+    full-window rasterization out of the animation frames.
+
+25. [Software X11 glyph upload](patches/25-x11-glyph-damage.patch) transfers
+    a single small retained run directly to a compatible X11 window. It
+    bypasses the software swapchain's full-window upload on animation-only
+    samples. Normal frames and other renderer configurations use the swapchain.
+
+26. [Retained glyph shader pipeline](patches/26-glyph-ramp-pipeline.patch)
+    confines the ramp uniforms and color sampling to the animated glyph
+    rectangles. Ordinary text uses the original monochrome sprite pipeline.
+
+27. [Inset outlines](patches/window-27-inset-outline.patch) paint solid strokes
     inside the element and interpolate their thickness and color with resolved
     style transitions. Their paint leaves layout and hitboxes fixed.
 

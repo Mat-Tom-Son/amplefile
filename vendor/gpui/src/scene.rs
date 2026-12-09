@@ -9,12 +9,15 @@ use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
     Point, Radians, Rgba, ScaledPixels, Size, bounds_tree::BoundsTree, point,
 };
+use crate::glyph_ramp::SceneGlyphRamp;
 use std::{
     fmt::Debug,
     iter::Peekable,
     ops::{Add, Range, Sub},
     rc::Rc,
     slice,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Instant,
 };
 
 #[allow(non_camel_case_types, unused)]
@@ -39,6 +42,10 @@ pub(crate) struct Scene {
     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
     pub(crate) surfaces: Vec<PaintSurface>,
     pub(crate) backdrop_blurs: Vec<BackdropBlur>,
+    pub(crate) glyph_ramps: Vec<SceneGlyphRamp>,
+    pub(crate) glyph_overlays: Vec<MonochromeSprite>,
+    glyph_ramp_stack: Vec<u32>,
+    pub(crate) glyph_ramp_scene: Option<u64>,
 }
 
 impl Scene {
@@ -58,6 +65,10 @@ impl Scene {
         self.polychrome_sprites.clear();
         self.surfaces.clear();
         self.backdrop_blurs.clear();
+        self.glyph_ramps.clear();
+        self.glyph_overlays.clear();
+        self.glyph_ramp_stack.clear();
+        self.glyph_ramp_scene = None;
     }
 
     pub fn len(&self) -> usize {
@@ -168,7 +179,9 @@ impl Scene {
             }
             Primitive::MonochromeSprite(sprite) => {
                 sprite.order = order;
-                self.monochrome_sprites.push(sprite.clone());
+                let mut painted = sprite.clone();
+                painted.pad = self.glyph_ramp_stack.last().copied().unwrap_or_default();
+                self.monochrome_sprites.push(painted);
             }
             Primitive::PolychromeSprite(sprite) => {
                 sprite.order = order;
@@ -241,6 +254,22 @@ impl Scene {
         self.replay_operations(&prev_scene.paint_operations[range], 1.);
     }
 
+    pub(crate) fn begin_glyph_ramp(&mut self, ramp: SceneGlyphRamp) {
+        self.paint_operations.push(PaintOperation::StartGlyphRamp(ramp));
+        let adjusted = self.transforms.last().map_or(ramp, |scope| ramp.transformed(scope.transform));
+        self.glyph_ramps.push(adjusted);
+        self.glyph_ramp_stack.push(self.glyph_ramps.len() as u32);
+    }
+
+    pub(crate) fn end_glyph_ramp(&mut self) {
+        self.glyph_ramp_stack.pop();
+        self.paint_operations.push(PaintOperation::EndGlyphRamp);
+    }
+
+    pub(crate) fn next_glyph_sample(&self, now: Instant) -> Option<Instant> {
+        self.glyph_ramps.iter().filter_map(|ramp| ramp.next_sample(now)).min()
+    }
+
     pub(crate) fn replay_operations(&mut self, operations: &[PaintOperation], opacity: f32) {
         for operation in operations {
             match operation {
@@ -261,6 +290,8 @@ impl Scene {
                 PaintOperation::EndBrightness => self.pop_brightness(),
                 PaintOperation::StartCapture(scope) => self.begin_capture(scope.clone()),
                 PaintOperation::EndCapture => self.end_capture(),
+                PaintOperation::StartGlyphRamp(ramp) => self.begin_glyph_ramp(*ramp),
+                PaintOperation::EndGlyphRamp => self.end_glyph_ramp(),
             }
         }
     }
@@ -276,6 +307,52 @@ impl Scene {
             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.surfaces.sort_by_key(|surface| surface.order);
         self.backdrop_blurs.sort_by_key(|blur| blur.order);
+        if !self.glyph_ramps.is_empty() {
+            self.finish_glyph_ramps();
+        }
+    }
+
+    fn finish_glyph_ramps(&mut self) {
+        // A retained glyph layer can be composited above the static scene only
+        // where the original paint order lets it. Covered text stays in that
+        // scene until the occluding UI leaves.
+        for sprite in &mut self.monochrome_sprites {
+            if sprite.pad == 0 {
+                continue;
+            }
+            let ramp = &mut self.glyph_ramps[sprite.pad as usize - 1];
+            let bounds = ramp.bounds.intersect(&sprite.content_mask.bounds);
+            let after = |order, bounds_to_check: Bounds<ScaledPixels>, mask: &ContentMask<ScaledPixels>| {
+                order > sprite.order && bounds.intersects(&bounds_to_check.intersect(&mask.bounds))
+            };
+            let covered = !self.backdrop_blurs.is_empty()
+                || self.quads.iter().any(|quad| {
+                    (!quad.background.is_transparent() || !quad.border_color.is_transparent())
+                        && after(quad.order, quad.bounds, &quad.content_mask)
+                })
+                || self.paths.iter().any(|path| after(path.order, path.bounds, &path.content_mask))
+                || self.shadows.iter().any(|shadow| after(shadow.order, shadow.bounds, &shadow.content_mask))
+                || self.polychrome_sprites.iter().any(|item| after(item.order, item.bounds, &item.content_mask))
+                || self.surfaces.iter().any(|surface| after(surface.order, surface.bounds, &surface.content_mask));
+            if covered || bounds.is_empty() || !ramp.is_valid() {
+                sprite.pad = 0;
+            } else {
+                ramp.visible = true;
+            }
+        }
+        if self.glyph_ramps.iter().any(|ramp| ramp.visible) {
+            static SERIAL: AtomicU64 = AtomicU64::new(1);
+            self.glyph_ramp_scene = Some(SERIAL.fetch_add(1, Ordering::Relaxed));
+            self.monochrome_sprites.retain(|sprite| {
+                if sprite.pad == 0 {
+                    true
+                } else {
+                    self.glyph_overlays.push(sprite.clone());
+                    false
+                }
+            });
+            self.glyph_overlays.sort_by_key(|sprite| (sprite.pad, sprite.tile.texture_id.index));
+        }
     }
 
     #[cfg_attr(
@@ -376,6 +453,7 @@ impl PaintCapture {
                 !matches!(
                     op,
                     PaintOperation::StartCapture(_) | PaintOperation::EndCapture
+                        | PaintOperation::StartGlyphRamp(_) | PaintOperation::EndGlyphRamp
                 )
             })
             .cloned()
@@ -486,7 +564,7 @@ impl SceneTransform {
         value * self.scale + self.offset
     }
 
-    fn bounds(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+    pub(crate) fn bounds(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
         Bounds::new(
             self.point(bounds.origin),
             bounds.size.map(|value| value * self.scale),
@@ -523,6 +601,8 @@ pub(crate) enum PaintOperation {
     EndBrightness,
     StartCapture(CaptureScope),
     EndCapture,
+    StartGlyphRamp(SceneGlyphRamp),
+    EndGlyphRamp,
 }
 
 #[derive(Clone)]
