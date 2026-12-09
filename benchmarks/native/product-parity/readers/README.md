@@ -2,9 +2,10 @@
 
 The comparison uses linux-0.4.1 and Rust baseline `22f45fad`. It opens
 synthetic fixtures under a disposable profile. The [reader dependency
-record](dependencies.md) pins each downloaded crate. The [model notices](../../../../resources/reader-models/NOTICE.md)
-pin the unmodified weights embedded in the Rust reader and bundled with their
-licenses.
+record](dependencies.md) pins each downloaded crate. The [model manifest](../../../../resources/reader-models/manifest.json)
+pins the weights. Run `python3 scripts/fetch-reader-models.py` to populate the
+cache before building or testing. Cargo verifies the cache, and packages embed
+the verified weights with their [licenses](../../../../resources/reader-models/NOTICE.md).
 
 ## Release behavior
 
@@ -44,6 +45,8 @@ process before starting labels. Rust text transport retains its existing
 
 - `letter.doc` was saved by LibreOffice as Word 97 with a heading and two
   paragraphs in Western European and Greek scripts.
+- `notes.doc` was saved by LibreOffice as Word 97 with one footnote and one
+  endnote. The reference and Rust both recover both notes after the body.
 - `talk.ppt` was saved by LibreOffice as PowerPoint 97 from a two-slide Flat
   XML presentation. Only the Current User and PowerPoint Document streams
   were copied to the small fixture. The full file and the compact file both
@@ -51,8 +54,13 @@ process before starting labels. Rust text transport retains its existing
 - Pages, Numbers and Keynote were generated with the release's
   `cupertino-files` `fromMarkdown(...).save()`. The fixtures retain the
   Index and Metadata ZIP members, recompressed with deflate.
+- `legacy-ledger.numbers` uses the same Numbers text and numbers as
+  `ledger.numbers`, with v4 cell records in legacy tile fields. The fixture
+  stores cells in reverse physical order to check column ordering.
 - `invoice.avif` is the existing synthetic invoice converted with FFmpeg's
   AV1 still-picture encoder for fixture generation.
+- `sequence.avif` has two different frames. The second carries a different
+  receipt number. Both readers recover the first frame's invoice text.
 - `placard.png` uses the synthetic word CARNELIAN in 19 px Carlito Bold
   turned 50° on a muted 420 × 370 canvas. The primary pass of both readers
   returned empty text. The label pass of each returned CARNELIAN.
@@ -67,18 +75,16 @@ format. Pass `picture` for AVIF and `keynote` for `.key`. Pass `true` to
 The core's `document_reader` process tests cover recall, reader isolation,
 damaged and locked files, and truncated and corrupted fixtures.
 
-Markdown typography and character-for-character recognition can differ.
-The binary Word reader keeps main-story text and field results. It leaves
-out note stories and Word styles. The PowerPoint reader keeps slide and note
-text and does not reproduce rich formatting. The iWork reader extracts
-text, modern table values and slide notes. Complete Apple style, chart,
-legacy table and revision rendering still require coverage. The AVIF reader
-handles a single primary AV1 image and its optional alpha item. AVIF grids
-and sequences still require support. A two-frame `avis` file encoded from
-the invoice fixture returned `Quarterly invoice 4812` in linux-0.4.1 and
-`damaged` in Rust. OCRS supplies the primary
-Rust OCR implementation, so its output can differ from Tesseract even when
-both recover the same words.
+The binary Word reader keeps body text, field results, and referenced
+footnotes and endnotes. PowerPoint keeps slide text and speaker notes.
+Typography and styling can differ from the reference Markdown. The iWork
+reader covers text, modern table values, the measured v4 Numbers cell
+layouts, and slide notes. Earlier XML archives, chart data, revision
+rendering, and unrecognized legacy cell layouts still need coverage. The
+AVIF reader uses the primary AV1 image and its optional alpha item for
+both still-image and sequence brands, as the reference does.
+AVIF grids still need coverage. OCRS and Tesseract can recognize different
+characters.
 
 The two fixture donors come from the MIT-declared `reichenbach/iwork_mcp`
 sample documents for Pages and Keynote and the MIT `masaccio/numbers-parser`
@@ -92,35 +98,83 @@ The [mixed-folder driver](first-index.rs) loads the seven fixtures and 1,000
 unique Markdown files into fresh Connected Folders. It times the first
 synchronous refresh with picture reading on and lexical ranking. Build the
 driver with `rustc --edition=2024 -L dependency=target/debug/deps --extern amplefile_core=PATH_TO_RLIB`
-against each matching core build. Run it with `AMPLEFILE_DOCUMENT_READER`
-pointing to that build's helper and pass the fixture folder and a fresh
-scratch folder. The baseline uses the prior dev build and its local
-Tesseract data. The candidate uses the dev build with optimized RTen kernels.
-Runs were cache-warm on a shared Fedora machine.
+against each matching core build. Use `-O` and the release rlib for optimized
+builds. Set `AMPLEFILE_DOCUMENT_READER` to the absolute helper path and pass
+the fixture folder and a fresh scratch folder. Each control set keeps the
+1,000 generated Markdown files and uses either an empty fixture folder or
+the existing invoice PNG and XLS samples. Runs were cache-warm on a shared
+Fedora machine.
 
-| Build | Median of 3 | Indexed files | Attention |
-| --- | ---: | ---: | ---: |
-| `22f45fad` | 4.026 s | 1,001 | 6 |
-| Rust readers | 50.302 s | 1,007 | 0 |
+| Dev run | Median | Indexed files |
+| --- | ---: | ---: |
+| Historical base `22f45fad`, mixed | 4.026 s | 1,001 |
+| Historical readers before optimization, mixed | 50.302 s | 1,007 |
+| Repeat base, Markdown | 1.192 s | 1,000 |
+| Final readers, Markdown | 1.370 s | 1,000 |
+| Repeat base, Markdown + existing PNG and XLS | 1.611 s | 1,002 |
+| Final readers, Markdown + existing PNG and XLS | 1.525 s | 1,002 |
+| Repeat base, mixed | 1.276 s | 1,001 |
+| Final readers, mixed | 5.795 s | 1,007 |
 
-The new work includes AVIF OCR and the extra process for the sparse label.
-The numbers measure the first-index cost of the added coverage in a dev build.
-The existing 10,001-file benchmark and its historical samples are unchanged.
-[Mixed-folder samples](first-index.json) · [Existing benchmark](../backend-polish/index-perf.json)
+The first reader implementation spent most of its time in RTen. The original
+dev AVIF trace attributed 2.39 s to detection and 11.03 s to recognition.
+An invalid image that stopped after loading both models took 36 ms. The
+reader still runs isolated. It loads graphs on demand and recognizes
+unambiguous single-line print directly. A parallel inference trial
+occasionally exited during label reading. The final reader keeps one
+inference thread per process. Photos and complex layouts use the OCRS
+text detector. The label reader
+resamples from the source crop into its inference tensor and runs only when
+primary OCR returns empty text.
+
+| Optimized release run | Before | After |
+| --- | ---: | ---: |
+| Mixed folder, previous reader implementation | 4.792 s | 3.594 s |
+| Markdown + existing PNG and XLS, baseline Tesseract helper | 0.674 s | 0.682 s |
+
+The dev existing-format control finished 5.4% faster by median. The release
+control uses the same optimized driver for both helpers and finished 1.3%
+slower. The Markdown-only dev median paired change was +2.5%. The original
+10,001-file benchmark is preserved. [Mixed-folder samples](first-index.json) · [Existing benchmark](../backend-polish/index-perf.json)
+
+Direct per-file timings include reader startup and all applicable OCR passes.
+They exclude the index database writes. The full mixed-folder timings above
+include those writes.
+
+| Sample | Dev | Release |
+| --- | ---: | ---: |
+| `letter.doc` | 9.6 ms | 3.3 ms |
+| `talk.ppt` | 6.8 ms | 3.2 ms |
+| `report.pages` | 17.5 ms | 4.0 ms |
+| `ledger.numbers` | 18.1 ms | 4.1 ms |
+| `brief.key` | 26.2 ms | 5.0 ms |
+| `invoice.png` | 174.0 ms | 98.9 ms |
+| `invoice.avif` | 179.9 ms | 100.7 ms |
+| `placard.png` | 4336.2 ms | 2054.9 ms |
+| `notes.doc` | 7.1 ms | 3.2 ms |
+| `legacy-ledger.numbers` | 12.3 ms | 4.1 ms |
+| `sequence.avif` | 159.6 ms | 106.4 ms |
+
+A first window run caught an intermittent worker exit. The same PNG and
+AVIF samples exited in four of 160 direct launches. Waiting for the
+inference threads before applying seccomp produced 240 successful PNG and
+AVIF launches, 12 successful release label launches, and a clean first
+index in the window.
 
 ## Qualification
 
-The full workspace suite ran with the document-reader feature enabled,
-including 34 harness protocol scenarios. The eight document-reader tests
-passed, including the malformed fixture sweep, picture-reading preference
-changes, and recall of the fallback label. The tests used a disposable HOME,
-XDG folders, and session bus with GVFS FUSE disabled.
+The full workspace suite includes 34 harness protocol scenarios and ten
+document-reader tests with the default features. It covers the malformed
+fixture sweep, picture-reading preferences, and recall of the fallback
+label. The tests used a disposable HOME, XDG folders, and session bus with
+GVFS FUSE disabled.
 
 ```sh
-cargo fmt --all -- --check
-cargo check --workspace --all-targets --features amplefile-core/document-reader --locked --offline -j 2
-cargo clippy --workspace --all-targets --features amplefile-core/document-reader --locked --offline -j 2 -- -D warnings
-cargo test --no-fail-fast --workspace --features amplefile-core/document-reader --locked --offline -j 2
+python3 scripts/fetch-reader-models.py
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+cargo test --no-fail-fast --workspace --locked --offline -j 2
 python3 vendor/rav1d/check.py PATH_TO_RAV1D_1.1.0_CRATE
 ```
 

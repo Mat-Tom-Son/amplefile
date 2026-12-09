@@ -28,6 +28,9 @@ queries = {
     "aquifer": "brief.key",
     "4812": "invoice.avif",
     "carnelian": "placard.png",
+    "chrysoberyl": "notes.doc",
+    "tamarind": "legacy-ledger.numbers",
+    "quarterly": "sequence.avif",
 }
 for name in queries.values():
     shutil.copyfile(fixtures / name, folder / name)

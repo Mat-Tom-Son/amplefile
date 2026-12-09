@@ -10,6 +10,9 @@
     "cardamom": "ledger.numbers",
     "aquifer": "brief.key",
     "4812": "invoice.avif",
-    "carnelian": "placard.png"
+    "carnelian": "placard.png",
+    "chrysoberyl": "notes.doc",
+    "tamarind": "legacy-ledger.numbers",
+    "quarterly": "sequence.avif"
   }
 }
