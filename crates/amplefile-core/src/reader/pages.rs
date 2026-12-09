@@ -187,7 +187,9 @@ fn recognize_page(pdf: &hayro::hayro_syntax::Pdf, i: usize, ocr: &mut Ocr) -> Op
     if !w.is_finite() || !h.is_finite() || w <= 0. || h <= 0. {
         return None;
     }
-    let scale = 2.5_f32.min(1999. / w.max(h));
+    // OCRS pads or resizes detection to a fixed input size. Oversampling
+    // the PDF raster also lengthens recognition work on wide scan lines.
+    let scale = 2.5_f32.min(1024. / w.max(h));
     let settings = hayro::PixmapSettings {
         x_scale: scale,
         y_scale: scale,

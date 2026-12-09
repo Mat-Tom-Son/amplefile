@@ -78,6 +78,7 @@ fn read(fmt: &str, bytes: &[u8], pictures: bool) -> Value {
         .arg(if pictures { "pictures" } else { "text" })
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
@@ -87,7 +88,12 @@ fn read(fmt: &str, bytes: &[u8], pictures: bool) -> Value {
         writer.join().unwrap().unwrap();
         out
     });
-    assert!(w.status.success(), "{fmt}: {}", w.status);
+    assert!(
+        w.status.success(),
+        "{fmt}: {}: {}",
+        w.status,
+        String::from_utf8_lossy(&w.stderr)
+    );
     serde_json::from_slice(&w.stdout).unwrap()
 }
 fn docx() -> Vec<u8> {
