@@ -1,7 +1,10 @@
 use super::*;
-use crate::appearance::theme::Color;
+use crate::{
+    appearance::theme::Color,
+    panel_search::{Phase, poll_interval, read_folder},
+};
 use amplefile_core::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_attention};
-use std::{io, time::Duration};
+use std::io;
 
 #[derive(Default)]
 pub(super) struct Attention {
@@ -23,34 +26,32 @@ impl Customize {
                 let (state, folder) = (state.clone(), folder.clone());
                 let result = cx
                     .background_executor()
-                    .spawn(async move { smart_search_status(&state, &folder) })
+                    .spawn(async move { read_folder(&state, &folder) })
                     .await;
-                let again = this.update(cx, |s, cx| {
+                let interval = this.update(cx, |s, cx| {
                     if revision != s.search_revision {
-                        return false;
+                        return None;
                     }
                     s.search_error = result.as_ref().err().map(ToString::to_string);
-                    let status = result.ok();
-                    let active = status.as_ref().is_some_and(|s| {
-                        s.master_enabled
-                            && s.mode == "on"
-                            && (s.indexing_now || s.unread_files > 0 || s.files.is_none())
-                    });
+                    let (status, activity) = match result {
+                        Ok((status, activity)) => (Some(status), activity),
+                        Err(_) => (None, IndexActivity::default()),
+                    };
                     let changed = s.search.as_ref().and_then(|s| s.last_sync_at.as_ref())
                         != status.as_ref().and_then(|s| s.last_sync_at.as_ref());
+                    let interval = status.as_ref().and_then(|s| poll_interval(s, &activity));
                     s.search = status;
+                    s.search_activity = activity;
                     if changed && s.search_details {
                         s.read_attention(s.search_attention.offset, cx);
                     }
                     cx.notify();
-                    active
+                    interval
                 });
-                if !matches!(again, Ok(true)) {
+                let Ok(Some(interval)) = interval else {
                     break;
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(750))
-                    .await;
+                };
+                cx.background_executor().timer(interval).await;
             }
         })
         .detach();
@@ -207,21 +208,29 @@ impl Customize {
         section
     }
     fn search_status(&self, status: &SmartSearchStatus, cx: &Context<Self>) -> gpui::Div {
-        use crate::panel_search::Phase;
         use gpui_component::{Disableable as _, h_flex, v_flex};
-        let phase = Phase::for_status(Some(status), self.search_error.is_some());
+        let phase = Phase::with_activity(
+            Some(status),
+            self.search_error.is_some(),
+            &self.search_activity,
+        );
         let action = match phase {
-            Phase::Paused => Some(("Resume", SmartSearchMode::On)),
-            Phase::Waiting | Phase::Running(_) | Phase::Pending => {
-                Some(("Pause", SmartSearchMode::Paused))
+            Phase::Unavailable | Phase::WatchUnavailable => {
+                Some(("Try Again", SmartSearchMode::On))
             }
-            Phase::Unavailable => Some(("Try Again", SmartSearchMode::On)),
+            Phase::Paused => Some(("Resume", SmartSearchMode::On)),
+            Phase::Battery if status.mode == "paused" => Some(("Resume", SmartSearchMode::On)),
+            Phase::Waiting
+            | Phase::Queued
+            | Phase::Reserved
+            | Phase::Running(_)
+            | Phase::Pending => Some(("Pause", SmartSearchMode::Paused)),
             _ => None,
         };
         let mut body = v_flex().gap(px(6.)).child(
             h_flex()
                 .gap(px(6.))
-                .child(phase.mark())
+                .child(phase.mark("customize-search-ring"))
                 .child(div().flex_1().child(phase.label()))
                 .children(action.map(|(label, mode)| {
                     Button::new("search-phase-action")
@@ -234,24 +243,23 @@ impl Customize {
                         }))
                 })),
         );
-        if let Phase::Running(_) = phase
-            && let Some(progress) = &status.progress
+        if let Some(progress) =
+            crate::settings::search_page::running_progress(phase, status.progress.clone())
         {
+            let text = crate::settings::search_page::progress_text(&progress);
             body = body
                 .child(crate::settings::search_page::progress_bar(
                     self.folder.id.clone(),
                     phase.label().to_owned(),
-                    progress.clone(),
+                    progress,
                 ))
-                .children(
-                    crate::settings::search_page::progress_text(progress).map(|text| {
-                        crate::semantics::text(
-                            "folder-search-progress-text",
-                            text.clone(),
-                            crate::views::caption(text),
-                        )
-                    }),
-                );
+                .children(text.map(|text| {
+                    crate::semantics::text(
+                        "folder-search-progress-text",
+                        text.clone(),
+                        crate::views::caption(text),
+                    )
+                }));
         }
         let details = self.search_details;
         body = body.child(

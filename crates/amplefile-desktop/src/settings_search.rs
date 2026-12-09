@@ -6,7 +6,7 @@ use amplefile_core::{
     SmartSearchMode, smart_search_attention, smart_search_master_enabled, smart_search_status,
 };
 use amplefile_host::{HostClient, WindowAction};
-use gpui::SharedString;
+use gpui::{Animation, AnimationExt, SharedString};
 use gpui_component::Disableable;
 use serde_json::{Value, json};
 use std::io;
@@ -222,11 +222,35 @@ pub(crate) fn progress_text(progress: &IndexProgress) -> Option<String> {
     }
 }
 
-pub(crate) fn progress_bar(id: String, label: String, progress: IndexProgress) -> impl IntoElement {
-    let fraction = progress
+pub(crate) fn running_progress(
+    phase: Phase,
+    progress: Option<IndexProgress>,
+) -> Option<IndexProgress> {
+    let Phase::Running(phase) = phase else {
+        return None;
+    };
+    Some(progress.unwrap_or(IndexProgress {
+        phase,
+        done: 0,
+        total: None,
+        seconds_left: None,
+    }))
+}
+
+fn progress_fraction(progress: &IndexProgress) -> Option<f32> {
+    progress
         .total
         .filter(|&total| total > progress.done)
-        .map(|total| progress.done as f32 / total as f32);
+        .map(|total| progress.done as f32 / total as f32)
+}
+
+// The moving segment enters and leaves the clipped track on every pass.
+fn progress_segment_start(t: f32) -> f32 {
+    1.3 * t - 0.3
+}
+
+pub(crate) fn progress_bar(id: String, label: String, progress: IndexProgress) -> impl IntoElement {
+    let fraction = progress_fraction(&progress);
     let description = crate::semantics::Description::new(
         SharedString::from(format!("search-progress-{id}")),
         accesskit::Role::ProgressIndicator,
@@ -246,11 +270,24 @@ pub(crate) fn progress_bar(id: String, label: String, progress: IndexProgress) -
         .h_full()
         .rounded_full()
         .bg(rgb(crate::appearance::theme::Color::ActiveSelection));
-    let fill = fill.w(gpui::relative(fraction.unwrap_or(0.3)));
+    let fill = match fraction {
+        Some(fraction) => fill.w(gpui::relative(fraction)).into_any_element(),
+        None => fill
+            .absolute()
+            .w(gpui::relative(0.3))
+            .with_animation(
+                SharedString::from(format!("search-progress-motion-{id}")),
+                Animation::new(std::time::Duration::from_millis(1600)).repeat(),
+                |fill, t| fill.left(gpui::relative(progress_segment_start(t))),
+            )
+            .into_any_element(),
+    };
     description.wrap(
         div()
             .w_full()
             .h(px(6.))
+            .relative()
+            .overflow_hidden()
             .rounded_full()
             .bg(rgb(crate::appearance::theme::Color::Border))
             .child(fill),
@@ -506,7 +543,7 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
             id: id.into(),
             name,
             phase,
-            progress: progress.filter(|_| matches!(phase, Phase::Running(_))),
+            progress: running_progress(phase, progress),
             details: expanded.then(|| detail(status)),
             notes,
             files,
@@ -625,7 +662,14 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                 .child(
                     Description::new("search-folder-status", Role::Status, label)
                         .properties(|node| node.set_live(accesskit::Live::Polite))
-                        .wrap(row().child(folder.phase.mark()).child(note(label))),
+                        .wrap(
+                            row()
+                                .child(folder.phase.mark(SharedString::from(format!(
+                                    "settings-ring-{}",
+                                    folder.id
+                                ))))
+                                .child(note(label)),
+                        ),
                 );
             if let Some(progress) = folder.progress {
                 let text = progress_text(&progress);
@@ -681,6 +725,32 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_progress_travels_across_the_track_while_known_progress_stays_at_its_fraction() {
+        let mut progress = IndexProgress {
+            phase: IndexPhase::ReadingFiles,
+            done: 6,
+            total: None,
+            seconds_left: None,
+        };
+        assert_eq!(progress_fraction(&progress), None);
+        let starting = running_progress(Phase::Running(IndexPhase::Checking), None).unwrap();
+        assert_eq!(progress_fraction(&starting), None);
+        assert_eq!(starting.phase, IndexPhase::Checking);
+        assert!(running_progress(Phase::Battery, Some(progress.clone())).is_none());
+        for (t, expected) in [
+            (0., -0.3),
+            (0.25, 0.025),
+            (0.5, 0.35),
+            (0.75, 0.675),
+            (1., 1.),
+        ] {
+            assert!((progress_segment_start(t) - expected).abs() < 0.0001);
+        }
+        progress.total = Some(24);
+        assert_eq!(progress_fraction(&progress), Some(0.25));
+    }
 
     #[test]
     fn search_formats_progress_for_the_phase_that_can_use_it() {

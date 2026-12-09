@@ -1,6 +1,37 @@
 //! One phase description serves the Info tile and Customize status.
 use crate::appearance::theme::Color;
-use amplefile_core::{IndexActivity, IndexPhase, IndexWork, SmartSearchStatus};
+use amplefile_core::{
+    ConnectedFolder, IndexActivity, IndexPhase, IndexWork, SmartSearchStatus, smart_search_status,
+};
+use amplefile_host::HostClient;
+use std::{io, path::Path, time::Duration};
+
+pub(super) fn read_folder(
+    state: &Path,
+    folder: &ConnectedFolder,
+) -> io::Result<(SmartSearchStatus, IndexActivity)> {
+    let status = smart_search_status(state, folder)?;
+    let activity = if status.enabled {
+        HostClient::connect(state)
+            .and_then(|host| host.smart_search_activity(vec![folder.id.clone()]))
+            .ok()
+            .and_then(|mut activity| activity.remove(&folder.id))
+            .unwrap_or_default()
+    } else {
+        IndexActivity::default()
+    };
+    Ok((status, activity))
+}
+
+pub(super) fn poll_interval(
+    status: &SmartSearchStatus,
+    activity: &IndexActivity,
+) -> Option<Duration> {
+    status.enabled.then(|| {
+        let active = status.indexing_now || activity.work.is_some() || status.files.is_none();
+        Duration::from_millis(if active { 750 } else { 5_000 })
+    })
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub(super) enum Phase {
@@ -19,7 +50,8 @@ pub(super) enum Phase {
 }
 
 impl Phase {
-    pub(super) fn for_status(status: Option<&SmartSearchStatus>, error: bool) -> Self {
+    #[cfg(test)]
+    fn for_status(status: Option<&SmartSearchStatus>, error: bool) -> Self {
         Self::with_activity(status, error, &IndexActivity::default())
     }
 
@@ -37,11 +69,11 @@ impl Phase {
         if !s.enabled {
             return Self::Off;
         }
-        if s.mode == "paused" {
-            return Self::Paused;
-        }
         if activity.work == Some(IndexWork::Battery) {
             return Self::Battery;
+        }
+        if s.mode == "paused" {
+            return Self::Paused;
         }
         if s.indexing_now {
             return Self::Running(
@@ -108,12 +140,23 @@ impl Phase {
         }
     }
 
-    pub(super) fn mark(self) -> gpui::Div {
-        use gpui::{ParentElement, Styled, div, px};
+    pub(super) fn mark(self, id: impl Into<gpui::ElementId>) -> gpui::Div {
+        use gpui::{Animation, AnimationExt, ParentElement, Styled, div, px};
         let text = match self {
             Self::Off => "⊖",
             Self::Waiting | Self::Queued | Self::Reserved | Self::Pending => "◷",
-            Self::Running(_) => "◌",
+            Self::Running(_) => {
+                return div()
+                    .size(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(running_ring(0.).with_animation(
+                        id,
+                        Animation::new(RING_PERIOD).repeat(),
+                        |_, t| running_ring(t),
+                    ));
+            }
             Self::Paused | Self::Battery => {
                 return div()
                     .size(px(16.))
@@ -140,6 +183,47 @@ impl Phase {
     }
 }
 
+const RING_PERIOD: Duration = Duration::from_millis(900);
+
+fn ring_angles(progress: f32) -> (f32, f32) {
+    let start = std::f32::consts::TAU * (progress - 0.375);
+    (start, start + std::f32::consts::FRAC_PI_2)
+}
+
+fn running_ring(progress: f32) -> gpui::Canvas<()> {
+    use gpui::{PathBuilder, Styled, canvas, point, px};
+
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let center = bounds.center();
+            let radius = px(6.);
+            let mut color = crate::appearance::rgb(Color::IndexBusy);
+            let solid = color;
+            color.a *= 0.28;
+
+            let (start, end) = ring_angles(progress);
+            let xy = |angle: f32| {
+                point(
+                    center.x + radius * angle.cos(),
+                    center.y + radius * angle.sin(),
+                )
+            };
+            let radii = point(radius, radius);
+            for (from, to, large, color) in [(end, start, true, color), (start, end, false, solid)]
+            {
+                let mut arc = PathBuilder::stroke(px(2.));
+                arc.move_to(xy(from));
+                arc.arc_to(radii, px(0.), large, true, xy(to));
+                if let Ok(path) = arc.build() {
+                    window.paint_path(path, color);
+                }
+            }
+        },
+    )
+    .size(px(14.))
+}
+
 pub(super) fn phase_label(phase: IndexPhase) -> &'static str {
     match phase {
         IndexPhase::Checking => "Checking for Changes",
@@ -153,6 +237,22 @@ pub(super) fn phase_label(phase: IndexPhase) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_ring_advances_a_quarter_turn_each_225_milliseconds() {
+        assert_eq!(RING_PERIOD.as_millis(), 900);
+        for (elapsed_ms, expected) in [
+            (0., -135.),
+            (225., -45.),
+            (450., 45.),
+            (675., 135.),
+            (900., 225.),
+        ] {
+            let (start, end) = ring_angles(elapsed_ms / 900.);
+            assert!((start.to_degrees() - expected).abs() < 0.001);
+            assert!(((end - start).to_degrees() - 90.).abs() < 0.001);
+        }
+    }
 
     #[test]
     fn pause_and_failure_take_priority_over_a_stale_running_lease() {
@@ -182,6 +282,18 @@ mod tests {
         assert_eq!(
             Phase::for_status(Some(&status), true).label(),
             "Search Couldn’t Open"
+        );
+        assert_eq!(
+            Phase::with_activity(
+                Some(&status),
+                false,
+                &IndexActivity {
+                    work: Some(IndexWork::Battery),
+                    watch_unavailable: false
+                }
+            )
+            .label(),
+            "Paused to Save Battery"
         );
         status.mode = "on".into();
         assert_eq!(
