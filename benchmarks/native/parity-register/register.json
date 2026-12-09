@@ -641,8 +641,13 @@
       },
       "closeWhen": "Opening the Agent shows a frameless 400×560 surface anchored to the window corner or tray, absent from the taskbar.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1; the Wayland tray fallback is compositor-placed exactly as 0.4.1's is",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-PANEL-004",
@@ -6763,11 +6768,16 @@
       },
       "closeWhen": "Each sharing state shows the same guidance sentence as 0.4.1.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-020",
@@ -19073,8 +19083,13 @@
       },
       "closeWhen": "The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-074",
@@ -21670,8 +21685,13 @@
       },
       "closeWhen": "Tool texts match 0.4.1's shapes, or the new format is a recorded decision.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-ENG-122",

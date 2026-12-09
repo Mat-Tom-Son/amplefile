@@ -1003,6 +1003,11 @@
   "merge": "b54bab12",
   "note": "Engine parity, fourth pass"
  },
+ "BE-ENG-121": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+  "status": "closed"
+ },
  "BE-ENG-122": {
   "merge": "e2ec5623",
   "note": "Engine parity, third pass"
@@ -1845,6 +1850,11 @@
   "merge": "af370a63",
   "note": "Packaging and platform, fifth pass"
  },
+ "FE-PANEL-001": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1; the Wayland tray fallback is compositor-placed exactly as 0.4.1's is",
+  "status": "closed"
+ },
  "FE-PANEL-002": {
   "merge": "cca6f877",
   "note": "AmpleFile Agent popover parity"
@@ -2430,6 +2440,11 @@
   "merge": "bab6f4bb",
   "note": "Settings and visuals parity, second pass"
  },
+ "FE-SET-017": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+  "status": "closed"
+ },
  "FE-SET-018": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
@@ -2631,6 +2646,11 @@
  "FE-SET-071": {
   "merge": "1be0b782",
   "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
+ },
+ "FE-SET-072": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
   "status": "closed"
  },
  "FE-SET-073": {
