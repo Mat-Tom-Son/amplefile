@@ -121,8 +121,34 @@ fn luma(frame: &Picture, alpha: bool) -> Result<GrayImage, Outcome> {
     GrayImage::from_raw(width, height, gray).ok_or(Outcome::Damaged)
 }
 
+fn complete_boxes(mut bytes: &[u8]) -> Option<()> {
+    while !bytes.is_empty() {
+        let length = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?);
+        bytes.get(..8)?;
+        let (length, header) = match length {
+            0 => (bytes.len(), 8),
+            1 => {
+                let wide = u64::from_be_bytes(bytes.get(8..16)?.try_into().ok()?);
+                (usize::try_from(wide).ok()?, 16)
+            }
+            n => (n as usize, 8),
+        };
+        if length < header {
+            return None;
+        }
+        bytes = bytes.get(length..)?;
+    }
+    Some(())
+}
+
 pub fn read(mut bytes: &[u8]) -> Result<GrayImage, Outcome> {
-    let data = avif_parse::read_avif(&mut bytes).map_err(|_| Outcome::Damaged)?;
+    complete_boxes(bytes).ok_or(Outcome::Damaged)?;
+    // avif-parse 2.1.0 asserts on some inconsistent nested box lengths.
+    // A broken container gets the same reader outcome as a parse error.
+    let data = std::panic::catch_unwind(move || avif_parse::read_avif(&mut bytes))
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(Outcome::Damaged)?;
     let mut gray = luma(&frame(&data.primary_item)?, false)?;
     if let Some(alpha) = data.alpha_item {
         let alpha = luma(&frame(&alpha)?, true)?;
