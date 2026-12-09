@@ -601,12 +601,30 @@ impl FrameStart {
 
 pub struct DialogEntrance(Option<FrameStart>);
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum DialogMotion {
+    #[default]
+    Modal,
+    Sheet,
+    Review,
+}
+
+impl DialogMotion {
+    fn timing(self) -> (Duration, fn(f32) -> f32) {
+        match self {
+            Self::Modal => (SLOW, smooth),
+            Self::Sheet => (BASE, smooth),
+            Self::Review => (Duration::from_millis(140), ease_out),
+        }
+    }
+}
+
 impl DialogEntrance {
     pub fn new() -> Self {
         Self((!appearance::reduce_motion()).then(FrameStart::default))
     }
 
-    pub fn sample(&mut self, window: &Window, sheet: bool) -> (f32, f32) {
+    pub fn sample(&mut self, window: &Window, motion: DialogMotion) -> (f32, f32) {
         if appearance::reduce_motion() {
             self.0 = None;
             return (1., 1.);
@@ -615,8 +633,8 @@ impl DialogEntrance {
             return (1., 1.);
         };
         let elapsed = clock.elapsed(window);
-        let duration = if sheet { BASE } else { SLOW };
-        if elapsed >= duration {
+        let (duration, easing) = motion.timing();
+        if elapsed >= duration.max(BASE) {
             self.0 = None;
             return (1., 1.);
         }
@@ -624,13 +642,17 @@ impl DialogEntrance {
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
         (
             ease_out(backdrop),
-            smooth(elapsed.as_secs_f32() / duration.as_secs_f32()),
+            easing((elapsed.as_secs_f32() / duration.as_secs_f32()).min(1.)),
         )
     }
 }
 
-pub fn dialog_card_transform(progress: f32, sheet: bool) -> PaintTransform {
-    let (from_scale, from_y) = if sheet { (0.98, -10.) } else { (0.97, 8.) };
+pub fn dialog_card_transform(progress: f32, motion: DialogMotion) -> PaintTransform {
+    let (from_scale, from_y) = match motion {
+        DialogMotion::Modal => (0.97, 8.),
+        DialogMotion::Sheet => (0.98, -10.),
+        DialogMotion::Review => (0.98, 8.),
+    };
     PaintTransform::new(
         from_scale + (1. - from_scale) * progress,
         point(px(0.), px(from_y * (1. - progress))),
@@ -840,12 +862,17 @@ mod tests {
             (0.90, 0.996459, 0.982973),
         ] {
             let progress = smooth(time);
-            let card = dialog_card_transform(progress, false);
+            let card = dialog_card_transform(progress, DialogMotion::Modal);
             near(card.scale, 0.97 + 0.03 * smoothing);
             near(f32::from(card.translation.y), 8. * (1. - smoothing));
-            let sheet = dialog_card_transform(progress, true);
+            let sheet = dialog_card_transform(progress, DialogMotion::Sheet);
             near(sheet.scale, 0.98 + 0.02 * smoothing);
             near(f32::from(sheet.translation.y), -10. * (1. - smoothing));
+            let (duration, easing) = DialogMotion::Review.timing();
+            assert_eq!(duration.as_millis(), 140);
+            let review = dialog_card_transform(easing(time), DialogMotion::Review);
+            near(review.scale, 0.98 + 0.02 * ease_out);
+            near(f32::from(review.translation.y), 8. * (1. - ease_out));
             let (menu, opacity) = menu_paint(time, false);
             near(menu.scale, 0.96 + 0.04 * smoothing);
             near(f32::from(menu.translation.y), -4. * (1. - smoothing));
