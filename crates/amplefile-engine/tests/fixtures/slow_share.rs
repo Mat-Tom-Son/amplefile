@@ -396,6 +396,7 @@ pub(super) fn helper() {
         STOP.store(true, Ordering::Release);
     }
     let handler = interrupt as extern "C" fn(libc::c_int);
+    // SAFETY: interrupt is an extern "C" handler with the required signature.
     unsafe { libc::signal(libc::SIGTERM, handler as libc::sighandler_t) };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {

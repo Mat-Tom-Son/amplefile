@@ -1,5 +1,6 @@
 //! User-initiated harness setup. Each operation is machine-local, survives
 //! window changes, and owns cancellation until its child and stage have drained.
+use amplefile_core::RecoverPoison;
 pub(crate) mod auth;
 mod codex_install;
 mod install;
@@ -203,11 +204,7 @@ impl Engine {
         let outcome = (|| {
             let mut state = lock(&self.inner.state);
             while state.active.values().any(|a| a.record.request.harness == h) && !op.cancelled() {
-                state = self
-                    .inner
-                    .drained
-                    .wait(state)
-                    .unwrap_or_else(|p| p.into_inner());
+                state = self.inner.drained.wait(state).recover_poison();
             }
             op.check()?;
             drop(state);
@@ -379,6 +376,7 @@ fn await_status(
     let until = std::time::Instant::now() + timeout;
     loop {
         if op.cancelled() || std::time::Instant::now() >= until {
+            // SAFETY: the unreaped setup child owns the process group configured at launch.
             unsafe {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }

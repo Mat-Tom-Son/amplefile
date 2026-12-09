@@ -45,3 +45,6 @@ security-framework = "3"
 name = "harness_protocols"
 path = "tests/harness_protocols.rs"
 harness = false
+
+[lints]
+workspace = true

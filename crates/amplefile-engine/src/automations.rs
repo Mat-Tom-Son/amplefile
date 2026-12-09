@@ -7,6 +7,7 @@ use crate::{
     automation_watch::{self, Snapshot},
     invalid, lock, now, stamp, store,
 };
+use amplefile_core::RecoverPoison;
 use amplefile_core::{ConnectedFolder, Registry};
 use chrono::DateTime;
 use serde_json::{Value, json};
@@ -346,11 +347,7 @@ impl Automations {
         )
     }
     fn append(&self, mut r: Value) -> io::Result<Value> {
-        let mut journal = self
-            .inner
-            .journal
-            .write()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut journal = self.inner.journal.write().recover_poison();
         r["v"] = 1.into();
         r["at"] = stamp(now()).into();
         let path = self.inner.root.join("automations/receipts.jsonl");
@@ -369,11 +366,7 @@ impl Automations {
         Ok(r)
     }
     fn visit_receipts(&self, id: Option<&str>, mut visit: impl FnMut(Value)) -> io::Result<usize> {
-        let _journal = self
-            .inner
-            .journal
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let _journal = self.inner.journal.read().recover_poison();
         let mut damaged = 0;
         for name in ["receipts.1.jsonl", "receipts.jsonl"] {
             let file = match File::open(self.inner.root.join("automations").join(name)) {
@@ -609,7 +602,7 @@ impl Automations {
                 .inner
                 .drained
                 .wait_while(state, |s| s.active.contains_key(&prior))
-                .unwrap_or_else(|e| e.into_inner());
+                .recover_poison();
         }
         drop(state);
         if !retain_watch && v["trigger"]["kind"] == "files-changed" {
@@ -977,7 +970,7 @@ impl Automations {
             self.inner
                 .drained
                 .wait_while(state, |s| !s.active.is_empty())
-                .unwrap_or_else(|e| e.into_inner()),
+                .recover_poison(),
         );
     }
 }

@@ -2,6 +2,7 @@ use crate::{
     Engine, TurnRecord, TurnRequest, Uuid, invalid, lock,
     requests::{Admission, missing},
 };
+use amplefile_core::RecoverPoison;
 use serde_json::Value;
 use std::{io, sync::atomic::Ordering};
 
@@ -260,8 +261,8 @@ impl Engine {
         {
             return Err(invalid("The task is no longer running."));
         }
-        lock(&self.inner.graph).checklist(task, owner, items)
         drop(state);
+        lock(&self.inner.graph).checklist(task, owner, items)
     }
     pub(crate) fn job_delivery(
         &self,
@@ -341,9 +342,9 @@ impl Engine {
         }
         let q = lock(&self.inner.graph).ask(receipt, task, owner, input)?;
         if !input.asynchronous {
-            active.asking = true;
             let mut state = lock(&self.inner.state);
             let active = state.active.get_mut(&task).ok_or_else(missing)?;
+            active.asking = true;
             active.cancelled.store(true, Ordering::Release);
         }
         Ok(q)
@@ -397,8 +398,8 @@ impl Engine {
         if active.cancelled.load(Ordering::Acquire) {
             return Err(invalid("This task is already draining."));
         }
-        lock(&self.inner.graph).report(receipt, task, owner, envelope)
         drop(state);
+        lock(&self.inner.graph).report(receipt, task, owner, envelope)
     }
     /// Return immediately when an asynchronous answer belongs behind an active
     /// turn. The answer is already durable when the UI receives "queued".
@@ -525,7 +526,7 @@ impl Engine {
             .wait_timeout_while(guard, std::time::Duration::from_secs(2), |s| {
                 s.active.get(&task).is_some_and(|a| a.asking)
             })
-            .unwrap_or_else(|e| e.into_inner());
+            .recover_poison();
         drop(guard);
         let original_id = r.owner().connected_folder_id.as_deref();
         let request = TurnRequest {

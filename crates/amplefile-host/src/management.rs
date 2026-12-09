@@ -1,4 +1,5 @@
 use crate::{Server, Surface};
+use amplefile_core::RecoverPoison;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -179,7 +180,7 @@ pub(crate) struct Scheduler {
 }
 impl Scheduler {
     pub fn wake(&self) {
-        let mut g = self.generation.lock().unwrap_or_else(|p| p.into_inner());
+        let mut g = self.generation.lock().recover_poison();
         *g = g.wrapping_add(1);
         self.wake.notify_all();
     }
@@ -199,25 +200,25 @@ impl Scheduler {
                 }
                 last = Some(now);
             }
-            let guard = self.generation.lock().unwrap_or_else(|p| p.into_inner());
+            let guard = self.generation.lock().recover_poison();
             drop(
                 self.wake
                     .wait_timeout_while(guard, Duration::from_secs(3600), |_| {
                         !host.quitting.load(Ordering::Acquire)
                     })
-                    .unwrap_or_else(|p| p.into_inner()),
+                    .recover_poison(),
             );
         }
     }
     pub fn run(&self, host: &Server) {
-        let mut g = self.generation.lock().unwrap_or_else(|p| p.into_inner());
+        let mut g = self.generation.lock().recover_poison();
         while !host.quitting.load(Ordering::Acquire) {
             let epoch = *g;
             if host.automations.has_active_triggers() {
                 let (guard, _) = self
                     .wake
                     .wait_timeout_while(g, Duration::from_secs(2), |g| *g == epoch)
-                    .unwrap_or_else(|p| p.into_inner());
+                    .recover_poison();
                 drop(guard);
                 if !host.quitting.load(Ordering::Acquire)
                     && (!host.desktop_detached.load(Ordering::Acquire)
@@ -227,12 +228,12 @@ impl Scheduler {
                 {
                     eprintln!("AmpleFile Automation scheduler: {e}");
                 }
-                g = self.generation.lock().unwrap_or_else(|p| p.into_inner());
+                g = self.generation.lock().recover_poison();
             } else {
                 g = self
                     .wake
                     .wait_while(g, |g| *g == epoch && !host.quitting.load(Ordering::Acquire))
-                    .unwrap_or_else(|p| p.into_inner());
+                    .recover_poison();
             }
         }
     }

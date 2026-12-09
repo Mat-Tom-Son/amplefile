@@ -7,6 +7,7 @@ use crate::{
     stamp,
     store::{self, Store},
 };
+use amplefile_core::RecoverPoison;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -323,7 +324,7 @@ impl Jobs {
                     .wait_timeout_while(lock(&self.state), interval, |state| {
                         state.revision == revision
                     })
-                    .unwrap_or_else(|p| p.into_inner()),
+                    .recover_poison(),
             );
         }
     }
@@ -412,7 +413,7 @@ impl Jobs {
                 let st = self
                     .changed
                     .wait_while(st, |s| s.live.contains_key(&job))
-                    .unwrap_or_else(|p| p.into_inner());
+                    .recover_poison();
                 Ok(json!({"job":self.scoped(&st,&job,owner)?}))
             }
             EngineOperation::JobInput {
@@ -674,7 +675,7 @@ impl Jobs {
         drop(
             self.changed
                 .wait_while(st, |s| !s.live.is_empty())
-                .unwrap_or_else(|p| p.into_inner()),
+                .recover_poison(),
         );
     }
     fn finish(&self, e: &Engine, id: &str, outcome: io::Result<(std::process::ExitStatus, Value)>) {

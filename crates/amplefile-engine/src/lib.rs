@@ -1,5 +1,6 @@
 //! The native host owns the Engine. Each accepted turn has an immutable identity
 //! and a machine-local result that can be read after the window or harness exits.
+use amplefile_core::RecoverPoison;
 
 use std::os::unix::fs::DirBuilderExt;
 mod activity;
@@ -223,9 +224,7 @@ pub(crate) fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    value.lock().recover_poison()
 }
 
 struct ActiveTurn {
@@ -239,12 +238,12 @@ struct ActiveTurn {
     asking: bool,
     steer: Option<steering::Steer>,
     answer: Option<serde_json::Value>,
+}
 struct TurnReservation {
     id: Uuid,
     connected_folder_id: Option<String>,
 }
 
-}
 #[derive(Default)]
 struct State {
     turns: Vec<std::thread::JoinHandle<()>>,
@@ -759,7 +758,7 @@ impl Engine {
             .wait_timeout_while(state, timeout, |s| {
                 s.active.contains_key(&id) && !s.shutting_down
             })
-            .unwrap_or_else(|p| p.into_inner());
+            .recover_poison();
         if state.active.contains_key(&id) {
             return Ok(None);
         }
@@ -873,7 +872,7 @@ impl Engine {
                 .wait_while(state, |s| {
                     !s.active.is_empty() || s.setups.values().any(|op| op.active())
                 })
-                .unwrap_or_else(|p| p.into_inner()),
+                .recover_poison(),
         );
         self.inner.pi_extension.clear();
     }
@@ -962,7 +961,7 @@ impl Engine {
                 .inner
                 .drained
                 .wait_timeout_while(state, backoff, |s| !s.shutting_down)
-                .unwrap_or_else(|p| p.into_inner());
+                .recover_poison();
             drop(state);
             writer = lock(&self.inner.turn_writer);
             state = lock(&self.inner.state);

@@ -80,9 +80,11 @@ pub fn enter() -> io::Result<()> {
         let text = if error.is_null() {
             "Cannot enter the document reader sandbox.".into()
         } else {
+            // SAFETY: sandbox_init returned a non-null, NUL-terminated diagnostic.
             let s = unsafe { CStr::from_ptr(error) }
                 .to_string_lossy()
                 .into_owned();
+            // SAFETY: this is the diagnostic allocated by sandbox_init.
             unsafe { sandbox_free_error(error) };
             s
         };

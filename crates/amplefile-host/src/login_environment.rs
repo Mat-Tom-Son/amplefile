@@ -71,6 +71,7 @@ fn probe(shell: &Path, timeout: Duration) -> io::Result<Environment> {
             .take()
             .ok_or_else(|| io::Error::other("Missing shell output"))?;
         // The desktop must remain usable even if a shell startup file prompts or hangs.
+        // SAFETY: stdout is an open descriptor owned by this child capture.
         if unsafe { libc::fcntl(stdout.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -103,6 +104,7 @@ fn probe(shell: &Path, timeout: Duration) -> io::Result<Environment> {
     })();
     if output.is_err() {
         // The shell may have spawned children that inherited its stdout.
+        // SAFETY: the unreaped child owns the shell process group created at spawn.
         unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
         let _ = child.wait();
     }

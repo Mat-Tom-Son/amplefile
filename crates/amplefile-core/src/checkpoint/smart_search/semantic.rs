@@ -1,4 +1,5 @@
 use super::*;
+use crate::RecoverPoison;
 use std::{
     io::{BufRead, BufWriter},
     process::{Child, ChildStdin, Command, Stdio},
@@ -127,7 +128,7 @@ static IDLE_REAPER: OnceLock<io::Result<()>> = OnceLock::new();
 const IDLE_PERIOD: Duration = Duration::from_secs(60);
 
 fn reap_idle(pool: &'static WorkerPool) {
-    let mut state = pool.service.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = pool.service.lock().recover_poison();
     loop {
         if let Some(deadline) = state.release_at {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -140,11 +141,11 @@ fn reap_idle(pool: &'static WorkerPool) {
                 state = pool
                     .changed
                     .wait_timeout(state, remaining)
-                    .unwrap_or_else(|e| e.into_inner())
+                    .recover_poison()
                     .0;
             }
         } else {
-            state = pool.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+            state = pool.changed.wait(state).recover_poison();
         }
     }
 }
