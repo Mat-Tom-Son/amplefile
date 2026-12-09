@@ -6,7 +6,7 @@ use std::{
     cell::Cell,
     collections::BTreeSet,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
@@ -61,18 +61,56 @@ impl Watch {
 #[derive(Default)]
 struct Pending {
     reconcile: bool,
+    dispatching_reconcile: bool,
     dirty: BTreeSet<String>,
+    working: BTreeSet<String>,
     started: Option<Instant>,
     watches: BTreeMap<PathBuf, Watch>,
     paused: BTreeMap<String, usize>,
     scan: Option<(String, Arc<AtomicBool>)>,
 }
+impl Pending {
+    fn dispatch(&mut self, due: bool) -> (bool, BTreeSet<String>) {
+        self.dispatching_reconcile = std::mem::take(&mut self.reconcile) || due;
+        let dirty = std::mem::take(&mut self.dirty);
+        self.working.extend(dirty.iter().cloned());
+        (self.dispatching_reconcile, dirty)
+    }
+}
+
 struct Signals {
     changes: Mutex<Pending>,
     wake: Condvar,
     stopping: AtomicBool,
     revision: AtomicU64,
 }
+fn services() -> &'static Mutex<BTreeMap<PathBuf, Weak<Signals>>> {
+    static SERVICES: OnceLock<Mutex<BTreeMap<PathBuf, Weak<Signals>>>> = OnceLock::new();
+    SERVICES.get_or_init(Mutex::default)
+}
+
+/// Ranked queries in the owning Engine can see work between admission and
+/// the durable refresh lock, including work parked until power allows it.
+pub(super) fn catching_up(state: &Path, id: &str) -> bool {
+    let signals = services()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(state)
+        .and_then(Weak::upgrade);
+    signals.is_some_and(|signals| {
+        let pending = signals.pending();
+        !signals.stopping.load(Ordering::Acquire)
+            && (pending.reconcile
+                || pending.dispatching_reconcile
+                || pending.dirty.contains(id)
+                || pending.working.contains(id)
+                || pending
+                    .scan
+                    .as_ref()
+                    .is_some_and(|(scanning, _)| scanning == id))
+    })
+}
+
 impl Signals {
     fn pending(&self) -> std::sync::MutexGuard<'_, Pending> {
         self.changes
@@ -153,6 +191,7 @@ impl Signals {
     }
     fn begin_scan(&self, id: &str) -> Option<Scan<'_>> {
         let mut pending = self.pending();
+        pending.working.remove(id);
         if pending.paused.contains_key(id) {
             return None;
         }
@@ -179,10 +218,7 @@ impl Signals {
                     continue;
                 }
                 p.started = None;
-                return Some((
-                    std::mem::take(&mut p.reconcile),
-                    std::mem::take(&mut p.dirty),
-                ));
+                return Some(p.dispatch(false));
             }
             if let Some(deadline) = rescan.into_iter().chain(power_check).min() {
                 let (next, status) = self
@@ -191,10 +227,7 @@ impl Signals {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 p = next;
                 if status.timed_out() {
-                    return Some((
-                        std::mem::take(&mut p.reconcile) || Some(deadline) == rescan,
-                        std::mem::take(&mut p.dirty),
-                    ));
+                    return Some(p.dispatch(Some(deadline) == rescan));
                 }
             } else {
                 p = self
@@ -421,6 +454,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 }
                 Err(_) => {
                     watches.degraded = true;
+                    let mut pending = signals.pending();
+                    pending.dispatching_reconcile = false;
+                    pending.working = parked.clone();
                     continue;
                 }
             }
@@ -438,12 +474,18 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 || signals.revision.load(Ordering::Acquire) != revision
         };
         dirty.append(&mut parked);
+        {
+            let mut pending = signals.pending();
+            pending.dispatching_reconcile = false;
+            pending.working = dirty.clone();
+        }
         for id in dirty {
             if cancelled() {
                 break;
             }
             let folder = opted.get(&id);
             if folder.is_none() && !(id == AGENT_INDEX_SCOPE && agent_enabled) {
+                signals.pending().working.remove(&id);
                 continue;
             }
             if power.paused() {
@@ -499,6 +541,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                     }
                 }
                 Err(_) if power.paused() => {
+                    signals.pending().working.insert(id.clone());
                     parked.insert(id);
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock && !scan_cancelled() => {
@@ -510,11 +553,13 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 Err(_) => {}
             }
         }
+        signals.pending().working = parked.clone();
     }
 }
 /// The interactive host owns this lease. A fresh profile waits on configuration
 /// changes without scanning any disk content.
 pub struct SmartSearchService {
+    state: PathBuf,
     signals: Arc<Signals>,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
@@ -554,10 +599,16 @@ impl SmartSearchService {
             revision: AtomicU64::new(0),
         });
         let owned = Arc::clone(&signals);
+        let profile = state.clone();
         let worker = thread::Builder::new()
             .name("amplefile-smart-search".into())
-            .spawn(move || run(state, owned, power))?;
+            .spawn(move || run(profile, owned, power))?;
+        services()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(state.clone(), Arc::downgrade(&signals));
         Ok(Self {
+            state,
             signals,
             worker: Mutex::new(Some(worker)),
         })
@@ -623,6 +674,15 @@ impl SmartSearchService {
             .take()
         {
             let _ = worker.join();
+            let mut services = services()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if services
+                .get(&self.state)
+                .is_some_and(|signals| signals.ptr_eq(&Arc::downgrade(&self.signals)))
+            {
+                services.remove(&self.state);
+            }
         }
     }
 }
@@ -712,11 +772,14 @@ mod tests {
             );
         }
         assert_eq!(smart_search_status(&state, &folder)?.last_sync_at, None);
-        assert!(
-            smart_search(&state, &folder, "telescope", 2)?
-                .hits
-                .is_empty()
+        let waiting = smart_search(&state, &folder, "telescope", 2)?;
+        assert!(waiting.hits.is_empty());
+        assert_eq!(
+            waiting.coverage["running"], true,
+            "queued work under low power"
         );
+        let across = smart_search_everywhere(&state, "telescope", &RecallOptions::default())?;
+        assert_eq!(across.coverage["running"], true);
         paused.store(false, Ordering::Release);
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {

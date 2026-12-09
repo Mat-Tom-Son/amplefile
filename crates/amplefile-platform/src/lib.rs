@@ -1,10 +1,13 @@
 //! Ordinary desktop file operations. Callers hold AmpleFile's ownership and
 //! active-work reservation. Entries are identified without following the leaf.
-use rustix::fs::{self as unix, AtFlags, Mode, OFlags, RenameFlags};
+use rustix::fs::{self as unix, AtFlags, Mode, OFlags};
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::{CString, OsStr, OsString},
     fs, io,
-    os::{fd::OwnedFd, unix::fs::MetadataExt},
+    os::{
+        fd::OwnedFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::{Component, Path, PathBuf},
 };
 #[cfg(target_os = "linux")]
@@ -90,7 +93,7 @@ impl Entry {
         }
         Ok(())
     }
-    pub fn move_into(&self, parent: &Path, name: &OsStr) -> io::Result<PathBuf> {
+    pub fn move_into(&self, state: &Path, parent: &Path, name: &OsStr) -> io::Result<PathBuf> {
         checked_name(name)?;
         let to = parent.canonicalize()?;
         let dest = directory(&to)?;
@@ -99,18 +102,30 @@ impl Entry {
             self.check()?;
             return Ok(target);
         }
-        self.check()?;
-        unix::renameat_with(
+        self.check_destination(&to, &dest)?;
+        amplefile_core::rename_exclusive(
+            state,
             &self.parent,
-            &self.name,
+            &CString::new(self.name.as_bytes())?,
             &dest,
-            name,
-            RenameFlags::NOREPLACE,
+            &CString::new(name.as_bytes())?,
+            || self.check_destination(&to, &dest),
         )?;
         unix::fsync(&dest)?;
         unix::fsync(&self.parent)?;
         Ok(target)
     }
+
+    fn check_destination(&self, to: &Path, dest: &OwnedFd) -> io::Result<()> {
+        self.check()?;
+        let held = unix::fstat(dest)?;
+        let live = fs::metadata(to)?;
+        if (held.st_dev as u64, held.st_ino as u64) != (live.dev(), live.ino()) {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
     pub fn name(&self) -> &OsStr {
         &self.name
     }

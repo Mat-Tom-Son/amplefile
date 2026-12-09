@@ -1,6 +1,6 @@
 use super::*;
 use crate::appearance::theme::Color;
-use crate::{appearance::rgb, controls::Button, views::caption};
+use crate::{appearance::rgb, controls::Button, semantics::Description, views::caption};
 use amplefile_engine::{TurnRecord, TurnStatus};
 use gpui::{Div, div};
 use serde_json::Value;
@@ -207,6 +207,11 @@ impl FileManager {
         if recovery.action.is_none() {
             return caption(recovery.heading);
         }
+        let heading = Description::new(
+            gpui::SharedString::from(format!("recovery-heading-{message_id}")),
+            accesskit::Role::Heading,
+            recovery.heading,
+        );
         let available = latest
             && !self.chat.busy
             && self.request_stop_task().is_none()
@@ -225,8 +230,17 @@ impl FileManager {
             .p(px(10.))
             .rounded(px(8.))
             .bg(rgb(Color::Button))
-            .child(div().child(recovery.heading))
-            .when_some(recovery.detail, |card, detail| card.child(caption(detail)))
+            .child(heading.wrap(div().child(recovery.heading)))
+            .when_some(recovery.detail, |card, detail| {
+                card.child(
+                    Description::new(
+                        gpui::SharedString::from(format!("recovery-detail-{message_id}")),
+                        accesskit::Role::Label,
+                        detail,
+                    )
+                    .wrap(caption(detail)),
+                )
+            })
             .when_some(recovery.action.filter(|_| available), |card, action| {
                 let label = match action {
                     Action::Continue => "Continue",

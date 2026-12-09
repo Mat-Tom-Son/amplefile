@@ -20,7 +20,10 @@ def packages(manifest):
         "--all-features", "--filter-platform", TARGET, "--manifest-path", manifest,
     ]
     metadata = json.loads(subprocess.check_output(command))
-    return [package for package in metadata["packages"] if package["source"]]
+    return [
+        package for package in metadata["packages"]
+        if package["source"] or Path(package["manifest_path"]).is_relative_to(ROOT / "vendor")
+    ]
 
 
 def notices(package):

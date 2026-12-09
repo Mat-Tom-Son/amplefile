@@ -49,6 +49,9 @@ mod reference;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/rich_links.rs"]
 mod rich_links;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/settings.rs"]
+mod settings;
 #[path = "window-smoke/setup.rs"]
 mod setup;
 #[cfg(target_os = "linux")]
@@ -134,7 +137,7 @@ fn peer() -> Result<()> {
                     json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"provider-worker","name":"Agent","input":{"description":"Native researcher","prompt":"Review prices","model":"smoke-model"}}]}}),
                     json!({"type":"assistant","parent_tool_use_id":"provider-worker","message":{"content":[{"type":"tool_use","id":"provider-nested","name":"Agent","input":{"description":"Native reviewer","prompt":"Review tax","model":"smoke-model"}}]}}),
                     json!({"type":"assistant","uuid":"reply-step","parent_tool_use_id":"provider-nested","message":{"content":[{"type":"text","text":"The estimate includes tax."}]}}),
-                    json!({"type":"control_request","request_id":"child-question","parent_tool_use_id":"provider-nested","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"estimate.txt"}}}),
+                    json!({"type":"control_request","request_id":"child-question","parent_tool_use_id":"provider-nested","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which estimate should I use?","multiSelect":true,"options":[{"label":"Estimate with tax"},{"label":"Estimate without tax"}]}]}}}),
                 ] {
                     println!("{event}");
                 }
@@ -148,7 +151,19 @@ fn peer() -> Result<()> {
                 );
                 println!(
                     "{}",
-                    json!({"type":"control_request","request_id":"native-question","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}})
+                    json!({
+                        "type": "control_request",
+                        "request_id": "native-question",
+                        "request": {
+                            "subtype": "can_use_tool",
+                            "tool_name": "AskUserQuestion",
+                            "input": {"questions": [{
+                                "question": "Which fixture should I use?",
+                                "multiSelect": true,
+                                "options": [{"label": "Workshop notes"}, {"label": "Annual report"}]
+                            }]}
+                        }
+                    })
                 );
                 continue;
             }
@@ -165,6 +180,14 @@ fn peer() -> Result<()> {
             }
             if msg["response"]["response"]["behavior"] != "allow" {
                 return Err("Unexpected answer to the native question".into());
+            }
+            let (question, answer) = if native_child {
+                ("Which estimate should I use?", "Estimate with tax")
+            } else {
+                ("Which fixture should I use?", "Workshop notes")
+            };
+            if msg["response"]["response"]["updatedInput"]["answers"][question] != answer {
+                return Err("The fixture received a different answer".into());
             }
             if native_child {
                 println!(
@@ -230,6 +253,30 @@ fn wait_until(mut ready: impl FnMut() -> bool, what: &str) -> Result<()> {
     Ok(())
 }
 struct WindowProcess(Child, PathBuf);
+impl WindowProcess {
+    fn file_window(&self, folder: &str) -> Result<String> {
+        let pid = self.0.id().to_string();
+        let mut window = None;
+        wait_until(
+            || {
+                window = xd(&[
+                    "search",
+                    "--onlyvisible",
+                    "--all",
+                    "--pid",
+                    &pid,
+                    "--name",
+                    folder,
+                ])
+                .ok()
+                .and_then(|windows| windows.lines().next().map(str::to_owned));
+                window.is_some()
+            },
+            &format!("the {folder} file window owned by process {pid}"),
+        )?;
+        window.ok_or_else(|| format!("The {folder} file window disappeared").into())
+    }
+}
 impl Drop for WindowProcess {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -247,13 +294,32 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn drag_to_composer(id: &str, file: (u32, u32), composer: (u32, u32)) -> Result<()> {
+#[cfg(target_os = "linux")]
+fn open_file_list_background(accessibility: &atspi::Session, name: &str) -> Result<()> {
+    let files = accessibility.find_when(atspi::Role::ListBox, name, atspi::in_active_window)?;
+    let (x, y, width, height) = files.screen_bounds(&accessibility.bus)?;
     xd(&[
         "mousemove",
-        "--window",
-        id,
-        &file.0.to_string(),
-        &file.1.to_string(),
+        &(x + width / 2).to_string(),
+        &(y + height - 24).to_string(),
+        "click",
+        "3",
+    ])?;
+    Ok(())
+}
+
+fn drag_between(window: Option<&str>, source: (i32, i32), target: (i32, i32)) -> Result<()> {
+    let move_to = |(x, y): (i32, i32)| -> Result<()> {
+        let (x, y) = (x.to_string(), y.to_string());
+        if let Some(id) = window {
+            xd(&["mousemove", "--window", id, &x, &y])?;
+        } else {
+            xd(&["mousemove", &x, &y])?;
+        }
+        Ok(())
+    };
+    move_to(source)?;
+    xd(&[
         "mousedown",
         "1",
         "sleep",
@@ -264,16 +330,9 @@ fn drag_to_composer(id: &str, file: (u32, u32), composer: (u32, u32)) -> Result<
         "2",
         "sleep",
         "0.12",
-        "mousemove",
-        "--window",
-        id,
-        &composer.0.to_string(),
-        &composer.1.to_string(),
-        "sleep",
-        "0.15",
-        "mouseup",
-        "1",
     ])?;
+    move_to(target)?;
+    xd(&["sleep", "0.15", "mouseup", "1"])?;
     Ok(())
 }
 
@@ -318,7 +377,11 @@ fn attach_display(evidence: &Path) -> Result<()> {
             .all(|(word, ..)| !word.eq_ignore_ascii_case("Proposal")),
         "the attachment chip was already visible before the drop: {before:?}"
     );
-    drag_to_composer(&id, file, composer)?;
+    drag_between(
+        Some(&id),
+        (file.0 as i32, file.1 as i32),
+        (composer.0 as i32, composer.1 as i32),
+    )?;
     label_position(&id, evidence, &["Proposal"], chip_region)?;
     capture(&id, evidence, "after-drag.png")?;
     Ok(())
@@ -542,50 +605,9 @@ fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3]) -> bool {
 fn preview_color(w: &str, want: [u8; 3]) -> bool {
     sample_color(w, 635, 420, want)
 }
-fn first_row(w: &str, evidence: &Path) -> Result<()> {
-    first_row_with_color(w, evidence, [54, 91, 130])
-}
-fn first_row_with_color(w: &str, evidence: &Path, selection_color: [u8; 3]) -> Result<()> {
-    let mut last = Instant::now() - Duration::from_secs(1);
-    wait_until(
-        || {
-            if sample_color(w, 415, 128, selection_color) {
-                return true;
-            }
-            if last.elapsed() > Duration::from_millis(750) {
-                let _ = xd(&[
-                    "mousemove",
-                    "--window",
-                    w,
-                    "300",
-                    "128",
-                    "click",
-                    "1",
-                    "mousemove",
-                    "--window",
-                    w,
-                    "600",
-                    "550",
-                ]);
-                last = Instant::now();
-            }
-            false
-        },
-        "visible selection on the first row",
-    )
-    .inspect_err(|_| {
-        let _ = capture(w, evidence, "failed-row.png");
-        let _ = capture("root", evidence, "failed-row-display.png");
-        eprintln!(
-            "Target {w}, pointer {:?}",
-            xd(&["getmouselocation", "--shell"])
-        );
-        if let Ok(tree) = Command::new("xwininfo").args(["-root", "-tree"]).output() {
-            eprintln!("{}", String::from_utf8_lossy(&tree.stdout));
-        }
-    })
-}
 fn scenario(evidence: &Path) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    let accessibility = atspi::Session::start()?;
     let own = env::current_exe()?;
     let bin = own
         .parent()
@@ -682,25 +704,15 @@ fn scenario(evidence: &Path) -> Result<()> {
         "painted file manager",
     )?;
     capture(&id, evidence, "ordinary.png")?;
-    // The inspector starts with a reduced folder summary while it reads Info.
-    // Wait for the full summary so the Connect button has reached its final row.
-    label_position(&id, evidence, &["Contains"], Some((975, 250, 1267, 330)))?;
-    let (connect_x, connect_y) = label_position_excluding_suffix(
-        &id,
-        evidence,
-        &["Connect", "This", "Folder"],
-        Some((975, 405, 1267, 570)),
-        Some("to"),
-    )?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &connect_x.to_string(),
-        &connect_y.to_string(),
-        "click",
-        "1",
-    ])?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Calculate Size")?;
+    #[cfg(not(target_os = "linux"))]
+    click_label(&id, evidence, &["Calculate", "Size"], None)?;
+    label_position(&id, evidence, &["Contains"], Some((975, 180, 1267, 470)))?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Connect This Folder")?;
+    #[cfg(not(target_os = "linux"))]
+    click_label(&id, evidence, &["Connect", "This", "Folder"], None)?;
     wait_until(
         || sample.join(".amplefile/connected-folder.json").is_file(),
         "Connect This Folder",
@@ -742,175 +754,52 @@ fn scenario(evidence: &Path) -> Result<()> {
                 })
             })
     };
-    click_label(&id, evidence, &["Organize", "New", "Files"], None)?;
+    let toggle_organize = |_pressed| {
+        #[cfg(target_os = "linux")]
+        return accessibility.activate_toggle("Organize New Files", _pressed);
+        #[cfg(not(target_os = "linux"))]
+        return click_label(&id, evidence, &["Organize", "New", "Files"], None);
+    };
+    toggle_organize(false)?;
     wait_until(|| toggled(true), "Organize New Files enabled")?;
-    thread::sleep(Duration::from_millis(220));
-    click_label(&id, evidence, &["Organize", "New", "Files"], None)?;
+    toggle_organize(true)?;
     wait_until(|| toggled(false), "Organize New Files disabled")?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Customize")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&id, evidence, &["Customize"], None)?;
-    let mut customize = String::new();
-    wait_until(
-        || {
-            customize = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                "^Customize Connected Folder",
-            ])
-            .unwrap_or_default();
-            !customize.is_empty()
-        },
-        "Customize Connected Folder",
-    )?;
-    xd(&["windowfocus", &customize])?;
-    thread::sleep(Duration::from_millis(220));
-    capture(&customize, evidence, "customize.png")?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &customize,
-        "93",
-        "87",
-        "click",
-        "1",
-    ])?;
+    #[cfg(target_os = "linux")]
+    accessibility.find(atspi::Role::Dialog, "Customize Connected Folder")?;
+    capture(&id, evidence, "customize.png")?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate_toggle("Use Teal Color", false)?;
     wait_until(
         || {
             amplefile_core::read_appearance(&profile, &folder.id).is_ok_and(|v| {
                 v["primary"]["referenceHex"]
                     .as_str()
-                    .is_some_and(|h| h.eq_ignore_ascii_case("#6aafb3"))
+                    .is_some_and(|h| h.eq_ignore_ascii_case("#14b8a6"))
             })
         },
         "teal appearance saved",
     )?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Close Customize Connected Folder")?;
+    #[cfg(not(target_os = "linux"))]
     xd(&["key", "ctrl+w"])?;
+    #[cfg(target_os = "linux")]
     wait_until(
-        || xd(&["getwindowname", &customize]).is_err(),
+        || {
+            matches!(
+                accessibility.visible(atspi::Role::Dialog, "Customize Connected Folder"),
+                Ok(false)
+            )
+        },
         "closing Customize",
     )?;
     xd(&["windowfocus", &id])?;
-    xd(&["key", "ctrl+comma"])?;
-    let mut settings = String::new();
-    wait_until(
-        || {
-            settings = xd(&["search", "--onlyvisible", "--name", "^Settings"]).unwrap_or_default();
-            !settings.is_empty()
-        },
-        "native Settings",
-    )?;
-    xd(&[
-        "windowfocus",
-        &settings,
-        "mousemove",
-        "--window",
-        &settings,
-        "300",
-        "220",
-    ])?;
-    thread::sleep(Duration::from_millis(240));
-    capture(&settings, evidence, "settings-models.png")?;
-    // A page tab is one keyboard stop. Arrow keys navigate the Settings sections.
-    let page_tab = |label: &[&str]| {
-        click_label_in(
-            &settings,
-            evidence,
-            label,
-            None,
-            Some((38, 32, 183, 374)),
-            "1",
-        )
-    };
-    page_tab(&["Appearance"])?;
-    xd(&[
-        "key", "--delay", "60", "Home", "Down", "Down", "Down", "Down", "Down", "Down",
-    ])?;
-    thread::sleep(Duration::from_millis(200));
-    capture(&settings, evidence, "settings-command-line.png")?;
-    click_label(&settings, evidence, &["Add", "to", "Terminal"], None)?;
-    wait_until(
-        || host_home.join(".local/bin/amplefile-native").is_file(),
-        "Install Command",
-    )?;
-    thread::sleep(Duration::from_millis(180));
-    fs::create_dir_all(host_home.join(".codex/skills/amplefile"))?;
-    let released_skill = host_home.join(".codex/skills/amplefile/SKILL.md");
-    fs::write(&released_skill, "---\nname: amplefile\n---\nReleased Skill")?;
-    click_label(&settings, evidence, &["Codex"], Some(798))?;
-    wait_until(
-        || {
-            host_home
-                .join(".codex/skills/amplefile-native/SKILL.md")
-                .is_file()
-        },
-        "install outside-agent Codex Skill",
-    )?;
-    assert_eq!(
-        fs::read_to_string(released_skill)?,
-        "---\nname: amplefile\n---\nReleased Skill"
-    );
-    capture(&settings, evidence, "settings-installed.png")?;
-    // Keyboard focus stays on the chosen page when a setup button is clicked.
-    page_tab(&["Search"])?;
-    thread::sleep(Duration::from_millis(350));
-    capture(&settings, evidence, "settings-search.png")?;
-    click_label_in(
-        &settings,
-        evidence,
-        &["Smart", "Search"],
-        Some(823),
-        Some((230, 65, 420, 100)),
-        "1",
-    )?;
-    wait_until(
-        || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| !v),
-        "turning off Smart Search in Settings",
-    )?;
-    click_label_in(
-        &settings,
-        evidence,
-        &["Smart", "Search"],
-        Some(823),
-        Some((230, 65, 420, 100)),
-        "1",
-    )?;
-    wait_until(
-        || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| v),
-        "turning on Smart Search in Settings",
-    )?;
-    page_tab(&["Appearance"])?;
-    thread::sleep(Duration::from_millis(180));
-    capture(&settings, evidence, "appearance-settings.png")?;
-    click_label(&settings, evidence, &["Color", "Mode"], Some(794))?;
-    click_label(&settings, evidence, &["Light"], None)?;
-    let mode = |expected: &str| {
-        fs::read(profile.join("native-window/appearance.json"))
-            .ok()
-            .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
-            .is_some_and(|v| v["mode"] == expected)
-    };
-    wait_until(
-        || mode("light") && sample_color(&id, 810, 753, [255, 255, 255]),
-        "Light settings applied to the file window",
-    )?;
-    capture(&settings, evidence, "light-settings.png")?;
-    click_label(&settings, evidence, &["Color", "Mode"], Some(794))?;
-    click_label(&settings, evidence, &["Dark"], None)?;
-    wait_until(
-        || mode("dark") && sample_color(&id, 810, 753, [32, 32, 36]),
-        "Dark settings restored",
-    )?;
-    // The menu lives in its own focus scope. Move back to the page tab before
-    // checking the window shortcut, then verify the X11 window really closed.
-    page_tab(&["Appearance"])?;
-    xd(&["windowfocus", &settings, "key", "ctrl+w"])?;
-    wait_until(
-        || xd(&["getwindowname", &settings]).is_err(),
-        "closing Settings",
-    )
-    .inspect_err(|_| {
-        let _ = capture(&settings, evidence, "settings-close-failed.png");
-    })?;
+    #[cfg(target_os = "linux")]
+    settings::scenario(&accessibility, &id, evidence, &profile, &host_home)?;
     xd(&[
         "windowfocus",
         &id,
@@ -938,25 +827,92 @@ fn scenario(evidence: &Path) -> Result<()> {
             .ok()
             .and_then(|s| serde_json::from_slice::<Value>(&s).ok())
     };
-    let enter_path = |key: &str, title: &[&str], path: &str| -> Result<()> {
+    let open_form = |key: &str, title: &str| -> Result<()> {
         xd(&["key", key])?;
-        label_position(&id, evidence, title, Some((320, 75, 970, 340)))?;
+        #[cfg(target_os = "linux")]
+        accessibility.find(atspi::Role::Dialog, title)?;
+        Ok(())
+    };
+    #[cfg(target_os = "linux")]
+    let focused = |role, label| {
+        const FOCUSED: u32 = 1 << 12;
+        accessibility.find_when(role, label, |proxy| {
+            let state: Vec<u32> = proxy.call("GetState", &())?;
+            Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
+        })
+    };
+    let submit_form = |title: &str, path: &str| -> Result<()> {
+        #[cfg(target_os = "linux")]
+        let input = match title {
+            "Go to Folder" => focused(atspi::Role::ComboBox, "Folder or file path")?,
+            "New Folder" => focused(atspi::Role::Entry, "Folder Name")?,
+            _ => focused(atspi::Role::Entry, "Name")?,
+        };
+        xd(&["key", "ctrl+a"])?;
         xd(&["type", "--", path])?;
+        #[cfg(target_os = "linux")]
+        wait_until(
+            || {
+                input
+                    .text(&accessibility.bus)
+                    .is_ok_and(|text| text == path)
+            },
+            &format!("the exact value in {title}"),
+        )?;
         xd(&["key", "Return"])?;
         Ok(())
     };
-    xd(&["key", "ctrl+shift+g"])?;
-    label_position(
-        &id,
-        evidence,
-        &["Go", "to", "Folder"],
-        Some((320, 75, 970, 340)),
-    )?;
+    let enter_path = |key: &str, title: &str, path: &str| -> Result<()> {
+        open_form(key, title)?;
+        submit_form(title, path)
+    };
+    open_form("ctrl+shift+g", "Go to Folder")?;
+    #[cfg(target_os = "linux")]
+    let path_field = focused(atspi::Role::ComboBox, "Folder or file path")?;
+    xd(&["key", "ctrl+a"])?;
     xd(&["type", "--", "appe"])?;
-    label_position(&id, evidence, &["appearance"], Some((320, 145, 970, 430)))?;
-    xd(&["key", "Down", "Tab", "ctrl+a", "ctrl+c"])?;
-    let completed = long_chat::Clipboard::open()?;
+    #[cfg(target_os = "linux")]
+    {
+        wait_until(
+            || {
+                path_field
+                    .text(&accessibility.bus)
+                    .is_ok_and(|text| text == "appe")
+            },
+            "the typed relative folder prefix",
+        )?;
+        let option = accessibility.find(atspi::Role::ListItem, "appearance")?;
+        xd(&["key", "Down"])?;
+        wait_until(
+            || option.is_selected(&accessibility.bus).unwrap_or(false),
+            "Down selected the exact completion for appe",
+        )?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    xd(&["key", "Down"])?;
+    xd(&["key", "Tab"])?;
     let appearance_path = format!("{}/", sample.join("appearance").display());
+    #[cfg(target_os = "linux")]
+    if let Err(error) = wait_until(
+        || {
+            path_field
+                .text(&accessibility.bus)
+                .is_ok_and(|text| text == appearance_path)
+        },
+        "Tab filled in the absolute folder path",
+    ) {
+        let _ = capture(&id, evidence, "path-completion-failure.png");
+        return Err(format!(
+            "{error}. Expected {appearance_path:?}. Field is {:?}",
+            path_field.text(&accessibility.bus)
+        )
+        .into());
+    }
+    #[cfg(not(target_os = "linux"))]
+    xd(&["key", "ctrl+a", "ctrl+c"])?;
+    #[cfg(not(target_os = "linux"))]
+    let completed = long_chat::Clipboard::open()?;
+    #[cfg(not(target_os = "linux"))]
     wait_until(
         || completed.text().is_ok_and(|text| text == appearance_path),
         "Tab filled in the absolute folder path",
@@ -966,31 +922,22 @@ fn scenario(evidence: &Path) -> Result<()> {
     let inventory = sample.join("build_inventory.py");
     enter_path(
         "ctrl+shift+g",
-        &["Go", "to", "Folder"],
+        "Go to Folder",
         inventory.to_str().ok_or("Invalid test path")?,
     )?;
     wait_until(
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop"),
         "Go to a file in another folder",
     )?;
-    // The title changes before the asynchronous directory listing is painted.
-    // Wait for the selected file's row on screen before sending Rename.
-    label_position(
-        &id,
-        evidence,
-        &["build_inventory.py"],
-        Some((970, 89, 1272, 415)),
-    )
-    .inspect_err(|_| {
-        let _ = capture(&id, evidence, "goto-selection-failed.png");
-    })?;
+    #[cfg(target_os = "linux")]
+    {
+        let file = accessibility.find(atspi::Role::ListItem, "build_inventory.py")?;
+        wait_until(
+            || file.is_selected(&accessibility.bus).unwrap_or(false),
+            "Go to Folder selected the exact file",
+        )?;
+    }
     capture(&id, evidence, "goto-selected.png")?;
-    // The desktop portal can supply its own accent. Sample the row whose exact name
-    // was just verified in Info and will also be checked through Rename below.
-    let selection_color = image::open(evidence.join("goto-selected.png"))?
-        .to_rgb8()
-        .get_pixel(415, 154)
-        .0;
     xd(&["key", "Return"])?;
     thread::sleep(Duration::from_millis(150));
     #[cfg(target_os = "linux")]
@@ -1004,14 +951,14 @@ fn scenario(evidence: &Path) -> Result<()> {
         )?;
     }
     xd(&["key", "Escape"])?;
-    enter_path("ctrl+alt+n", &["Save"], "Keyboard Workshop")?;
+    enter_path("ctrl+alt+n", "New Connected Folder", "Keyboard Workshop")?;
     wait_until(
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "Keyboard Workshop"),
         "New Connected Folder",
     )?;
     enter_path(
         "ctrl+shift+g",
-        &["Go", "to", "Folder"],
+        "Go to Folder",
         sample.to_str().ok_or("Invalid test path")?,
     )?;
     let returned = wait_until(
@@ -1037,61 +984,137 @@ fn scenario(evidence: &Path) -> Result<()> {
         || tabs().and_then(|s| s["tabs"].as_array().map(Vec::len)) == Some(1),
         "Close Tab",
     )?;
-    thread::sleep(Duration::from_millis(150));
-    xd(&["mousemove", "--window", &id, "827", "60", "click", "1"])?;
-    click_label(&id, evidence, &["New", "Folder"], None)?;
+    #[cfg(target_os = "linux")]
+    {
+        open_file_list_background(&accessibility, "ThinkPad-Desktop contents")?;
+        accessibility.activate(atspi::Role::MenuItem, "New Folder Here…")?;
+        accessibility.find(atspi::Role::Dialog, "New Folder")?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        thread::sleep(Duration::from_millis(150));
+        xd(&["mousemove", "--window", &id, "827", "60", "click", "1"])?;
+        click_label(&id, evidence, &["New", "Folder"], None)?;
+    }
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(100));
-    xd(&["type", "Test Folder"])?;
-    xd(&["key", "Return"])?;
+    submit_form("New Folder", "Test Folder")?;
     wait_until(|| sample.join("Test Folder").is_dir(), "New Folder")?;
+    #[cfg(target_os = "linux")]
+    {
+        let folder = accessibility.find(atspi::Role::ListItem, "Test Folder")?;
+        wait_until(
+            || folder.is_selected(&accessibility.bus).unwrap_or(false),
+            "the created folder selected after its sheet closes",
+        )?;
+    }
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(170));
     capture(&id, evidence, "created-folder.png")?;
-    xd(&["key", "Return"])?;
+    open_form("Return", "Rename")?;
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(140));
     capture(&id, evidence, "rename-editor.png")?;
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(75));
-    xd(&["key", "ctrl+a"])?;
-    xd(&["type", "Renamed Folder"])?;
-    xd(&["key", "Return"])?;
+    submit_form("Rename", "Renamed Folder")?;
     wait_until(
         || sample.join("Renamed Folder").is_dir() && !sample.join("Test Folder").exists(),
         "Rename",
     )?;
+    // The host commits the rename before the window closes its sheet and
+    // restores the file-list focus. Wait for that UI transition before Ctrl+F.
+    #[cfg(target_os = "linux")]
+    {
+        let renamed = accessibility.find(atspi::Role::ListItem, "Renamed Folder")?;
+        wait_until(
+            || renamed.is_selected(&accessibility.bus).unwrap_or(false),
+            "the renamed folder selected after its sheet closes",
+        )?;
+    }
     xd(&["key", "ctrl+f"])?;
+    #[cfg(target_os = "linux")]
+    accessibility.find(atspi::Role::Entry, "Search ThinkPad-Desktop")?;
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(100));
     xd(&["type", "inventory"])?;
     thread::sleep(Duration::from_millis(350));
     capture(&id, evidence, "search.png")?;
-    xd(&["mousemove", "--window", &id, "942", "110", "click", "1"])?;
-    thread::sleep(Duration::from_millis(200));
-    let (file_x, file_y) =
-        label_position(&id, evidence, &["DESIGN.md"], Some((270, 186, 510, 222)))?;
-    // Selecting a file already shows its name above the composer. Start
-    // without a selection so the chip can only come from the drop.
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &file_x.to_string(),
-        &file_y.to_string(),
-        "click",
-        "1",
-        "key",
-        "Escape",
-    ])?;
-    let (composer_x, composer_y) = label_position(&id, evidence, &["Work", "in"], composer_region)?;
-    drag_to_composer(&id, (file_x, file_y), (composer_x, composer_y))?;
-    thread::sleep(Duration::from_millis(180));
-    capture(&id, evidence, "attached-file.png")?;
-    label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
-    click_label_in(&id, evidence, &["Work", "in"], None, composer_region, "1")?;
-    xd(&["type", "Echo this test message"])?;
-    label_position(
-        &id,
-        evidence,
-        &["Echo", "this", "test", "message"],
-        Some((850, 680, 1260, 795)),
-    )?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.activate(atspi::Role::Button, "Close Search")?;
+        let file = accessibility.find(atspi::Role::ListItem, "DESIGN.md")?;
+        file.activate(&accessibility.bus)?;
+        wait_until(
+            || file.is_selected(&accessibility.bus).unwrap_or(false),
+            "selected DESIGN.md",
+        )?;
+        xd(&["key", "Escape"])?;
+        let entry = "Work in ThinkPad-Desktop";
+        let composer = accessibility.find(atspi::Role::Entry, entry)?;
+        assert!(!accessibility.visible(atspi::Role::Button, "Remove DESIGN.md")?);
+        let center = |item: &atspi::Item| -> Result<(i32, i32)> {
+            let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
+            Ok((x + width / 2, y + height / 2))
+        };
+        drag_between(None, center(&file)?, center(&composer)?)?;
+        accessibility.find(atspi::Role::Button, "Remove DESIGN.md")?;
+        capture(&id, evidence, "attached-file.png")?;
+        let composer = accessibility.find_when(
+            atspi::Role::Entry,
+            "Work on this file",
+            atspi::in_active_window,
+        )?;
+        composer.grab_focus(&accessibility.bus)?;
+        wait_until(
+            || composer.is_focused(&accessibility.bus).unwrap_or(false),
+            "the file-specific Worker composer has focus",
+        )?;
+        xd(&["type", "Echo this test message"])?;
+        wait_until(
+            || {
+                composer
+                    .text(&accessibility.bus)
+                    .is_ok_and(|text| text == "Echo this test message")
+            },
+            "exact draft in the Worker composer",
+        )?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        xd(&["mousemove", "--window", &id, "942", "110", "click", "1"])?;
+        thread::sleep(Duration::from_millis(200));
+        let (x, y) = label_position(&id, evidence, &["DESIGN.md"], Some((270, 186, 510, 222)))?;
+        xd(&[
+            "mousemove",
+            "--window",
+            &id,
+            &x.to_string(),
+            &y.to_string(),
+            "click",
+            "1",
+            "key",
+            "Escape",
+        ])?;
+        let (composer_x, composer_y) =
+            label_position(&id, evidence, &["Work", "in"], composer_region)?;
+        drag_between(
+            Some(&id),
+            (x as i32, y as i32),
+            (composer_x as i32, composer_y as i32),
+        )?;
+        thread::sleep(Duration::from_millis(180));
+        capture(&id, evidence, "attached-file.png")?;
+        label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
+        xd(&["key", "ctrl+l"])?;
+        xd(&["type", "Echo this test message"])?;
+        label_position(
+            &id,
+            evidence,
+            &["Echo", "this", "test", "message"],
+            Some((850, 680, 1260, 795)),
+        )?;
+    }
     xd(&["key", "Return"])?;
     wait_until(
         || {
@@ -1103,8 +1126,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     thread::sleep(Duration::from_millis(650));
     capture(&id, evidence, "question.png")?;
-    click_label(&id, evidence, &["Allow", "once"], None)?;
-    click_label(&id, evidence, &["Send", "Answer"], None)?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.activate(atspi::Role::CheckBox, "Workshop notes")?;
+        accessibility.activate(atspi::Role::Button, "Send Answer")?;
+    }
     let mut messages = vec![];
     let reply = wait_until(
         || {
@@ -1148,9 +1174,14 @@ fn scenario(evidence: &Path) -> Result<()> {
     );
     thread::sleep(Duration::from_millis(350));
     capture(&id, evidence, "chat.png")?;
-    let click = |x: &str, y: &str| {
-        let y = (y.parse::<i32>().unwrap() + 34).to_string();
-        xd(&["mousemove", "--window", &id, x, &y, "click", "1"])
+    #[cfg(target_os = "linux")]
+    let select_file = |name: &str| -> Result<()> {
+        let row = accessibility.find(atspi::Role::ListItem, name)?;
+        row.activate(&accessibility.bus)?;
+        wait_until(
+            || row.is_selected(&accessibility.bus).unwrap_or(false),
+            name,
+        )
     };
     let at = |title: &str| {
         window_place(&id, evidence, title)?;
@@ -1162,7 +1193,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     sample_pdf(&docs.join("bbb.pdf"))?;
     thread::sleep(Duration::from_millis(30));
     fs::write(host_home.join("Documents/most-recent.txt"), "Most recent")?;
-    click("49", "30")?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Recents")?;
     at("Recents")?;
     xd(&["key", "Down"])?;
     thread::sleep(Duration::from_millis(150));
@@ -1187,9 +1219,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&id, evidence, "preview-pdf.png")?;
     color?;
     xd(&["key", "Escape"])?;
-    click("50", "126")?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Desktop")?;
     at("Desktop")?;
-    first_row_with_color(&id, evidence, selection_color)?;
+    #[cfg(target_os = "linux")]
+    select_file("a-source.txt")?;
     capture(&id, evidence, "desktop-selection.png")?;
     xd(&["key", "ctrl+c", "Down", "ctrl+Down"])?;
     at("b-target")?;
@@ -1200,51 +1234,44 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Paste",
     )?;
     thread::sleep(Duration::from_millis(160));
-    first_row_with_color(&id, evidence, selection_color)?;
+    #[cfg(target_os = "linux")]
+    {
+        select_file("a-source.txt")?;
+        accessibility
+            .find(atspi::Role::ListItem, "a-source.txt")?
+            .grab_focus(&accessibility.bus)?;
+        xd(&["key", "ctrl+BackSpace"])?;
+    }
+    #[cfg(not(target_os = "linux"))]
     xd(&["key", "Delete"])?;
     wait_until(|| !pasted.exists(), "Move to Trash")?;
     thread::sleep(Duration::from_millis(300));
     capture(&id, evidence, "after-delete.png")?;
-    click("49", "60")?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Trash")?;
     at("Trash")?;
-    click_label_in(
-        &id,
-        evidence,
-        &["a-source.txt"],
-        None,
-        Some((232, 100, 720, 220)),
-        "1",
-    )?;
+    #[cfg(target_os = "linux")]
+    select_file("a-source.txt")?;
     capture(&id, evidence, "trash.png")?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Put", "Back"],
-        None,
-        Some((232, 64, 720, 125)),
-        "1",
-    )?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Put Back")?;
     wait_until(
         || fs::read(&pasted).ok().as_deref() == Some(b"Window clipboard bytes"),
         "Put Back from the original file window",
     )?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Show"],
-        None,
-        Some((232, 85, 720, 185)),
-        "1",
-    )?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Show")?;
     at("b-target")?;
-    first_row_with_color(&id, evidence, selection_color)?;
+    #[cfg(target_os = "linux")]
+    select_file("a-source.txt")?;
     xd(&["key", "ctrl+x", "ctrl+bracketleft"])?;
     at("Trash")?;
     xd(&["key", "ctrl+bracketright"])?;
     at("b-target")?;
     xd(&["key", "ctrl+Up"])?;
     at("Desktop")?;
-    click("300", "146")?;
+    #[cfg(target_os = "linux")]
+    select_file("c-target")?;
     xd(&["key", "ctrl+Down"])?;
     at("c-target")?;
     xd(&["key", "ctrl+v"])?;
@@ -1256,7 +1283,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         },
         "Cut and Paste",
     )?;
-    xd(&["key", "ctrl+shift+a"])?;
+    xd(&["key", "ctrl+j"])?;
     let mut agent = String::new();
     wait_until(
         || {
@@ -1268,9 +1295,33 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &agent])?;
     xd(&["mousemove", "--window", &agent, "180", "400"])?;
-    thread::sleep(Duration::from_millis(220));
-    xd(&["type", "Reply in the Agent conversation"])?;
-    xd(&["key", "Return"])?;
+    let submit_agent_message = |message: &str| -> Result<()> {
+        #[cfg(target_os = "linux")]
+        let composer = focused(atspi::Role::Entry, "Message the AmpleFile Agent")?;
+        #[cfg(not(target_os = "linux"))]
+        thread::sleep(Duration::from_millis(220));
+        xd(&["type", "--", message])?;
+        #[cfg(target_os = "linux")]
+        {
+            wait_until(
+                || {
+                    composer
+                        .text(&accessibility.bus)
+                        .is_ok_and(|text| text == message)
+                },
+                "the exact Agent draft",
+            )?;
+            accessibility.find_when(atspi::Role::Button, "Send Message", |button| {
+                const ENABLED: u32 = 1 << 8;
+                let state: Vec<u32> = button.call("GetState", &())?;
+                Ok(state.first().is_some_and(|bits| bits & ENABLED != 0)
+                    && atspi::in_active_window(button)?)
+            })?;
+        }
+        xd(&["key", "Return"])?;
+        Ok(())
+    };
+    submit_agent_message("Reply in the Agent conversation")?;
     let reply = wait_until(
         || {
             fs::read_dir(profile.join("management/.amplefile/conversations"))
@@ -1292,20 +1343,21 @@ fn scenario(evidence: &Path) -> Result<()> {
     }
     thread::sleep(Duration::from_millis(300));
     capture(&agent, evidence, "agent.png")?;
-    xd(&["windowfocus", &id, "key", "ctrl+w"])?;
-    xd(&[
-        "windowfocus",
-        &agent,
-        "mousemove",
-        "--window",
-        &agent,
-        "175",
-        "665",
-        "click",
-        "1",
-    ])?;
-    xd(&["type", "Wait across closed windows"])?;
-    xd(&["key", "Return"])?;
+    #[cfg(target_os = "linux")]
+    {
+        let composer = accessibility.find(atspi::Role::Entry, "Message the AmpleFile Agent")?;
+        let (x, y, width, height) = composer.screen_bounds(&accessibility.bus)?;
+        xd(&[
+            "windowfocus",
+            &agent,
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "1",
+        ])?;
+    }
+    submit_agent_message("Wait across closed windows")?;
     let host = amplefile_host::HostClient::connect(&profile)?;
     let mut held = None;
     wait_until(
@@ -1322,7 +1374,9 @@ fn scenario(evidence: &Path) -> Result<()> {
         },
         "accepted background turn",
     )?;
-    xd(&["key", "ctrl+w"])?;
+    // The popover belongs to its file window. Admit the turn while both
+    // surfaces are open, then close the owner and verify the Engine continues.
+    xd(&["windowfocus", &id, "key", "ctrl+w"])?;
     wait_until(
         || process.0.try_wait().ok().flatten().is_some(),
         "closing the last native window",
@@ -1574,7 +1628,9 @@ fn main() -> Result<()> {
     }
     let evidence = env::temp_dir().join(format!("amplefile-window-smoke-{}", Uuid::new_v4()));
     fs::create_dir(&evidence)?;
-    let mut virtual_display = Command::new("xvfb-run");
+    let runtime = tempfile::Builder::new().prefix("af").tempdir()?;
+    let mut virtual_display = Command::new("dbus-run-session");
+    virtual_display.env("XDG_RUNTIME_DIR", runtime.path());
     if env::var_os("VK_DRIVER_FILES").is_none()
         && let Some(driver) = fs::read_dir("/usr/share/vulkan/icd.d")
             .ok()
@@ -1591,42 +1647,21 @@ fn main() -> Result<()> {
     {
         virtual_display.env("VK_DRIVER_FILES", driver);
     }
-    let display_number = (200 + Uuid::new_v4().as_u128() % 30000).to_string();
-    virtual_display.args([
-        "-n",
-        &display_number,
-        "-s",
-        if reference {
-            "-noreset -screen 0 1920x1200x24"
-        } else if questions {
-            "-noreset -screen 0 1440x900x24"
-        } else {
-            "-noreset -screen 0 1280x800x24"
-        },
-    ]);
     if tray {
         let bus = evidence.join("session.conf");
         std::fs::write(
             &bus,
             r#"<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
         )?;
-        let runtime = evidence.join("runtime");
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new().mode(0o700).create(&runtime)?;
         let home = evidence.join("home");
         std::fs::create_dir_all(&home)?;
         virtual_display
             .env("HOME", &home)
-            .env("XDG_RUNTIME_DIR", runtime)
             .env("XDG_DATA_HOME", home.join(".local/share"))
             .env("XDG_CONFIG_HOME", home.join(".config"))
-            .env("XDG_CACHE_HOME", home.join(".cache"));
-        virtual_display
-            .arg("dbus-run-session")
-            .arg(format!("--config-file={}", bus.display()))
-            .arg("--");
-    }
-    if accessible {
+            .env("XDG_CACHE_HOME", home.join(".cache"))
+            .arg(format!("--config-file={}", bus.display()));
+    } else {
         let bus_home = evidence.join("a11y-profile");
         fs::create_dir(&bus_home)?;
         virtual_display
@@ -1634,11 +1669,25 @@ fn main() -> Result<()> {
             .env("XDG_CONFIG_HOME", bus_home.join("config"))
             .env("XDG_DATA_HOME", bus_home.join("data"))
             .env("XDG_CACHE_HOME", bus_home.join("cache"))
-            .env("GSETTINGS_BACKEND", "memory")
-            .arg("dbus-run-session")
-            .arg("--");
+            .env("GSETTINGS_BACKEND", "memory");
     }
     virtual_display
+        .args(["--", "xvfb-run", "-a", "-s"])
+        .arg(if reference {
+            "-noreset -screen 0 1920x1200x24"
+        } else if questions {
+            "-noreset -screen 0 1440x900x24"
+        } else {
+            "-noreset -screen 0 1280x800x24"
+        })
+        .arg("-e")
+        .arg(evidence.join("display.log"))
+        .args([
+            "sh",
+            "-c",
+            "dbus-update-activation-environment DISPLAY XAUTHORITY && exec \"$@\"",
+            "sh",
+        ])
         .arg(env::current_exe()?)
         .arg(if setup {
             "--setup-display"
@@ -1663,10 +1712,8 @@ fn main() -> Result<()> {
         })
         .arg(&evidence)
         .env_remove("WAYLAND_DISPLAY")
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            format!("unix:path={}", evidence.join("unused-bus").display()),
-        );
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env_remove("AT_SPI_BUS_ADDRESS");
     if reference {
         virtual_display.arg(args.next().ok_or("Choose a screenshot output file")?);
     }

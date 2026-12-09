@@ -10001,8 +10001,12 @@
       },
       "closeWhen": "Reconnecting a 0.4.1 Connected Folder chosen through a symlinked ancestor returns its existing registration.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-013",
@@ -10269,8 +10273,12 @@
       },
       "closeWhen": "Moving three files out of a Connected Folder leaves three files.delete receipts, and an item that could not leave has its own error receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-042",
@@ -10354,8 +10362,12 @@
       },
       "closeWhen": "Renaming and moving within a mount that lacks RENAME_NOREPLACE succeeds without replacing an existing name.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-045",
@@ -22057,8 +22069,12 @@
       },
       "closeWhen": "Connecting an already-registered nested folder from its parent reports 'already has its own Worker'.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-028",
@@ -22282,8 +22298,12 @@
       },
       "closeWhen": "Deleting three files at once creates one History restore point that brings all three back.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-050",
@@ -22308,8 +22328,12 @@
       },
       "closeWhen": "Copying between two plain folders and listing the Trash add nothing to the act journals.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-051",
@@ -22444,8 +22468,12 @@
       },
       "closeWhen": "A refused delete and a refused move-out each name the act and the Connected Folder as 0.4.1 does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-056",
@@ -22606,8 +22634,12 @@
       },
       "closeWhen": "The chosen behavior for extended attributes on copy and cross-disk move is the same in both lanes and documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-062",
@@ -22686,8 +22718,12 @@
       },
       "closeWhen": "A domain call returns the would-restore/would-remove sets for a restore point without touching files.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-085",
@@ -22837,8 +22873,12 @@
       },
       "closeWhen": "Plain search uses 0.4.1's budgets, files-before-folders order and stop reasons.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-090",
@@ -22947,8 +22987,12 @@
       },
       "closeWhen": "The recall coverage line enumerates unindexed reasons, stale hits and the no-proof-of-absence note.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-094",
@@ -22972,8 +23016,12 @@
       },
       "closeWhen": "Recall issued during an active refresh reports running: true.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "20e341b8",
+        "note": "Domain services, fifth pass"
+      }
     },
     {
       "id": "BE-DOM-095",

@@ -566,3 +566,46 @@ fn generated_title_yields_to_manual_rename_and_cannot_resurrect_deleted_chat() -
     assert_eq!(json!(read_chat(&root, chat)?), json!(before));
     Ok(())
 }
+
+#[test]
+fn restore_preview_lists_changed_and_added_paths_without_publishing_history() -> io::Result<()> {
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("profile");
+    let root = temp.path().join("Project");
+    fs::create_dir(&root)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    fs::write(root.join("unchanged"), b"same")?;
+    fs::write(root.join("rewrite"), b"saved")?;
+    let saved = amplefile_core::save_checkpoint(&state, &folder, None)?;
+    let id = &saved.checkpoint.checkpoint_id;
+    fs::write(root.join("rewrite"), b"later material")?;
+    fs::write(root.join("added"), b"new material")?;
+    let folder_state = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .unwrap()?
+        .path();
+    let objects = folder_state.join("history/objects");
+    let digest = format!("{:x}", Sha256::digest(b"new material"));
+    let new_object = objects.join(&digest[..2]).join(&digest[2..]);
+    assert!(!new_object.exists());
+    let preview = amplefile_core::preview_checkpoint_restore(&state, &folder, id)?;
+    assert_eq!(preview.restore_files, ["rewrite"]);
+    assert_eq!(preview.remove_paths, ["added"]);
+    assert!(preview.conflicts.is_empty());
+    assert_eq!(fs::read(root.join("added"))?, b"new material");
+    assert_eq!(fs::read(root.join("rewrite"))?, b"later material");
+    assert!(!new_object.exists());
+    assert_eq!(amplefile_core::list_checkpoints(&state, &root)?.len(), 1);
+
+    fs::remove_file(root.join("rewrite"))?;
+    fs::create_dir(root.join("rewrite"))?;
+    let collision = amplefile_core::preview_checkpoint_restore(&state, &folder, id)?;
+    assert_eq!(
+        collision.conflicts,
+        ["Cannot restore file over folder: rewrite"]
+    );
+    assert!(collision.remove_paths.is_empty());
+    assert!(root.join("rewrite").is_dir());
+    Ok(())
+}

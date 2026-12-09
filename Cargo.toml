@@ -1,7 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/amplefile-*"]
-exclude = ["benchmarks/native"]
+exclude = ["benchmarks/native", "vendor/accesskit_atspi_common"]
+
+[patch.crates-io]
+accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
 
 [workspace.package]
 version = "0.1.0"

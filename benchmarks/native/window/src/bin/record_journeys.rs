@@ -61,7 +61,7 @@ fn main() -> Result<()> {
         (
             "System tray and Agent",
             Some("--tray"),
-            Some("tray-overview.png"),
+            Some("tray-agent.png"),
         ),
         (
             "Streaming archives and conflicts",
@@ -99,18 +99,22 @@ fn main() -> Result<()> {
             continue;
         }
         eprintln!("Running {name}");
-        let output = Command::new(root.join("examples/window-smoke"))
+        // A session service can retain a copy of the child's output descriptors.
+        // Files let us read the result as soon as the journey itself exits.
+        let stdout = tempfile::NamedTempFile::new_in(&out)?;
+        let stderr = tempfile::NamedTempFile::new_in(&out)?;
+        let status = Command::new(root.join("examples/window-smoke"))
             .args(mode)
-            .output()?;
-        if !output.status.success() {
-            return Err(format!(
-                "{name} {}\n{}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr)
-            )
-            .into());
+            .stdout(stdout.reopen()?)
+            .stderr(stderr.reopen()?)
+            .status()?;
+        if !status.success() {
+            // xvfb-run can forward the nested command's stderr to stdout.
+            let child_output = fs::read_to_string(stdout.path())?;
+            let wrapper_errors = fs::read_to_string(stderr.path())?;
+            return Err(format!("{name} {status}\n{child_output}{wrapper_errors}").into());
         }
-        let mut proof: Value = String::from_utf8(output.stdout)?
+        let mut proof: Value = fs::read_to_string(stdout.path())?
             .lines()
             .rev()
             .find_map(|l| serde_json::from_str(l).ok())
@@ -138,8 +142,16 @@ fn main() -> Result<()> {
         }
         row["assertions"] = proof;
         if let Some(file) = screenshot {
-            fs::copy(scratch.join(file), out.join(file))?;
-            row["screenshot"] = json!({"file":file,"sha256":sha(&out.join(file))?});
+            let captured = if mode == Some("--questions-accessible") {
+                "accessible-question.png"
+            } else {
+                file
+            };
+            let destination = out.join(captured);
+            fs::copy(scratch.join(file), &destination).map_err(|error| {
+                io::Error::other(format!("Could not collect {name} capture {file}: {error}"))
+            })?;
+            row["screenshot"] = json!({"file":captured,"sha256":sha(&destination)?});
         }
         if mode == Some("--questions") {
             let file = "after-answer-other-window.png";

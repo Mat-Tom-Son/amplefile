@@ -8,6 +8,14 @@ use std::{
 };
 pub const PREFERENCES: &str = "appearance.json";
 pub const PRESETS_FILE: &str = "appearance-presets.json";
+pub const NEWER_APPEARANCE: &str =
+    "These appearance settings were saved by a newer build. Changes apply only to this window.";
+const NEWER_PRESETS: &str =
+    "These saved presets need a newer build; this build will leave them untouched.";
+const UNREADABLE_APPEARANCE: &str =
+    "Saved appearance settings could not be read. Your next change will try to save them again.";
+const UNREADABLE_PRESETS: &str =
+    "Saved presets could not be read. Export any presets you want to keep before saving again.";
 fn invalid(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, s)
 }
@@ -82,15 +90,31 @@ fn migrate(mut v: Value) -> io::Result<Appearance> {
     Ok(serde_json::from_value(v)?)
 }
 pub fn preferences(state: &Path) -> io::Result<Appearance> {
-    source(state, PREFERENCES)?
-        .map(migrate)
+    let Some(value) = source(state, PREFERENCES).map_err(|_| invalid(UNREADABLE_APPEARANCE))?
+    else {
+        return Ok(Appearance::default());
+    };
+    if value["version"].as_u64().is_some_and(|version| version > 2) {
+        return Err(invalid(NEWER_APPEARANCE));
+    }
+    migrate(value).map_err(|_| invalid(UNREADABLE_APPEARANCE))
+}
+pub fn saved_presets(state: &Path) -> io::Result<Vec<Preset>> {
+    let Some(value) = source(state, PRESETS_FILE).map_err(|_| invalid(UNREADABLE_PRESETS))? else {
+        return Ok(vec![]);
+    };
+    if value["version"].as_u64().is_some_and(|version| version > 2) {
+        return Err(invalid(NEWER_PRESETS));
+    }
+    parse_presets(value).map_err(|_| invalid(UNREADABLE_PRESETS))
+}
+pub fn presets(state: &Path) -> io::Result<Vec<Preset>> {
+    source(state, PRESETS_FILE)?
+        .map(parse_presets)
         .transpose()
         .map(Option::unwrap_or_default)
 }
-pub fn presets(state: &Path) -> io::Result<Vec<Preset>> {
-    let Some(v) = source(state, PRESETS_FILE)? else {
-        return Ok(vec![]);
-    };
+fn parse_presets(v: Value) -> io::Result<Vec<Preset>> {
     let version = v["version"].as_u64();
     if !matches!(version, Some(1 | 2))
         || v.as_object()
@@ -131,9 +155,11 @@ fn write(state: &Path, file: &str, edit: impl FnOnce() -> io::Result<Value>) -> 
     flock(&held, FlockOperation::LockExclusive)?;
     match source(state, file) {
         Ok(Some(v)) if v["version"].as_u64().is_some_and(|v| v > 2) => {
-            return Err(invalid(
-                "These settings were saved by a newer build. Changes apply for this session only.",
-            ));
+            return Err(invalid(if file == PREFERENCES {
+                NEWER_APPEARANCE
+            } else {
+                NEWER_PRESETS
+            }));
         }
         // Recover syntactically damaged JSON on the next explicit change.
         Err(e) if e.kind() != io::ErrorKind::InvalidData => return Err(e),

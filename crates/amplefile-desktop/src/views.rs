@@ -619,11 +619,11 @@ impl FileManager {
 impl Render for FileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.focus_model_menu(window, cx);
+        self.sync_tour(window, cx);
         self.sync_folder_suggestions(cx);
         if self.chat.tab == PanelTab::Chat {
             self.prepare_question_inputs(window, cx);
         }
-        self.sync_tour(window, cx);
         self.prepare_agent_history();
         self.accessibility.update(self, cx);
         if self.agent {

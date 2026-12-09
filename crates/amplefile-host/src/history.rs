@@ -243,13 +243,14 @@ impl Server {
     fn with_settled_check<T>(
         &self,
         folder: &ConnectedFolder,
-        check: impl FnOnce() -> io::Result<()>,
+        check: impl Fn() -> io::Result<()>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         let _fence = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+        check()?;
         self.automations.while_folder_idle(&folder.id, || {
             check()?;
             effect()
@@ -305,9 +306,50 @@ impl Server {
         folder: &ConnectedFolder,
         wording: impl FnOnce() -> String,
     ) -> io::Result<()> {
-        if self.engine.has_unsettled_work(&folder.id) {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, wording()));
-        }
-        Ok(())
+        check_settled(
+            || self.engine.has_unsettled_requests(&folder.id),
+            || self.engine.background_job_blocker(&folder.id),
+            wording,
+        )
+    }
+}
+
+fn check_settled(
+    has_requests: impl Fn() -> bool,
+    blocker: impl FnOnce() -> Option<String>,
+    wording: impl FnOnce() -> String,
+) -> io::Result<()> {
+    let message = if has_requests() {
+        Some(wording())
+    } else if let Some(blocker) = blocker() {
+        Some(blocker)
+    } else {
+        has_requests().then(wording)
+    };
+    match message {
+        Some(message) => Err(io::Error::new(io::ErrorKind::WouldBlock, message)),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn history_checks_requests_again_after_reading_blockers() {
+        let waiting = Cell::new(false);
+        let result = check_settled(
+            || waiting.get(),
+            || {
+                waiting.set(true);
+                None
+            },
+            || "The folder has outstanding work.".into(),
+        );
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(error.to_string(), "The folder has outstanding work.");
     }
 }

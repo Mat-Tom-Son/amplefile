@@ -44,6 +44,7 @@ impl Notifications {
 }
 
 pub fn scenario(evidence: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
     let notices = Arc::new(Mutex::new(Vec::new()));
     let _service = connection::Builder::session()?
         .name("org.freedesktop.Notifications")?
@@ -95,8 +96,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .ok()
             .filter(|v| !v.is_empty())
     };
-    wait_until(|| visible("^Notice Fixture").is_some(), "first window")?;
-    let id = visible("^Notice Fixture").unwrap();
+    wait_until(|| visible("^AmpleFile$").is_some(), "first window")?;
+    let id = visible("^AmpleFile$").unwrap();
     let mut host = None;
     wait_until(
         || {
@@ -120,25 +121,42 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     wait_until(|| home.join("turn-started").is_file(), "running Worker")?;
     assert!(command(&profile)?.arg("--new-window").status()?.success());
-    wait_until(|| visible("^AmpleFile$").is_some(), "second window")?;
-    let second = visible("^AmpleFile$").unwrap();
+    let mut second = None;
+    wait_until(
+        || {
+            second = visible("^AmpleFile$")
+                .and_then(|windows| windows.lines().find(|win| *win != id).map(str::to_owned));
+            second.is_some()
+        },
+        "second window at the current folder",
+    )?;
+    let second = second.ok_or("Missing second window")?;
     xd(&["windowfocus", &second, "key", "ctrl+w"])?;
-    wait_until(|| visible("^AmpleFile$").is_none(), "closed second window")?;
+    wait_until(
+        || xd(&["getwindowname", &second]).is_err(),
+        "closed second window",
+    )?;
     assert!(notices.lock().unwrap().is_empty());
 
     xd(&["windowfocus", &id, "key", "ctrl+comma"])?;
+    accessibility.find(atspi::Role::Button, "Close Settings")?;
+    assert!(notices.lock().unwrap().is_empty());
+    accessibility.activate(atspi::Role::Button, "Close Settings")?;
     wait_until(
-        || visible("^Settings").is_some(),
-        "Settings open beside the file window",
+        || {
+            accessibility
+                .visible(atspi::Role::Button, "Close Settings")
+                .is_ok_and(|open| !open)
+        },
+        "Settings dismissed while the file window remains open",
     )?;
-    let settings = visible("^Settings").ok_or("Settings did not open")?;
+    assert_eq!(visible("^AmpleFile$").as_deref(), Some(id.as_str()));
+    assert!(notices.lock().unwrap().is_empty());
     xd(&["windowfocus", &id, "key", "ctrl+w"])?;
     wait_until(
-        || visible("^Notice Fixture").is_none(),
+        || visible("^AmpleFile$").is_none(),
         "last file window closed",
     )?;
-    assert!(notices.lock().unwrap().is_empty());
-    super::folder_actions::close_aux_window(&settings)?;
     wait_until(
         || notices.lock().unwrap().len() == 1,
         "last-window notification",
@@ -182,10 +200,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     );
     let mut reopened = WindowProcess(command(&profile)?.arg(&folder).spawn()?, profile.clone());
     wait_until(
-        || visible("^Notice Fixture").is_some(),
+        || visible("^AmpleFile$").is_some(),
         "reopened file window",
     )?;
-    let id = visible("^Notice Fixture").unwrap();
+    let id = visible("^AmpleFile$").unwrap();
     xd(&["windowfocus", &id, "key", "ctrl+w"])?;
     wait_until(
         || reopened.0.try_wait().is_ok_and(|status| status.is_some()),
@@ -204,13 +222,13 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         quit_profile.clone(),
     );
     wait_until(
-        || visible("^Notice Fixture").is_some() && HostClient::connect(&quit_profile).is_ok(),
+        || visible("^AmpleFile$").is_some() && HostClient::connect(&quit_profile).is_ok(),
         "fresh Quit fixture",
     )?;
-    let id = visible("^Notice Fixture").unwrap();
+    let id = visible("^AmpleFile$").unwrap();
     xd(&["windowfocus", &id])?;
-    click_label_in(&id, evidence, &["File"], None, Some((115, 0, 167, 32)), "1")?;
-    click_label(&id, evidence, &["Quit"], None)?;
+    accessibility.activate(atspi::Role::MenuItem, "File")?;
+    accessibility.activate(atspi::Role::MenuItem, "Quit")?;
     wait_until(
         || quit.0.try_wait().is_ok_and(|status| status.is_some()),
         "File → Quit",
@@ -224,7 +242,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             "privateNotificationService": true,
             "trayWatcherPresent": false,
             "firstOfTwoWindowsSilent": true,
-            "settingsStillOpenSilent": true,
+            "settingsOnLastFileWindowSilent": true,
             "lastWindowNotifiedDuringWorkerTurn": true,
             "title": notices.lock().unwrap()[0].title,
             "onceAcrossDesktopProcesses": true,

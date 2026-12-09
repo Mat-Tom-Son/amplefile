@@ -229,8 +229,6 @@ impl RenderOnce for MenuButton {
 
 fn popup_properties(node: &mut accesskit::Node, open: bool) {
     node.set_has_popup(accesskit::HasPopup::Menu);
-    // The Linux adapter does not expose HasPopup or Expanded yet.
-    node.set_description("Opens a menu");
     node.set_expanded(open);
 }
 

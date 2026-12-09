@@ -103,6 +103,19 @@ fn launch(
             cmd.env(k, v);
         }
     }
+    if env::var_os("AMPLEFILE_PILOT_PRIVATE_SESSION_BUS").is_some() {
+        let address = env::var_os("DBUS_SESSION_BUS_ADDRESS")
+            .ok_or("The managed pilot requires a private D-Bus session")?;
+        cmd.env("DBUS_SESSION_BUS_ADDRESS", address);
+        if let Some(address) = env::var_os("AT_SPI_BUS_ADDRESS") {
+            cmd.env("AT_SPI_BUS_ADDRESS", address);
+        }
+    } else {
+        cmd.env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/tmp/amplefile-window-pilot-no-session-bus",
+        );
+    }
     if label == "wheel-diagnostic" {
         for knob in ["AMPLEFILE_DIAGNOSTIC_WHEEL", "MESA_VK_WSI_PRESENT_MODE"] {
             if let Some(v) = env::var_os(knob) {
@@ -113,10 +126,6 @@ fn launch(
     cmd.env("HOME", &home)
         .env("XDG_RUNTIME_DIR", scratch.join("run"))
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            "unix:path=/tmp/amplefile-window-pilot-no-session-bus",
-        )
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
@@ -143,6 +152,23 @@ fn xd(args: &[&str]) -> Result<()> {
         return Err("xdotool failed".into());
     }
     Ok(())
+}
+fn activate(role: &str, name: &str) -> Result<()> {
+    control("--activate", role, name).map(|_| ())
+}
+fn control(operation: &str, role: &str, name: &str) -> Result<String> {
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("activate-control.py");
+    let output = Command::new("/usr/bin/python3")
+        .arg(driver)
+        .args([operation, role, name])
+        .output()?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr)
+            .trim()
+            .to_owned()
+            .into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
 }
 fn wait(mut f: impl FnMut() -> Result<bool>, name: &str) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(25);

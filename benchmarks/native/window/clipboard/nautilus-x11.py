@@ -2,6 +2,8 @@
 """Round-trip files between two real file windows under private X11, D-Bus and HOME."""
 
 import argparse
+import ast
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -21,11 +23,38 @@ def wait(callback, label, timeout=12):
     raise RuntimeError("Timed out waiting for " + label)
 
 
+@contextmanager
+def accessibility_bus():
+    launcher = subprocess.Popen([
+        "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
+    ])
+    registry = None
+    try:
+        subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.Bus"],
+                       check=True)
+        (address,) = ast.literal_eval(subprocess.check_output([
+            "gdbus", "call", "--session", "--dest", "org.a11y.Bus",
+            "--object-path", "/org/a11y/bus", "--method", "org.a11y.Bus.GetAddress",
+        ], text=True, timeout=5))
+        os.environ["AT_SPI_BUS_ADDRESS"] = address
+        registry = subprocess.Popen(["/usr/libexec/at-spi2-registryd"])
+        subprocess.run(["gdbus", "wait", "--address", address, "--timeout", "5",
+                        "org.a11y.atspi.Registry"], check=True)
+        yield
+    finally:
+        for service in (registry, launcher):
+            if service is not None:
+                service.terminate()
+                service.wait(timeout=5)
+
+
 def run(desktop, root):
     import gi
 
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, Gdk
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi, Gdk, GLib, Gtk
 
     style = "application/x-kde-cutselection"
     gnome = "x-special/gnome-copied-files"
@@ -70,11 +99,37 @@ def run(desktop, root):
         )
 
     def focus(w):
-        xd("windowactivate", "--sync", w)
-        time.sleep(0.16)
+        subprocess.run(["xdotool", "windowactivate", "--sync", w], timeout=5, check=True)
+
+    def keep_both():
+        todo = [Atspi.get_desktop(0)]
+        try:
+            while todo:
+                node = todo.pop()
+                if node.get_role() == Atspi.Role.PUSH_BUTTON and node.get_name() == "Keep Both":
+                    return node
+                todo.extend(child for i in range(node.get_child_count())
+                            if (child := node.get_child_at_index(i)) is not None)
+        except GLib.Error:
+            return None
+
+    def confirm_conflict(window):
+        focus(window)
+        button = wait(keep_both, "Keep Both in the file window")
+        assert button.get_action_iface().do_action(0)
+        wait(lambda: not keep_both(), "closed conflict review")
 
     child = subprocess.Popen([desktop, source], stdout=log, stderr=log)
     clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    selection_time = None
+
+    def clipboard_acquired(_clipboard, event):
+        nonlocal selection_time
+        change = getattr(event, "owner_change", event)
+        if change.reason == Gdk.OwnerChange.NEW_OWNER:
+            selection_time = change.selection_time
+
+    clipboard.connect("owner-change", clipboard_acquired)
 
     def text(fmt):
         if fmt == "TARGETS":
@@ -104,6 +159,10 @@ def run(desktop, root):
     def publish(path, cut=False):
         w = files(path, select=True)
         operation = "cut" if cut else "copy"
+        # Dispatch any pending ownership event before asking Nautilus to
+        # acquire this selection. Recutting can publish the same URI bytes.
+        text("TARGETS")
+        before = selection_time
 
         def copied():
             # --select is delivered asynchronously, including when Files reuses
@@ -115,7 +174,7 @@ def run(desktop, root):
             xd("key", "ctrl+x" if cut else "ctrl+c")
             time.sleep(0.08)
             value = text(gnome).strip("\x00\r\n").splitlines()
-            return value == [operation, path.as_uri()]
+            return selection_time != before and value == [operation, path.as_uri()]
 
         wait(copied, operation + " from Nautilus " + path.name)
         return w
@@ -139,8 +198,8 @@ def run(desktop, root):
         targets = text("TARGETS")
         assert gnome in targets and "text/uri-list" in targets
         results["nativeOfferedFormats"] = [gnome, "text/uri-list", style]
-        w = files(peer)
-        paste(w)
+        peer_window = files(peer)
+        paste(peer_window)
         wait(
             lambda: paths_with_contents(peer, {a: b"first", b: b"second"}),
             "two exact bytes in Nautilus",
@@ -193,11 +252,9 @@ def run(desktop, root):
         publish(reverse / d)
         n = native(dest)
         paste(n)
-        dialog = title("Resolve File Conflicts — AmpleFile")
+        wait(keep_both, "the initial copy conflict review")
         publish(peer / a)
-        focus(dialog)
-        xd("mousemove", "--window", dialog, 521, 399, "click", "1")
-        wait(lambda: all(i != dialog for i, _ in names()), "closed conflict window")
+        confirm_conflict(n)
         time.sleep(0.5)
         assert sorted(p.name for p in dest.iterdir()) == sorted(["Existing.txt", d])
         assert (dest / d).read_bytes() == b"peer bytes"
@@ -206,20 +263,16 @@ def run(desktop, root):
         # A new acquisition after the review still invalidates that review.
         publish(reverse / d, cut=True)
         paste(n)
-        dialog = title("Resolve File Conflicts — AmpleFile")
+        wait(keep_both, "the initial cut conflict review")
         publish(reverse / d, cut=True)
-        focus(dialog)
-        xd("mousemove", "--window", dialog, 521, 399, "click", "1")
-        wait(lambda: all(i != dialog for i, _ in names()), "closed stale cut conflict")
+        confirm_conflict(n)
         time.sleep(0.5)
         assert sorted(p.name for p in dest.iterdir()) == sorted(["Existing.txt", d])
         assert (reverse / d).read_bytes() == b"conflict source"
         results["recutSamePathRefusedEarlierConflictReview"] = True
         # The same offer is accepted when the person leaves it alone.
         paste(n)
-        dialog = title("Resolve File Conflicts — AmpleFile")
-        focus(dialog)
-        xd("mousemove", "--window", dialog, 521, 399, "click", "1")
+        confirm_conflict(n)
         wait(
             lambda: (
                 not (reverse / d).exists()
@@ -234,11 +287,17 @@ def run(desktop, root):
         one.mkdir()
         (one / c).write_bytes(b"move me")
         n = native(one)
-        xd("key", "ctrl+x")
-        wait(lambda: text(gnome).startswith("cut\n"), "AmpleFile Cut")
+
+        def cut_from_amplefile(path):
+            text("TARGETS")
+            before = selection_time
+            xd("key", "ctrl+x")
+            wait(lambda: text(gnome).strip("\x00\r\n").splitlines() == ["cut", path.as_uri()]
+                 and selection_time != before, f"AmpleFile Cut for {path.name}")
+
+        cut_from_amplefile(one / c)
         assert text(style) == "1"
-        w = files(peer)
-        paste(w)
+        paste(peer_window)
         wait(
             lambda: paths_with_contents(peer, {c: b"move me"}) and not (one / c).exists(),
             "native cut moved in Files",
@@ -246,8 +305,7 @@ def run(desktop, root):
         results["nativeToNautilusCut"] = True
         (one / c).write_bytes(b"renewed")
         n = native(one)
-        xd("key", "ctrl+x")
-        wait(lambda: text(gnome).startswith("cut\n"), "second native Cut")
+        cut_from_amplefile(one / c)
         held = one / "held-original"
         (one / c).rename(held)
         (one / c).write_bytes(b"replacement")
@@ -290,7 +348,8 @@ def main():
     root = a.output.resolve()
     if a.inner:
         assert Path(os.environ["HOME"]) == root / "home"
-        run(desktop, root)
+        with accessibility_bus():
+            run(desktop, root)
         return
     root.mkdir()
     env = os.environ.copy()
@@ -301,7 +360,7 @@ def main():
         "DBUS_SESSION_BUS_ADDRESS",
     ):
         env.pop(k, None)
-    runtime = Path(tempfile.mkdtemp(prefix="amplefile-clipboard-"))
+    runtime = Path(tempfile.mkdtemp(prefix="amplefile-clipboard-", dir="/tmp"))
     env.update(
         HOME=str(root / "home"),
         XDG_DATA_HOME=str(root / "home/.local/share"),
@@ -309,6 +368,7 @@ def main():
         XDG_CACHE_HOME=str(root / "home/.cache"),
         XDG_STATE_HOME=str(root / "home/.local/state"),
         XDG_RUNTIME_DIR=str(runtime),
+        TMPDIR=str(runtime),
         XDG_SESSION_TYPE="x11",
         GDK_BACKEND="x11",
         GSETTINGS_BACKEND="memory",

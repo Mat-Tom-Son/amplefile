@@ -148,6 +148,7 @@ struct ChatStart<'a> {
 struct Server {
     chat_queues: Mutex<chat_queue::Queues>,
     file_undo: Mutex<window_undo::Tokens>,
+    window_requests: Mutex<window::WindowRequests>,
     file_operations: Mutex<std::collections::HashMap<Uuid, amplefile_core::FileOperation>>,
     suggestions: Mutex<suggestions::SuggestionsCache>,
     appearance_slots: Mutex<std::collections::HashMap<String, appearance::Slot>>,
@@ -222,11 +223,7 @@ impl Server {
         };
         match request.command {
             Command::FileOperationStatus{operation}=>Response::from_result(self.file_operations.lock().map(|ops|ops.get(&operation).map(|op|op.status())).map_err(|_|io::Error::other("File operations unavailable"))),
-            Command::WindowAction{id,action}=>self.perform(id,action.name(),Surface::MainWindow,||{
-                let mut value=self.window_action(id,action)?;
-                value["receiptId"]=serde_json::json!(id);
-                Ok(value)
-            }),
+            Command::WindowAction{id,action}=>Response::from_result(self.dispatch_window_action(id,action)),
             Command::SubmitAgentDraft { id } => self.submit_agent_draft(id),
             Command::StartAgent { request, surface, attachments, addressed_connected_folder_ids } =>
                 self.perform(request.id, "agent.send", surface, || {
@@ -374,9 +371,13 @@ impl Server {
                     })
                 })
             },
-            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",admission(surface),parent.as_deref(),|_|{
+            Command::Register{id,folder,surface,parent,container}=>self.perform_attributed(id,"connected-folders.register",admission(surface),parent.as_deref(),|_|{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
-                let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
+                let (folder,new_identity)=if let Some(container) = container {
+                    amplefile_core::Registry::connect_nested_with_identity(&self.root,&container,&folder)?
+                } else {
+                    amplefile_core::Registry::connect_with_identity(&self.root,&folder)?
+                };
                 let _ = self.automations.note_folder_registered(&folder.id);
                 if new_identity && matches!(surface, Surface::MainWindow) {folder_setup::offer(&self.root,&folder.id)?;}
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
@@ -470,16 +471,12 @@ impl Server {
             .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
         let path = request.cwd.canonicalize()?;
         let reg = amplefile_core::Registry::load(&self.root)?;
-        let folder = reg
-            .folders()
-            .iter()
-            .find(|f| f.root == path)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "Connect this folder before starting a Worker Chat",
-                )
-            })?;
+        let folder = reg.root_at(&path).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Connect this folder before starting a Worker Chat",
+            )
+        })?;
         if expected_folder.is_some_and(|id| id != folder.id) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -661,6 +658,7 @@ fn serve_with_owner(
         chat_queues: Default::default(),
         file_operations: Default::default(),
         file_undo: Default::default(),
+        window_requests: Default::default(),
         suggestions: Default::default(),
         appearance_slots: Default::default(),
         automations,

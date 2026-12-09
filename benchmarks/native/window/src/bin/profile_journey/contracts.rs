@@ -55,6 +55,32 @@ pub(super) fn probe(app: &App, args: &[&str]) -> Result<(Value, Value)> {
         data,
     ))
 }
+fn probe_read_contract(app: &App, args: &[&str]) -> Result<(Value, Value)> {
+    let mut result = probe(app, args)?;
+    if app.release {
+        for _ in 0..2 {
+            let (record, response) = &result;
+            let pickup_expired = record["exitCode"] == 124
+                && response["error"]["code"] == "timeout"
+                && response["error"]["message"]
+                    .as_str()
+                    .is_some_and(|message| {
+                        message.contains("did not answer CLI request ")
+                            && message.contains("within 10000 ms.")
+                    });
+            if !pickup_expired {
+                break;
+            }
+            eprintln!(
+                "Retrying released read after the CLI pickup window expired: {}",
+                args.join(" ")
+            );
+            result = probe(app, args)?;
+        }
+    }
+    Ok(result)
+}
+
 pub(super) fn run(app: &App, seed: &Value, output: &Path) -> Result<()> {
     let folder = string(seed, "connectedFolderId")?;
     let chat = string(seed, "conversationId")?;
@@ -223,7 +249,7 @@ pub(super) fn run(app: &App, seed: &Value, output: &Path) -> Result<()> {
     ];
     let mut results = BTreeMap::new();
     for (name, args) in cases {
-        let (record, data) = probe(app, &args)?;
+        let (record, data) = probe_read_contract(app, &args)?;
         if !name.starts_with("refuse-") {
             ensure(
                 data["ok"] == true,

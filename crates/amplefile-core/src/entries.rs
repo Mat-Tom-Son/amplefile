@@ -208,6 +208,17 @@ impl Stage {
         self.cleanup_note = Some((records, self.name.clone()));
     }
 
+    pub(super) fn verify_location(&self) -> io::Result<()> {
+        let named = fs::statat(&self.parent, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+        let held = fs::fstat(&self.dir)?;
+        if (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino) {
+            return Err(invalid(
+                "The staging folder changed during this file operation.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn sync_parent(&self) -> io::Result<()> {
         fs::fsync(&self.parent)?;
         Ok(())
@@ -218,12 +229,10 @@ impl Drop for Stage {
         if self.preserve {
             return;
         }
-        let matches = || {
-            let named = fs::statat(&self.parent, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-            let held = fs::fstat(&self.dir)?;
-            Ok::<_, rustix::io::Errno>(named.st_dev == held.st_dev && named.st_ino == held.st_ino)
-        };
-        if matches() != Ok(true) || clear_stage(&self.dir).is_err() || matches() != Ok(true) {
+        if self.verify_location().is_err()
+            || clear_stage(&self.dir).is_err()
+            || self.verify_location().is_err()
+        {
             return;
         }
         if fs::unlinkat(&self.parent, self.name.as_str(), AtFlags::REMOVEDIR).is_ok()
@@ -268,29 +277,29 @@ pub(crate) fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
-fn copy_metadata(source: &File, dest: &File, preserve_whole_tree: bool) -> io::Result<()> {
-    #[cfg(not(target_os = "linux"))]
-    let _ = preserve_whole_tree;
+fn copy_metadata(source: &File, dest: &File, preserve_attributes: bool) -> io::Result<()> {
     let info = source.metadata()?;
-    match source.list_xattr() {
-        Ok(attrs) => {
-            for name in attrs {
-                #[cfg(target_os = "linux")]
-                if (name.as_bytes().starts_with(b"security.")
-                    || name.as_bytes().starts_with(b"trusted."))
-                    && !(preserve_whole_tree && name == "security.selinux")
-                {
-                    continue;
-                }
-                if let Some(data) = source.get_xattr(&name)?
-                    && dest.get_xattr(&name)?.as_ref() != Some(&data)
-                {
-                    dest.set_xattr(&name, &data)?;
+    if preserve_attributes {
+        match source.list_xattr() {
+            Ok(attrs) => {
+                for name in attrs {
+                    #[cfg(target_os = "linux")]
+                    if (name.as_bytes().starts_with(b"security.")
+                        || name.as_bytes().starts_with(b"trusted."))
+                        && name != "security.selinux"
+                    {
+                        continue;
+                    }
+                    if let Some(data) = source.get_xattr(&name)?
+                        && dest.get_xattr(&name)?.as_ref() != Some(&data)
+                    {
+                        dest.set_xattr(&name, &data)?;
+                    }
                 }
             }
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
+            Err(e) => return Err(e),
         }
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
-        Err(e) => return Err(e),
     }
     dest.set_permissions(std::fs::Permissions::from_mode(info.mode() & 0o777))?;
     dest.set_times(
@@ -305,6 +314,7 @@ struct CopyPolicy<'a> {
     source_owner: Option<&'a Scope>,
     allow_top_link: bool,
     preserve_whole_tree: bool,
+    preserve_attributes: bool,
     destination: (u64, u64),
     progress: Option<&'a FileOperation>,
 }
@@ -417,7 +427,7 @@ fn copy_tree(
             if count != before.len() || !same(&before, &input.metadata()?) {
                 return Err(invalid("Source changed during copying."));
             }
-            copy_metadata(&input, &output, policy.preserve_whole_tree)?;
+            copy_metadata(&input, &output, policy.preserve_attributes)?;
             counts.files = 1;
             counts.bytes = count;
         }
@@ -457,7 +467,7 @@ fn copy_tree(
             if !same(&before, &input.metadata()?) {
                 return Err(invalid("Source folder changed during copying."));
             }
-            copy_metadata(&input, &File::from(output), policy.preserve_whole_tree)?;
+            copy_metadata(&input, &File::from(output), policy.preserve_attributes)?;
         }
         _ => return Err(invalid("Choose a regular file or folder to add.")),
     }
@@ -790,6 +800,7 @@ fn copy_batch<T>(
         source_owner: sources.owner(),
         allow_top_link: plain,
         preserve_whole_tree: false,
+        preserve_attributes: false,
         destination: (crate::portable::device(&pinned), pinned.st_ino),
         progress: None,
     };
@@ -1090,10 +1101,10 @@ pub(crate) use transfer::{
 mod conflicts;
 pub use conflicts::move_back;
 pub use conflicts::{
-    ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
-    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
-    transfer_settled_folders,
+    ConflictChoice, ConflictItemSummary, ConflictPolicy, DepartureJournal, InsideChoice,
+    InterruptedTransfer, TransferAnswer, TransferConflict, TransferReview,
+    execute_receipted_transfer, execute_transfer, execute_transfer_with_progress,
+    recover_pending_transfers, review_transfer, transfer_settled_folders,
 };
 
 pub use conflicts::{

@@ -505,3 +505,79 @@ fn sparse_nulls_in_text_logs_are_searchable_but_binary_logs_never_emit_early_hit
     assert_eq!(hits[0].path.as_deref(), Some("plain.LOG"));
     Ok(())
 }
+
+#[test]
+fn standard_search_pages_visit_files_before_subfolders_and_report_the_budget() -> io::Result<()> {
+    use amplefile_core::search_standard_folder;
+    let temp = tempdir()?;
+    let state = temp.path().join("profile");
+    let root = temp.path().join("ordinary");
+    fs::create_dir_all(root.join("a-folder"))?;
+    fs::write(root.join("z-first"), "needle root")?;
+    fs::write(root.join("a-folder/second"), "needle child")?;
+    let mut options = SearchOptions {
+        max_scanned_files: 1,
+        ..SearchOptions::standard()
+    };
+    let first = search_standard_folder(&state, &root, "needle", &options)?;
+    assert_eq!(first.files[0].path, "z-first");
+    assert_eq!(serde_json::to_value(&first.coverage)?["stoppedBy"], "files");
+    options.cursor = first.next_cursor;
+    let second = search_standard_folder(&state, &root, "needle", &options)?;
+    assert_eq!(second.files[0].path, "a-folder/second");
+    assert!(second.next_cursor.is_none());
+
+    options.cursor = None;
+    options.max_scanned_files = 10;
+    options.max_scanned_bytes = 1;
+    let bytes = search_standard_folder(&state, &root, "needle", &options)?;
+    assert_eq!(serde_json::to_value(&bytes.coverage)?["stoppedBy"], "bytes");
+    assert_eq!(bytes.coverage.scanned_bytes, "needle root".len());
+
+    assert_eq!(
+        search_standard_folder(&state, &root, &"📁".repeat(513), &SearchOptions::standard())
+            .unwrap_err()
+            .to_string(),
+        "Search text is too long."
+    );
+    Ok(())
+}
+
+#[test]
+fn standard_search_continuation_retains_a_row_stopped_by_result_bytes() -> io::Result<()> {
+    use amplefile_core::search_standard_folder;
+    let temp = tempdir()?;
+    let state = temp.path().join("profile");
+    let root = temp.path().join("ordinary");
+    let deep = root.join(format!("{0}/{0}/{0}/{0}/{0}/{0}/{0}/{0}", "a".repeat(95)));
+    fs::create_dir_all(&deep)?;
+    let prefix = "needle".repeat(35);
+    for n in 0..600 {
+        fs::File::create(deep.join(format!("{prefix}-{n:03}")))?;
+    }
+    let mut options = SearchOptions {
+        max_matches: 1000,
+        ..SearchOptions::standard()
+    };
+    let first = search_standard_folder(&state, &root, "needle", &options)?;
+    assert_eq!(
+        serde_json::to_value(&first.coverage)?["stoppedBy"],
+        "results"
+    );
+    options.cursor = first.next_cursor;
+    let next = search_standard_folder(&state, &root, "needle", &options)?;
+    assert!(next.next_cursor.is_none());
+    let names = first
+        .names
+        .into_iter()
+        .chain(next.names)
+        .map(|row| row.name)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        (0..600)
+            .map(|n| format!("{prefix}-{n:03}"))
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}

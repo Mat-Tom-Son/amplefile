@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "worker-chat"))
 from x11 import Display, WindowAttributes
 
 
-def until(check, description):
-    deadline = time.monotonic() + 12
+def until(check, description, timeout=12):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if result := check():
             return result
@@ -46,9 +46,13 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
     parser.add_argument("--ocr", type=Path, help="Tesseract executable for the visual menu and overlay checks")
+    parser.add_argument("--through-drops", action="store_true",
+                        help="Run the native geometry, draft, and drop checks")
     options = parser.parse_args()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS") and private_display(), "Use private Xvfb and D-Bus"
     release = options.side == "release"
+    if release and options.through_drops:
+        parser.error("--through-drops needs the native driver")
     desktop = Path("/opt/AmpleFile/amplefile-desktop") if release else options.build.resolve() / "amplefile-desktop"
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -121,23 +125,48 @@ def main():
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi, GLib
 
-        def find_accessible(label, actionable=False):
-            try:
-                todo = [Atspi.get_desktop(0)]
-                visited = 0
-                while todo and visited < 1000:
-                    node = todo.pop()
-                    visited += 1
-                    if node.get_name() == label and (not actionable or node.get_action_iface() is not None):
-                        return node
+        agent_controls = False
+        agent_pid = None
+
+        def accessibility_nodes(scope=None):
+            root = Atspi.get_desktop(0) if scope is None else scope
+            root.clear_cache()
+            todo = [root]
+            visited = 0
+            while todo and visited < 1000:
+                node = todo.pop()
+                visited += 1
+                try:
+                    if node.get_role() == Atspi.Role.APPLICATION:
+                        node.clear_cache()
+                    yield node
                     todo.extend(child for i in range(node.get_child_count())
                                 if (child := node.get_child_at_index(i)) is not None)
-            except GLib.Error:
-                return None
+                except GLib.Error:
+                    continue
+
+        def find_accessible(label, actionable=False, role=None, scope=None, pid=None):
+            for node in accessibility_nodes(scope):
+                try:
+                    if (node.get_name() == label
+                            and (role is None or node.get_role() == role)
+                            and (pid is None or node.get_process_id() == pid)
+                            and (not actionable or node.get_action_iface() is not None)):
+                        return node
+                except GLib.Error:
+                    continue
             return None
 
-        def accessible(label, actionable=False):
-            return until(lambda: find_accessible(label, actionable), f"AT-SPI control {label!r}")
+        def find_control(label, actionable=False, role=None):
+            scope = None
+            if agent_controls:
+                scope = find_accessible("AmpleFile Agent", role=Atspi.Role.FRAME, pid=agent_pid)
+                if scope is None:
+                    return None
+            return find_accessible(label, actionable, role=role, scope=scope)
+
+        def accessible(label, actionable=False, role=None):
+            return until(lambda: find_control(label, actionable, role), f"AT-SPI control {label!r}")
 
         def text_value(label):
             text = accessible(label).get_text_iface()
@@ -271,25 +300,29 @@ def main():
                 "version": 1, "purpose": "Collect the source documents.",
             }))
             seen = cli_act("agent", "overview")["seen"]
-        if not release and options.ocr:
-            def view_label():
-                capture(main_window, "file-window")
-                return next((word for word in ocr("file-window") if word[0] == "View" and word[2] < 36), None)
-
+        if not release:
             x11.focus(main_window)
-            view = until(view_label, "the visible View menu")
-            click(main_window, view[1], view[2])
+            activate("File")
+            file_menu = until(lambda: find_accessible("File", role=Atspi.Role.MENU), "File menu")
+            until(lambda: find_accessible("Refresh", role=Atspi.Role.MENU_ITEM, scope=file_menu),
+                  "Refresh in the File menu")
+            x11.key("Escape")
+            activate("View")
+            view = until(lambda: find_accessible("View", role=Atspi.Role.MENU), "View menu")
+            toggle = until(
+                lambda: find_accessible("Toggle AmpleFile Agent", role=Atspi.Role.MENU_ITEM, scope=view),
+                "Toggle AmpleFile Agent in the View menu",
+            )
             capture(main_window, "view-menu", popup=True)
-            menu = ocr("view-menu")
-            toggle = next((word for word in menu if word[0] == "Toggle" and word[2] > 36), None)
-            refresh = next((word for word in menu if word[0] == "Refresh"), None)
-            assert toggle and refresh and toggle[2] < refresh[2], menu
-            click(main_window, toggle[1], toggle[2])
+            assert toggle.get_index_in_parent() == 0, "Toggle AmpleFile Agent is the first View item"
+            assert toggle.get_action_iface().do_action(0)
             via_menu = until(agent_window, "the View menu command opening the Agent")
             x11.focus(via_menu)
             x11.key("Control_L+j")
             until(lambda: not agent_window(), "Ctrl+J closing the Agent opened from View")
             checks["viewMenuToggleFirst"] = True
+        agent_controls = True
+        agent_pid = child.pid
         window = show(main_window)
         x11.focus(window)
         time.sleep(.5)
@@ -347,7 +380,11 @@ def main():
             activate("Rename")
             time.sleep(.15)
             x11.key("Control_L+a", "BackSpace")
-            until(lambda: not find_accessible("Save"), "Save disabled with an empty title")
+            def save_disabled():
+                save = find_control("Save", role=Atspi.Role.PUSH_BUTTON)
+                return save is not None and not save.get_state_set().contains(Atspi.StateType.ENABLED)
+
+            until(save_disabled, "Save disabled with an empty title")
             x11.key("Return")
             assert text_value("Chat Title") == ""
             assert popover_receipt("agent.chat.rename", "conversation-shopping") is None
@@ -413,9 +450,12 @@ def main():
             # Start the source before focusing the Agent so it cannot dismiss it.
             reference = folder / "Attachment fixture.txt"
             reference.write_text("This file remains in its original folder.\n")
+            reference_folder = folder / "Attachment folder"
+            reference_folder.mkdir()
             with (scratch / "drag-source.log").open("w") as log:
                 drag_source = subprocess.Popen([
-                    sys.executable, str(Path(__file__).with_name("drag-source.py")), str(reference),
+                    sys.executable, str(Path(__file__).with_name("drag-source.py")),
+                    str(reference), str(reference_folder),
                 ], env=env, stdout=log, stderr=log)
             source = until(lambda: x11.client("Agent Drop Fixture", (100, 40)), "the Xdnd source")
             if not agent_window():
@@ -438,6 +478,8 @@ def main():
             x11.move(frame.x + 130, frame.y + 245)
             time.sleep(.35)
             capture(window, "drop-overlay")
+            assert accessible("Drop to Add. Files, folders, or links").get_role_name() == "status bar"
+            checks["accessibleDropOverlay"] = True
             if options.ocr:
                 words = " ".join(word[0] for word in ocr("drop-overlay"))
                 assert "Drop to Add" in words and "Files, folders, or links" in words, words
@@ -445,13 +487,25 @@ def main():
             x11.mouse(x11.display, 1, 0, 0)
             x11.sync(x11.display, 0)
             activate("Remove Attachment fixture.txt")
+            activate("Remove Attachment folder")
+            assert reference_folder.is_dir()
             assert reference.read_text() == "This file remains in its original folder.\n"
             checks["fileDroppedAsReference"] = True
+            checks["folderDroppedAsReference"] = True
+            if options.through_drops:
+                (output / "native-drops.json").write_text(json.dumps(checks, indent=2) + "\n")
+                print(json.dumps(checks))
+                return
             x11.type("@res")
             time.sleep(.35)
             capture(window, "worker-mention")
             x11.key("Return")
+            until(lambda: text_value("Message the AmpleFile Agent") == "@Research ",
+                  "the selected Worker mention in the draft")
             x11.type("gather")
+            mention_message = "@Research gather"
+            until(lambda: text_value("Message the AmpleFile Agent") == mention_message,
+                  "the complete Worker mention message before sending")
             x11.key("Return")
             draft_id = json.loads((state / "native-window/agent-chat.json").read_text())
             agent_log = logs / f"{draft_id}.jsonl"
@@ -459,8 +513,29 @@ def main():
             def agent_messages():
                 return [json.loads(line) for line in agent_log.read_text().splitlines()] if agent_log.exists() else []
 
-            until(lambda: any(row.get("addressedConnectedFolderIds") == [registered] for row in agent_messages()),
-                  "the persisted Agent message with a host-resolved Worker id")
+            def accepted_mention():
+                journal = state / "cli/receipts/act.jsonl"
+                rows = [json.loads(line) for line in journal.read_text().splitlines()]
+                accepted = next((row for row in rows if row.get("command") == "agent.send"
+                                 and row.get("surface") == "popover"
+                                 and row.get("outcome") == "accepted"), None)
+                if accepted is None:
+                    return None
+                problems = [row for row in rows if row["requestId"] == accepted["requestId"]
+                            and row["outcome"] not in ("accepted", "ok")]
+                assert not problems, problems
+                return accepted
+
+            admission = until(accepted_mention, "the issued Worker mention admitted by the Engine")
+
+            def persisted_mention():
+                accepted_mention()
+                return any(row.get("id") == admission["requestId"] + "-user"
+                           and row.get("addressedConnectedFolderIds") == [registered]
+                           and row.get("content") == mention_message for row in agent_messages())
+
+            until(persisted_mention, "the exact persisted Agent message with a host-resolved Worker id",
+                  timeout=45)
             until(lambda: any(row.get("role") == "assistant" for row in agent_messages()), "the fixture reply")
             checks["workerMentionDelivered"] = True
 
@@ -472,7 +547,7 @@ def main():
                 signal.pidfd_send_signal(engine, signal.SIGSTOP)
                 try:
                     x11.key("Return")
-                    until(lambda: not find_accessible("New Chat", actionable=True), "New Chat disabled during the send")
+                    until(lambda: not find_control("New Chat", actionable=True), "New Chat disabled during the send")
                     assert text_value("Message the AmpleFile Agent") == ""
                     x11.key("Control_L+n")
                     assert json.loads((state / "native-window/agent-chat.json").read_text()) == draft_id
@@ -486,7 +561,7 @@ def main():
             checks["noNewChatDuringSend"] = True
             window = show(main_window)
             x11.focus(window)
-            accessible("user: send and dismiss fixture waiting")
+            accessible("send and dismiss fixture waiting", role=Atspi.Role.PARAGRAPH)
             assert text_value("Message the AmpleFile Agent") == ""
             submitted = [row for row in agent_messages()
                          if row.get("role") == "user" and row.get("content") == "send and dismiss fixture waiting"]
@@ -504,7 +579,7 @@ def main():
             assert text_value("Message the AmpleFile Agent") == "steer this reply"
             assert not any(row.get("delivery") == "steer" for row in agent_messages())
             activate("Remove https://example.test/agent-reference")
-            until(lambda: not find_accessible("Remove https://example.test/agent-reference"),
+            until(lambda: not find_control("Remove https://example.test/agent-reference"),
                   "the reference chip removed")
             composer = accessible("Message the AmpleFile Agent")
             assert composer.get_component_iface().grab_focus()
@@ -557,7 +632,7 @@ def main():
             time.sleep(.45)
             capture(window, "work-trail")
             placement = accessible("Copied Attachment fixture.txt to Research")
-            delegated_row = accessible("Research · Finished")
+            delegated_row = accessible("Research, Finished", role=Atspi.Role.LABEL)
             assert accessible("Files and Connected Folders").get_index_in_parent() < placement.get_index_in_parent()
             assert placement.get_index_in_parent() < delegated_row.get_index_in_parent()
             checks["delegationAndPlacement"] = True
@@ -568,7 +643,7 @@ def main():
                   "the durable question")
             activate("Chats")
             accessible("Project Agenda · Needs Your Answer")
-            assert not find_accessible("Project Agenda · New Reply")
+            assert not find_control("Project Agenda · New Reply")
             checks["needsYourAnswerStatus"] = True
             cli_act("agent", "stop", "--task", pending["taskId"])
             # Run the same desktop with a temporarily absent sibling Engine.
@@ -584,9 +659,20 @@ def main():
             with (scratch / "retry.log").open("w") as log:
                 retry_process = subprocess.Popen([retry_desktop, "--agent"], env=retry_env,
                                                  stdout=log, stderr=log, start_new_session=True)
+            agent_pid = retry_process.pid
             window = until(agent_window, "the Agent launched with its Engine absent")
             x11.focus(window)
-            accessible("Try Again")
+            try:
+                accessible("Try Again")
+            except AssertionError:
+                capture(window, "unavailable-failure")
+                print("Reopened Agent accessibility tree:", flush=True)
+                for node in accessibility_nodes():
+                    try:
+                        print(node.get_process_id(), node.get_role_name(), node.get_name(), flush=True)
+                    except GLib.Error:
+                        continue
+                raise
             time.sleep(.4)
             capture(window, "unavailable")
             os.link(desktop.with_name("amplefile-engine"), retry_dir / "amplefile-engine")
@@ -614,7 +700,7 @@ def main():
             def isolated_messages():
                 return [json.loads(line) for line in isolated_log.read_text().splitlines()] if isolated_log.exists() else []
 
-            activate("Send")
+            activate("Send Message")
             until(lambda: isolated_message in calls.read_text(), "the popover-only turn running")
             assert not any(row["role"] == "assistant" for row in isolated_messages())
             x11.key("Control_L+j")
@@ -635,9 +721,24 @@ def main():
             with (scratch / "retry.log").open("a") as log:
                 retry_process = subprocess.Popen([retry_desktop, "--agent"], env=retry_env,
                                                  stdout=log, stderr=log, start_new_session=True)
+            agent_pid = retry_process.pid
             window = until(agent_window, "the popover-only session reopening")
             x11.focus(window)
-            accessible("assistant: The first reply is finished.")
+            try:
+                accessible("Message the AmpleFile Agent", role=Atspi.Role.ENTRY)
+                accessible("The first reply is finished.", role=Atspi.Role.PARAGRAPH)
+            except AssertionError:
+                capture(window, "popover-only-reopened")
+                frame = find_accessible("AmpleFile Agent", role=Atspi.Role.FRAME, pid=agent_pid)
+                if frame is not None:
+                    nodes = []
+                    for node in accessibility_nodes(frame):
+                        try:
+                            nodes.append((node.get_role_name(), node.get_name()))
+                        except GLib.Error:
+                            continue
+                    (output / "native-popover-only-accessibility.json").write_text(json.dumps(nodes, indent=2))
+                raise
             accessible("Remove Attachment fixture.txt")
             checks["pendingReferenceResumes"] = True
             assert text_value("Message the AmpleFile Agent") == ""

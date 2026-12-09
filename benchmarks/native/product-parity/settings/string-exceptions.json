@@ -233,7 +233,6 @@
     {
       "reason": "The preview has its own folder-handler action and observes the released AmpleFile's Show Files status. Its combined loading and introduction copy describe those controls.",
       "strings": [
-        "Checking",
         "Folders you open from the desktop and other apps open in AmpleFile.",
         "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
         "Open Folders with AmpleFile"

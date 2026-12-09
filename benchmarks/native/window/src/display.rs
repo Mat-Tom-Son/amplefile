@@ -187,8 +187,33 @@ impl Display {
             .reply()?;
         Ok(image.data.chunks_exact(4).position(|p| p[..3] == bgr))
     }
-    pub fn dialog_strip(&self, id: Window) -> Result<Vec<u8>> {
-        Ok(self.c.get_image(ImageFormat::Z_PIXMAP, id, 755, 68, 2, 78, u32::MAX)?.reply()?.data)
+    pub fn dialog_strip(&self, id: Window, x: i16, y: i16, height: u16) -> Result<Vec<u8>> {
+        Ok(self
+            .c
+            .get_image(ImageFormat::Z_PIXMAP, id, x, y, 2, height, u32::MAX)?
+            .reply()?
+            .data)
+    }
+    pub fn control_bounds(
+        &self,
+        id: Window,
+        role: &str,
+        label: &str,
+    ) -> Result<(i16, i16, i16, i16)> {
+        let bounds = control("--bounds", role, label)?;
+        let values = bounds
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<std::result::Result<Vec<i16>, _>>()?;
+        let &[x, y, width, height] = values.as_slice() else {
+            return Err(format!("Unexpected {label:?} screen bounds: {bounds}").into());
+        };
+        let point = self.c.translate_coordinates(self.root, id, x, y)?.reply()?;
+        Ok((point.dst_x, point.dst_y, width, height))
+    }
+    pub fn control_center(&self, id: Window, role: &str, label: &str) -> Result<(i16, i16)> {
+        let (x, y, width, height) = self.control_bounds(id, role, label)?;
+        Ok((x + width / 2, y + height / 2))
     }
     pub fn pixel(&self, id: Window, x: i16, y: i16) -> Result<u32> {
         let img = self
@@ -212,6 +237,46 @@ impl Display {
             .data
             .chunks_exact(4)
             .any(|p| p[..3].iter().any(|&channel| channel > 12)))
+    }
+    pub fn first_frame(&self, id: Window, description: &str) -> Result<()> {
+        if self.manager()?.is_none() {
+            return wait(|| self.painted(id), description);
+        }
+        // A mapped GPUI client on Xvfb can keep its black backing store until
+        // foreground input. Repeat after startup services have finished if
+        // the initial activation arrived before the renderer was ready.
+        let active = self
+            .c
+            .intern_atom(false, b"_NET_ACTIVE_WINDOW")?
+            .reply()?
+            .atom;
+        let request = ClientMessageEvent::new(32, id, active, [2, CURRENT_TIME, 0, 0, 0]);
+        let mut next_wake = Instant::now();
+        let mut x = 400;
+        wait(
+            || {
+                if self.painted(id)? {
+                    return Ok(true);
+                }
+                if Instant::now() >= next_wake {
+                    self.c
+                        .send_event(
+                            false,
+                            self.root,
+                            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                            request,
+                        )?
+                        .check()?;
+                    self.c
+                        .warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, x, 280)?
+                        .check()?;
+                    x = if x == 400 { 410 } else { 400 };
+                    next_wake = Instant::now() + Duration::from_millis(250);
+                }
+                Ok(false)
+            },
+            description,
+        )
     }
     pub fn prepare(&self, id: Window) -> Result<()> {
         let geometry = self.c.get_geometry(id)?.reply()?;

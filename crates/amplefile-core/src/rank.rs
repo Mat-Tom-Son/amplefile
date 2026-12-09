@@ -434,7 +434,8 @@ fn rank(
     };
     let scope = refreshed.as_ref().unwrap_or(scope);
     let index_mode = mode(scope)?;
-    let indexing_now = index_mode == "on" && refresh_in_progress(scope)?;
+    let running = index_mode == "on"
+        && (refresh_in_progress(scope)? || super::service::catching_up(state, &scope.id));
     let mut result = RecallResult {
         query: query.into(),
         hits: Vec::new(),
@@ -449,7 +450,7 @@ fn rank(
             "lexicalOnlyReason": "embedder-unavailable",
             "lastSyncAt": null,
             "walk": null,
-            "running": indexing_now,
+            "running": running,
             "staleHits": 0
         }),
     };
@@ -525,7 +526,7 @@ fn rank(
         "ranking": "lexical",
         "lexicalOnlyReason": "embedder-unavailable",
         "lastSyncAt": meta("lastSyncAt")?,
-        "running": indexing_now,
+        "running": running,
         "walk": walk,
         "staleHits": 0
     });
@@ -635,7 +636,7 @@ fn rank(
         result.coverage["embedder"] = json!(semantic::ID);
         result.coverage["chunks"]["embedded"] = json!(attempted);
         result.coverage["chunks"]["embeddable"] = json!(total);
-        if words_complete && total == embedded && !indexing_now {
+        if words_complete && total == embedded && !running {
             result.coverage["state"] = json!("complete");
             result.coverage["complete"] = json!(true)
         } else {

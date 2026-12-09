@@ -1,10 +1,10 @@
 //! Observe the dialog edge and overlay in the rendered window, including the first frame.
 use super::*;
 
-fn watch(d: &Display, id: u32, send: impl FnOnce() -> Result<()>) -> Result<Vec<(u128, Vec<u8>)>> {
-    // At the right of the title, this strip spans the top edge's whole 30 px trip.
-    // It contains a patch of the overlay and no live input or cursor pixels.
-    let read = || d.dialog_strip(id);
+fn watch(
+    read: impl Fn() -> Result<Vec<u8>>,
+    send: impl FnOnce() -> Result<()>,
+) -> Result<Vec<(u128, Vec<u8>)>> {
     let mut frames = vec![(0, read()?)];
     let start = Instant::now();
     send()?;
@@ -37,10 +37,15 @@ fn summary(frames: &[(u128, Vec<u8>)]) -> Value {
     )
 }
 
-fn expect_entrance(frames: &[(u128, Vec<u8>)], mode: &str, reduced: bool) -> Result<()> {
+fn expect_entrance(
+    frames: &[(u128, Vec<u8>)],
+    dialog: &str,
+    mode: &str,
+    reduced: bool,
+) -> Result<()> {
     if (reduced && frames.len() != 2) || (!reduced && frames.len() < 3) {
         return Err(format!(
-            "Unexpected dialog entrance in {mode}, reduced={reduced}: {}",
+            "Unexpected {dialog} entrance in {mode}, reduced={reduced}: {}",
             summary(frames)
         )
         .into());
@@ -49,64 +54,81 @@ fn expect_entrance(frames: &[(u128, Vec<u8>)], mode: &str, reduced: bool) -> Res
 }
 
 fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> Result<Value> {
-    let menu = || -> Result<()> {
-        d.point_at(id, 130, 390)?;
-        xd(&["click", "3"])?;
-        sleep(Duration::from_millis(180));
-        Ok(())
+    let backdrop = || d.dialog_strip(id, 755, 68, 78);
+    let menu = |title: &str, entry: &str| -> Result<(i16, i16)> {
+        activate("push button", &format!("Actions for {title}"))?;
+        d.control_center(id, "menu item", entry)
     };
-    menu()?;
-    let rename = watch(d, id, || d.click(id, 168, 407))?;
-    expect_entrance(&rename, mode, reduced)?;
-    xd(&["key", "BackSpace", "Return"])?;
+    let (x, y) = menu("Original title", "Rename…")?;
+    let rename = watch(backdrop, || d.click(id, x, y))?;
+    expect_entrance(&rename, "Rename Chat", mode, reduced)?;
+    control("--focused", "entry", "Chat Title")?;
+    xd(&["key", "--clearmodifiers", "ctrl+a", "BackSpace"])?;
+    wait(
+        || Ok(control("--text", "entry", "Chat Title")?.is_empty()),
+        "the empty Chat Title after Select All and Backspace",
+    )?;
+    xd(&["key", "Return"])?;
+    control("--focused", "entry", "Chat Title")?;
     sleep(Duration::from_millis(100));
-    if d.dialog_strip(id)? != rename.last().unwrap().1 {
+    if backdrop()? != rename.last().unwrap().1 {
         return Err("empty rename dismissed the dialog".into());
     }
-    xd(&["type", "New title"])?;
+    xd(&["type", "--clearmodifiers", "New title"])?;
+    wait(
+        || Ok(control("--text", "entry", "Chat Title")? == "New title"),
+        "the exact replacement title before Save",
+    )?;
     xd(&["key", "Return"])?;
     wait(
         || {
-            let contents = fs::read_to_string(log)?;
+            let contents = fs::read_to_string(log)
+                .map_err(|error| format!("Read renamed Chat at {}: {error}", log.display()))?;
             let last: Value = serde_json::from_str(contents.lines().last().unwrap())?;
             Ok(last["kind"] == "conversation_title" && last["content"] == "New title")
         },
         "saved exact replacement chat title",
     )?;
-    wait(
-        || Ok(d.dialog_strip(id)? == rename[0].1),
-        "dismissed rename",
-    )?;
-    menu()?;
-    let delete = watch(d, id, || d.click(id, 168, 437))?;
-    expect_entrance(&delete, mode, reduced)?;
+    wait(|| Ok(backdrop()? == rename[0].1), "dismissed rename")?;
+    let bare_window = backdrop()?;
+    let renamed_chat = fs::read(log)
+        .map_err(|error| format!("Read Chat before Cancel at {}: {error}", log.display()))?;
+    let (x, y) = menu("New title", "Delete…")?;
+    let delete = watch(backdrop, || d.click(id, x, y))?;
+    expect_entrance(&delete, "Delete Chat", mode, reduced)?;
     d.click(id, 330, 300)?;
     sleep(Duration::from_millis(150));
-    if d.dialog_strip(id)? != delete.last().unwrap().1 {
+    if backdrop()? != delete.last().unwrap().1 {
         return Err("outside click dismissed destructive confirmation".into());
     }
-    // Trap forward and backward traversal. From the frame with two buttons,
-    // three Tabs wrap to Cancel. Enter must activate that focused button.
+    // The destructive confirmation initially focuses Cancel. Verify both
+    // directions wrap inside the dialog before accepting focused Cancel.
     if reduced {
-        xd(&[
-            "key",
-            "--delay",
-            "100",
-            "Tab",
-            "Tab",
-            "Tab",
-            "shift+Tab",
-            "Tab",
-        ])?;
+        control("--focused", "push button", "Cancel")
+            .map_err(|error| format!("Initial Delete confirmation focus: {error}"))?;
+        for (key, focused) in [
+            ("Tab", "Delete"),
+            ("Tab", "Cancel"),
+            ("shift+Tab", "Delete"),
+            ("shift+Tab", "Cancel"),
+        ] {
+            xd(&["key", key])?;
+            control("--focused", "push button", focused)
+                .map_err(|error| format!("After pressing {key}: {error}"))?;
+        }
     }
-    let cancel = watch(d, id, || {
+    let (x, y) = d.control_center(id, "push button", "Cancel")?;
+    let cancel = watch(backdrop, || {
         if reduced {
             xd(&["key", "Return"])
         } else {
-            d.click(id, 720, 260)
+            d.click(id, x, y)
         }
     })?;
-    if cancel.len() != 2 || cancel.last().unwrap().1 != delete[0].1 || !log.is_file() {
+    let still_present = fs::read(log)
+        .map_err(|error| format!("Read Chat after Cancel at {}: {error}", log.display()))?;
+    if cancel.len() != 2 || cancel.last().unwrap().1 != bare_window || still_present != renamed_chat
+    {
         return Err(format!(
             "Cancel failed to return to the unchanged chat: {}",
             summary(&cancel)
@@ -149,16 +171,19 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
         "file window",
     )?;
     let id = id.unwrap();
-    wait(|| d.painted(id), "file window paint")?;
+    d.first_frame(id, "file window paint")?;
     d.prepare(id)?;
     sleep(Duration::from_millis(450));
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
     let mut samples = Vec::new();
+    // The top edge of the anchored sheet moves between y=72 and y=80.
+    // Exclude the path entry so focus and suggestions cannot alter the sample.
+    let sheet_edge = || d.dialog_strip(id, 410, 68, 15);
     for keyboard in [true, false] {
-        let opening = watch(d, id, || d.chord(&open))?;
-        expect_entrance(&opening, mode, reduced)?;
-        let closing = watch(d, id, || {
+        let opening = watch(sheet_edge, || d.chord(&open))?;
+        expect_entrance(&opening, "Go to Folder", mode, reduced)?;
+        let closing = watch(sheet_edge, || {
             if keyboard {
                 d.chord(&escape)
             } else {
@@ -177,12 +202,13 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
             "openingMsAndPixels":summary(&opening), "closingMsAndPixels":summary(&closing)}),
         );
     }
-    let confirmations = chat_dialogs(d, id, &chat, mode, reduced)?;
+    let confirmations = chat_dialogs(d, id, &chat, mode, reduced)
+        .map_err(|error| format!("Chat confirmations ({mode}, reduced={reduced}): {error}"))?;
     // Reopening the window-local dialog must focus its field and select the original path.
     let dest = folder.join("Oak");
     fs::create_dir(&dest)?;
     d.chord(&open)?;
-    sleep(Duration::from_millis(320));
+    control("--focused", "combo box", "Folder or file path")?;
     xd(&["type", dest.to_str().ok_or("non-UTF8 fixture")?])?;
     xd(&["key", "Return"])?;
     wait(
@@ -204,7 +230,11 @@ pub fn verify(app: &Path) -> Result<()> {
     let mut runs = vec![];
     for mode in ["dark", "light"] {
         for reduced in [true, false] {
-            runs.push(trial(&d, app, mode, reduced)?);
+            runs.push(
+                trial(&d, app, mode, reduced).map_err(|error| {
+                    format!("Dialog Motion ({mode}, reduced={reduced}): {error}")
+                })?,
+            );
         }
     }
     println!(

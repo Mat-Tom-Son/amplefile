@@ -100,7 +100,7 @@ INNER
 fi
 python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Appearance Options"
 capture customize-options
-python3 "$PANEL_SCRIPT_DIR/atspi.py" act Export
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-menu-item Export
 export_path="$base/field-notes-appearance.connected-folder.json"
 for _ in $(seq 1 25); do
     test ! -e "$export_path" || break
@@ -123,13 +123,11 @@ cp "$export_path" "$base/field-notes-appearance.proposal"
 python3 "$PANEL_SCRIPT_DIR/atspi.py" select-color Slate
 sleep .35
 appearance color '#64748b'
-python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Appearance Options"
-python3 "$PANEL_SCRIPT_DIR/atspi.py" act Import
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-command Import
 sleep .6
 appearance color '#f43f5e'
 capture customize-imported
-python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Appearance Options"
-python3 "$PANEL_SCRIPT_DIR/atspi.py" act Import
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-command Import
 sleep .6
 python3 - "$base/open-tokens" <<'PY'
 from pathlib import Path

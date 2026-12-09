@@ -15,6 +15,27 @@ def named(text, role):
     assert len(matches) == 1, [(node.name, node.getRoleName()) for node in tree[:40]]
     return matches[0]
 
+def edit_instructions(expected):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            field = next(node for node in descendants(at.Registry.getDesktop(0))
+                         if node.name == "Instructions" and node.getRole() == at.ROLE_ENTRY)
+            assert field.queryComponent().grabFocus()
+            assert field.queryEditableText().setTextContents(expected)
+            break
+        except (GLib.Error, StopIteration):
+            time.sleep(.05)
+    else:
+        raise AssertionError("Worker Instructions did not become editable")
+    while time.monotonic() < deadline:
+        field.clearCache()
+        if (field.getState().contains(at.STATE_FOCUSED)
+                and field.queryText().getText(0, -1) == expected):
+            return
+        time.sleep(.05)
+    raise AssertionError("Worker Instructions did not receive the focused edit")
+
 scenario = sys.argv[1]
 if scenario in {"Info", "History"}:
     group = named("Panel", at.ROLE_PAGE_TAB_LIST)
@@ -74,8 +95,27 @@ elif scenario == "appearance-ready":
         time.sleep(.1)
     else:
         raise AssertionError("Appearance Options stayed disabled after saving")
+elif scenario in {"appearance-command", "appearance-menu-item"}:
+    if scenario == "appearance-command":
+        options = named("Appearance Options", at.ROLE_PUSH_BUTTON)
+        assert options.queryAction().doAction(0)
+    for attempt in range(50):
+        try:
+            matches = [node for node in descendants(at.Registry.getDesktop(0))
+                       if node.getRole() == at.ROLE_MENU_ITEM and node.name == sys.argv[2]
+                       and node.parent.name == "Appearance Options"]
+            if len(matches) == 1:
+                assert matches[0].queryAction().doAction(0)
+                break
+        except GLib.Error:
+            pass
+        time.sleep(.1)
+    else:
+        raise AssertionError(f"No {sys.argv[2]} command in Appearance Options")
 elif scenario == "focus-instructions":
     assert named("Instructions", at.ROLE_ENTRY).queryComponent().grabFocus()
+elif scenario == "worker-instructions":
+    edit_instructions(sys.argv[2])
 elif scenario == "close-customize":
     assert named("Close Customize Connected Folder", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
 elif scenario == "customize-closed":
@@ -93,16 +133,17 @@ elif scenario == "customize-closed":
 elif scenario == "absent":
     assert any(app.name == "amplefile-desktop" for app in at.Registry.getDesktop(0))
     assert not any(node.name == sys.argv[2] for node in tree), sys.argv[2]
-elif scenario in {"find", "find-prefix", "act", "open-chat", "disabled"}:
+elif scenario in {"find", "find-prefix", "act", "open-chat", "disabled", "open-place"}:
     label = f"{sys.argv[2]} — Test Folder" if scenario == "open-chat" else sys.argv[2]
     for _ in range(50):
         try:
             matches = [node for node in descendants(at.Registry.getDesktop(0))
-                       if (node.name.startswith(label) if scenario in {"open-chat", "find-prefix"} else node.name == label)]
+                       if (node.name.startswith(label) if scenario in {"open-chat", "find-prefix"} else node.name == label)
+                        and (scenario != "open-place" or node.getRole() == at.ROLE_PUSH_BUTTON)]
             if len(matches) == 1:
                 if scenario == "disabled":
                     assert not matches[0].getState().contains(at.STATE_ENABLED)
-                elif scenario in {"act", "open-chat"}:
+                elif scenario in {"act", "open-chat", "open-place"}:
                     assert matches[0].queryAction().doAction(0)
                 break
         except GLib.Error:

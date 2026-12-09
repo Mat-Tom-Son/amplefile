@@ -4,7 +4,8 @@ use amplefile_engine::{Harness, TurnRequest};
 use amplefile_host::{ConversationAct, HostClient, Surface};
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let _wm = questions::private_manager(evidence)?;
-    let (bus, mut registry) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let state = evidence.join("state");
     let home = evidence.join("home");
     let bin = evidence.join("bin");
@@ -81,7 +82,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             details: serde_json::Map::from_iter([("titleSource".into(), json!("manual"))]),
         },
     )?;
-    let _app = WindowProcess(
+    let app = WindowProcess(
         isolated("amplefile-desktop")?
             .arg(&folder)
             .stderr(fs::File::create(evidence.join("window.log"))?)
@@ -89,7 +90,44 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         state.clone(),
     );
     let press = |label: &str| tour::press_control(&bus, label);
-    press("Estimate Review")?;
+    let open_child = |title: &str| -> Result<()> {
+        let prefix = format!("{title}, ");
+        let mut row = None;
+        wait_until(
+            || {
+                row = atspi::flat(&bus).ok().and_then(|items| {
+                    items.into_iter().find(|item| {
+                        item.name.starts_with(&prefix)
+                            && item.has_role(&bus, atspi::Role::Button).unwrap_or(false)
+                    })
+                });
+                row.is_some()
+            },
+            &format!("the sidebar Child Chat {title}"),
+        )?;
+        row.ok_or("Missing Child Chat")?.activate(&bus)
+    };
+    let expand = |title: &str| -> Result<()> {
+        let show = format!("Show child Chats of {title}");
+        let hide = format!("Hide child Chats of {title}");
+        wait_until(
+            || {
+                [show.as_str(), hide.as_str()].into_iter().any(|name| {
+                    accessibility
+                        .visible(atspi::Role::Button, name)
+                        .unwrap_or(false)
+                })
+            },
+            &format!("the sidebar disclosure for {title}"),
+        )?;
+        if accessibility.visible(atspi::Role::Button, &show)? {
+            accessibility.activate(atspi::Role::Button, &show)?;
+        }
+        Ok(())
+    };
+    let window = app.file_window("^Estimates")?;
+    xd(&["windowactivate", "--sync", &window])?;
+    press("Estimate Review — Estimates")?;
     let task = Uuid::new_v4();
     host.start_worker(
         TurnRequest {
@@ -133,14 +171,15 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         Surface::Cli,
     )?;
     press("Show child Chats of Estimate Review")?;
-    press("Open Compare Prices")?;
+    open_child("Compare Prices")?;
     atspi::wait_for(&bus, "Back to Estimate Review")?;
-    press("Open Tax Detail")?;
+    expand("Compare Prices")?;
+    open_child("Tax Detail")?;
     atspi::wait_for(&bus, "Back to Compare Prices")?;
     assert!(
         !atspi::flat(&bus)?
             .iter()
-            .any(|n| n.name == "Message Worker" || n.name == "Send")
+            .any(|n| n.name == "Message Worker" || n.name == "Send Message")
     );
     let win = xd(&["getactivewindow"])?.trim().to_owned();
     capture(&win, evidence, "child-question.png")?;
@@ -199,13 +238,14 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "provider question pinned to nested child",
     )?;
-    press("Open Native researcher")?;
-    press("Open Native reviewer")?;
+    expand("Estimate Review")?;
+    open_child("Native researcher")?;
+    expand("Native researcher")?;
+    open_child("Native reviewer")?;
     atspi::wait_for(&bus, "Back to Native researcher")?;
-    let panel = Some((950, 40, 1280, 785));
-    click_label_in(&win, evidence, &["Allow", "once"], None, panel, "1")?;
+    accessibility.activate(atspi::Role::CheckBox, "Estimate with tax")?;
     capture(&win, evidence, "provider-question.png")?;
-    click_label_in(&win, evidence, &["Send", "Answer"], None, panel, "1")?;
+    accessibility.activate(atspi::Role::Button, "Send Answer")?;
     wait_until(
         || {
             host.get(provider)
@@ -241,6 +281,5 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             &json!({"parent":"Estimate Review","child":"Compare Prices","nestedChild":"Tax Detail","otherFolderEmpty":true,"composerAbsentInChild":true,"questionAnswered":"Use eight percent","childTurns":2,"childState":"Done","backReturnedOneLevelTwice":true}),
         )?,
     )?;
-    let _ = registry.kill();
     Ok(())
 }
