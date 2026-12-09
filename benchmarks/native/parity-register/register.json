@@ -10875,12 +10875,12 @@
       },
       "closeWhen": "A .doc and a .ppt with known words are found by recall.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-DOM",
       "resolution": {
-        "merge": "ca2f2a81",
-        "note": "Needs a packaged document reader, decoder or OCR model",
-        "status": "blocked"
+        "merge": "062243d7",
+        "note": "Readers lane: pure-Rust binary Office text and the gated picture-label pass",
+        "status": "closed"
       }
     },
     {
@@ -10905,13 +10905,8 @@
       },
       "closeWhen": "A .pages document's text is returned by recall.",
       "confidence": "verified",
-      "status": "blocked",
-      "slice": "BE-DOM",
-      "resolution": {
-        "merge": "ca2f2a81",
-        "note": "Needs a packaged document reader, decoder or OCR model",
-        "status": "blocked"
-      }
+      "status": "open",
+      "slice": "BE-DOM"
     },
     {
       "id": "BE-DOM-081",
@@ -10934,12 +10929,12 @@
       },
       "closeWhen": "A photo with sparse rotated lettering that Tesseract misses is found by its label text.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-DOM",
       "resolution": {
-        "merge": "ca2f2a81",
-        "note": "Needs a packaged document reader, decoder or OCR model",
-        "status": "blocked"
+        "merge": "062243d7",
+        "note": "Readers lane: pure-Rust binary Office text and the gated picture-label pass",
+        "status": "closed"
       }
     },
     {
@@ -23188,13 +23183,8 @@
       },
       "closeWhen": "Text in an AVIF picture is searchable with picture reading on.",
       "confidence": "verified",
-      "status": "blocked",
-      "slice": "BE-DOM",
-      "resolution": {
-        "merge": "ca2f2a81",
-        "note": "Needs a packaged document reader, decoder or OCR model",
-        "status": "blocked"
-      }
+      "status": "open",
+      "slice": "BE-DOM"
     },
     {
       "id": "BE-DOM-096",

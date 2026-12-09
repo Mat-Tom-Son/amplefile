@@ -8,7 +8,7 @@ Summary:        %{preview_profile} file manager
 URL:            https://amplefile.com
 Packager:       Mat-Tom-Son
 # Project, model, Node.js, and the bundled npm distribution. See payload notices.
-License:        MIT AND Apache-2.0 AND Artistic-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BlueOak-1.0.0 AND CC-BY-3.0 AND CC0-1.0 AND ISC AND Unicode-3.0 AND Zlib
+License:        MIT AND Apache-2.0 AND Artistic-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BlueOak-1.0.0 AND CC-BY-3.0 AND CC-BY-SA-4.0 AND CC0-1.0 AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib
 Source0:        native-payload.tar
 BuildArch:      x86_64
 Requires:       vulkan-loader
@@ -17,8 +17,6 @@ Requires:       libsecret
 Requires:       xdg-utils
 Requires:       xdg-desktop-portal
 Recommends:     gnome-keyring
-Recommends:     tesseract-libs
-Recommends:     tesseract-langpack-eng
 Recommends:     poppler-utils
 Recommends:     udisks2
 
