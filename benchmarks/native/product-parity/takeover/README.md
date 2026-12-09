@@ -231,9 +231,10 @@ GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local \
 rg -F 'amplefile-rust-lanes/takeover' /proc/mounts
 ```
 
-Formatting, workspace checking and strict workspace Clippy passed. The
-workspace suite reported 590 passed, zero failures and 21 tests marked
-ignored. The custom Engine harness passed all 34 scenarios. The separate
-release-key probe passed once per real keyring backend. The verifier
-passed the rollback RPM and DEB and the earlier RPM, DEB and AppImage
+Formatting, workspace checking and strict workspace Clippy passed. After
+the pre-release review the workspace suite reported 591 passed, zero
+failures and 21 tests marked ignored. The custom Engine harness passed
+all 34 scenarios. The separate release-key probe passed once per real
+keyring backend. The package verifier passed both optimized RPMs and
+the optimized 0.4.6 DEB and AppImage, in addition to the earlier rollback
 candidates.
