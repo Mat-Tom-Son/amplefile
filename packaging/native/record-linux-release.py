@@ -8,10 +8,13 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from importlib import import_module
 
+# The verifier lives in this checkout. Importing it must leave Git pristine.
+sys.dont_write_bytecode = True
 verifier = import_module("verify-linux")
 ROOT = Path(__file__).resolve().parents[2]
 
