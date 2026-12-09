@@ -123,3 +123,48 @@ The merged workspace check and strict platform Clippy passed. The complete deskt
 For this run, `$scratch` was a disposable directory under `/dev/shm` after Btrfs stalled while writing a Worker fixture. The window walk kept its transfer under `target/` so the progress bar and Stop remained observable.
 
 One aggregate invocation passed all 22 journeys on the final executable, including Search Worker and the new Trash coverage walk. The runner retried six journeys with a missing initial tree, including two retries for Folder Tabs. Search Worker completed on its first launch in that invocation. Formatting checks for the touched Rust files and the desktop, Engine and CLI build passed.
+
+## Independent review
+
+Merge `97a8250c` brings in `codex/rust-rebuild` at `2111c2cd`, including domain5, integration, and settings5. It retains the incoming AT-SPI journeys and preserves the released folder-title rules in the window drivers.
+
+| IDs | Changes and checks |
+| --- | --- |
+| 027 | `47d49aa7`, `85f0205a`. Unselected icon captions ellipsize at two lines. The selected caption fits its text and carries the list's content mask through deferred paint. `listing-details` proves it can extend past its tile and stays out of the path bar. |
+| 075 | `d7d51d41`. The current window title remains until the folder read resolves the next title. `listing-details` watches the actual X11 title while entering and leaving a subfolder of the same Connected Folder. |
+| 011, 015 | `4fef12a1`, `6f322e1d`, `88251f00`. Capacity probes have individual deadlines. UDisks2, udev, findmnt, directory events and a slow check can refresh the inventory. The drive walk holds one probe, discovers a second drive through the findmnt monitor, reads its space, and recovers the first drive's details on refresh. |
+| 117 | `f14a3a6f`. The per-profile disk index enforces 256 MiB and a 30-day age. The unit test evicts by both recency and bytes across reopen, and `listing-details` checks that relaunch paints the saved image and advances its age stamp. |
+| 069 | `aced146f`. Folder changes and insertion, removal and reorder refresh the cached labels and path tooltips. The tab walk checks same-named folder labels and paths. |
+| 062 | `9d41f583`, `bc0f7f35`. Unit coverage checks the lower-bound size label. The listing walk confirms a measured folder sorts ahead of a smaller file in descending Size order. |
+| 067, 070 | `751b0f80`. The drop marker follows the destination half. Unit tests cover insertion in both directions and keyboard steps and endpoints. The folder-tabs walk drops on both halves and checks the order on disk. |
+| 052 | `f9bb909c`, `85f0205a`. The Broken Link Kind appears for a dangling symlink and the glyph draws at half opacity. |
+| 030 | `7ac790bd`. The list registers its rectangle overlay and motion and release callbacks after the press. The drag updates entering and leaving cells and Info. The 100,000-entry probe verifies selection before release, Shift and Ctrl additions, and edge scrolling in both views. The listing walk verifies the Info summary while the pointer is still held. |
+| 064 | `30b3cf56`. Saving a folder view keeps the choice available immediately. A background job prunes the view directory to 400 entries. |
+| 056 | `0575b345`. Truncated listings patch safe notifications. A membership change or a displayed row crossing the sort boundary can refill the ranked prefix. The desktop tests check the cap, unchanged patches, and the boundary decision. |
+
+The installed RPM could not map a window in this isolated Xvfb session. Chromium reported failed GPU subprocess launches in the supported sandbox, so the release comparisons for this review use the tagged source. The product checks above exercised the rebuild on disposable profiles.
+
+### Release scroll comparison
+
+Five alternating pairs per view compared frozen `--release` executables. Each launch used the same 100,000-file folder and a new profile, Xvfb at 1440 × 900, a 1280 × 800 client, lavapipe and a private system bus. Eight isolated wheel detents per launch were timed to the first changed filename pixels at roughly 8 ms polling resolution. During the paired runs the host's one-minute load ranged from 0.87 to 3.10.
+
+| View | Merged base median (P10–P90) | Review build median (P10–P90) |
+| --- | ---: | ---: |
+| List | 25.48 ms (17.37–29.14) | 25.10 ms (16.74–28.99) |
+| Icons | 25.46 ms (18.07–28.62) | 25.78 ms (17.63–28.55) |
+
+Click-to-selection medians across five launches per build were 24.69 to 19.29 ms in List and 16.84 to 25.40 ms in Icons. The candidate was frozen at the completed row-layout revision. The following changes were to folder-only lower-bound wording, drive probe recovery and shutdown, and the verification drivers. [Paired scroll samples, hashes and drag verification](filewin5-review2-scroll.json)
+
+### Review qualification
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo test --locked --offline -j 2 -p amplefile-desktop
+cargo build --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins
+scratch=$(mktemp -d /dev/shm/amplefile-atspi.XXXXXX)
+export AMPLEFILE_ATSPI_SCRATCH="$scratch" TMPDIR="$scratch" GVFS_DISABLE_FUSE=1
+dbus-run-session -- bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop'
+```
+
+Folder Activity and related Worker journeys use RAM-backed disposable profiles after Btrfs stalled on writes. The main window walk still uses a disk-backed copy fixture, which keeps transfer progress visible long enough to exercise Stop.
