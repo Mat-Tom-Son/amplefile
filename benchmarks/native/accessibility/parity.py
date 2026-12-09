@@ -2659,8 +2659,11 @@ def settings_controls(exe, folder, scratch):
                 (node for node in tree(trail) if node.name.startswith("Ran printf ")), None))
             assert has_state(command, at.STATE_COLLAPSED)
             activate(command)
-            eventually("recorded command expanded", lambda: has_state(command, at.STATE_EXPANDED))
-            named("Recorded Command", "label", trail)
+            eventually("recorded command expanded", lambda: any(
+                node.name.startswith("Ran printf ") and has_state(node, at.STATE_EXPANDED)
+                for node in tree()
+            ))
+            named("Recorded Command", "label", named("Turn Steps", "panel"))
             (peer / "settle").touch()
             named("The first reply is finished.", "paragraph")
             settled = named("Turn Steps", "panel")
@@ -2975,9 +2978,12 @@ def chooser(exe, folder, scratch):
         named(".hidden.txt", "table row", items)
         assert hidden.getState().contains(at.STATE_CHECKED)
         activate(hidden)
-        eventually("hidden files removed again", lambda: not any(n.name == ".hidden.txt" for n in walk(items)))
-        names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
-        assert names.index("part2.md") < names.index("Part10.py"), names
+
+        def ascending_without_hidden():
+            names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
+            return (".hidden.txt" not in names and {"part2.md", "Part10.py"}.issubset(names)
+                    and names.index("part2.md") < names.index("Part10.py"))
+        eventually("visible chooser rows return in ascending natural order", ascending_without_hidden)
         activate(named("Name", "column header", items))
         def descending():
             names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
