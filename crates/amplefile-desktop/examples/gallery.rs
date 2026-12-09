@@ -179,15 +179,15 @@ impl Gallery {
                         Button::new(ui, "search", "Smart Search")
                             .icon("check-circle")
                             .size(ButtonSize::Tile)
-                            .build()
-                            .flex_1(),
+                            .fill_row()
+                            .build(),
                     )
                     .child(
                         Button::new(ui, "customize", "Customize")
                             .icon("options")
                             .size(ButtonSize::Tile)
-                            .build()
-                            .flex_1(),
+                            .fill_row()
+                            .build(),
                     ),
             )
             .child(Card::render(

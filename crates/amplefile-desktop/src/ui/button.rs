@@ -69,6 +69,8 @@ pub struct Button {
     size: ButtonSize,
     variant: ButtonVariant,
     disabled: bool,
+    fill_row: bool,
+    tooltip: Option<SharedString>,
 }
 
 impl Button {
@@ -81,6 +83,8 @@ impl Button {
             size: ButtonSize::Standard,
             variant: ButtonVariant::Secondary,
             disabled: false,
+            fill_row: false,
+            tooltip: None,
         }
     }
 
@@ -108,7 +112,18 @@ impl Button {
         self
     }
 
-    pub fn build(self) -> Stateful<Div> {
+    pub fn fill_row(mut self) -> Self {
+        self.fill_row = true;
+        self
+    }
+
+    pub fn tooltip(mut self, label: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(label.into());
+        self
+    }
+
+    /// Build the command with the selected size and the UI's text metrics.
+    pub fn build(self) -> impl IntoElement<Element = Stateful<Div>> {
         let p = self.ui.palette;
         let (height, padding, gap, radius, text) = self.size.geometry(self.ui.metrics);
         let tile = matches!(self.size, ButtonSize::Tile);
@@ -128,6 +143,7 @@ impl Button {
                 button.min_w(DIALOG_BUTTON_WIDTH)
             })
             .flex_shrink_0()
+            .when(self.fill_row, |button| button.flex_1())
             .justify_center()
             .px(padding)
             .gap(gap)
@@ -138,7 +154,10 @@ impl Button {
                 button.border(BORDER).border_color(p.card_border)
             })
             .children(self.leading)
-            .child(self.ui.ellipsis(self.label, text));
+            .child(self.ui.ellipsis(self.label, text))
+            .when_some(self.tooltip, |button, label| {
+                button.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+            });
         feedback(button, self.ui, fill, self.disabled, Some(0.95))
     }
 }

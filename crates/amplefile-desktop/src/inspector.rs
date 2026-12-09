@@ -839,9 +839,9 @@ impl FileManager {
         let tile = DesignButton::new(ui, "smart-search", "Smart Search")
             .size(ButtonSize::Tile)
             .leading(phase.mark("info-search-ring"))
-            .build()
-            .flex_1()
-            .tooltip(move |w, cx| Tooltip::new(phase.tile()).build(w, cx));
+            .fill_row()
+            .tooltip(phase.tile())
+            .build();
         Description::new("smart-search", Role::Button, label).press(
             tile,
             cx.listener(|view, _, _, cx| view.open_smart_search(cx)),

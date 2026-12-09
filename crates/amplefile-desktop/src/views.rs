@@ -317,8 +317,8 @@ impl FileManager {
                     DesignButton::new(ui, "customize-connected-folder", "Customize")
                         .size(ButtonSize::Tile)
                         .icon("options")
-                        .build()
-                        .flex_1(),
+                        .fill_row()
+                        .build(),
                     cx.listener(|this, _, _, cx| {
                         if let Some(f) = this.folder.clone() {
                             crate::customize::open(f, this.state.clone(), cx)
