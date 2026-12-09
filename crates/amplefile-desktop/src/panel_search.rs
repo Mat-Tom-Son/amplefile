@@ -150,16 +150,17 @@ impl Phase {
             Self::Off => "⊖",
             Self::Waiting | Self::Queued | Self::Reserved | Self::Pending => "◷",
             Self::Running(_) => {
-                return div()
-                    .size(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(running_ring(0.).with_animation(
-                        id,
-                        Animation::new(RING_PERIOD).repeat(),
-                        |_, t| running_ring(t),
-                    ));
+                let ring = div().size(px(16.)).flex().items_center().justify_center();
+                // 0.4.1 stops the ring and draws it solid under Reduce Motion
+                // (`file-manager-index.css`, `.fm-index-ring`).
+                if crate::appearance::reduce_motion() {
+                    return ring.child(ring_canvas(0., true));
+                }
+                return ring.child(ring_canvas(0., false).with_animation(
+                    id,
+                    Animation::new(RING_PERIOD).repeat(),
+                    |_, t| ring_canvas(t, false),
+                ));
             }
             Self::Paused | Self::Battery => {
                 return div()
@@ -194,7 +195,7 @@ fn ring_angles(progress: f32) -> (f32, f32) {
     (start, start + std::f32::consts::FRAC_PI_2)
 }
 
-fn running_ring(progress: f32) -> gpui::Canvas<()> {
+fn ring_canvas(progress: f32, still: bool) -> gpui::Canvas<()> {
     use gpui::{PathBuilder, Styled, canvas, point, px};
 
     canvas(
@@ -204,7 +205,9 @@ fn running_ring(progress: f32) -> gpui::Canvas<()> {
             let radius = px(6.);
             let mut color = crate::appearance::rgb(Color::IndexBusy);
             let solid = color;
-            color.a *= 0.28;
+            if !still {
+                color.a *= 0.28;
+            }
 
             let (start, end) = ring_angles(progress);
             let xy = |angle: f32| {
