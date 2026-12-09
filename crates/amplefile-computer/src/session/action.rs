@@ -209,7 +209,7 @@ pub(super) fn text_outcome(
 }
 
 pub(super) async fn without_successor(
-    backend: &Native,
+    backend: Option<&Native>,
     root: &Window,
     steps: Vec<Value>,
     total: usize,
@@ -220,17 +220,22 @@ pub(super) async fn without_successor(
     if steps.iter().all(|step| step["outcome"] == "didnt") {
         return Err(error);
     }
-    // A failed root probe cannot determine whether the window closed.
-    let current = platform::list_roots(backend, &json!({"pid":root.pid})).await;
-    let closed = current
-        .as_ref()
-        .ok()
-        .and_then(|roots| roots["roots"].as_array())
-        .is_some_and(|roots| {
-            !roots
-                .iter()
-                .any(|candidate| candidate["rootRef"] == root.wire)
-        });
+    // A failed root probe or a new helper's references cannot establish
+    // that the original window closed.
+    let closed = if let Some(backend) = backend {
+        platform::list_roots(backend, &json!({"pid":root.pid}))
+            .await
+            .ok()
+            .is_some_and(|result| {
+                result["roots"].as_array().is_some_and(|roots| {
+                    !roots
+                        .iter()
+                        .any(|candidate| candidate["rootRef"] == root.wire)
+                })
+            })
+    } else {
+        false
+    };
     let delivery = if interrupted {
         "The action may have been delivered"
     } else {

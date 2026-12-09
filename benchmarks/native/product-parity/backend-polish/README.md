@@ -148,7 +148,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-ENG-073 | Closed | A process-isolated X11 action times out in 15 seconds, invalidates its references and allows the next observation. [Engine5 evidence](../engine5/README.md). |
 | BE-ENG-078 | Closed | Released job_start teaching and schema match. The Engine uses a validated JavaScript regex subset and scans kept output beyond the model tail. [Engine5 evidence](../engine5/README.md). |
 | BE-ENG-113 | Closed | Protocol fixtures show one picture step for a native Codex item and a late-identified MCP result. Live Claude Code and ACP remain unqualified. [Engine5 evidence](../engine5/README.md). |
-| BE-ENG-121 | Partial | The native window verifies action and diff prose, postconditions, and text. Complete wait and observation prose and Wayland and macOS annotation parity remain partial. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-121 | Partial | The native window verifies action and diff prose, postconditions, text and the condition reply. Search and observation notes and Wayland and macOS annotation parity remain partial. [Engine5 evidence](../engine5/README.md). |
 | BE-DOM-012 | Partial | The released written-path reconnect fixture retains its original History key. Fresh alias-root registration still uses the resolved spelling. |
 | BE-DOM-041, BE-DOM-050 | Partial | Cut still journals the batch. Per-item departure receipts and exclusions for plain copies and Trash reads remain. |
 | BE-DOM-044 | Partial | The fixture exercises claims, occupied names and crash cleanup. No actual NFS mount was available, and the fallback deliberately limits itself to Linux NFS. |

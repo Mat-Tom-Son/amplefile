@@ -433,7 +433,7 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
     into[index].end = into.len();
 }
 
-fn folded_outline(nodes: &[Node]) -> (Vec<Value>, String, bool) {
+pub(super) fn folded_outline(nodes: &[Node]) -> (Vec<Value>, String, bool) {
     use std::fmt::Write as _;
     const MAX_LINES: usize = 150;
     const DEPTH: usize = 2;
@@ -668,7 +668,7 @@ impl Capture {
                 let role = normalized(p["role"].as_str().unwrap_or(""));
                 let cap = normalized(p["capability"].as_str().unwrap_or(""));
                 if query.is_empty() && role.is_empty() && cap.is_empty() {
-                    return Err(bad("Supply text, role, or capability."));
+                    return Err(bad("search_ui requires text, role, or capability. Use observe_ui for a bounded overview."));
                 }
                 let role_key = |s: &str| {
                     let s = normalized(s);

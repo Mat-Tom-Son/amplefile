@@ -420,12 +420,11 @@ impl Service {
                         self.epoch(cap.root.pid),
                     )
                     .await?;
-                if let Some(successor) = data.captures.last() {
-                    observations::replace_with_diff(&mut observed, &cap, successor);
-                }
-                if let Some(text) = observed["content"][0]["text"].as_str() {
-                    observed["content"][0]["text"] = format!("{headline}\n{text}").into();
-                }
+                let successor = data.captures.last().ok_or_else(|| {
+                    bad("No observation state is available. Call observe_ui first.")
+                })?;
+                let view = observations::wait_view(&cap, successor);
+                observed["content"] = json!([{"type":"text","text":format!("{headline}\n{view}")}]);
                 Ok(observed)
             }
             "act_ui" => {
@@ -539,8 +538,13 @@ impl Service {
                     Err(error) => {
                         data.captures
                             .retain(|capture| capture.root.id != cap.root.id);
+                        #[cfg(target_os = "linux")]
+                        let backend =
+                            (data.generation == s.native.generation().await).then_some(&s.native);
+                        #[cfg(target_os = "macos")]
+                        let backend = Some(&s.native);
                         return action::without_successor(
-                            &s.native,
+                            backend,
                             &cap.root,
                             results,
                             action_count,

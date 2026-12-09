@@ -30,7 +30,7 @@ identity. The branch leaves the parity register to the coordinator.
 | BE-ENG-073 | Closed. A process-isolated X11 action times out in 15 seconds, invalidates its references and allows the next observation. [Engine5 evidence](../engine5/README.md). |
 | BE-ENG-078 | Closed. Released job_start teaching and schema match. The Engine uses a validated JavaScript regex subset and scans kept output beyond the model tail. [Engine5 evidence](../engine5/README.md). |
 | BE-ENG-113 | Closed. Protocol fixtures show one picture step for a native Codex item and a late-identified MCP result. Live Claude Code and ACP remain unqualified. [Engine5 evidence](../engine5/README.md). |
-| BE-ENG-121 | Partial. The native window verifies action and diff prose, postconditions, and text. Complete wait and observation prose and Wayland and macOS annotation parity remain partial. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-121 | Partial. The native window verifies action and diff prose, postconditions, text and the condition reply. Search and observation notes and Wayland and macOS annotation parity remain partial. [Engine5 evidence](../engine5/README.md). |
 
 ## Checks
 

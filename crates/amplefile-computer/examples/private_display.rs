@@ -303,12 +303,20 @@ fn main() -> io::Result<()> {
         }),
     )?;
     let state = next["stateId"].as_str().ok_or_else(|| missing("stateId"))?;
-    let observed = call(
+    let observed = c.call(
         "first",
         "wait_for",
         json!({"stateId":state,"text":"Saved Winter report","timeoutMs":1000}),
     )?;
-    assert!(observed["stateId"].is_string());
+    let successor = observed["structuredContent"]["stateId"]
+        .as_str()
+        .ok_or_else(|| missing("successor state"))?;
+    assert_eq!(
+        observed["content"],
+        json!([{"type":"text","text":format!(
+            "Condition appeared.\n(no element changes)\nUse stateId {successor} for subsequent actions and queries."
+        )}])
+    );
     let shot = c.call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
     assert!(shot["content"]
         .as_array()
