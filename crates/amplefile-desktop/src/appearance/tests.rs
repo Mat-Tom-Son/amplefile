@@ -260,6 +260,55 @@ fn file_window_and_settings_colors_follow_the_release_in_each_palette() {
 }
 
 #[test]
+fn smart_search_mark_colors_follow_the_release_in_each_palette() {
+    use crate::panel_search::Phase;
+    let release: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/linux-0.4.1-palettes.json"
+    ))
+    .unwrap();
+    for (name, palette) in [
+        ("original", Palette::Original),
+        ("paper", Palette::Paper),
+        ("neutral", Palette::Neutral),
+        ("slate", Palette::Slate),
+        ("ink", Palette::Ink),
+    ] {
+        let prefs = Appearance {
+            palette,
+            ..Appearance::default()
+        };
+        for (mode, light) in [("light", true), ("dark", false)] {
+            let device = Device::default();
+            let colors = Colors::new(prefs, light, device);
+            for (phase, key) in [
+                (Phase::Off, "textSubtle"),
+                (Phase::Ready, "indexReady"),
+                (Phase::Unavailable, "indexProblem"),
+                (Phase::Waiting, "indexBusy"),
+                (Phase::Queued, "indexBusy"),
+                (Phase::Reserved, "indexBusy"),
+                (Phase::Battery, "indexBusy"),
+                (Phase::Paused, "indexBusy"),
+                (Phase::Pending, "indexBusy"),
+                (Phase::ReaderUnavailable, "indexBusy"),
+                (Phase::WatchUnavailable, "indexBusy"),
+                (
+                    Phase::Running(amplefile_core::IndexPhase::ReadingFiles),
+                    "indexBusy",
+                ),
+            ] {
+                let actual = resolve(phase.color(), prefs, device, colors);
+                assert_eq!(
+                    format!("#{:06x}", u32::from(actual) >> 8),
+                    release[name][mode][key],
+                    "{name} {mode} {key}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn high_contrast_strengthens_field_edges_independently_of_card_edges() {
     let prefs = Appearance::default();
     let device = Device {
