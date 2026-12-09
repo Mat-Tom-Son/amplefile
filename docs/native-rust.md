@@ -183,6 +183,9 @@ local fixture manager with a C compiler and the libX11 development files.
 The window sweep also includes the transfer-jobs driver.
 The runner releases document portal mounts under each journey's fixture after
 its processes exit.
+The [aggregate AT-SPI run](../benchmarks/native/accessibility/README.md)
+uses one isolated session per walk. It waits for the focused X11 window to
+paint before reading the application's accessibility tree.
 The clipboard drivers also need Nautilus and the
 Wayland tools listed in the [window pilot instructions](../benchmarks/native/window/README.md).
 The paired runs use the installed 0.4.1 RPM. For the CLI reads, mutations and
@@ -422,7 +425,7 @@ show how to regenerate the release fixture and compare rendered controls.
 Run `python3 scripts/check-ui-geometry.py` to check the remaining legacy
 geometry counts.
 
-The motion module owns timing and Reduce Motion behavior for the file window and Chat. The vendored GPUI patches provide paint-only transforms, inert exit replay, resolved control transitions, and Blade backdrop blur. Resolved control paint includes shadow geometry and color and brightness for vector paint and glyphs. Dialog and menu dismissal restore focus as the live controls leave. Composer popovers place and animate from the edge with more room inside their panel. Settings page motion keeps the controls at their final layout coordinates. The Tour moves the spotlight opening to its new target immediately and dissolves the outgoing content over the new step. Check interactive changes at normal and constrained widths, including the painted result, action, and accessible state. [Motion inventory and probes](../benchmarks/native/product-parity/motion/README.md)
+The [motion module](../crates/amplefile-desktop/src/motion.rs) owns timing and Reduce Motion behavior for the file window and Chat. The vendored GPUI patches provide paint-only transforms, inert exit replay, resolved control transitions, and Blade backdrop blur. Resolved control paint includes shadow geometry and color and brightness for vector paint and glyphs. Ordinary dialog motion shows an intermediate state in the first draw. Delayed panel draws preserve intermediate thumb positions, and Reduce Motion settles the first draw. Dialog and menu dismissal restore focus as the live controls leave. Composer popovers place and animate from the edge with more room inside their panel. Settings page motion keeps the controls at their final layout coordinates. The Tour moves the spotlight opening to its new target immediately and dissolves the outgoing content over the new step. Check interactive changes at normal and constrained widths, including the painted result, action, and accessible state. [Motion inventory and probes](../benchmarks/native/product-parity/motion/README.md)
 
 ## Qualification
 

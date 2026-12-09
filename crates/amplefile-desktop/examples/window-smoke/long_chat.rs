@@ -97,7 +97,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "2,000-message Agent window",
     )?;
     xd(&["windowfocus", &w])?;
-    thread::sleep(Duration::from_millis(350));
+    wait_for_first_paint(&w)?;
     capture(&w, evidence, "long-chat-latest.png")?;
     let clipboard = Clipboard::open()?;
     let mut previous = find_text(

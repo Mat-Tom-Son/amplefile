@@ -6,7 +6,7 @@ use amplefile_platform::system_trash::Listing;
 fn activate_file_window(app: &WindowProcess, evidence: &Path, place: &str) -> Result<String> {
     let id = app.file_window("^AmpleFile$")?;
     xd(&["windowactivate", "--sync", &id])?;
-    xd(&["mousemove", "--window", &id, "520", "360"])?;
+    wait_for_first_paint(&id)?;
     window_place(&id, evidence, place)?;
     Ok(id)
 }
@@ -160,6 +160,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         return Err("Trash keyboard commands changed its backing folder".into());
     }
 
+    xd(&["windowactivate", "--sync", &id, "windowfocus", &id])?;
     accessibility
         .find(atspi::Role::ListItem, "Field notes.txt")?
         .grab_focus(&bus)?;
@@ -246,9 +247,17 @@ pub fn scenario(ev: &Path) -> Result<()> {
         "Confirmed delete",
     )?;
     only_owned(&host, std::slice::from_ref(&budget))?;
+    rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
+    rows(&filtered, true)?;
     fs::write(&budget, b"keep me")?;
-    accessibility.activate(atspi::Role::Button, "Put Back")?;
+    let put_back = accessibility.find_when(atspi::Role::Button, "Put Back", |button| {
+        const ENABLED: u32 = 1 << 8;
+        let state: Vec<u32> = button.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & ENABLED != 0)
+            && atspi::in_active_window(button)?)
+    })?;
+    put_back.activate(&bus)?;
     accessibility.activate(atspi::Role::Button, "Show")?;
     window_place(&id, ev, "Documents")?;
     if fs::read(&budget)? != b"keep me" {
@@ -337,8 +346,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
         },
         "an independent second native file window",
     )?;
-    window_place(&other, ev, "Documents")?;
     xd(&["windowactivate", "--sync", &other])?;
+    wait_for_first_paint(&other)?;
+    window_place(&other, ev, "Documents")?;
     // Keyboard commands are routed to the front window; Trash stays in place.
     window_place(&id, ev, "Trash")?;
     xd(&["key", "ctrl+w"])?;

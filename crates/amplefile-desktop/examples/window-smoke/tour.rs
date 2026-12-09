@@ -1,20 +1,7 @@
 use super::*;
 pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Result<()> {
-    let item = atspi::wait_for(bus, label)?;
-    press_item(bus, &item)
+    atspi::activate_named(bus, label)
 }
-pub(super) fn press_item(bus: &zbus::blocking::Connection, item: &atspi::Item) -> Result<()> {
-    let success: bool = zbus::blocking::Proxy::new(
-        bus,
-        item.bus.as_str(),
-        item.path.as_str(),
-        "org.a11y.atspi.Action",
-    )?
-    .call("DoAction", &(0i32,))?;
-    assert!(success, "action {}", item.name);
-    Ok(())
-}
-
 fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
     let mut center = None;
     let mut previous = None;
@@ -179,7 +166,8 @@ cat "$2" >"$HOME/reviewed-install-command"
     let wake = |app: &WindowProcess| -> Result<String> {
         let id = app.file_window("^AmpleFile$")?;
         xd(&["windowactivate", "--sync", &id])?;
-        xd(&["mousemove", "--window", &id, "400", "280"])?;
+        wait_for_first_paint(&id)?;
+        xd(&["windowfocus", &id])?;
         Ok(id)
     };
     let mut app = launch()?;

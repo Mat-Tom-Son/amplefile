@@ -299,6 +299,86 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
+fn wait_for_first_paint(window: &str) -> Result<()> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{
+        ConnectionExt, EXPOSE_EVENT, EventMask, ExposeEvent, ImageFormat,
+    };
+
+    let (display, _) = x11rb::connect(None)?;
+    let id = window.parse::<u32>()?;
+    let mut pointer_x = "400";
+    wait_until(
+        || {
+            let painted = display
+                .get_image(ImageFormat::Z_PIXMAP, id, 24, 24, 16, 16, u32::MAX)
+                .ok()
+                .and_then(|request| request.reply().ok())
+                .is_some_and(|image| {
+                    image
+                        .data
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|pixel| pixel[..3].iter().any(|&b| b > 12))
+                });
+            if !painted {
+                // Ask the mapped client to expose the patch, then allow its
+                // real renderer to present the next frame.
+                let _ = display.send_event(
+                    false,
+                    id,
+                    EventMask::EXPOSURE,
+                    ExposeEvent {
+                        response_type: EXPOSE_EVENT,
+                        window: id,
+                        x: 24,
+                        y: 24,
+                        width: 16,
+                        height: 16,
+                        ..Default::default()
+                    },
+                );
+                let _ = display.flush();
+                let _ = xd(&[
+                    "windowfocus",
+                    window,
+                    "mousemove",
+                    "--window",
+                    window,
+                    pointer_x,
+                    "280",
+                ]);
+                pointer_x = if pointer_x == "400" { "410" } else { "400" };
+            }
+            painted
+        },
+        "the first painted file-window frame",
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn wait_for_first_paint(window: &str) -> Result<()> {
+    wait_until(
+        || {
+            Command::new("import")
+                .args([
+                    "-window",
+                    window,
+                    "-crop",
+                    "16x16+24+24",
+                    "-depth",
+                    "8",
+                    "rgb:-",
+                ])
+                .output()
+                .is_ok_and(|image| image.status.success() && image.stdout.iter().any(|&b| b > 12))
+        },
+        "the first painted file-window frame",
+    )
+}
+
+#[cfg(target_os = "linux")]
 fn open_file_list_background(accessibility: &atspi::Session, name: &str) -> Result<()> {
     let files = accessibility.find_when(atspi::Role::ListBox, name, atspi::in_active_window)?;
     let (x, y, width, height) = files.screen_bounds(&accessibility.bus)?;
@@ -675,22 +755,9 @@ fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?)
     };
     let mut process = WindowProcess(launch(&[&sample])?, profile.clone());
-    let mut id = String::new();
-    wait_until(
-        || {
-            id = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                "^(AmpleFile|ThinkPad-Desktop)$",
-            ])
-            .unwrap_or_default();
-            !id.is_empty()
-        },
-        "the AmpleFile window",
-    )?;
+    let id = process.file_window("^(AmpleFile|ThinkPad-Desktop)$")?;
     xd(&["windowfocus", &id])?;
-    xd(&["mousemove", "--window", &id, "400", "270"])?;
+    wait_for_first_paint(&id)?;
     wait_until(
         || {
             fs::read(&ready)
@@ -804,6 +871,17 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     #[cfg(target_os = "linux")]
     settings::scenario(&accessibility, &id, evidence, &profile, &host_home)?;
+    let place = |name: &str| -> Result<()> {
+        #[cfg(target_os = "linux")]
+        accessibility.find_when(
+            atspi::Role::ListBox,
+            &format!("{name} contents"),
+            atspi::in_active_window,
+        )?;
+        #[cfg(not(target_os = "linux"))]
+        window_place(&id, evidence, name)?;
+        Ok(())
+    };
     xd(&[
         "windowfocus",
         &id,
@@ -813,6 +891,12 @@ fn scenario(evidence: &Path) -> Result<()> {
         "300",
         "94",
     ])?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.activate(atspi::Role::ListItem, "appearance")?;
+        accessibility.find_when(atspi::Role::ListItem, "appearance", atspi::is_selected)?;
+    }
+    #[cfg(not(target_os = "linux"))]
     click_label_in(
         &id,
         evidence,
@@ -822,9 +906,9 @@ fn scenario(evidence: &Path) -> Result<()> {
         "1",
     )?;
     xd(&["key", "ctrl+Down"])?;
-    window_place(&id, evidence, "appearance")?;
+    place("appearance")?;
     xd(&["key", "ctrl+bracketleft"])?;
-    window_place(&id, evidence, "ThinkPad-Desktop")?;
+    place("ThinkPad-Desktop")?;
     thread::sleep(Duration::from_millis(220));
     let tabs = || {
         fs::read(profile.join("native-window/tabs.json"))
@@ -852,8 +936,13 @@ fn scenario(evidence: &Path) -> Result<()> {
             "New Folder" => focused(atspi::Role::Entry, "Folder Name")?,
             _ => focused(atspi::Role::Entry, "Name")?,
         };
-        xd(&["key", "ctrl+a"])?;
-        xd(&["type", "--", path])?;
+        #[cfg(target_os = "linux")]
+        input.set_text(&accessibility.bus, path)?;
+        #[cfg(not(target_os = "linux"))]
+        {
+            xd(&["key", "ctrl+a"])?;
+            xd(&["type", "--", path])?;
+        }
         #[cfg(target_os = "linux")]
         wait_until(
             || {
@@ -926,7 +1015,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Tab filled in the absolute folder path",
     )?;
     xd(&["key", "Return"])?;
-    window_place(&id, evidence, "appearance")?;
+    place("appearance")?;
     let inventory = sample.join("build_inventory.py");
     enter_path(
         "ctrl+shift+g",
@@ -938,18 +1027,17 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Go to a file in another folder",
     )?;
     #[cfg(target_os = "linux")]
-    {
-        let file = accessibility.find(atspi::Role::ListItem, "build_inventory.py")?;
-        wait_until(
-            || file.is_selected(&accessibility.bus).unwrap_or(false),
-            "Go to Folder selected the exact file",
-        )?;
-    }
+    accessibility.find_when(atspi::Role::ListItem, "build_inventory.py", |row| {
+        Ok(atspi::is_selected(row)?
+            && atspi::inside(row, "ThinkPad-Desktop contents")?
+            && atspi::in_active_window(row)?)
+    })?;
     capture(&id, evidence, "goto-selected.png")?;
     xd(&["key", "Return"])?;
-    thread::sleep(Duration::from_millis(150));
     #[cfg(target_os = "linux")]
     {
+        accessibility.find(atspi::Role::Dialog, "Rename")?;
+        focused(atspi::Role::Entry, "Name")?;
         capture(&id, evidence, "goto-rename.png")?;
         let selection = long_chat::Clipboard::open()?;
         xd(&["key", "ctrl+a", "ctrl+c"])?;
@@ -1436,7 +1524,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     let first_id = process.file_window("^ThinkPad-Desktop$")?;
     let show_folder = |window: &str, name| {
         xd(&["windowraise", window, "windowfocus", window])?;
-        window_place(window, evidence, name)
+        wait_for_first_paint(window)?;
+        place(name)
     };
     xd(&[
         "windowfocus",
@@ -1476,12 +1565,17 @@ fn scenario(evidence: &Path) -> Result<()> {
         (&windows[1], &windows[0])
     };
     xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
-    // X11 assigns the title before GPUI paints the restored folder tab.
+    // The X11 title exists before the restored folder and tabs are rendered.
+    #[cfg(target_os = "linux")]
+    {
+        show_folder(b, "concepts")?;
+        accessibility.find_when(atspi::Role::PageTab, "concepts", atspi::in_active_window)?;
+    }
+    #[cfg(not(target_os = "linux"))]
     label_position(b, evidence, &["concepts"], Some((240, 36, 730, 160)))?;
     capture(b, evidence, "restored-tabs.png")?;
     xd(&["key", "ctrl+w"])?;
-    thread::sleep(Duration::from_millis(120));
-    window_place(b, evidence, "concepts")?;
+    show_folder(b, "concepts")?;
     xd(&["key", "ctrl+w"])?;
     xd(&["windowfocus", a, "key", "ctrl+q"])?;
     wait_until(

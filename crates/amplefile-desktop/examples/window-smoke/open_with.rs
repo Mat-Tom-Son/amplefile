@@ -171,6 +171,7 @@ fi
         "PDF fixture window",
     )?;
     xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     let click_file = |button| {
         let file = accessibility.find(atspi::Role::ListItem, "Estimate.pdf")?;
         let (x, y, width, height) = file.screen_bounds(&accessibility.bus)?;

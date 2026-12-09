@@ -20,6 +20,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     }
     let profile = evidence.join("profile");
     previously_onboarded(&profile)?;
+    let accessibility = atspi::Session::start()?;
     let exe = env::current_exe()?.with_file_name("../amplefile-desktop");
     let app = WindowProcess(
         Command::new(exe)
@@ -35,8 +36,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         profile,
     );
     let id = app.file_window("^AmpleFile$")?;
-    // A mapped Xvfb window can still be waiting for its first paint.
-    xd(&["windowfocus", &id, "mousemove", "--window", &id, "20", "40"])?;
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     window_place(&id, evidence, "Transfer Source")?;
     let clipboard = clipboard::Clipboard::open()?;
     let quick_copy_uri = url::Url::from_file_path(source.join("QuickCopy.txt"))
@@ -123,7 +124,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "second window showing the source folder",
     )?;
-    xd(&["windowfocus", &second, "sleep", "0.15"])?;
+    xd(&["windowfocus", &second])?;
+    wait_for_first_paint(&second)?;
     window_place(&second, evidence, "Transfer Source")?;
     let (second_x, second_y) = label_position(&second, evidence, &["QuickCopy.txt"], ROWS)?;
     let second_crop = format!("104x16+{}+{}", second_x - 51, second_y - 8);
@@ -182,21 +184,49 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+c"])?;
     visit(&["Transfer", "Destination"])?;
     xd(&["key", "ctrl+v"])?;
-    // Locate the strip using the live status and its Stop control, above the path bar.
-    let (_, progress_y) = label_position(&id, evidence, &["Copying"], FOOT)?;
-    let (stop_x, stop_y) = label_position(&id, evidence, &["Stop"], FOOT)?;
-    assert!(progress_y.abs_diff(stop_y) <= 8);
+    let (_, progress_top, _, progress_height) =
+        accessibility.bounds_when(atspi::Role::ProgressBar, "Copying", atspi::in_active_window)?;
+    let (stop_left, stop_top, stop_width, stop_height) =
+        accessibility.bounds_when(atspi::Role::Button, "Stop: Copying", |button| {
+            const ENABLED: u32 = 1 << 8;
+            let state: Vec<u32> = button.call("GetState", &())?;
+            Ok(state.first().is_some_and(|part| part & ENABLED != 0)
+                && atspi::in_active_window(button)?)
+        })?;
+    let stop_x = stop_left + stop_width / 2;
+    let stop_y = stop_top + stop_height / 2;
+    assert!((progress_top + progress_height / 2).abs_diff(stop_y) <= 8);
     capture(&id, evidence, "long-copy.png")?;
     xd(&[
         "mousemove",
-        "--window",
-        &id,
         &stop_x.to_string(),
         &stop_y.to_string(),
         "click",
         "1",
     ])?;
-    label_position(&id, evidence, &["stopped"], None)?;
+    let cancellation = [
+        format!("{} · File operation stopped.", parcel.display()),
+        "File operation · File operation stopped.".to_owned(),
+    ];
+    let bus = &accessibility.bus;
+    wait_until(
+        || {
+            atspi::flat(bus).is_ok_and(|items| {
+                items.iter().any(|item| {
+                    cancellation.contains(&item.name)
+                        && item
+                            .has_role(bus, atspi::Role::Notification)
+                            .unwrap_or(false)
+                        && item.in_active_window(bus).unwrap_or(false)
+                        && item
+                            .screen_bounds(bus)
+                            .is_ok_and(|(_, _, w, h)| w > 0 && h > 0)
+                })
+            })
+        },
+        "the active window's visible File operation stopped notification",
+    )?;
+    capture(&id, evidence, "stopped-copy.png")?;
     let footer = image_words(&evidence.join("long-copy.png"), FOOT)?;
     assert!(
         footer

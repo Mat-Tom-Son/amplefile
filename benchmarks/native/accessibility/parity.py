@@ -277,6 +277,14 @@ def focus_window(title, size=None, expected_size=None):
     x.XSetInputFocus.argtypes = [display_type, xid, c.c_int, c.c_ulong]
     x.XClearArea.argtypes = [display_type, xid, c.c_int, c.c_int, c.c_uint, c.c_uint, c.c_int]
     x.XResizeWindow.argtypes = [display_type, xid, c.c_uint, c.c_uint]
+    x.XWarpPointer.argtypes = [display_type, xid, xid, c.c_int, c.c_int,
+                              c.c_uint, c.c_uint, c.c_int, c.c_int]
+    x.XGetImage.argtypes = [display_type, xid, c.c_int, c.c_int, c.c_uint,
+                            c.c_uint, c.c_ulong, c.c_int]
+    x.XGetImage.restype = c.c_void_p
+    x.XGetPixel.argtypes = [c.c_void_p, c.c_int, c.c_int]
+    x.XGetPixel.restype = c.c_ulong
+    x.XDestroyImage.argtypes = [c.c_void_p]
     x.XGetGeometry.argtypes = [display_type, xid, c.POINTER(xid), c.POINTER(c.c_int),
                                c.POINTER(c.c_int), *[c.POINTER(c.c_uint)] * 4]
     x.XCloseDisplay.argtypes = [display_type]
@@ -334,15 +342,38 @@ def focus_window(title, size=None, expected_size=None):
             if not window:
                 return None
             errors.clear()
-            if size:
-                x.XResizeWindow(display, window, *size)
             x.XSetInputFocus(display, window, 2, 0)
             # The private display has no WM to expose the mapped window.
             x.XClearArea(display, window, 0, 0, 0, 0, 1)
             x.XSync(display, 0)
             return window if not errors else None
 
-        window = eventually(f"mapped X11 window {title!r}", focus_mapped)
+        window = eventually(f"mapped X11 window {title!r}", focus_mapped, timeout=30)
+        pointer_x = 400
+
+        def painted():
+            nonlocal pointer_x
+            # X11 can map a window while its backing store is still black.
+            # Move the pointer as a foreground session does to wake drawing.
+            image = x.XGetImage(display, window, 24, 24, 16, 16, c.c_ulong(-1).value, 2)
+            if image:
+                try:
+                    if any(x.XGetPixel(image, col, row) & 0xffffff
+                           for row in range(16) for col in range(16)):
+                        return True
+                finally:
+                    x.XDestroyImage(image)
+            x.XWarpPointer(display, 0, window, 0, 0, 0, 0, pointer_x, 280)
+            x.XSync(display, 0)
+            pointer_x = 410 if pointer_x == 400 else 400
+            return False
+
+        eventually(f"first paint of X11 window {title!r}", painted, timeout=30)
+        if size:
+            x.XResizeWindow(display, window, *size)
+            x.XSync(display, 0)
+            if errors:
+                raise AssertionError(f"could not resize X11 window {title!r} to {size}")
         if expected_size:
             root = xid()
             left, top = c.c_int(), c.c_int()
@@ -638,8 +669,12 @@ def folder_activity(exe, folder, scratch):
             release.touch()
             cli(exe, "chat", "wait", *scope, "--task", task, "--timeout", "10")
             named(folder.name, "button", places, description="New Reply")
-            pixels = subprocess.check_output(capture)
-            assert bytes.fromhex("318568") in [pixels[i:i+3] for i in range(0, len(pixels), 3)]
+            def unread_dot_painted():
+                pixels = subprocess.check_output(capture)
+                return bytes.fromhex("318568") in (
+                    pixels[i:i+3] for i in range(0, len(pixels), 3)
+                )
+            eventually("the New Reply dot is painted green", unread_dot_painted)
             activate(named(f"Show Connected Folders inside {folder.name}", "button", places))
             named(child.name, "button", places, description="New Reply")
             named(folder.name, "button", places, description="")
@@ -676,7 +711,10 @@ def chat_status_order(exe, folder, scratch):
             scope, reply = send(folder, "An unread sidebar reply.")
             cli(exe, "chat", "wait", *scope, "--task", reply, "--timeout", "10")
             send(child, "fixture waiting")
-            send(grandchild, "fixture sidebar question")
+            scope, question = send(grandchild, "fixture sidebar question")
+            waiting = cli(exe, "chat", "wait", *scope, "--task", question,
+                          "--timeout", "35", timeout=40)["data"]
+            assert waiting["waitState"] == "waiting" and waiting["waitingForRuntimeAnswer"], waiting
 
             expected = ["Asked You a Question", "New Reply", "Working"]
             actual = []
@@ -841,18 +879,24 @@ def ordinary_notice(exe, folder, scratch):
             listing = named(f"{folder.name} contents", "list box")
             frame = named(folder.name, "frame")
             places = named("Standard Folders", "panel", named("Sidebar", "landmark"))
+            activate(named("Parity note.txt", "list item", listing))
+            current_path = named("Parity note.txt", "button", named("Path", "landmark"))
             pointer(named(added.name, "button", places), "b3c")
             with announcements() as heard:
                 activate(named("Remove from Sidebar", "menu item", named("Context Menu", "menu")))
                 message = f"{added.name} was removed from the sidebar. The folder is still on your computer."
                 notice = named(message, "status bar")
+                pointer(notice, "abs")
                 heard(message, 1)
             notice_geometry(notice, listing, frame)
             assert notice_color_count(notice, 0, 4, "red") == 0
             assert added.is_dir()
             with announcements() as heard:
-                copy_notice(folder)
+                # Copy through the Path control while the pointer pauses the
+                # first card. Its expiry is exercised by notice-timeout.
+                activate(current_path)
                 success = named("Path copied", "status bar")
+                pointer(notice, "abs")
                 heard("Path copied", 1)
             notice_geometry(success, listing, frame)
             eventually("Path copied paints a green success mark",
@@ -1263,7 +1307,8 @@ def listing_details(exe, folder, scratch):
             assert broken.description.startswith("Broken Link"), broken.description
             activate(named("Sized", "list item", listing))
             eventually("the calculated size is exposed in the file row",
-                       lambda: "3.0 KB" in named("Sized", "list item", listing).description)
+                       lambda: "3.0 KB" in named("Sized", "list item", listing).description,
+                       timeout=30)
             activate(named("Size", "column header"))
             eventually("measured folders precede smaller files in descending Size order", lambda:
                        named("Sized", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y
@@ -1275,7 +1320,7 @@ def listing_details(exe, folder, scratch):
             at.Registry.generateMouseEvent(x + 185, y + 3, "abs")
             at.Registry.generateMouseEvent(x + 185, y + 3, "b1p")
             try:
-                time.sleep(.15)
+                # A single move can arrive before the window repaints the press.
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
                 named("2 Items Selected", "heading")
                 eventually("both marquee rows are selected", lambda:
@@ -1297,8 +1342,9 @@ def listing_details(exe, folder, scratch):
                 triplets = (patch[i:i+3] for i in range(0, len(patch), 3))
                 return sum(min(rgb) > 160 for rgb in triplets)
 
-            assert text_ink((x + 7, y + 62, w - 14, 15)) > 20
-            assert text_ink((x + 7, y + 78, w - 14, 15)) > 20
+            eventually("the unselected caption has both painted text lines", lambda:
+                       text_ink((x + 7, y + 62, w - 14, 15)) > 20
+                       and text_ink((x + 7, y + 78, w - 14, 15)) > 20)
             initial_ink = text_ink()
             activate(caption)
             eventually("the selected caption paints past two lines",
@@ -1329,7 +1375,8 @@ def listing_details(exe, folder, scratch):
         try:
             focus_window("AmpleFile", (1280, 800))
             eventually("the cached thumbnail was painted after Quit", thumbnail_visible)
-            assert cached.stat().st_mtime_ns > saved_mtime
+            eventually("the reused thumbnail advances its cache timestamp",
+                       lambda: cached.stat().st_mtime_ns > saved_mtime)
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=True)
     print("Link Kind, calculated size, inherited Icons, selected caption, thumbnail reuse, and title passed")
@@ -1442,7 +1489,9 @@ def chats_filter(exe, folder, scratch):
     def absent(label, frame):
         return not any(n.name == label for n in tree(frame))
 
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as window:
+    with file_window_engine(exe, scratch, os.environ), process(
+        exe, str(folder), stderr=(scratch / "desktop.log").open("w"),
+    ) as window:
         try:
             focus_window(folder.name, (1100, 740))
             frame = named(folder.name, "frame")
@@ -1502,7 +1551,9 @@ def chats_filter(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=True)
             window.wait(timeout=15)
 
-    with process(exe, fresh_tree=True, stderr=(scratch / "desktop.log").open("a")):
+    with file_window_engine(exe, scratch, os.environ), process(
+        exe, fresh_tree=True, stderr=(scratch / "desktop.log").open("a"),
+    ):
         try:
             focus_window(other.name, (1100, 740))
             restored = named(other.name, "frame")
@@ -2319,9 +2370,9 @@ def tour_failures(exe, folder, scratch):
             activate(named("Choose a Folder…", "button"))
             named("AmpleFile couldn’t open that folder.", "notification")
             activate(named("Make the Folder", "button"))
+            eventually("tour created the folder", target.is_dir, timeout=30)
             open_step = named("AmpleFile", "dialog")
             named("Double-click AmpleFile to open it.", "label", open_step)
-            eventually("tour created the folder", target.is_dir)
             spotlight = named("AmpleFile", "list item", open_step)
             eventually("spotlighted folder is selected", lambda: selected(spotlight))
             assert [node.name for node in tree(open_step) if node.getRoleName() == "list item"] == [
@@ -2645,7 +2696,7 @@ def settings_controls(exe, folder, scratch):
             other_folder = named(registry["connectedFolders"][1]["name"], "toggle button", filters)
             activate(other_folder)
             eventually("the Connected Folder filter is pressed", lambda:
-                       other_folder.getState().contains(at.STATE_PRESSED))
+                       has_state(other_folder, at.STATE_PRESSED))
             listing = named("Automations", "list box")
             eventually("the filter selects the sole matching option", lambda:
                        [node.name for node in tree(listing) if node.getRoleName() == "list item"] == ["Second review"])
@@ -3016,16 +3067,17 @@ def chooser(exe, folder, scratch):
         assert hidden.getState().contains(at.STATE_CHECKED)
         activate(hidden)
 
-        def ascending_without_hidden():
+        def natural_order(before, after):
             names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
-            return (".hidden.txt" not in names and {"part2.md", "Part10.py"}.issubset(names)
-                    and names.index("part2.md") < names.index("Part10.py"))
-        eventually("visible chooser rows return in ascending natural order", ascending_without_hidden)
+            if (".hidden.txt" in names or before not in names or after not in names
+                    or names.index(before) >= names.index(after)):
+                raise RuntimeError(f"Folder contents: {names}")
+            return True
+
+        eventually("hidden files removed and ascending natural order restored", lambda:
+                   natural_order("part2.md", "Part10.py"))
         activate(named("Name", "column header", items))
-        def descending():
-            names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
-            return {"Part10.py", "part2.md"}.issubset(names) and names.index("Part10.py") < names.index("part2.md")
-        eventually("descending natural order", descending)
+        eventually("descending natural order", lambda: natural_order("Part10.py", "part2.md"))
         activate(filter_control)
         menu = named("File type", "menu")
         key("Escape")
@@ -3440,6 +3492,7 @@ def isolated(mode, exe):
         for key, leaf in (
             ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
             ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
+            ("XDG_STATE_HOME", "xdg-state"),
             ("AMPLEFILE_DESKTOP_STATE_DIR", "state"), ("AMPLEFILE_STATE_DIR", "state"),
         ):
             path = scratch / leaf

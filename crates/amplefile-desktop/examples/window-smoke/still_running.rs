@@ -101,6 +101,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     };
     wait_until(|| visible("^Notice Fixture$").is_some(), "first window")?;
     let id = visible("^Notice Fixture$").unwrap();
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     let mut host = None;
     wait_until(
         || {
@@ -134,7 +136,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "second window at the current folder",
     )?;
     let second = second.ok_or("Missing second window")?;
-    xd(&["windowfocus", &second, "key", "ctrl+w"])?;
+    xd(&["windowfocus", &second])?;
+    wait_for_first_paint(&second)?;
+    xd(&["key", "ctrl+w"])?;
     wait_until(
         || xd(&["getwindowname", &second]).is_err(),
         "closed second window",
@@ -207,7 +211,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "reopened file window",
     )?;
     let id = visible("^Notice Fixture$").unwrap();
-    xd(&["windowfocus", &id, "key", "ctrl+w"])?;
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
+    xd(&["key", "ctrl+w"])?;
     wait_until(
         || reopened.0.try_wait().is_ok_and(|status| status.is_some()),
         "second last window closed",
@@ -230,6 +236,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let id = visible("^AmpleFile$").unwrap();
     xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     accessibility.activate(atspi::Role::MenuItem, "File")?;
     accessibility.activate(atspi::Role::MenuItem, "Quit")?;
     wait_until(

@@ -17,6 +17,7 @@ pub(crate) use tab_strip::{TabChrome, tab_entry};
 const BASE: Duration = Duration::from_millis(180);
 const PAGE: Duration = Duration::from_millis(240);
 const SLOW: Duration = Duration::from_millis(260);
+const FIRST_DIALOG_FRAME: Duration = Duration::from_millis(16);
 pub(crate) const DIALOG_EXIT: Duration = Duration::from_millis(150);
 
 pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
@@ -407,9 +408,21 @@ impl WidthMotion {
 pub(crate) struct Track {
     target: Option<bool>,
     travel: Option<Travel>,
+    last_thumb_frame: Option<Instant>,
 }
 
 impl Track {
+    fn sample_thumb(&mut self, target: bool, now: Instant, animate: bool) -> f32 {
+        if let Some(previous) = self.last_thumb_frame.replace(now)
+            && let Some(travel) = &mut self.travel
+        {
+            // A delayed draw must leave room for intermediate thumb positions.
+            let maximum_step = travel.duration / 3 + Duration::from_nanos(1);
+            travel.start += (now - previous).saturating_sub(maximum_step);
+        }
+        self.sample(target, SLOW, now, animate)
+    }
+
     fn sample(&mut self, target: bool, duration: Duration, now: Instant, animate: bool) -> f32 {
         self.sample_with(target, duration, now, animate, smooth)
     }
@@ -538,12 +551,9 @@ impl PanelMotion {
         }
         let between_tabs = matches!(self.page, Some(PanelTab::Info | PanelTab::History))
             && matches!(tab, Some(PanelTab::Info | PanelTab::History));
-        let thumb = self.thumb.sample(
-            tab == Some(PanelTab::History),
-            SLOW,
-            now,
-            animate && between_tabs,
-        );
+        let thumb =
+            self.thumb
+                .sample_thumb(tab == Some(PanelTab::History), now, animate && between_tabs);
         let disclosure = self.disclosure.sample(
             expanded,
             BASE,
@@ -650,18 +660,30 @@ impl DialogEntrance {
     pub fn sample(&mut self, window: &Window, motion: DialogMotion) -> (f32, f32) {
         if appearance::reduce_motion() {
             self.0 = None;
-            return (1., 1.);
+            return motion.frame(None);
         }
         let Some(clock) = &mut self.0 else {
-            return (1., 1.);
+            return motion.frame(None);
         };
         let elapsed = clock.elapsed(window);
-        let (duration, easing) = motion.timing();
+        let (duration, _) = motion.timing();
         if elapsed >= duration.max(BASE) {
             self.0 = None;
-            return (1., 1.);
+            return motion.frame(None);
         }
         window.request_animation_frame();
+        motion.frame(Some(elapsed))
+    }
+}
+
+impl DialogMotion {
+    fn frame(self, elapsed: Option<Duration>) -> (f32, f32) {
+        let Some(elapsed) = elapsed else {
+            return (1., 1.);
+        };
+        let (duration, easing) = self.timing();
+        // The first draw may spend the entrance interval preparing its scene.
+        let elapsed = elapsed.max(FIRST_DIALOG_FRAME);
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
         (
             ease_out(backdrop),
@@ -901,6 +923,22 @@ mod tests {
     }
 
     #[test]
+    fn dialog_entrance_paints_motion_even_if_the_first_frame_takes_the_whole_interval() {
+        for motion in [
+            DialogMotion::Modal,
+            DialogMotion::Sheet,
+            DialogMotion::Review,
+        ] {
+            let (shade, card) = motion.frame(Some(Duration::ZERO));
+            assert!(shade > 0. && shade < 1.);
+            assert!(card > 0. && card < 1.);
+            let (duration, _) = motion.timing();
+            assert_eq!(motion.frame(Some(duration.max(BASE))), (1., 1.));
+            assert_eq!(motion.frame(None), (1., 1.));
+        }
+    }
+
+    #[test]
     fn overlay_motion_samples_match_the_tagged_keyframe_curves() {
         // Chrome's progress at fractions of the declared durations.
         for (time, smoothing, ease_out) in [
@@ -1052,5 +1090,21 @@ mod tests {
         assert!(track.travel.is_none());
         assert_eq!(track.sample(false, SLOW, start + SLOW, true), 0.);
         assert!(track.travel.is_none());
+    }
+
+    #[test]
+    fn panel_thumb_retains_intermediate_positions_after_a_delayed_frame() {
+        let mut thumb = Track::default();
+        let start = Instant::now();
+        assert_eq!(thumb.sample_thumb(false, start, true), 0.);
+        assert_eq!(thumb.sample_thumb(true, start, true), 0.);
+
+        let delayed = start + SLOW * 2;
+        let first = thumb.sample_thumb(true, delayed, true);
+        let second = thumb.sample_thumb(true, delayed + SLOW / 3, true);
+        assert!(0. < first && first < second && second < 1.);
+        assert_eq!(thumb.sample_thumb(true, delayed + SLOW, true), 1.);
+        assert!(thumb.travel.is_none());
+        assert_eq!(thumb.sample_thumb(false, delayed + SLOW, false), 0.);
     }
 }

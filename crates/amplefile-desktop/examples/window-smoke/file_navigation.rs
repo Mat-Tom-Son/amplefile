@@ -6,8 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let accessibility = atspi::Session::start()?;
     let center = |role, name| -> Result<(i32, i32)> {
-        let item = accessibility.find_when(role, name, atspi::in_active_window)?;
-        let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
+        let (x, y, width, height) =
+            accessibility.bounds_when(role, name, atspi::in_active_window)?;
         Ok((x + width / 2, y + height / 2))
     };
     let click_at = |(x, y): (i32, i32), button| -> Result<()> {
@@ -101,11 +101,31 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "Documents window",
     )?;
-    // A mapped Xvfb window can still be waiting for its first paint.
-    xd(&["windowfocus", &id, "mousemove", "--window", &id, "20", "40"])?;
-    let sidebar = Some((0, 80, 229, 660));
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     let list = Some((232, 110, 900, 400));
-    let title = |name: &str| window_place(&id, evidence, name);
+    let title = |name: &str| {
+        let label = if name == "Recents" {
+            "Recent files".to_owned()
+        } else {
+            format!("{name} contents")
+        };
+        accessibility.find_when(atspi::Role::ListBox, &label, atspi::in_active_window)?;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let sidebar_center = |name: &str| -> Result<(i32, i32)> {
+        let (x, y, width, height) =
+            accessibility.bounds_when(atspi::Role::Button, name, |item| {
+                Ok(atspi::inside(item, "Sidebar")? && atspi::in_active_window(item)?)
+            })?;
+        Ok((x + width / 2, y + height / 2))
+    };
+    let sidebar_click = |name, button| click_at(sidebar_center(name)?, button);
+    let context_item = |label| {
+        accessibility.bounds_when(atspi::Role::MenuItem, label, |item| {
+            Ok(atspi::inside(item, "Context Menu")? && atspi::in_active_window(item)?)
+        })
+    };
     let snapshot = || {
         fs::read(prefs.join("tabs.json"))
             .ok()
@@ -131,13 +151,15 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let click_row =
         |words: &[&str], region, button| click_label_in(&id, evidence, words, None, region, button);
 
-    let (x, y) = label_position(&id, evidence, &["Folder", "shortcut"], list)?;
+    let (x, y, _, height) = accessibility.bounds_when(
+        atspi::Role::ListItem,
+        "Folder shortcut",
+        atspi::in_active_window,
+    )?;
     xd(&[
         "mousemove",
-        "--window",
-        &id,
-        &x.to_string(),
-        &y.to_string(),
+        &(x + 42).to_string(),
+        &(y + height / 2).to_string(),
         "click",
         "--repeat",
         "2",
@@ -174,19 +196,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     label_position(&id, evidence, &["broken", "link"], None)?;
     title("Documents")?;
 
-    click_row(&["Workspace"], sidebar, "2")?;
+    sidebar_click("Workspace", "2")?;
     tabs(0, &[&docs, &added])?;
-    let (x, y) = label_position(&id, evidence, &["Downloads"], sidebar)?;
     xd(&["keydown", "Control_L"])?;
-    let click = xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &x.to_string(),
-        &y.to_string(),
-        "click",
-        "1",
-    ]);
+    let click = sidebar_click("Downloads", "1");
     xd(&["keyup", "Control_L"])?;
     click?;
     tabs(1, &[&docs, &downloads, &added])?;
@@ -196,46 +209,40 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+t"])?;
     tabs(1, &[&docs, &docs, &downloads, &added])?;
 
-    let (x, y) = label_position(&id, evidence, &["Workspace"], sidebar)?;
-    let added_row = |button| {
-        xd(&[
-            "mousemove",
-            "--window",
-            &id,
-            &x.to_string(),
-            &y.to_string(),
-            "click",
-            button,
-        ])
-    };
+    let added_row = |button| sidebar_click("Workspace", button);
     added_row("2")?;
     tabs(1, &[&docs, &docs, &added, &downloads, &added])?;
     xd(&["key", "ctrl+Page_Down"])?;
-    click_row(&["Downloads"], sidebar, "1")?;
+    sidebar_click("Downloads", "1")?;
     xd(&["key", "ctrl+bracketleft"])?;
     tabs(2, &[&docs, &docs, &added, &downloads, &added])?;
     xd(&["key", "ctrl+Page_Up"])?;
+    tabs(1, &[&docs, &docs, &added, &downloads, &added])?;
     added_row("3")?;
-    click_row(&["Remove", "from", "Sidebar"], None, "1")?;
+    let (x, y, width, height) = context_item("Remove from Sidebar")?;
+    click_at((x + width / 2, y + height / 2), "1")?;
     tabs(1, &[&docs, &docs, &home, &downloads, &home])?;
     assert_eq!(
         snapshot().expect("saved tabs")["tabs"][2]["forward"],
         json!([downloads.as_os_str().as_encoded_bytes()]),
         "a background tab retained forward history outside the removed place",
     );
-    label_position(&id, evidence, &["removed", "from", "the", "sidebar"], None)?;
+    accessibility.find_when(
+        atspi::Role::StatusBar,
+        "Workspace was removed from the sidebar. The folder is still on your computer.",
+        atspi::in_active_window,
+    )?;
 
-    click_row(&["Connected", "Project"], sidebar, "3")?;
-    label_position(&id, evidence, &["Organize"], None)?;
-    let menu = window_words(&id, evidence)?;
+    sidebar_click("Connected Project", "3")?;
     for item in [
         "Customize Connected Folder",
         "Organize",
         "Open Terminal Here",
-        "Disconnect",
+        "Disconnect…",
     ] {
-        assert!(menu.contains(item), "missing {item} in {menu}");
+        context_item(item)?;
     }
+    let menu = window_words(&id, evidence)?;
     for removed in [
         "Get Info",
         "Show in System File Manager",
@@ -281,9 +288,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         assert!(!menu.contains(extra), "unexpected {extra} in {menu}");
     }
     xd(&["key", "Escape"])?;
-    click_row(&["Downloads"], sidebar, "1")?;
+    sidebar_click("Downloads", "1")?;
     title("Downloads")?;
-    click_row(&["Recents"], sidebar, "1")?;
+    sidebar_click("Recents", "1")?;
     title("Recents")?;
     click_row(&["File"], titlebar, "1")?;
     click_row(&["New", "Window"], popup, "1")?;
@@ -320,9 +327,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                 .to_owned();
             !new_id.is_empty()
         },
-        "new Downloads window was painted",
+        "new Downloads window mapped",
     )?;
-    xd(&["windowfocus", &new_id, "key", "ctrl+shift+w"])?;
+    xd(&["windowfocus", &new_id])?;
+    wait_for_first_paint(&new_id)?;
+    xd(&["key", "ctrl+shift+w"])?;
     wait_until(
         || {
             windows().is_some_and(|data| {
@@ -335,7 +344,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &id])?;
     title("Recents")?;
-    click_row(&["Downloads"], sidebar, "1")?;
+    sidebar_click("Downloads", "1")?;
     title("Downloads")?;
     xd(&["key", "ctrl+f"])?;
     click_row(&["All", "Connected", "Folders"], None, "1")?;
@@ -376,7 +385,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     capture(&id, evidence, "cross-folder-search.png")?;
     xd(&["key", "Escape"])?;
-    click_row(&["Documents"], sidebar, "1")?;
+    sidebar_click("Documents", "1")?;
     title("Documents")?;
 
     let at = |(x, y): (u32, u32), button| {
@@ -446,8 +455,23 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "one Undo returned the files and removed the grouping folder",
     )?;
 
-    click_row(&["Plain.txt"], list, "1")?;
+    let (x, y, _, height) =
+        accessibility.bounds_when(atspi::Role::ListItem, "Plain.txt", atspi::in_active_window)?;
+    click_at((x + 42, y + height / 2), "1")?;
+    accessibility.find_when(atspi::Role::ListItem, "Plain.txt", atspi::is_selected)?;
     xd(&["key", "ctrl+c"])?;
+    let clipboard = clipboard::Clipboard::open()?;
+    let uri = url::Url::from_file_path(docs.join("Plain.txt"))
+        .map_err(|()| "The clipboard fixture needs an absolute path")?;
+    let payload = format!("copy\n{uri}");
+    wait_until(
+        || {
+            clipboard
+                .read(b"x-special/gnome-copied-files")
+                .is_ok_and(|copy| copy == payload)
+        },
+        "Copy placed only Plain.txt on the file clipboard",
+    )?;
     let drop_zone = docs.join("Drop Zone");
     fs::create_dir(&drop_zone)?;
     xd(&["key", "ctrl+r"])?;
@@ -535,8 +559,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "Open Recent saved the visited Connected Folders in order",
     )?;
-    label_position(&id, evidence, &["Drop", "Zone"], sidebar)?;
-    fs::create_dir(drop_zone.join("Keyboard Target"))?;
+    sidebar_center("Drop Zone")?;
+    let nested = drop_zone.join("Keyboard Target");
+    let unreadable = nested.join("Unreadable");
+    fs::create_dir_all(&unreadable)?;
+    fs::write(unreadable.join("Recovered.txt"), b"recovered")?;
     fs::write(drop_zone.join(".Hidden Fixture.txt"), "a hidden file")?;
     xd(&["key", "ctrl+h", "ctrl+t"])?;
     label_position(&id, evidence, &["Fixture.txt"], list)?;
@@ -545,26 +572,53 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "true"
     );
     xd(&["key", "ctrl+f"])?;
+    accessibility.find_when(atspi::Role::Entry, "Search Drop Zone", atspi::is_focused)?;
     xd(&["type", "Keyboard Target"])?;
-    let search_rows = Some((230, 203, 920, 650));
-    let keyboard_target = label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
+    accessibility.find_when(atspi::Role::ListItem, "Keyboard Target", |item| {
+        atspi::inside(item, "Search results")
+    })?;
+    accessibility.find_when(atspi::Role::StatusBar, "1 item", |item| {
+        atspi::inside(item, "Path")
+    })?;
     xd(&["key", "ctrl+f"])?;
-    label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
+    accessibility.find_when(atspi::Role::Entry, "Search Drop Zone", atspi::is_focused)?;
     xd(&["key", "Down"])?;
-    label_position(&id, evidence, &["selected"], Some((745, 741, 955, 794)))?;
-    at(keyboard_target, "1")?;
-    title("Drop Zone")?;
+    let (x, y, _, height) =
+        accessibility.bounds_when(atspi::Role::ListItem, "Keyboard Target", |item| {
+            Ok(atspi::inside(item, "Search results")? && atspi::is_selected(item)?)
+        })?;
+    accessibility.find_when(atspi::Role::StatusBar, "1 of 1 selected", |item| {
+        atspi::inside(item, "Path")
+    })?;
+    click_at((x + 42, y + height / 2), "1")?;
+    accessibility.find_when(
+        atspi::Role::Entry,
+        "Search Drop Zone",
+        atspi::in_active_window,
+    )?;
+    wait_until(
+        || {
+            snapshot().is_some_and(|saved| {
+                saved["active"].as_u64().is_some_and(|active| {
+                    saved["tabs"][active as usize]["location"]
+                        == json!(drop_zone.as_os_str().as_encoded_bytes())
+                })
+            })
+        },
+        "clicking the keyboard target kept the search in Drop Zone",
+    )?;
     xd(&["key", "Return"])?;
     title("Keyboard Target")?;
 
-    let nested = drop_zone.join("Keyboard Target");
-    let unreadable = nested.join("Unreadable");
-    fs::create_dir(&unreadable)?;
-    fs::write(unreadable.join("Recovered.txt"), b"recovered")?;
     fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000))?;
     // Restore the fixture even if locating or opening the inaccessible folder fails.
     let permission_check = (|| -> Result<_> {
-        click_row(&["Unreadable"], list, "1")?;
+        let (x, y, _, height) = accessibility.bounds_when(
+            atspi::Role::ListItem,
+            "Unreadable",
+            atspi::in_active_window,
+        )?;
+        click_at((x + 42, y + height / 2), "1")?;
         xd(&["key", "ctrl+Down"])?;
         title("Unreadable")?;
         let body = Some((230, 255, 955, 690));

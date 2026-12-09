@@ -17,9 +17,11 @@ Use a Linux session that permits `udisksctl loop-setup` without root.
 The runner starts a private Xvfb display and D-Bus **session** bus for each
 window. UDisks2 uses the real system bus. The driver requires `sfdisk`,
 `mkfs.fat`, `mkfs.ext4`, `losetup`, `findmnt`, PyGObject, AT-SPI and
-ImageMagick. Keep the installed 0.4.1 release available for the reference
-case. The runner writes screenshots, window text and `result.json` under
-`target/`.
+ImageMagick. Keep the 0.4.1 release available for the reference case. On
+a system with another version installed, set
+`AMPLEFILE_JOURNEY_RELEASE_DESKTOP` to the absolute path of the verified
+0.4.1 executable in a private RPM extraction. The runner writes screenshots,
+window text and `result.json` under `target/`.
 
 Both windows in the [recorded pair](observed.json) ran at 1100 × 740. The
 reference RPM was `amplefile-desktop-0.4.1-1.x86_64`.
