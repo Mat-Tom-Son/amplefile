@@ -412,7 +412,7 @@ impl Settings {
                 .px(px(14.))
                 .min_h(px(36.))
                 .child(label)
-                .child(semantics::text(("about-detail", label), value, note(value)))
+                .child(semantics::text(label, value, note(value)))
         };
         let version = format!("Version {}", amplefile_core::identity::VERSION);
         col()
