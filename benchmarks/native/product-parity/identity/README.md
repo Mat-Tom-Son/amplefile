@@ -4,6 +4,7 @@ The behavior reference is `linux-0.4.1` at
 `a11465b3e98bf2ec4524cfdc59b821277d305e9b`. Use a fresh synthetic profile
 under `target/`, a private session bus and an isolated X display. Set
 `GVFS_DISABLE_FUSE=1` and keep HOME and XDG paths inside the fixture.
+See the [qualification report](qualification.md) for observed results.
 
 1. Seed a Connected Folder, Chat, History, request and Worker model using
    0.4.1's `scripts/linux-installed-smoke.mjs --phase seed`. Use its

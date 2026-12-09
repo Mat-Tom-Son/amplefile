@@ -1,0 +1,124 @@
+{
+  "reference": "linux-0.4.1",
+  "candidateSource": {
+    "commit": "dae8dfa0c5888123250a0c10ac78ec90bbd1e950",
+    "dirty": false
+  },
+  "packages": [
+    {
+      "artifact": "AmpleFile-0.4.2-2-linux-x86_64.rpm",
+      "artifactSha256": "0e42550374884da807307b33965100d5b4d1e4edf6c9ad22f769879425990392",
+      "manifestSha256": "7a43d927cce70d97d67fa039687a5cac12ff5444a2b1210de0a164987b7d433c",
+      "cliCommand": "usr/bin/amplefile",
+      "iconSizes": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512
+      ],
+      "verified": true,
+      "verifiedFileCount": 1950
+    },
+    {
+      "artifact": "AmpleFile-0.4.2-linux-amd64.deb",
+      "artifactSha256": "f4de86456f5e8be51557918eb4e06a1f2f5037e270a01aac72f274935751f97d",
+      "manifestSha256": "7a43d927cce70d97d67fa039687a5cac12ff5444a2b1210de0a164987b7d433c",
+      "cliCommand": "usr/bin/amplefile",
+      "iconSizes": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512
+      ],
+      "verified": true,
+      "verifiedFileCount": 1950
+    },
+    {
+      "artifact": "AmpleFile-0.4.2-linux-x86_64.AppImage",
+      "artifactSha256": "030955e562ce437370c235be2ef8b49344e2ab601841affb175710bc24d3ab0e",
+      "manifestSha256": "7a43d927cce70d97d67fa039687a5cac12ff5444a2b1210de0a164987b7d433c",
+      "cliCommand": "usr/bin/amplefile",
+      "iconSizes": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512
+      ],
+      "verified": true,
+      "verifiedFileCount": 1950
+    }
+  ],
+  "desktopProfile": {
+    "checks": [
+      "released window class and placements",
+      "restored folder tab",
+      "sidebar folder",
+      "Open Recent",
+      "Connected Folder registration",
+      "Chat",
+      "History",
+      "request",
+      "remembered folder picker location",
+      "Show Hidden Files",
+      "existing folder default On and restores the prior app",
+      "configured Electron Secret Service key",
+      "untouched ciphertext and window placement"
+    ]
+  },
+  "releaseRollback": {
+    "credentialCiphertextRetained": true,
+    "secretServiceDecryption": "passed",
+    "installedSmokeVerify": "passed"
+  },
+  "extractedLaunch": {
+    "checks": [
+      "retained XDG folder default",
+      "existing desktop pin launches by entry ID",
+      "released WM class",
+      "extracted shell command opens the requested folder",
+      "released default profile"
+    ]
+  },
+  "cliLinkGuard": {
+    "absent": "allowed",
+    "0.4.1 symlink": "allowed",
+    "native symlink": "allowed",
+    "foreign symlink": "preserved",
+    "foreign file": "preserved"
+  },
+  "releasedShim": {
+    "releasedShim": "0.4.1",
+    "exit": 6,
+    "error": "unavailable",
+    "engineStarted": false
+  },
+  "releasedUpdater": {
+    "oldVersion": "0.4.1",
+    "version": "0.4.2",
+    "handoff": [
+      "settle Electron",
+      "relaunch"
+    ],
+    "result": "passed"
+  },
+  "nativeInstalledRestart": {
+    "checks": [
+      "same-version installation marker and executables replaced",
+      "Restart to Update confirmed through AT-SPI",
+      "Engine session retired and restarted",
+      "replacement executable reopened the saved folder tab"
+    ]
+  }
+}
