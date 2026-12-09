@@ -227,7 +227,14 @@ pub fn scenario(ev: &Path) -> Result<()> {
     accessibility.find(atspi::Role::PageTab, "Studio")?;
     sidebar_menu("Studio")?;
     command("Delete Connected Folder…")?;
-    label_position(&id, ev, &["Recently", "Deleted,"], None)?;
+    // The confirmation is centered in the 1280×800 fixture. Exclude the
+    // blurred file window so sparse-text OCR reads the dialog itself.
+    label_position(
+        &id,
+        ev,
+        &["Recently", "Deleted,"],
+        Some((390, 320, 890, 480)),
+    )?;
     confirm("Delete Studio?", "Delete")?;
     wait_until(
         || {
