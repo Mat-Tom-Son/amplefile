@@ -187,7 +187,7 @@ pub fn scenario(dir: &Path, output: &Path) -> Result<()> {
         "946",
     ])?;
     wait_until(|| ready.is_file(), "first reference folder row")?;
-    thread::sleep(Duration::from_millis(900));
+    wait_for_first_paint(&id)?;
     let geometry = xd(&["getwindowgeometry", &id])?;
     if !geometry.contains("1776x1113") {
         return Err(format!("Unexpected window geometry: {geometry}").into());
@@ -199,7 +199,7 @@ pub fn scenario(dir: &Path, output: &Path) -> Result<()> {
     if (width, height) != (1776, 1113) {
         return Err(format!("Incomplete reference capture: {width}×{height}").into());
     }
-    xd(&["key", "ctrl+q"])?;
+    xd(&["windowfocus", &id, "key", "--clearmodifiers", "ctrl+q"])?;
     wait_until(
         || proc.0.try_wait().ok().flatten().is_some(),
         "reference window shutdown",
