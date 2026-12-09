@@ -1,10 +1,10 @@
-use crate::{FileManager, chat::PanelTab};
-use amplefile_engine::ModelChoice;
+use crate::{ConnectedFolder, FileManager, chat::PanelTab};
 use amplefile_host::{FolderSuggestions, HostClient};
-use gpui::Context;
+use gpui::{App, Context, Global};
 use serde_json::Value;
 use std::{
-    path::PathBuf,
+    collections::VecDeque,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -12,10 +12,44 @@ use std::{
     time::Duration,
 };
 
-pub(super) struct Reading {
+#[derive(Clone, PartialEq, Eq)]
+struct Location {
     folder: String,
+    root: PathBuf,
     path: PathBuf,
-    model: Option<ModelChoice>,
+}
+
+impl Location {
+    fn matches(&self, folder: &ConnectedFolder, path: &Path) -> bool {
+        self.folder == folder.id && self.root == folder.root && self.path == path
+    }
+}
+
+#[derive(Default)]
+struct CompletedSuggestions(VecDeque<(Location, FolderSuggestions)>);
+impl Global for CompletedSuggestions {}
+
+impl CompletedSuggestions {
+    fn get(&self, folder: &ConnectedFolder, path: &Path) -> Option<&FolderSuggestions> {
+        self.0
+            .iter()
+            .find(|(key, _)| key.matches(folder, path))
+            .map(|(_, answer)| answer)
+    }
+
+    fn store(&mut self, location: Location, answer: FolderSuggestions) {
+        self.0.retain(|(key, _)| key != &location);
+        self.0.truncate(63);
+        self.0.push_front((location, answer));
+    }
+}
+
+pub(super) fn model_settings_changed(cx: &mut App) {
+    cx.default_global::<CompletedSuggestions>().0.clear();
+}
+
+pub(super) struct Reading {
+    location: Location,
     cancel: Arc<AtomicBool>,
     answer: FolderSuggestions,
 }
@@ -26,6 +60,17 @@ impl Drop for Reading {
 }
 
 impl FileManager {
+    fn suggestion_scope(&self) -> Option<(&ConnectedFolder, &Path)> {
+        let folder = self.folder.as_ref()?;
+        Some((folder, self.path.strip_prefix(&folder.root).ok()?))
+    }
+
+    pub(super) fn completed_suggestions<'a>(&self, cx: &'a App) -> Option<&'a FolderSuggestions> {
+        let (folder, relative) = self.suggestion_scope()?;
+        cx.try_global::<CompletedSuggestions>()?
+            .get(folder, relative)
+    }
+
     pub(super) fn sync_folder_suggestions(&mut self, cx: &mut Context<Self>) {
         let eligible = self.front_tab
             && self.panel
@@ -37,12 +82,7 @@ impl FileManager {
             && !self.chat.has_message
             && !self.search.open
             && self.tour.step.is_none();
-        let Some(folder) = self.folder.as_ref().filter(|_| eligible) else {
-            self.extras.suggestion_read = None;
-            return;
-        };
-        let model = &self.chat.models.selected;
-        let Ok(relative) = self.path.strip_prefix(&folder.root) else {
+        let Some((folder, relative)) = eligible.then(|| self.suggestion_scope()).flatten() else {
             self.extras.suggestion_read = None;
             return;
         };
@@ -50,45 +90,51 @@ impl FileManager {
             .extras
             .suggestion_read
             .as_ref()
-            .is_some_and(|s| s.folder == folder.id && s.path == relative && &s.model == model)
+            .is_some_and(|s| s.location.matches(folder, relative))
         {
             return;
         }
-        let folder = folder.id.clone();
+        let cached = self.completed_suggestions(cx).cloned();
+        let warm = cached.is_some();
+        let folder_id = folder.id.clone();
         let relative = relative.to_owned();
         let cancel = Arc::new(AtomicBool::new(false));
         self.extras.suggestion_read = Some(Reading {
-            folder: folder.clone(),
-            path: relative.clone(),
-            model: model.clone(),
+            location: Location {
+                folder: folder_id.clone(),
+                root: folder.root.clone(),
+                path: relative.clone(),
+            },
             cancel: cancel.clone(),
-            answer: Default::default(),
+            answer: cached.unwrap_or_default(),
         });
         let state = self.state.clone();
         let executor = cx.background_executor().clone();
         cx.spawn(async move |manager, cx| {
-            executor.timer(Duration::from_millis(600)).await;
+            if !warm {
+                executor.timer(Duration::from_millis(600)).await;
+            }
             if cancel.load(Ordering::Acquire) {
                 return;
             }
             let stop = cancel.clone();
             let result = executor
                 .spawn(async move {
-                    HostClient::launch(&state)?.folder_suggestions(folder, relative, &stop)
+                    HostClient::launch(&state)?.folder_suggestions(folder_id, relative, &stop)
                 })
                 .await;
             let _ = manager.update(cx, |view, cx| {
                 if let Some(read) = view.extras.suggestion_read.as_mut()
                     && Arc::ptr_eq(&cancel, &read.cancel)
                     && let Ok(answer) = result
+                    && (!answer.suggestions.is_empty() || answer.template_ids.is_some())
                 {
-                    view.extras.tour_suggestions = Some((
-                        read.folder.clone(),
-                        view.path.clone(),
-                        answer.suggestions.clone(),
-                    ));
-                    read.answer = answer;
-                    cx.notify();
+                    cx.default_global::<CompletedSuggestions>()
+                        .store(read.location.clone(), answer.clone());
+                    if read.answer != answer {
+                        read.answer = answer;
+                        cx.notify();
+                    }
                 }
             });
         })

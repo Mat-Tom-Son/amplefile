@@ -279,6 +279,7 @@ impl ModelPicker {
 struct ModelSettingsChanged;
 impl gpui::Global for ModelSettingsChanged {}
 pub fn changed(cx: &mut App) {
+    crate::folder_suggestions::model_settings_changed(cx);
     cx.set_global(ModelSettingsChanged);
 }
 impl FileManager {
