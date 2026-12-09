@@ -8,49 +8,61 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 
 | Slice | P0 | P1 | P2 | P3 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FE-WIN | 0 | 0 | 0 | 1 | 1 |
-| FE-PANEL | 0 | 2 | 0 | 0 | 2 |
-| FE-SET | 0 | 0 | 2 | 4 | 6 |
-| BE-ENG | 0 | 1 | 1 | 1 | 3 |
+| FE-WIN | 0 | 0 | 0 | 0 | 0 |
+| FE-PANEL | 0 | 0 | 0 | 0 | 0 |
+| FE-SET | 0 | 0 | 0 | 3 | 3 |
+| BE-ENG | 2 | 1 | 1 | 0 | 4 |
 | BE-DOM | 0 | 0 | 1 | 1 | 2 |
-| BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **3** | **4** | **7** | **14** |
+| BE-PLAT | 5 | 4 | 3 | 0 | 12 |
+| **All** | **7** | **5** | **5** | **4** | **21** |
 
-Kinds: missing 9, different 5.
+Kinds: missing 11, different 7, partial 3.
 
-**Progress:** 822 closed, 18 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 841 closed, 0 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
-15 findings are deferred by an owner decision; see [Deferred](#deferred).
+6 findings are deferred by an owner decision; see [Deferred](#deferred).
 
 37 cross-slice duplicates are folded into their canonical finding and kept in `register.json` with status `duplicate`.
+
+## P0: blocks replacing the prerelease
+
+| ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
+| --- | --- | --- | --- | --- | --- | --- |
+| BE-ENG-001 | Image generation | partial | Image keys saved under KWallet in 0.4.1 cannot be restored | The desktop keeps each key in userData/secure-settings/<provider>.bin plus .bin.bak, encrypted with Electron safeStorage. On Linux it accepts the gnome_libsecret, kwallet, kwallet5 and kwallet6 backends. | Migration only reads the v11 records and looks up the Chromium password in libsecret's chrome_libsecret_os_crypt_password_v2 schema (application=AmpleFile). There is no KWallet path. On a KDE/KWallet profile the status check still reports the key as configured (it sees the v11 header), but the first picture fails with 'Unlock AmpleFile secure storage or enter this provider key again.' The saved key is effectively lost. | An OpenAI or Google key saved by 0.4.1 on a KWallet desktop makes a picture in the rebuild without being entered again. |
+| BE-ENG-002 | Image generation | partial | GNOME libsecret key migration has never been checked against a real 0.4.1 record | Upgraded users keep the image-provider keys stored in secure-settings/*.bin(.bak). | The decryption is hand-written: PBKDF2-SHA1 with 1 iteration and salt 'saltysalt', AES-128-CBC with an IV of 16 spaces, and the libsecret application name 'AmpleFile'. The only test that uses a real Electron record is #[ignore] and needs a private fixture. Nothing in the tree shows that the application attribute Electron writes really is 'AmpleFile'. | On GNOME, a key saved by the 0.4.1 desktop is migrated and used by the rebuild, run against an actual 0.4.1 profile. |
+| BE-PLAT-001 | Profile and upgrade | different | Default profile is 'AmpleFile Rust Development', not the released ~/.config/AmpleFile | A packaged build uses userData = $XDG_CONFIG_HOME/AmpleFile (or AMPLEFILE_DESKTOP_STATE_DIR), and the state root is that same folder. | state_root falls back to $XDG_CONFIG_HOME/AmpleFile Rust Development; the released profile is used only when AMPLEFILE_DESKTOP_STATE_DIR is set, which neither the desktop entry nor the FileManager1/picker service files set. An upgraded person starts with no Connected Folders, Chats or settings. | A fresh install over a 0.4.1 profile opens with that profile's Connected Folders and Chats without any environment variable. |
+| BE-PLAT-002 | Packaging | missing | RPM has a different package name and no Obsoletes, Provides or Conflicts, so dnf never moves amplefile-desktop to the rebuild | The released package is amplefile-desktop (Provides amplefile-desktop = 0.4.1-1). Every later preview is a higher version-release of that same name, so `dnf upgrade` replaces it in place. | The spec names the package amplefile-native-local and declares no Obsoletes, Provides or Conflicts. It installs beside 0.4.1 under /opt/amplefile-native-local, and nothing upgrades an existing amplefile-desktop install to it. Both launchers end up in the application menu. | On a computer with amplefile-desktop-0.4.1-1, `dnf upgrade` from the published repository installs the rebuild and leaves one AmpleFile package and one launcher. |
+| BE-PLAT-003 | Identity | different | Application and package version is 0.1.0, lower than the released 0.4.1 | package.json version 0.4.1 drives the RPM/DEB/AppImage version, the About page ("Version 0.4.1") and `amplefile version --json` ({name, version: "0.4.1", protocolVersion: 1}). | Every crate uses workspace version 0.1.0. About shows "Version 0.1.0", `amplefile version` reports 0.1.0, and packages are 0.1.0. Even under the same package name, RPM would treat this as a downgrade. The rebuild tree's own package.json says 0.4.0, a third number. | About, `amplefile version --json` and the package all report a version above 0.4.1, from one source. |
+| BE-PLAT-004 | Packaging | missing | RPM does not enrol the computer in the signed dnf repository | The RPM installs /etc/yum.repos.d/amplefile.repo as %config(noreplace) (gpgcheck=1, repo_gpgcheck=1, skip_if_unavailable) and /etc/pki/rpm-gpg/RPM-GPG-KEY-amplefile, so later previews arrive with system updates. An upgrade keeps a person's enabled=0. | The spec ships no repository entry and no public key, and the rebuild tree has no desktop/linux/RPM-GPG-KEY-amplefile. If a replacement RPM took over amplefile-desktop without these files, removing the old package would delete the unmodified repository file and unenrol every computer. | The rebuild RPM carries the same repository entry as %config(noreplace) and the committed key, and an upgrade from 0.4.1 keeps /etc/yum.repos.d/amplefile.repo, including a person's enabled=0. |
+| BE-PLAT-005 | Signing | missing | RPM is unsigned and there is no signing step | `npm run desktop:linux:repository -- sign --tag TAG` signs the RPM with the owner's key, which is named by the committed public key's fingerprint. It verifies the signature against a throwaway rpmdb, refuses any other key and rewrites SHA256SUMS. The installed 0.4.1 is RSA/SHA512 signed, key ID 6457f0aad7f8aab1. | local_rpm runs plain `rpmbuild -bb` and copies the result. Nothing calls rpmsign. With gpgcheck=1 in the enrolled repository, dnf would refuse the package. | The release RPM is signed with the committed key, and `rpm -K` passes against a database holding only that key. |
 
 ## P1: used in 0.4.1, missing or different
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| FE-PANEL-001 | AmpleFile Agent | different | The AmpleFile Agent opens as an ordinary 510×720 titled window, not a popover | A frameless, non-resizable 400×560 popover that skips the taskbar, stays on top, and on Linux is placed inside the requesting window's top-right corner under the title bar, at the tray icon, or at the pointer on X11. | A decorated, resizable window titled 'AmpleFile Agent', 510×720 (minimum 340×340), centered on screen or on the tray click point; it shows in the taskbar and is not always on top. | Opening the Agent shows a frameless 400×560 surface anchored to the window corner or tray, absent from the taskbar. |
-| FE-PANEL-015 | AmpleFile Agent | missing | Dropping files, folders or links on the Agent surface is disabled | Dragging over the popover shows 'Drop to Add — Files, folders, or links'; drops stage inert reference chips and focus the composer. | The composer drop target is wired only when not in the Agent window (`.when(!self.agent, …)`). | Dropping a file on the Agent surface stages a reference chip and shows the drop overlay. |
 | BE-ENG-006 | Install and setup | different | Pi and GitHub Copilot need Node and npm installed on the computer | The Engine ships its own Node and npm. Pi is installed with the Engine's npm into engine/tools/pi, Copilot through the Engine's ACP registry preparation, and both run on the Engine's Node. The terminal sign-in runs a JavaScript bin with the Engine's Node as well. | The rebuild bundles no Node. Installing Pi or Copilot fails with 'This vendor's package requires npm on this computer.' when npm is not on PATH, and both JavaScript harnesses need a system node to run. | On a computer with no Node or npm, Install for Pi and for GitHub Copilot in Settings → AI Models succeeds and a Chat runs on each. |
+| BE-PLAT-033 | Signing | missing | No repository metadata generation, signing or publication lane | `desktop:linux:repository prepare --tag TAG` checks that the signed RPM is byte for byte the release asset and newer than the branch lists. It then runs createrepo_c, signs repomd.xml (repomd.xml.asc), verifies that signature and commits the linux-package-repository branch. A key rotation procedure is documented. | There is no createrepo, metadata signing or repository branch tooling for the rebuild's packages. | A command prepares and verifies signed repository metadata for the rebuild RPM, with the same refusals as the reference. |
+| BE-PLAT-034 | Packaging | different | Package installs /usr/bin/amplefile-native, not /usr/bin/amplefile, while the Skill and docs tell agents to run `amplefile` | The DEB/RPM after-install script links /usr/bin/amplefile to /opt/AmpleFile/bin/amplefile unless another owner holds it, and after-remove deletes only its own link. Outside agents and Terminal users run `amplefile`. | The payload ships a /usr/bin/amplefile-native symlink and has no scriptlets. Settings → Command Line then says "This Linux package installs /usr/bin/amplefile-native for Terminal." and hides Add to Terminal. The installed Skill still says "through the installed amplefile command", and every recipe in it uses `amplefile`. | After installing the rebuild package on a clean system, `command -v amplefile` resolves to the rebuild CLI, and an unrelated /usr/bin/amplefile is left alone. |
+| BE-PLAT-037 | Updates | missing | No restart offer when dnf replaces the installed app | For a repository-managed RPM, the app watches resources/app.asar every 60 s and needs two consistent looks. It then reports phase ready with "AmpleFile X was installed. Restart AmpleFile to use it." (updatesFrom: system) and offers Restart, which stops accepted work through prepareForUpdate and relaunches. It never restarts on its own. | No crate watches its installed files or exposes an update status. After a package upgrade the old window and Engine keep running without notice. | With the rebuild running, `dnf upgrade` of its package leads to a "Restart to Update" offer that restarts into the new version after confirmation. |
+| BE-PLAT-103 | About | partial | About's Updates row is fixed text with no status, action or error | About shows the live update status message, any error with Retry, download progress, and an action button whose label follows the phase (Restart to Update for a system install). On Linux the status reads "AmpleFile updates arrive with your system's software updates." for an enrolled RPM, and "Updates are not available in this build." for a DEB, an AppImage, a repository with enabled=0 or a development run. | A constant string, chosen by whether current_exe starts with /opt/amplefile-native-local: "Install a newer local package with your system package manager.", otherwise "Replace this local build with a newer version to update." It does not distinguish DEB, AppImage or repository opt-out, and has no button. | About shows the same status wording per install kind and the restart action once an update is installed. |
 
 ## P2: partial, secondary paths, edge cases
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| FE-SET-017 | Settings — Computer Control | missing | Computer Control on Linux lacks the screen-sharing guidance text | Wayland sharing section explains state: 'Share your screen with a Chat.' / 'Shared with all Chats and the AmpleFile Agent.', 'Choose Allow interaction to enable clicks and typing.', 'Full control is off. Share again with Allow interaction.', '{Worker\|AmpleFile Agent} is using your screen.', 'Choose a screen in the Linux dialog.', 'Stopping sharing…', and on niri the explanation that locking the screen ends access. | Shows a readiness title, 'Check Linux accessibility in this desktop session.' or the host detail, and Share Screen… / Stop Sharing buttons; none of the per-state guidance. | Each sharing state shows the same guidance sentence as 0.4.1. |
-| FE-SET-071 | File chooser | missing | The portal 'modal' option is ignored | The chooser window is modal unless the request passes modal=false (default true). | The option is never read; the window is an ordinary top-level window whatever the request asks. | A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one. |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
 | BE-DOM-080 | Smart Search extraction | missing | Pages, Numbers and Keynote files are not indexed | Cupertino-files reads Pages, Numbers and Keynote archives in the document reader. | pages/numbers/key are mapped to None (unsupported). | A .pages document's text is returned by recall. |
+| BE-PLAT-087 | FileManager1 | different | FileManager1 and Open Folders do not recognise a 0.4.1 setup after upgrade | A service file written by AmpleFile for another copy reads as state 'elsewhere' with 'Set up for another copy of AmpleFile (<exec>). Turn this on to use this copy.' | show_on requires the marker and an Exec equal to this binary; a 0.4.1 file (Exec /opt/AmpleFile/...) reads plain 'Off', and Turn Off leaves it in place, so other apps' Show in Folder keeps launching the 0.4.1 executable (or a missing one) until the person turns it on and off again. | After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy. |
+| BE-PLAT-100 | Updates | missing | No sidebar update indicator | The sidebar foot shows "Restart to Update" (short "Restart"), with the version, a tooltip naming the system's software updates, and a screen-reader announcement once the system installed an update. It shares its action with Settings → About. | No sidebar update indicator or backend status exists. | After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About. |
+| BE-PLAT-102 | Updates | different | After an upgrade, newly spawned helpers come from the new package while the window and Engine stay old | Code is read from one app.asar loaded at start. A package upgrade changes nothing in the running process until the person restarts. | The Engine resolves amplefile-engine (harness tools), amplefile and helpers by path beside current_exe each time it spawns them, and the desktop starts amplefile-engine the same way. After dnf replaces /opt/amplefile-native-local, new turns pair new helpers with the old Engine over wire VERSION 1, with no restart prompt. | A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt. |
 
 ## P3: wording, layout, cosmetic
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| FE-WIN-083 | Menus | missing | No zoom or full-screen commands | View offers Actual Size, Zoom In, Zoom Out and Toggle Full Screen. | Not present. | View offers zoom and full screen. |
-| FE-SET-072 | File chooser | different | Chooser window carries a development app id instead of the AmpleFile icon | The chooser sets the window icon name 'amplefile-desktop' and the program name 'amplefile-desktop', so the dialog shows AmpleFile's icon in the window switcher. | No app id on Wayland; on X11 the window is given 'com.amplefile.desktop.rust-development' after parenting, which matches no installed desktop entry. | The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11. |
 | FE-SET-104 | Visual design | different | Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade | A dialog's backdrop fades in over 180ms while the window rises 8px and scales up from 97% over 260ms on the smooth curve; on close it settles back as it fades in 150ms. | Dialogs sample a single 250ms cubic-bezier(0.32, 0.72, 0, 1) entrance; there is no exit animation. | Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms. |
 | FE-SET-105 | Visual design | missing | Menus and popovers appear without the grow-in and fade-out | Context menus, the file manager's menus, the composer menus and the model popover grow from the side of their button (scale 96%, 4px rise) in 150ms and fade out in 110ms. | Menus appear and vanish instantly; the only animations in the desktop crate are the motion module's panel/rise helpers and the Settings page fade. | Opening a file's context menu visibly grows it from the pointer side within 150ms. |
 | FE-SET-106 | Visual design | missing | Controls change state instantly and buttons do not settle to 96% when pressed | Hover and press fills transition in 110ms; a button scales to 96% while held (70ms) and springs back. | Hover and active fills are applied without a transition and there is no press scale. | Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in. |
-| BE-ENG-121 | Computer Control | different | Tool results and errors are JSON and code-prefixed rather than prose | Every tool returns readable text. read_text returns the raw text or '(empty text slice)', and @o pages end with 'continue: read_text({ ref, offset })'. Helper errors surface as their message only. | Results are serde JSON strings. Native errors render as '[code] message', and read_text returns a {text, offset, limit, totalChars, hasMore} object. | Tool texts match 0.4.1's shapes, or the new format is a recorded decision. |
 | BE-DOM-095 | Smart Search OCR | missing | AVIF pictures are not read for text | picture format includes avif, decoded by the canvas decoder and OCR'd. | Picture extensions are png/jpeg/jpg/gif/bmp/webp; avif is unsupported. | Text in an AVIF picture is searchable with picture reading on. |
 
 ## Closed and blocked
@@ -64,10 +76,13 @@ Kinds: missing 9, different 5.
 | FE-WIN-031 | P1 | No menu on the empty folder background | closed | 00aeb483 | Folder background menu and empty-state New Folder match 0.4.1 |
 | FE-WIN-033 | P1 | No Open With chooser | closed | 00aeb483 | Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch |
 | FE-WIN-095 | P1 | No search scope bar | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
+| FE-WIN-110 | P1 | Files cannot be dragged out to other apps | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
+| FE-PANEL-001 | P1 | The AmpleFile Agent opens as an ordinary 510×720 titled window, not a popover | closed | 2c9a48a2 | Qualified in a private headless GNOME Shell 50.6 against 0.4.1; the Wayland tray fallback is compositor-placed exactly as 0.4.1's is |
 | FE-PANEL-004 | P1 | Ctrl+J does not toggle the AmpleFile Agent on Linux; Ctrl+Shift+A only opens it | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-009 | P1 | Agent Chats list has no search, day grouping, status or attention dots | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-010 | P1 | Agent Chats cannot be renamed | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-011 | P1 | Agent Chats cannot be deleted to Recently Deleted | closed | cca6f877 | AmpleFile Agent popover parity |
+| FE-PANEL-015 | P1 | Dropping files, folders or links on the Agent surface is disabled | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | FE-PANEL-017 | P1 | Agent composer has no @ mentions to address Connected Folder Workers | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-021 | P1 | No Delegated Work or Files and Connected Folders trail under Agent replies | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-027 | P1 | No @ mention menu for addressing Connected Folder Workers | closed |  | Workers picker and keyboard selection |
@@ -153,6 +168,8 @@ Kinds: missing 9, different 5.
 | BE-PLAT-028 | P1 | Files passed on the command line are refused with exit 2 instead of opening their folder with the file selected | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-029 | P1 | Closing the last window ends the app once work is idle, so Automations stop running | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-032 | P1 | No login-shell environment repair for desktop launches | closed | dfaec2d7 | CLI, launch and Linux integration parity |
+| BE-PLAT-035 | P1 | Desktop entry has a different file name, name, icon id and WM class | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-036 | P1 | Changing the desktop id leaves existing pins and the folder default pointing at the old entry | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-038 | P1 | Both apps write the same Skill file and each reports the other's as outdated | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
 | BE-PLAT-039 | P1 | CLI crate has no tests for parsing, JSON envelope, exit codes or error routing | closed | dc6d694b | CLI and platform parity, second pass |
 | BE-PLAT-090 | P1 | File picker portal service points into the AppImage mount | closed | 9f930b2d | CLI and platform parity, third pass |
@@ -241,6 +258,7 @@ Kinds: missing 9, different 5.
 | FE-SET-002 | P2 | Each Settings request opens another Settings window | closed | b76328ce | Settings and dialog parity |
 | FE-SET-003 | P2 | Settings cannot open at a specific AI Models row | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-013 | P2 | AI Agent Apps has no Copy command / Show Command flow for Terminal setup | closed | b76328ce | Settings and dialog parity |
+| FE-SET-017 | P2 | Computer Control on Linux lacks the screen-sharing guidance text | closed | 2c9a48a2 | Qualified in a private headless GNOME Shell 50.6 against 0.4.1 |
 | FE-SET-020 | P2 | Settings → Search shows no indexing progress or time estimate | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
 | FE-SET-021 | P2 | Settings → Search collapses index phases to five summaries | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
 | FE-SET-022 | P2 | Settings → Search cannot list the files that need attention | closed | b76328ce | Settings and dialog parity |
@@ -259,6 +277,7 @@ Kinds: missing 9, different 5.
 | FE-SET-066 | P2 | Chooser file-type filter is a cycling button instead of a dropdown | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-067 | P2 | Chooser choices render as cycling buttons instead of selects and checkboxes | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-068 | P2 | Save overwrite confirmation is an inline message and relabelled button instead of a modal Replace dialog | closed | a1b95bb4 | Accessibility and file chooser parity |
+| FE-SET-071 | P2 | The portal 'modal' option is ignored | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | FE-SET-073 | P2 | Chooser is always dark instead of following the desktop's light or dark preference | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-077 | P2 | Chooser has no Ctrl+H (hidden files) or Ctrl+L (path field) shortcuts | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-078 | P2 | Chooser list lacks Home/End, Space, Ctrl+A and type-to-select keys | closed | a1b95bb4 | Accessibility and file chooser parity |
@@ -287,6 +306,7 @@ Kinds: missing 9, different 5.
 | FE-SET-148 | P2 | Turn steps, working state and tool activity are skipped in the transcript tree | closed | 2111c2cd | Settings, panel and Agent, fifth pass |
 | FE-SET-149 | P2 | Files a reply names are not exposed as openable items | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-155 | P2 | Customize window does not close on Escape | closed | f331f470 | Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs) |
+| FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | BE-ENG-022 | P2 | Codex turns opt in to MCP elicitations and show them as permission cards | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-023 | P2 | Claude Code falls back to Auto or Default permission mode when its settings disable bypass | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-025 | P2 | AmpleFile tool calls carry no amplefileCall identity, so retries are not deduplicated | closed | e2ec5623 | Engine parity, third pass |
@@ -429,6 +449,7 @@ Kinds: missing 9, different 5.
 | BE-PLAT-073 | P2 | Act requests have no freshness window or queue refusal | closed | 9f930b2d | CLI and platform parity, third pass |
 | BE-PLAT-074 | P2 | Socket directory in shared /tmp can be pre-created by another user | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-075 | P2 | A missing or unreadable path on the command line aborts the whole launch with exit 2 | closed | dfaec2d7 | CLI, launch and Linux integration parity |
+| BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-077 | P2 | Single-instance rendezvous lives in a shared /tmp directory another user can pre-create | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-078 | P2 | Rebuild docs say closing the last window keeps the app alive, which Linux code does not do | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-079 | P2 | No 'AmpleFile is still running' notice when the last window closes | closed | 00aeb483 | One-time still-running notice after the last visible window closes |
@@ -436,9 +457,12 @@ Kinds: missing 9, different 5.
 | BE-PLAT-081 | P2 | Tray item disappears when the Engine retires instead of staying until Quit | closed | cca6f877 | AmpleFile Agent popover parity |
 | BE-PLAT-082 | P2 | Tray left click opens the AmpleFile Agent instead of bringing the window forward | closed | cca6f877 | AmpleFile Agent popover parity |
 | BE-PLAT-083 | P2 | Nothing keeps the computer from idle-suspending while turns run | closed | dc6d694b | CLI and platform parity, second pass |
+| BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-089 | P2 | FileManager1 service file points into the AppImage's temporary mount | closed | 9f930b2d | CLI and platform parity, third pass |
 | BE-PLAT-091 | P2 | A 0.4.1-enabled picker reads On even though its service still runs the 0.4.1 Python portal | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-092 | P2 | Open With → Other Application… picker is missing | closed | 00aeb483 | Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch |
+| BE-PLAT-093 | P2 | Folders added to the sidebar (sidebar-folders.json) are not read | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-094 | P2 | No /usr/bin/amplefile-desktop launcher | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-095 | P2 | libsecret is loaded at run time but is not a package dependency | closed | f1b39041 | Preview keys use their own keyring identity with Secret Service and KWallet; libsecret declared in the RPM (DEB build unverified) |
 | BE-PLAT-096 | P2 | Hard requirement on Vulkan with no driver dependency or software fallback | closed | dc6d694b | CLI and platform parity, second pass |
 | BE-PLAT-097 | P2 | No SHA256SUMS, build record, release source record or source archive | closed | af370a63 | Packaging and platform, fifth pass |
@@ -517,6 +541,7 @@ Kinds: missing 9, different 5.
 | FE-WIN-079 | P3 | File menu lacks Get Info and Ctrl+I works only with the list focused | closed | f331f470 | Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs) |
 | FE-WIN-080 | P3 | No Close Window command | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
 | FE-WIN-081 | P3 | View menu lacks Show Previous Tab and Show Next Tab | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
+| FE-WIN-083 | P3 | No zoom or full-screen commands | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | FE-WIN-084 | P3 | Edit menu lacks Select All | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
 | FE-WIN-085 | P3 | Help menu wording and contents differ | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-086 | P3 | File menu adds Open Folder… | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
@@ -644,6 +669,7 @@ Kinds: missing 9, different 5.
 | FE-SET-063 | P3 | The file chooser does not show the AmpleFile lockup | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-069 | P3 | Chooser window title lacks the ' — AmpleFile' suffix and is blank when the app sends no title | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-070 | P3 | Chooser window opens at 760×520 instead of 850×550 | closed | a1b95bb4 | Accessibility and file chooser parity |
+| FE-SET-072 | P3 | Chooser window carries a development app id instead of the AmpleFile icon | closed | 2c9a48a2 | Qualified in a private headless GNOME Shell 50.6 against 0.4.1 |
 | FE-SET-074 | P3 | Folder-selection chooser labels its button 'Open' instead of 'Select Folder' | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-075 | P3 | Chooser accept button stays enabled when nothing acceptable is selected | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-076 | P3 | Hidden files toggle is a 'Show/Hide Hidden Files' button instead of a 'Hidden files' checkbox | closed | a1b95bb4 | Accessibility and file chooser parity |
@@ -731,6 +757,7 @@ Kinds: missing 9, different 5.
 | BE-ENG-118 | P3 | act_ui input validation rules and limits differ | closed | b54bab12 | Engine parity, fourth pass |
 | BE-ENG-119 | P3 | UI condition validation rules differ | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-120 | P3 | inspect_ui fields and capability vocabulary differ | closed | b54bab12 | Engine parity, fourth pass |
+| BE-ENG-121 | P3 | Tool results and errors are JSON and code-prefixed rather than prose | closed | 2c9a48a2 | Qualified in a private headless GNOME Shell 50.6 against 0.4.1 |
 | BE-ENG-122 | P3 | Older stateIds expire on re-observation and after acts | closed | e2ec5623 | Engine parity, third pass |
 | BE-ENG-124 | P3 | 'Desktop sharing is off.' appears in X11 sessions | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-125 | P3 | 'Last Check Passed' never appears on Linux | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
@@ -847,6 +874,9 @@ Kinds: missing 9, different 5.
 | BE-PLAT-180 | P3 | Keyring items are keyed by a hash of the profile path | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-181 | P3 | Unreadable released records are not set aside or reported as needing re-entry | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-182 | P3 | AMPLEFILE_STATE_DIR moves the desktop profile in the rebuild | closed | dfaec2d7 | CLI, launch and Linux integration parity |
+| BE-PLAT-183 | P3 | Saved window placements (window-state.json) are not carried over | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-184 | P3 | Linux Open Recent (recent-connected-folders.json) is not read | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-185 | P3 | desktop-preferences.json (picker folder, notice once-flag) is not read | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-186 | P3 | Display backend preference differs: X11 via XWayland in 0.4.1, native Wayland in the rebuild | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-189 | P3 | No GNOME Keyring recommendation | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-190 | P3 | RPM does not require xdg-desktop-portal | closed | dc6d694b | CLI and platform parity, second pass |
@@ -855,6 +885,7 @@ Kinds: missing 9, different 5.
 | BE-PLAT-193 | P3 | Desktop entry lacks GenericName and Keywords and uses different Categories, Comment and Exec field code | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-194 | P3 | Only a 256-pixel PNG icon is shipped | closed | dc6d694b | CLI and platform parity, second pass |
 | BE-PLAT-195 | P3 | Package metadata identifies a local development build | closed | dc6d694b | CLI and platform parity, second pass |
+| BE-PLAT-196 | P3 | Artifact file names and RPM release field differ from the released scheme | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-197 | P3 | Uninstalling leaves user-level command links and registrations pointing at removed files | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-198 | P3 | Removing a Skill leaves its empty folder | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
 | BE-PLAT-199 | P3 | Add Skill is offered even when Claude Code or Codex is not installed | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
@@ -879,49 +910,23 @@ Kinds: missing 9, different 5.
 | BE-PLAT-218 | P3 | Desktop appearance and icon-theme reading are untested | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-219 | P3 | AppImage CLI dispatch is untested | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-220 | P3 | Linux clipboard tests cover far less than the reference | closed | af370a63 | Packaging and platform, fifth pass |
-| FE-WIN-110 | P1 | Files cannot be dragged out to other apps | blocked | 00aeb483 | GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag |
-| BE-ENG-007 | P1 | Workers have no browser page management tools (browser_tabs, browser_open, browser_navigate, browser_close) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-008 | P1 | Workers have no browser page reading tools (browser_read, browser_screenshot, browser_evaluate, browser_wait) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-009 | P1 | Workers have no browser page input tools (browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-010 | P1 | Workers have no browser files tools (browser_upload, browser_downloads) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-011 | P1 | Workers have no browser dialogs tools (browser_dialog) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-PLAT-035 | P1 | Desktop entry has a different file name, name, icon id and WM class | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-036 | P1 | Changing the desktop id leaves existing pins and the folder default pointing at the old entry | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| FE-WIN-026 | P2 | Built-in Browser pane and toolbar Browser button are not in the rebuild | blocked | a604dd1c | Browser pane: declared scope cut |
 | FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
-| FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | blocked | a1b95bb4 | Whole-window text scaling across fixed-pixel and rem layouts |
 | BE-ENG-041 | P2 | Steering a Copilot turn is refused | invalid |  | 0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release |
-| BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-093 | P2 | Folders added to the sidebar (sidebar-folders.json) are not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-094 | P2 | No /usr/bin/amplefile-desktop launcher | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-183 | P3 | Saved window placements (window-state.json) are not carried over | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-184 | P3 | Linux Open Recent (recent-connected-folders.json) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-185 | P3 | desktop-preferences.json (picker folder, notice once-flag) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-196 | P3 | Artifact file names and RPM release field differ from the released scheme | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 
 ## Deferred
 
-2026-12-08: the Rust rebuild stays a side-by-side preview with its own profile, package, command and app id. These findings only matter when it takes over the released identity, so they are deferred until that decision changes.
+2026-12-09: the owner reversed the side-by-side decision; the Rust app takes over the released identity. The findings it had deferred are live again. Only the in-app Browser remains deferred, as out of scope.
 
 | ID | Severity | Finding | Why deferred |
 | --- | --- | --- | --- |
-| BE-ENG-001 | P0 | Image keys saved under KWallet in 0.4.1 cannot be restored | migrating the released app's image keys only matters when taking over its profile |
-| BE-ENG-002 | P0 | GNOME libsecret key migration has never been checked against a real 0.4.1 record | migrating the released app's image keys only matters when taking over its profile |
-| BE-PLAT-001 | P0 | Default profile is 'AmpleFile Rust Development', not the released ~/.config/AmpleFile | side-by-side preview keeps its own profile |
-| BE-PLAT-002 | P0 | RPM has a different package name and no Obsoletes, Provides or Conflicts, so dnf never moves amplefile-desktop to the rebuild | side-by-side preview keeps its own package name |
-| BE-PLAT-003 | P0 | Application and package version is 0.1.0, lower than the released 0.4.1 | side-by-side preview keeps its own version line |
-| BE-PLAT-004 | P0 | RPM does not enrol the computer in the signed dnf repository | no dnf repository for the preview |
-| BE-PLAT-005 | P0 | RPM is unsigned and there is no signing step | preview packages stay unsigned local builds |
-| BE-PLAT-033 | P1 | No repository metadata generation, signing or publication lane | no repository publication lane for the preview |
-| BE-PLAT-034 | P1 | Package installs /usr/bin/amplefile-native, not /usr/bin/amplefile, while the Skill and docs tell agents to run `amplefile` | the preview keeps its own command, amplefile-native |
-| BE-PLAT-037 | P1 | No restart offer when dnf replaces the installed app | no dnf-driven replacement of the released app |
-| BE-PLAT-103 | P1 | About's Updates row is fixed text with no status, action or error | no update channel for the preview |
-| BE-PLAT-087 | P2 | FileManager1 and Open Folders do not recognise a 0.4.1 setup after upgrade | no in-place upgrade from a 0.4.1 setup |
-| BE-PLAT-100 | P2 | No sidebar update indicator | no update channel for the preview |
-| BE-PLAT-102 | P2 | After an upgrade, newly spawned helpers come from the new package while the window and Engine stay old | no in-place package upgrade of a running app |
+| BE-ENG-007 | P1 | Workers have no browser page management tools (browser_tabs, browser_open, browser_navigate, browser_close) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-008 | P1 | Workers have no browser page reading tools (browser_read, browser_screenshot, browser_evaluate, browser_wait) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-009 | P1 | Workers have no browser page input tools (browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-010 | P1 | Workers have no browser files tools (browser_upload, browser_downloads) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-011 | P1 | Workers have no browser dialogs tools (browser_dialog) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| FE-WIN-026 | P2 | Built-in Browser pane and toolbar Browser button are not in the rebuild | The in-app Browser is out of scope (owner, 2026-12-08). |
 
 ## Slice notes
 

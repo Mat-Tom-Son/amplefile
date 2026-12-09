@@ -1,33 +1,39 @@
-//! Read the released renderer settings from a private in-memory snapshot of the
+//! Read the released renderer preferences from a private in-memory snapshot of the
 //! selected profile. Chromium's LevelDB is never opened for writing or locked.
 use super::store::{PREFERENCES, PRESETS_FILE};
 use serde_json::Value;
 use std::{
     cell::RefCell,
+    collections::HashMap,
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 const MAX_STORE: u64 = 64 * 1024 * 1024;
 const LIMIT: usize = 524_288;
-const KEYS: [(&str, &str); 3] = [
+const KEYS: &[(&str, &str)] = &[
     ("tour-done", "amplefile.file-manager.tour-done.v1"),
     (PREFERENCES, "amplefile.application-appearance.v1"),
     (PRESETS_FILE, "amplefile.appearance-presets.v1"),
+    ("hidden-files", "amplefile.file-manager.show-hidden.v1"),
+    ("folder-view", "amplefile.file-manager.view.v1"),
+    ("folder-sort", "amplefile.file-manager.sort.v1"),
+    ("folder-views", "amplefile.file-manager.folder-views.v1"),
+    ("folder-panel", "amplefile.file-manager.panel.v1"),
 ];
 #[derive(Clone, Default)]
-struct Saved([Option<Value>; KEYS.len()]);
+struct Saved(HashMap<String, Value>);
 thread_local! {static CACHE:RefCell<Option<(PathBuf,Saved)>>=const{RefCell::new(None)};}
 fn checked_error(e: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }
 fn dom_string(raw: &[u8]) -> io::Result<String> {
     if raw.len() > LIMIT * 2 + 1 {
-        return Err(checked_error("Saved appearance is too large."));
+        return Err(checked_error("The saved preference is too large."));
     }
     let (encoding, value) = raw
         .split_first()
-        .ok_or_else(|| checked_error("Empty appearance value."))?;
+        .ok_or_else(|| checked_error("Empty saved preference."))?;
     let text = match encoding {
         1 => value.iter().map(|&b| char::from(b)).collect(),
         0 if value.len() % 2 == 0 => String::from_utf16(
@@ -42,7 +48,7 @@ fn dom_string(raw: &[u8]) -> io::Result<String> {
         _ => return Err(checked_error("Unsupported local preference encoding.")),
     };
     if text.len() > LIMIT {
-        return Err(checked_error("Saved appearance is too large."));
+        return Err(checked_error("The saved preference is too large."));
     }
     Ok(text)
 }
@@ -85,7 +91,7 @@ fn read(state: &Path) -> io::Result<Saved> {
         files += 1;
         if files > 1024 {
             return Err(checked_error(
-                "The previous appearance store exceeds the migration limit.",
+                "The previous renderer store exceeds the migration limit.",
             ));
         }
         let fd = unix::openat(
@@ -100,7 +106,7 @@ fn read(state: &Path) -> io::Result<Saved> {
             || stat.st_size as u64 > remaining
         {
             return Err(checked_error(
-                "The previous appearance store exceeds the migration limit.",
+                "The previous renderer store exceeds the migration limit.",
             ));
         }
         let mut into = options
@@ -111,7 +117,7 @@ fn read(state: &Path) -> io::Result<Saved> {
         into.flush()?;
         if size != stat.st_size as u64 {
             return Err(checked_error(
-                "The previous appearance store changed while reading.",
+                "The previous renderer store changed while reading.",
             ));
         }
         let live = unix::statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -129,7 +135,7 @@ fn read(state: &Path) -> io::Result<Saved> {
             stat.st_mtime_nsec,
         ) {
             return Err(checked_error(
-                "The previous appearance store changed while reading.",
+                "The previous renderer store changed while reading.",
             ));
         }
         remaining -= size;
@@ -139,23 +145,46 @@ fn read(state: &Path) -> io::Result<Saved> {
     }
     let mut db = rusty_leveldb::DB::open(copy, options).map_err(checked_error)?;
     let mut saved = Saved::default();
-    for (i, (_, key)) in KEYS.iter().enumerate() {
-        let encoded = format!("_amplefile-desktop://app\0\x01{key}");
-        if let Some(v) = db.get(encoded.as_bytes()) {
-            saved.0[i] = Some(serde_json::from_str(&dom_string(&v)?)?);
+    let keys = KEYS
+        .iter()
+        .map(|(label, key)| (label.to_string(), key.to_string()));
+    let tabs = (1..=12).map(|slot| {
+        let suffix = if slot == 1 {
+            String::new()
+        } else {
+            format!(".window-{slot}")
+        };
+        (
+            format!("tabs-{slot}"),
+            format!("amplefile.file-manager.tabs.v1{suffix}"),
+        )
+    });
+    for (label, key) in keys.chain(tabs) {
+        let encoded = format!(
+            "_{}://app\0\x01{key}",
+            amplefile_core::identity::RELEASE_INTERNAL_PROTOCOL
+        );
+        if let Some(raw) = db.get(encoded.as_bytes())
+            && let Ok(text) = dom_string(&raw)
+            && let Ok(value) = serde_json::from_str(&text)
+        {
+            saved.0.insert(label, value);
         }
     }
     Ok(saved)
 }
 pub fn value(state: &Path, key: &str) -> io::Result<Option<Value>> {
-    let i = KEYS
-        .iter()
-        .position(|r| r.0 == key)
-        .ok_or_else(|| checked_error("Unknown appearance storage key."))?;
+    value_at(state, key, None)
+}
+
+pub fn value_at(state: &Path, key: &str, property: Option<&str>) -> io::Result<Option<Value>> {
     CACHE.with_borrow_mut(|cached| {
         if !cached.as_ref().is_some_and(|(p, _)| p == state) {
             *cached = Some((state.to_owned(), read(state)?));
         }
-        Ok(cached.as_ref().and_then(|(_, saved)| saved.0[i].clone()))
+        let value = cached.as_ref().and_then(|(_, saved)| saved.0.get(key));
+        Ok(value
+            .and_then(|value| property.map_or(Some(value), |property| value.get(property)))
+            .cloned())
     })
 }

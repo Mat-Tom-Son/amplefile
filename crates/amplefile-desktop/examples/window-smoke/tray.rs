@@ -8,7 +8,7 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value as BusValue};
 
 type MenuNode = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
 
-fn activate_agent(menu: &Proxy<'_>) -> Result<()> {
+fn activate_menu_item(menu: &Proxy<'_>, label: &str) -> Result<()> {
     let (_, (_, _, rows)): (u32, MenuNode) =
         menu.call("GetLayout", &(0_i32, 1_i32, vec!["label"]))?;
     let id = rows
@@ -16,9 +16,9 @@ fn activate_agent(menu: &Proxy<'_>) -> Result<()> {
         .find_map(|item| {
             let (id, props, _): MenuNode = item.try_into().ok()?;
             let name = props.get("label")?;
-            (<&str>::try_from(name).ok() == Some("AmpleFile Agent")).then_some(id)
+            (<&str>::try_from(name).ok() == Some(label)).then_some(id)
         })
-        .ok_or("The private tray has no AmpleFile Agent action")?;
+        .ok_or_else(|| format!("The private tray has no {label} action"))?;
     menu.call::<_, _, ()>("Event", &(id, "clicked", BusValue::from(0_i32), 0_u32))?;
     Ok(())
 }
@@ -103,6 +103,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "org.kde.StatusNotifierItem",
     )?;
     assert_eq!(item.get_property::<String>("Title")?, "AmpleFile");
+    assert!(item.get_property::<bool>("ItemIsMenu")?);
     let icons = item.get_property::<Vec<(i32, i32, Vec<u8>)>>("IconPixmap")?;
     assert_eq!(
         icons.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
@@ -155,7 +156,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "the Agent turn and tray tooltip settling",
     )?;
-    activate_agent(&menu)?;
+    activate_menu_item(&menu, "AmpleFile Agent")?;
     let mut first_agent = String::new();
     wait_until(
         || {
@@ -191,16 +192,16 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "released GPU window process",
     )?;
     assert_eq!(item.get_property::<String>("Title")?, "AmpleFile");
-    item.call::<_, _, ()>("Activate", &(810_i32, 31_i32))?;
+    activate_menu_item(&menu, "Open AmpleFile")?;
     wait_until(
         || {
             id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !id.is_empty()
         },
-        "tray click restored the file manager",
+        "tray menu restored the file manager",
     )?;
     assert!(xd(&["search", "--onlyvisible", "--name", "^AmpleFile Agent"]).is_err());
-    activate_agent(&menu)?;
+    activate_menu_item(&menu, "AmpleFile Agent")?;
     wait_until(
         || {
             id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile Agent"]).unwrap_or_default();
@@ -220,7 +221,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     println!(
         "{}",
         json!({"result":"passed","privateStatusNotifierWatcher":true,"lastWindowClosed":true,
-            "trayClickOpenedFileManager":true,"trayMenuOpenedAgent":true,"runningTooltip":true,"evidence":evidence})
+            "trayMenuOpenedFileManager":true,"trayMenuOpenedAgent":true,"runningTooltip":true,"evidence":evidence})
     );
     Ok(())
 }

@@ -48,6 +48,9 @@ static INSPECTING: Mutex<()> = Mutex::new(());
 
 fn folder(state: &Path, provider: &str) -> io::Result<Option<PathBuf>> {
     ensure_provider(provider)?;
+    if amplefile_core::identity::RELEASED_LINUX {
+        return Ok(Some(state.join("secure-settings")));
+    }
     let selected = std::env::var_os("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS");
     Ok(import_requested(state, selected.as_deref()).then(|| state.join("secure-settings")))
 }
@@ -70,11 +73,14 @@ fn each(directory: &Path, provider: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>>
     Ok(records)
 }
 
-fn inspect(
-    directory: &Path,
-    provider: &str,
-    for_status: bool,
-) -> io::Result<(Option<Zeroizing<String>>, bool)> {
+enum InheritedKey {
+    Missing,
+    Sealed,
+    Unreadable,
+    Decoded(Zeroizing<String>),
+}
+
+fn inspect(directory: &Path, provider: &str, for_status: bool) -> io::Result<InheritedKey> {
     let records = each(directory, provider)?;
     if !records.is_empty() {
         let (header, _) = format();
@@ -84,23 +90,48 @@ fn inspect(
             .filter_map(|(_, record)| record.strip_prefix(header))
             .filter(|cipher| !cipher.is_empty() && cipher.len().is_multiple_of(16))
             .collect::<Vec<_>>();
-        match image_keyring::with_released_password(|pass| decode(pass, &valid)) {
-            Ok(ReleasedPassword::Decoded(key)) => return Ok((Some(key), false)),
-            Ok(ReleasedPassword::Missing) => return Ok((None, false)),
-            Err(_) if for_status => return Ok((None, false)),
+        let unopened = if valid.is_empty() {
+            InheritedKey::Missing
+        } else {
+            InheritedKey::Sealed
+        };
+        match image_keyring::with_released_password(!for_status, |pass| decode(pass, &valid)) {
+            Ok(ReleasedPassword::Decoded(key)) => return Ok(InheritedKey::Decoded(key)),
+            Ok(ReleasedPassword::Missing) => return Ok(unopened),
+            Err(_) if for_status => return Ok(unopened),
             Err(error) => return Err(error),
             Ok(ReleasedPassword::Invalid) => {}
         }
-        // Only quarantine after obtaining a password and failing decryption.
+        if amplefile_core::identity::RELEASED_LINUX || for_status {
+            return Ok(InheritedKey::Unreadable);
+        }
+        // The development import can quarantine its separate copy.
         let id = uuid::Uuid::new_v4();
         for (path, _) in records {
             let mut held = path.as_os_str().to_owned();
             held.push(format!(".unreadable-{id}"));
             std::fs::rename(path, held)?;
         }
-        return Ok((None, true));
+        return Ok(InheritedKey::Unreadable);
     }
-    Ok((None, !unreadable_records(directory, provider)?.is_empty()))
+    Ok(if unreadable_records(directory, provider)?.is_empty() {
+        InheritedKey::Missing
+    } else {
+        InheritedKey::Unreadable
+    })
+}
+
+pub(super) fn retained_release_key(state: &Path, provider: &str) -> bool {
+    amplefile_core::identity::RELEASED_LINUX
+        && ensure_provider(provider).is_ok()
+        && ["bin", "bin.bak"].into_iter().any(|extension| {
+            std::fs::symlink_metadata(
+                state
+                    .join("secure-settings")
+                    .join(format!("{provider}.{extension}")),
+            )
+            .is_ok_and(|metadata| metadata.is_file())
+        })
 }
 
 fn unreadable_records(directory: &Path, provider: &str) -> io::Result<Vec<PathBuf>> {
@@ -127,6 +158,9 @@ fn unreadable_records(directory: &Path, provider: &str) -> io::Result<Vec<PathBu
 }
 
 pub(super) fn supersede(state: &Path, provider: &str) -> io::Result<()> {
+    if amplefile_core::identity::RELEASED_LINUX {
+        return Ok(());
+    }
     let Some(directory) = folder(state, provider)? else {
         return Ok(());
     };
@@ -143,9 +177,14 @@ pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
     let Some(directory) = folder(state, provider)? else {
         return Ok((false, false));
     };
-    let _guard = crate::lock(&INSPECTING);
-    let (value, reentry) = inspect(&directory, provider, true)?;
-    Ok((value.is_some(), reentry))
+    Ok(match inspect(&directory, provider, true)? {
+        InheritedKey::Decoded(_) => (true, false),
+        // The released profile has a saved key even when the wallet must be
+        // unlocked before use. Neither poll nor quarantine it from Settings.
+        InheritedKey::Sealed => (amplefile_core::identity::RELEASED_LINUX, false),
+        InheritedKey::Unreadable => (false, true),
+        InheritedKey::Missing => (false, false),
+    })
 }
 
 pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
@@ -153,11 +192,10 @@ pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<
         return Ok(None);
     };
     let _guard = crate::lock(&INSPECTING);
-    let (value, reentry) = inspect(&directory, provider, false)?;
-    if reentry {
-        Err(unreadable())
-    } else {
-        Ok(value)
+    match inspect(&directory, provider, false)? {
+        InheritedKey::Decoded(key) => Ok(Some(key)),
+        InheritedKey::Unreadable => Err(unreadable()),
+        InheritedKey::Missing | InheritedKey::Sealed => Ok(None),
     }
 }
 

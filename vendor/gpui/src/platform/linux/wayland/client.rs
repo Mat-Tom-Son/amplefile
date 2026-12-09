@@ -2,9 +2,11 @@
 use std::{
     cell::{RefCell, RefMut},
     hash::Hash,
+    io,
     os::fd::{AsFd, OwnedFd},
     path::PathBuf,
     rc::{Rc, Weak},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -81,12 +83,15 @@ use crate::{
     Size, TouchPhase, WindowParams, point, px, size,
 };
 use crate::{
-    SharedString,
+    ClipboardFormat, ClipboardFormatReader, ClipboardSelection, MimeClipboard, SharedString,
     platform::linux::{
         LinuxClient, get_xkb_compose_state, is_within_click_distance, open_uri_internal,
         reveal_path_internal,
         wayland::{
-            clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
+            clipboard::{
+                Clipboard, DataOffer, FILE_LIST_MIME_TYPE, FormatSelection, TEXT_MIME_TYPES,
+                read_offer,
+            },
             cursor::Cursor,
             serial::{SerialKind, SerialTracker},
             window::WaylandWindow,
@@ -262,6 +267,9 @@ impl IncomingDrag {
             .handle_input(PlatformInput::FileDrop(FileDropEvent::Submit {
                 position: self.position,
             }));
+        if !self.local {
+            self.window.external_drag_target_changed(false);
+        }
     }
 }
 
@@ -990,6 +998,10 @@ impl LinuxClient for WaylandClient {
         self.0.borrow_mut().clipboard.read()
     }
 
+    fn mime_clipboard(&self) -> Option<&dyn MimeClipboard> {
+        Some(self)
+    }
+
     fn active_window(&self) -> Option<AnyWindowHandle> {
         self.0
             .borrow_mut()
@@ -1018,6 +1030,62 @@ impl LinuxClient for WaylandClient {
         let client_state = self.0.borrow();
         let active_window = client_state.keyboard_focused_window.as_ref();
         inner(active_window.map(|aw| aw.surface()))
+    }
+}
+
+fn clipboard_serial(state: &WaylandClientState) -> io::Result<u32> {
+    let serial = state.serial_tracker.get(SerialKind::Clipboard);
+    if state.keyboard_focused_window.is_none() || serial == 0 {
+        return Err(io::Error::other(
+            "Focus the window before using the clipboard.",
+        ));
+    }
+    Ok(serial)
+}
+
+impl MimeClipboard for WaylandClient {
+    fn write(&self, formats: Vec<ClipboardFormat>, owner: Option<String>) -> io::Result<()> {
+        let mut state = self.0.borrow_mut();
+        let serial = clipboard_serial(&state)?;
+        let (Some(manager), Some(device)) = (
+            state.globals.data_device_manager.as_ref(),
+            state.data_device.as_ref(),
+        ) else {
+            return Err(io::Error::other("The Wayland clipboard is unavailable."));
+        };
+        let formats = Arc::new(formats);
+        let source = manager.create_data_source(&state.globals.qh, formats.clone());
+        for (mime, _) in formats.iter() {
+            source.offer((*mime).into());
+        }
+        source.offer(state.clipboard.self_mime());
+        device.set_selection(Some(&source), serial);
+        state.clipboard.set_formats(FormatSelection {
+            source,
+            formats,
+            owner,
+        });
+        Ok(())
+    }
+
+    fn reader(&self, byte_limit: usize, timeout: Duration) -> io::Result<ClipboardFormatReader> {
+        let state = self.0.borrow();
+        clipboard_serial(&state)?;
+        Ok(state.clipboard.reader(byte_limit, timeout))
+    }
+
+    fn clear(&self, selection: ClipboardSelection<'_>) -> io::Result<()> {
+        let mut state = self.0.borrow_mut();
+        let Ok(serial) = clipboard_serial(&state) else {
+            return Ok(());
+        };
+        if state.clipboard.matches(selection)
+            && let Some(device) = &state.data_device
+        {
+            device.set_selection(None, serial);
+            state.clipboard.clear_formats();
+        }
+        Ok(())
     }
 }
 
@@ -1392,8 +1460,11 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
 
                 this.handle_keyboard_layout_change();
             }
-            wl_keyboard::Event::Enter { surface, .. } => {
+            wl_keyboard::Event::Enter {
+                surface, serial, ..
+            } => {
                 state.keyboard_focused_window = get_window(&mut state, &surface.id());
+                state.serial_tracker.update(SerialKind::Clipboard, serial);
                 state.enter_token = Some(());
 
                 if let Some(window) = state.keyboard_focused_window.clone() {
@@ -1460,6 +1531,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     return;
                 };
 
+                state.serial_tracker.update(SerialKind::Clipboard, serial);
                 let keymap_state = state.keymap_state.as_ref().unwrap();
                 let keycode = Keycode::from(key + MIN_KEYCODE);
                 let keysym = keymap_state.key_get_one_sym(keycode);
@@ -1773,6 +1845,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(button_state),
                 ..
             } => {
+                if state.keyboard_focused_window.is_some() {
+                    state.serial_tracker.update(SerialKind::Clipboard, serial);
+                }
                 if button_state == wl_pointer::ButtonState::Pressed && state.file_drag.is_some() {
                     drop(state);
                     this.finish_file_drag(None);
@@ -2039,28 +2114,6 @@ impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ObjectId>
     }
 }
 
-async fn read_drop(fd: OwnedFd) -> anyhow::Result<Vec<u8>> {
-    use super::super::incoming_drop::MAX_DROP_BYTES;
-    use futures::{AsyncReadExt as _, future, pin_mut};
-
-    let stream = smol::Async::new(std::fs::File::from(fd))?;
-    let mut bytes = Vec::new();
-    let mut reader = stream.take((MAX_DROP_BYTES + 1) as u64);
-    let read = reader.read_to_end(&mut bytes);
-    let timeout = smol::Timer::after(Duration::from_secs(3));
-    pin_mut!(read, timeout);
-    match future::select(read, timeout).await {
-        future::Either::Left((result, _)) => {
-            anyhow::ensure!(
-                result? <= MAX_DROP_BYTES,
-                "drag data exceeded its size limit"
-            );
-        }
-        future::Either::Right(_) => anyhow::bail!("drag data timed out"),
-    }
-    Ok(bytes)
-}
-
 impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
     fn event(
         this: &mut Self,
@@ -2156,7 +2209,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     .common
                     .foreground_executor
                     .spawn(async move {
-                        let payload = read_drop(OwnedFd::from(reader)).await.log_err();
+                        let payload = read_offer(
+                            OwnedFd::from(reader),
+                            super::super::incoming_drop::MAX_DROP_BYTES,
+                            Duration::from_secs(3),
+                        )
+                        .await
+                        .log_err();
                         let client = this.get_client();
                         let mut state = client.borrow_mut();
                         let Some(drag) = state.drag.as_mut().filter(|drag| drag.offer == offer)
@@ -2167,8 +2226,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                             super::super::incoming_drop::event(drag.position, bytes, uri_list)
                         });
                         let Some(event) = event else {
+                            let window = drag.window.clone();
                             state.drag.take();
                             offer.destroy();
+                            drop(state);
+                            window.external_drag_target_changed(false);
                             return;
                         };
                         drag.ready = true;
@@ -2181,6 +2243,8 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         }
                     })
                     .detach();
+                drop(state);
+                window.external_drag_target_changed(true);
             }
             wl_data_device::Event::Motion { x, y, .. } => {
                 let Some(drag) = state.drag.as_mut() else {
@@ -2204,14 +2268,17 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     return;
                 };
                 drag.offer.destroy();
+                drop(state);
                 if drag.ready {
-                    drop(state);
                     let event = if drag.local {
                         FileDropEvent::Left
                     } else {
                         FileDropEvent::Exited
                     };
                     drag.window.handle_input(PlatformInput::FileDrop(event));
+                }
+                if !drag.local {
+                    drag.window.external_drag_target_changed(false);
                 }
             }
             wl_data_device::Event::Drop => {
@@ -2319,6 +2386,45 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
             }
             wl_data_source::Event::Cancelled => {
                 data_source.destroy();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_data_source::WlDataSource, Arc<Vec<ClipboardFormat>>> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        source: &wl_data_source::WlDataSource,
+        event: wl_data_source::Event,
+        formats: &Arc<Vec<ClipboardFormat>>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        match event {
+            wl_data_source::Event::Send { mime_type, fd } => {
+                if let Some((_, bytes)) = formats.iter().find(|(mime, _)| *mime == mime_type) {
+                    let Some(slot) = state.clipboard.format_write_slot() else {
+                        return;
+                    };
+                    let bytes = bytes.clone();
+                    state
+                        .common
+                        .background_executor
+                        .spawn(async move {
+                            let _slot = slot;
+                            super::drag_io::write_drop(fd, &bytes, Duration::from_secs(5))
+                                .await
+                                .log_err();
+                        })
+                        .detach();
+                }
+            }
+            wl_data_source::Event::Cancelled => {
+                state.clipboard.cancel_formats(source);
+                source.destroy();
             }
             _ => {}
         }

@@ -24,6 +24,7 @@ mod commands;
 mod connected_folder_icons;
 mod controls;
 mod customize;
+mod desktop_preferences;
 mod dialog;
 mod drives;
 mod file_actions;
@@ -37,6 +38,7 @@ mod file_menu_popup;
 mod file_undo;
 mod folder_actions;
 mod folder_panel;
+mod folder_prompt;
 mod folder_setup;
 mod folder_suggestions;
 mod folder_watch;
@@ -68,6 +70,8 @@ mod places;
 mod preferences;
 mod preview;
 mod recents;
+#[cfg(target_os = "linux")]
+mod released_cli;
 mod search;
 mod semantics;
 mod settings;
@@ -94,9 +98,9 @@ mod window_titlebar;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
-    App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    PathPromptOptions, ScrollStrategy, TitlebarOptions, UniformListScrollHandle, Window,
-    WindowBounds, WindowOptions, actions, prelude::*, px, size,
+    App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, ScrollStrategy,
+    TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, actions,
+    prelude::*, px, size,
 };
 #[cfg(not(target_os = "linux"))]
 use gpui::{Menu, MenuItem};
@@ -589,30 +593,24 @@ impl FileManager {
         self.load(window, cx);
     }
     fn pick(&mut self, connect: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(
-                if connect {
-                    "Connect Folder"
-                } else {
-                    "Open Folder"
-                }
-                .into(),
-            ),
-        });
+        let title = if connect {
+            "Connect Folder"
+        } else {
+            "Open Folder"
+        };
+        let label = if connect { "Connect" } else { "Open" };
+        let prompt = folder_prompt::choose(&self.state, title, label, window, cx);
         cx.spawn_in(window, async move |this, window| match prompt.await {
-            Ok(Ok(Some(paths))) if !paths.is_empty() => {
+            Ok(Some(path)) => {
                 let _ = this.update_in(window, |this, w, cx| {
                     if connect {
-                        this.connect_at(paths[0].clone(), w, cx);
+                        this.connect_at(path, w, cx);
                     } else {
-                        this.go(paths[0].clone(), w, cx);
+                        this.go(path, w, cx);
                     }
                 });
             }
-            Ok(Err(err)) => {
+            Err(err) => {
                 let _ = this.update(window, |this, cx| {
                     this.error = Some(err.to_string());
                     cx.notify()
@@ -765,6 +763,10 @@ enum QuitRequest {
 }
 
 fn main() {
+    let state = state_root().unwrap_or_else(|error| {
+        eprintln!("AmpleFile could not locate its profile: {error}");
+        std::process::exit(1)
+    });
     #[cfg(target_os = "linux")]
     if amplefile_platform::appimage::invoked_as_cli()
         && amplefile_platform::appimage::image_for_current_binary().is_some()
@@ -785,7 +787,17 @@ fn main() {
         return linux_picker::run();
     }
 
-    let mut argv = env::args_os().skip(1);
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if let Some(request) = released_cli::request(&args) {
+        if let Err(error) = request.and_then(|id| released_cli::refuse(&state, id)) {
+            eprintln!("AmpleFile CLI: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let mut argv = args.into_iter();
     let first = argv.next();
     if first.as_deref() == Some(std::ffi::OsStr::new(preview::RENDER_ARGUMENT)) {
         return preview::run_render_worker();
@@ -807,10 +819,6 @@ fn main() {
             &env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
         )),
     };
-    let state = state_root().unwrap_or_else(|e| {
-        eprintln!("AmpleFile could not locate its profile: {e}");
-        std::process::exit(1)
-    });
     let Some((server, requests)) = instance::enter(&state, &intent).unwrap_or_else(|e| {
         eprintln!("Could not reach the AmpleFile window: {e}");
         std::process::exit(1)
@@ -848,6 +856,13 @@ fn main() {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
     });
+    #[cfg(target_os = "linux")]
+    if amplefile_core::identity::RELEASED_LINUX
+        && let Err(error) = amplefile_host::HostClient::launch(&state)
+    {
+        eprintln!("AmpleFile could not open this profile: {error}");
+        std::process::exit(1)
+    }
     #[cfg(target_os = "linux")]
     let _ = amplefile_host::HostClient::desktop_backgrounded(&state, false);
     let home = env::var_os("HOME")

@@ -18,6 +18,13 @@ pub fn state_root() -> io::Result<PathBuf> {
             return std::path::absolute(path);
         }
     }
+    #[cfg(target_os = "linux")]
+    if crate::identity::RELEASED_LINUX && !installed_release()? {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Run the installed AmpleFile app, or set AMPLEFILE_DESKTOP_STATE_DIR to use a separate profile.",
+        ));
+    }
     let home = || {
         env::var_os("HOME")
             .filter(|v| !v.is_empty())
@@ -36,6 +43,51 @@ pub fn state_root() -> io::Result<PathBuf> {
         }
     };
     Ok(base.join(crate::identity::PROFILE))
+}
+
+#[cfg(target_os = "linux")]
+fn installed_release() -> io::Result<bool> {
+    use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
+    use std::io::Read;
+    let executable = fs::read_link("/proc/self/exe")?;
+    let prefix = Path::new(crate::identity::INSTALL_PREFIX);
+    if executable.starts_with(prefix) {
+        return Ok(true);
+    }
+    let Some(mount) =
+        env::var_os("APPDIR").and_then(|value| PathBuf::from(value).canonicalize().ok())
+    else {
+        return Ok(false);
+    };
+    let bundle = mount.join(prefix.strip_prefix("/").map_err(io::Error::other)?);
+    // APPDIR and APPIMAGE can also be set by scripts or by extract-and-run.
+    // Only the real AppImage FUSE mount can grant access to the default profile.
+    let mount_id = |path: &Path| {
+        statx(CWD, path, AtFlags::empty(), StatxFlags::MNT_ID)
+            .ok()
+            .filter(|info| info.stx_mask & StatxFlags::MNT_ID.bits() != 0)
+            .map(|info| info.stx_mnt_id)
+    };
+    if !executable.starts_with(bundle)
+        || !rustix::fs::statfs(&mount).is_ok_and(|info| info.f_type == 0x6573_5546)
+        || !mount_id(&mount).is_some_and(|id| {
+            mount
+                .parent()
+                .and_then(mount_id)
+                .is_some_and(|parent| parent != id)
+                && mount_id(&executable) == Some(id)
+        })
+    {
+        return Ok(false);
+    }
+    let mut header = [0; 11];
+    Ok(env::var_os("APPIMAGE").is_some_and(|image| {
+        fs::File::open(image)
+            .and_then(|mut file| file.read_exact(&mut header))
+            .is_ok()
+            && header.starts_with(b"\x7fELF")
+            && &header[8..] == b"AI\x02"
+    }))
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

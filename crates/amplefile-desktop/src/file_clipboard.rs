@@ -19,17 +19,13 @@ pub struct Selection {
 #[cfg(target_os = "linux")]
 mod platform {
     use super::*;
-    use amplefile_clipboard::{Files, Wayland, X11};
-    use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+    use amplefile_clipboard::{Files, MAX_BYTES, TIMEOUT, X11, read_files};
+    use gpui::{ClipboardSelection, MimeClipboard};
     use std::{collections::HashSet, os::unix::fs::MetadataExt, sync::Arc, thread};
 
-    enum Backend {
-        X11(Box<X11>),
-        Wayland(Wayland),
-    }
     struct Clipboard {
-        backend: io::Result<Arc<Backend>>,
-        // Join outstanding readers before GPUI disconnects the borrowed Wayland display.
+        x11: Option<Arc<X11>>,
+        // Join outstanding readers before GPUI disconnects its Wayland display.
         readers: Vec<thread::JoinHandle<()>>,
         instance: String,
         consumed: Option<u64>,
@@ -55,27 +51,12 @@ mod platform {
             .map(|p| std::fs::symlink_metadata(p).map(|m| (m.dev(), m.ino())))
             .collect()
     }
-    pub fn install(w: &Window, cx: &mut App) {
+    pub fn install(_: &Window, cx: &mut App) {
         if cx.has_global::<Clipboard>() {
             return;
         }
-        // GPUI's X11Window does not implement raw display handles.
-        let backend = if cx.compositor_name() == "Wayland" {
-            w.display_handle()
-                .map_err(|e| io::Error::other(e.to_string()))
-                .and_then(|handle| {
-                    let RawDisplayHandle::Wayland(display) = handle.as_raw() else {
-                        return Err(io::Error::other("The Wayland display is unavailable."));
-                    };
-                    // The app-quit observer drops both readers and event queue
-                    // before GPUI closes this display.
-                    unsafe { Wayland::from_display(display.display.as_ptr()) }.map(Backend::Wayland)
-                })
-        } else {
-            Ok(Backend::X11(Box::default()))
-        };
         cx.set_global(Clipboard {
-            backend: backend.map(Arc::new),
+            x11: (cx.compositor_name() != "Wayland").then(Arc::default),
             own_cut: None,
             consumed: None,
             instance: Uuid::new_v4().to_string(),
@@ -87,12 +68,12 @@ mod platform {
         })
         .detach();
     }
-    fn unavailable(e: &io::Error) -> io::Error {
-        io::Error::new(e.kind(), e.to_string())
+    fn wayland(cx: &App) -> io::Result<&dyn MimeClipboard> {
+        cx.mime_clipboard()
+            .ok_or_else(|| io::Error::other("The Wayland clipboard is unavailable."))
     }
     pub fn write(paths: Vec<PathBuf>, cut: bool, cx: &mut App) -> io::Result<()> {
-        let clip = cx.global_mut::<Clipboard>();
-        let backend = clip.backend.as_ref().map_err(unavailable)?;
+        let clip = cx.global::<Clipboard>();
         let token = format!("{}:{}", clip.instance, Uuid::new_v4());
         let owned = if cut {
             Some(Arc::new(CutSelection {
@@ -106,12 +87,14 @@ mod platform {
         let files = Files {
             paths,
             cut,
-            token: Some(token),
+            token: Some(token.clone()),
         };
-        match backend.as_ref() {
-            Backend::Wayland(w) => w.write(&files, None)?,
-            Backend::X11(x) => x.write(&files, None)?,
+        if let Some(x11) = &clip.x11 {
+            x11.write(&files, None)?;
+        } else {
+            wayland(cx)?.write(files.formats()?, Some(token))?;
         }
+        let clip = cx.global_mut::<Clipboard>();
         let redraw = clip.own_cut.is_some() || owned.is_some();
         clip.own_cut = owned;
         clip.consumed = None;
@@ -121,11 +104,12 @@ mod platform {
         Ok(())
     }
     pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
-        let clip = cx.global_mut::<Clipboard>();
-        match clip.backend.as_ref().map_err(unavailable)?.as_ref() {
-            Backend::Wayland(w) => w.write_png(bytes)?,
-            Backend::X11(x) => x.write_png(bytes)?,
+        if let Some(x11) = &cx.global::<Clipboard>().x11 {
+            x11.write_png(bytes)?;
+        } else {
+            wayland(cx)?.write(vec![("image/png", bytes.into())], None)?;
         }
+        let clip = cx.global_mut::<Clipboard>();
         let redraw = clip.own_cut.take().is_some();
         clip.consumed = None;
         if redraw {
@@ -134,15 +118,27 @@ mod platform {
         Ok(())
     }
     pub fn read(cx: &mut App) -> Task<io::Result<Selection>> {
-        let clip = cx.global_mut::<Clipboard>();
-        let backend = match &clip.backend {
-            Ok(b) => b.clone(),
-            Err(e) => return Task::ready(Err(unavailable(e))),
+        let clip = cx.global::<Clipboard>();
+        type ReadSelection = Box<dyn FnOnce() -> io::Result<(Files, u64)> + Send>;
+        let read: ReadSelection = if let Some(x11) = &clip.x11 {
+            let x11 = x11.clone();
+            Box::new(move || x11.read())
+        } else {
+            let reader =
+                match wayland(cx).and_then(|clipboard| clipboard.reader(MAX_BYTES, TIMEOUT)) {
+                    Ok(reader) => reader,
+                    Err(error) => return Task::ready(Err(error)),
+                };
+            Box::new(move || {
+                let files = read_files(|mime| reader.read(mime))?;
+                Ok((files, reader.generation()))
+            })
         };
         let consumed = clip.consumed;
         let cut = clip.own_cut.clone();
         let instance = clip.instance.clone();
         let (send, recv) = async_channel::bounded(1);
+        let clip = cx.global_mut::<Clipboard>();
         clip.readers.retain(|r| !r.is_finished());
         // GPUI may itself own the text selection. Leave its event loop free
         // while another client (or our own editor) delivers clipboard data.
@@ -150,10 +146,7 @@ mod platform {
             .name("Read file selection".into())
             .spawn(move || {
                 let result = (|| -> io::Result<Selection> {
-                    let (f, stamp) = match backend.as_ref() {
-                        Backend::Wayland(w) => w.read()?,
-                        Backend::X11(x) => x.read()?,
-                    };
+                    let (f, stamp) = read()?;
                     if f.cut && consumed == Some(stamp) {
                         return Err(io::Error::other(
                             "Those cut files were already pasted. Cut the files again.",
@@ -199,24 +192,26 @@ mod platform {
             return cancel(Some(key), cx);
         }
         clip.consumed = Some(selection.stamp);
-        match clip.backend.as_ref().map_err(unavailable)?.as_ref() {
-            Backend::Wayland(w) => w.clear_reviewed(selection.stamp),
-            Backend::X11(x) => x.clear_reviewed(selection.stamp),
+        if let Some(x11) = &clip.x11 {
+            x11.clear_reviewed(selection.stamp)
+        } else {
+            wayland(cx)?.clear(ClipboardSelection::Generation(selection.stamp))
         }
     }
     pub fn cancel(token: Option<&str>, cx: &mut App) -> io::Result<()> {
-        let clip = cx.global_mut::<Clipboard>();
+        let clip = cx.global::<Clipboard>();
         let Some(current) = &clip.own_cut else {
             return Ok(());
         };
         if token.is_some_and(|s| s != current.token) {
             return Ok(());
         }
-        match clip.backend.as_ref().map_err(unavailable)?.as_ref() {
-            Backend::Wayland(w) => w.clear_if_owned(&current.token)?,
-            Backend::X11(x) => x.clear_if_owned(&current.token)?,
+        if let Some(x11) = &clip.x11 {
+            x11.clear_if_owned(&current.token)?;
+        } else {
+            wayland(cx)?.clear(ClipboardSelection::Owner(&current.token))?;
         }
-        clip.own_cut = None;
+        cx.global_mut::<Clipboard>().own_cut = None;
         cx.refresh_windows();
         Ok(())
     }

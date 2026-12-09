@@ -38,20 +38,31 @@ and marks its publication checkout as dirty.
    preserve mixed paths and links, distinguish plain text from URI lists,
    keep the typed drag on local leave, and let callers reopen a popup
    that the compositor rejected before its first configure.
+10. [Fixed Wayland window geometry](patches/10-wayland-fixed-window-geometry.patch)
+    keeps client-drawn shadow padding outside the requested size and sets
+    equal minimum and maximum dimensions on fixed toplevels.
+11. [Wayland clipboard formats](patches/11-wayland-clipboard-data-device.patch)
+    use GPUI's existing seat data device for file selections, images and
+    drops. The API bounds selection reads and writes and checks the clipboard
+    identity before clearing it.
+12. [Wayland external drag targeting](patches/12-wayland-external-drag-target.patch)
+    reports when an external offer enters or leaves a window, including
+    while its payload is being read, and exposes whether a window has
+    an anchored popup role.
 
-10. [Subtree paint transforms](patches/10-paint-transform.patch) scale and
+16. [Subtree paint transforms](patches/13-paint-transform.patch) scale and
     translate drawing around a chosen origin. Layout, input, and accessibility
     coordinates stay stable. Cached paint replays inside the current transform.
 
-11. [Inert paint capture](patches/11-paint-capture.patch) records scene
+14. [Inert paint capture](patches/14-paint-capture.patch) records scene
     commands for short-lived transitions. Replay has no input or focus hooks
     and is limited to the originating window, device scale, and atlas revision.
 
-12. [Resolved style transitions](patches/12-style-transitions.patch) opt
+15. [Resolved style transitions](patches/15-style-transitions.patch) opt
     stateful controls into interpolated foreground, background, border,
     opacity, and paint-only press scale after hover and press resolution.
 
-13. [Blade backdrop blur](patches/13-backdrop-blur.patch) filters the
+13. [Blade backdrop blur](patches/16-backdrop-blur.patch) filters the
     previously painted scene in two Gaussian passes. The normal render
     target remains direct when a frame has no backdrop filter.
 

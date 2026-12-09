@@ -195,31 +195,40 @@ def exposed_point(driver, trace, points):
     raise AssertionError(f"No exposed content from {trace.name} at {points}")
 
 
-def floating_link_drop(desktop, evidence, driver, mode, link):
-    case = evidence / f"incoming-{mode}"
+def floating_reference_drop(desktop, evidence, driver, mode, reference, *, dismiss=False):
+    case = evidence / ("outside-click" if dismiss else f"incoming-{mode}")
     case.mkdir()
+    if mode == "file":
+        (case.parent / reference).touch()
     peer_trace = case / "gtk-peer.log"
     agent_trace = case / "agent.log"
-    with agent_trace.open("w") as log, at.process(desktop, "--agent", stderr=log):
-        try:
-            if isinstance(driver, MutterInput):
-                driver.key("Shift_L")
-            agent = at.named("AmpleFile Agent", "frame")
-            assert text_count(agent_trace, ".get_popup(") == 0
-            at.eventually("the floating Agent receives keyboard focus", lambda:
-                          re.search(r"wl_keyboard#\d+\.enter\(", agent_trace.read_text()))
-            before_peer = agent_trace.stat().st_size
+    # Leave the peer's sides and the Agent's lower half reachable when
+    # either window is on top in Mutter's automatic layout.
+    options = ["--width", "1150"] if isinstance(driver, MutterInput) else []
+    with (peer_trace.open("w") as peer_log,
+          journey.show_fixture(case, mode, *options, stderr=peer_log) as peer,
+          agent_trace.open("w") as log):
+        journey.wait_for_fixture(peer)
+        with ExitStack() as instances:
+            instances.enter_context(at.process(desktop, "--agent", stderr=log))
+            try:
+                if isinstance(driver, MutterInput):
+                    driver.key("Shift_L")
+                agent = at.named("AmpleFile Agent", "frame")
+                assert text_count(agent_trace, ".get_popup(") == 0
+                at.eventually("the floating Agent receives keyboard focus", lambda:
+                              re.search(r"wl_keyboard#\d+\.enter\(", agent_trace.read_text()))
 
-            with (peer_trace.open("w") as peer_log,
-                  journey.show_fixture(case, mode, stderr=peer_log) as peer):
-                journey.wait_for_fixture(peer)
                 if isinstance(driver, NiriInput):
-                    peer_id = driver.focus("External Drag Fixture")
-                    agent_id = next(w["id"] for w in driver.windows()
+                    windows = driver.windows()
+                    peer_id = next(w["id"] for w in windows if w["title"] == "External Drag Fixture")
+                    agent_id = next(w["id"] for w in windows
                                     if (w["app_id"] or "").startswith("com.amplefile.desktop"))
-                    driver.action("set-window-width", "--id", str(peer_id), "38%")
-                    driver.action("set-window-width", "--id", str(agent_id), "44%")
-                    driver.action("center-visible-columns")
+                    driver.action("move-window-to-floating", "--id", str(peer_id))
+                    driver.action("move-window-to-floating", "--id", str(agent_id))
+                    driver.action("set-window-width", "--id", str(peer_id), "300")
+                    driver.action("move-floating-window", "--id", str(peer_id), "--x", "50", "--y", "120")
+                    driver.action("move-floating-window", "--id", str(agent_id), "--x", "700", "--y", "80")
                     left, top = driver.outer.x, driver.outer.y
                 else:
                     left, top = 0, 0
@@ -227,44 +236,72 @@ def floating_link_drop(desktop, evidence, driver, mode, link):
                 points = [(left + x, top + y) for y in (410, 525, 320, 640, 215)
                           for x in (175, 375, 575, 775, 975, 1175, 1340)]
                 source = exposed_point(driver, peer_trace, points)
-                farthest = sorted(points, key=lambda p: abs(p[0] - source[0]), reverse=True)
+                if dismiss:
+                    driver.move(*source)
+                    driver.button(True)
+                    driver.button(False)
+                    at.eventually("an outside click dismisses the floating Agent", lambda:
+                                  re.search(r"xdg_toplevel#\d+\.destroy\(", agent_trace.read_text()),
+                                  timeout=3)
+                    print("An outside click dismissed the floating Agent.")
+                    return
+                farthest = sorted(points, key=lambda p: (
+                    abs(p[1] - source[1]) if isinstance(driver, MutterInput) else 0,
+                    abs(p[0] - source[0]),
+                ), reverse=True)
                 destination = exposed_point(driver, agent_trace, farthest)
                 pointer_position(peer_trace, driver.move, source)
+                before_press = agent_trace.stat().st_size
+                if isinstance(driver, NiriInput):
+                    # GTK 3 uses the most recent seat serial to start a drag.
+                    # Focus the source just before pressing so its focus event
+                    # cannot replace the serial of the press.
+                    driver.action("focus-window", "--id", str(peer_id))
                 driver.button(True)
                 try:
-                    time.sleep(.13)
+                    time.sleep(.08)
                     if isinstance(driver, MutterInput):
                         driver.move_by(16., 0.)
                     else:
                         driver.move(source[0] + 16, source[1])
                     at.eventually("the independent client starts a Wayland drag", lambda:
                                   text_count(peer_trace, ".start_drag(") == 1)
-                    at.eventually("keyboard focus moves away before a drag offer arrives", lambda:
-                                  re.search(rb"wl_keyboard#\d+\.leave\(",
-                                            agent_trace.read_bytes()[before_peer:]))
-                    assert not re.search(rb"wl_data_device#\d+\.enter\(",
-                                         agent_trace.read_bytes()[before_peer:])
-                    # Leave the drag at its source long enough to exercise
-                    # the transition between focus loss and a data offer.
-                    time.sleep(.8)
-                    dx = destination[0] - source[0] - 16
-                    dy = destination[1] - source[1]
-                    for step in range(1, 13):
-                        if isinstance(driver, MutterInput):
-                            driver.move_by(dx / 12, dy / 12)
-                        else:
-                            driver.move(source[0] + 16 + dx * step // 12,
-                                        source[1] + dy * step // 12)
-                        time.sleep(.045)
+                    if isinstance(driver, MutterInput):
+                        driver.move_by(destination[0] - source[0] - 16., destination[1] - source[1])
+                    else:
+                        driver.move(*destination)
+                    at.named("Drop to Add. Files, folders, or links", "status bar", agent)
+                    sequence = agent_trace.read_bytes()[before_press:]
+                    blur = re.search(rb"wl_keyboard#\d+\.leave\(", sequence)
+                    enter = re.search(rb"wl_data_device#\d+\.enter\(", sequence)
+                    assert blur and enter and blur.start() < enter.start()
+                    time.sleep(.7)
                     at.named("Drop to Add. Files, folders, or links", "status bar", agent)
                 finally:
+                    before_drop = agent_trace.stat().st_size
                     driver.button(False)
-                at.eventually("the dropped link appears as an Agent reference", lambda: any(
-                    link in node.name or link in (node.description or "") for node in at.tree(agent)
+                at.eventually("the compositor delivers the drop", lambda:
+                              re.search(rb"wl_data_device#\d+\.drop\(",
+                                        agent_trace.read_bytes()[before_drop:]))
+
+                def closed_or_focused():
+                    events = re.findall(rb"xdg_toplevel#\d+\.(destroy)\(|wl_keyboard#\d+\.(enter|leave)\(",
+                                        agent_trace.read_bytes()[before_press:])
+                    closed, focus = events[-1]
+                    return closed or (focus if focus == b"enter" else None)
+
+                aftermath = at.eventually("the dropped Agent closes or regains focus", closed_or_focused)
+                if aftermath == b"destroy":
+                    instances.enter_context(at.process(desktop, "--agent", stderr=log))
+                    if isinstance(driver, MutterInput):
+                        driver.key("Shift_L")
+                    agent = at.named("AmpleFile Agent", "frame")
+                at.eventually("the drop appears as an Agent reference", lambda: any(
+                    reference in node.name or reference in (node.description or "") for node in at.tree(agent)
                 ))
-                print(f"The floating Agent kept its drop overlay and staged the Wayland {mode} link.")
-        finally:
-            subprocess.run([desktop, "--quit"], check=True, timeout=20)
+                print(f"The floating Agent stayed open over the Wayland {mode} drag and staged the reference.")
+            finally:
+                subprocess.run([desktop, "--quit"], check=True, timeout=20)
 
 
 def verify_outbound(receipt, folder, trace):
@@ -453,23 +490,23 @@ def check_drag_recovery(evidence, receipt):
 
 
 def local_drag_leave(desktop, row, trace, driver):
+    file_id = driver.focus("AmpleFile")
+    driver.action("set-window-width", "--id", str(file_id), "45%")
+    driver.action("center-visible-columns")
     subprocess.run([desktop, "--agent"], check=True, timeout=10)
     agent = at.named("AmpleFile Agent", "frame")
-    file_id = driver.focus("AmpleFile")
     agent_id = at.eventually("Niri mapped the separate Agent window", lambda: next(
         (win["id"] for win in driver.windows() if win["id"] != file_id
          and (win["app_id"] or "").startswith("com.amplefile.desktop")), None))
-    driver.action("move-window-to-tiling", "--id", str(agent_id))
-    driver.action("set-window-width", "--id", str(file_id), "45%")
-    driver.action("set-window-width", "--id", str(agent_id), "40%")
-    driver.action("center-visible-columns")
-    driver.action("focus-window", "--id", str(file_id))
-    probe = driver.outer.x + 280, driver.outer.y + 430
+    driver.action("move-window-to-floating", "--id", str(agent_id))
+    driver.action("move-floating-window", "--id", str(agent_id), "--x", "800", "--y", "100")
+    driver.action("focus-window", "--id", str(agent_id))
+    probe = driver.outer.x + 350, driver.outer.y + 430
     x, y = surface_origin(trace, driver, probe)
     row.clearCache()
     rx, ry = journey.left_side(row)
     source = x + rx, y + ry
-    agent_point = driver.outer.x + driver.outer.width - 200, driver.outer.y + 400
+    agent_point = driver.outer.x + 1060, driver.outer.y + 400
     before = text_count(trace, ".start_drag(")
 
     def overlay():
@@ -479,10 +516,13 @@ def local_drag_leave(desktop, row, trace, driver):
     driver.move(*source)
     driver.button(True)
     try:
-        time.sleep(.15)
+        time.sleep(.05)
         driver.move(source[0] + 18, source[1])
         at.eventually("the local file drag started",
                       lambda: text_count(trace, ".start_drag(") == before + 1)
+        # Hold keyboard focus on the Agent to exercise local drag leave
+        # and re-entry independently of the floating window's blur grace.
+        driver.action("focus-window", "--id", str(agent_id))
         driver.move(*agent_point)
         at.eventually("the local file drag lights the Agent overlay", overlay)
         past_overlay = trace.stat().st_size
@@ -495,7 +535,7 @@ def local_drag_leave(desktop, row, trace, driver):
     finally:
         driver.move(*source)
         driver.button(False)
-        subprocess.run([desktop, "--agent"], check=True, timeout=10)
+        driver.action("focus-window", "--id", str(file_id))
     at.eventually("the floating Agent closed after the local drag", lambda: not any(
         node.name == "AmpleFile Agent" and node.getRoleName() == "frame" for node in at.tree()
     ))
@@ -527,6 +567,9 @@ def drive_popup_and_zoom(desktop, folder, evidence, driver, trace, faults):
             None), timeout=50)
         before = journey.extents(row)[3]
         assert before > 0, before
+        # GNOME can direct drops to the newest wl_data_device on the seat.
+        # The real file window installs file clipboard support during startup.
+        assert text_count(trace, ".get_data_device(") == 1, "Clipboard and drag must share the data device"
 
         if isinstance(driver, MutterInput):
             # Mutter creates the virtual keyboard on its first input request.
@@ -642,9 +685,14 @@ def main():
                 at.eventually("Mutter maximizes the GTK peer on the virtual output", lambda:
                               ".configure(1440, 900" in trace.read_text(errors="replace"))
             popup_and_zoom(args.desktop.resolve(), folder, args.evidence, driver)
-        for mode, link in [("text", "https://example.org/plain"),
-                           ("uris", "https://example.org/uri?id=1")]:
-            floating_link_drop(args.desktop.resolve(), args.evidence, driver, mode, link)
+        floating_reference_drop(args.desktop.resolve(), args.evidence, driver,
+                                "file", "Dropped Reference #1.txt", dismiss=True)
+        for mode, reference in [
+            ("file", "Dropped Reference #1.txt"),
+            ("text", "https://example.org/plain"),
+            ("uris", "https://example.org/uri?id=1"),
+        ]:
+            floating_reference_drop(args.desktop.resolve(), args.evidence, driver, mode, reference)
 
 
 if __name__ == "__main__":

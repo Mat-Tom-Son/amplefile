@@ -1,5 +1,5 @@
 //! Provider passwords never enter the profile, transcripts, command arguments,
-//! logs or receipts. The preview's own service and profile-specific account
+//! logs or receipts. The native service and profile-specific account
 //! keep its keys separate from Electron's Safe Storage entry.
 use sha2::{Digest, Sha256};
 use std::{io, path::Path};
@@ -220,7 +220,7 @@ mod native {
                 let ok = store(
                     service.schema,
                     ptr::null(),
-                    c"AmpleFile Native Preview image provider".as_ptr(),
+                    item_label().as_ptr(),
                     key.as_ptr(),
                     ptr::null_mut(),
                     &mut error,
@@ -251,6 +251,14 @@ mod native {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn item_label() -> &'static CStr {
+        if amplefile_core::identity::RELEASED_LINUX {
+            c"AmpleFile image provider"
+        } else {
+            c"AmpleFile Native Preview image provider"
+        }
     }
 }
 
@@ -517,6 +525,7 @@ pub(super) fn seed_test_wallet() -> zbus::Result<()> {
 }
 
 pub(super) fn with_released_password<T>(
+    allow_wallet: bool,
     mut decode: impl FnMut(&str) -> Option<T>,
 ) -> io::Result<ReleasedPassword<T>> {
     let mut attempted = false;
@@ -530,13 +539,15 @@ pub(super) fn with_released_password<T>(
     let libsecret_or_keychain =
         native::released().map(|secret| secret.and_then(|secret| decode(&Zeroizing::new(secret))));
     #[cfg(target_os = "linux")]
-    if !matches!(libsecret_or_keychain, Ok(Some(_))) {
+    if allow_wallet && !matches!(libsecret_or_keychain, Ok(Some(_))) {
         match kwallet::with_passwords(&mut decode) {
             Ok(Some(result)) => return Ok(ReleasedPassword::Decoded(result)),
-            Err(error) if !attempted && libsecret_or_keychain.is_ok() => return Err(error),
+            Err(error) if !attempted => return Err(error),
             _ => {}
         }
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = allow_wallet;
     match libsecret_or_keychain {
         Ok(Some(value)) => Ok(ReleasedPassword::Decoded(value)),
         // The wallet may have supplied a password even when the primary

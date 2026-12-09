@@ -27,10 +27,13 @@ PATCHES = (
     "patches/07-x11-drag-review.patch",
     "patches/08-wayland-drag-and-popup-review.patch",
     "patches/09-external-drop-and-popup-hooks.patch",
-    "patches/10-paint-transform.patch",
-    "patches/11-paint-capture.patch",
-    "patches/12-style-transitions.patch",
-    "patches/13-backdrop-blur.patch",
+    "patches/10-wayland-fixed-window-geometry.patch",
+    "patches/11-wayland-clipboard-data-device.patch",
+    "patches/12-wayland-external-drag-target.patch",
+    "patches/13-paint-transform.patch",
+    "patches/14-paint-capture.patch",
+    "patches/15-style-transitions.patch",
+    "patches/16-backdrop-blur.patch",
 )
 
 

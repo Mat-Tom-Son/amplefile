@@ -433,7 +433,7 @@ impl Settings {
                             .text_size(px(20.))
                             .child("AmpleFile"),
                     )
-                    .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")))),
+                    .child(note(format!("Version {}", amplefile_core::identity::VERSION))),
             )
             .child(
                 settings_card().child(details("License", "MIT")).child({
@@ -453,7 +453,7 @@ impl Settings {
                         use crate::installed_updates::{InstalledUpdate, Status};
                         let message = match InstalledUpdate::status(cx) {
                             Status::Idle => None,
-                            Status::Ready(version) if version == env!("CARGO_PKG_VERSION") => Some((
+                            Status::Ready(version) if version == amplefile_core::identity::VERSION => Some((
                                 "AmpleFile was updated. Restart AmpleFile to use the update.".into(), false,
                             )),
                             Status::Ready(version) => Some((

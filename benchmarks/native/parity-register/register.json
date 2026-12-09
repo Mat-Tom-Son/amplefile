@@ -150,9 +150,8 @@
       },
       "closeWhen": "An OpenAI or Google key saved by 0.4.1 on a KWallet desktop makes a picture in the rebuild without being entered again.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-ENG",
-      "deferredBecause": "migrating the released app's image keys only matters when taking over its profile"
+      "status": "open",
+      "slice": "BE-ENG"
     },
     {
       "id": "BE-ENG-002",
@@ -176,9 +175,8 @@
       },
       "closeWhen": "On GNOME, a key saved by the 0.4.1 desktop is migrated and used by the rebuild, run against an actual 0.4.1 profile.",
       "confidence": "unverified",
-      "status": "deferred",
-      "slice": "BE-ENG",
-      "deferredBecause": "migrating the released app's image keys only matters when taking over its profile"
+      "status": "open",
+      "slice": "BE-ENG"
     },
     {
       "id": "BE-DOM-001",
@@ -269,9 +267,8 @@
       },
       "closeWhen": "A fresh install over a 0.4.1 profile opens with that profile's Connected Folders and Chats without any environment variable.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "side-by-side preview keeps its own profile"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-002",
@@ -296,9 +293,8 @@
       },
       "closeWhen": "On a computer with amplefile-desktop-0.4.1-1, `dnf upgrade` from the published repository installs the rebuild and leaves one AmpleFile package and one launcher.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "side-by-side preview keeps its own package name"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-003",
@@ -326,9 +322,8 @@
       },
       "closeWhen": "About, `amplefile version --json` and the package all report a version above 0.4.1, from one source.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "side-by-side preview keeps its own version line"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-004",
@@ -354,9 +349,8 @@
       },
       "closeWhen": "The rebuild RPM carries the same repository entry as %config(noreplace) and the committed key, and an upgrade from 0.4.1 keeps /etc/yum.repos.d/amplefile.repo, including a person's enabled=0.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no dnf repository for the preview"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-005",
@@ -381,9 +375,8 @@
       },
       "closeWhen": "The release RPM is signed with the committed key, and `rpm -K` passes against a database holding only that key.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "preview packages stay unsigned local builds"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "FE-WIN-001",
@@ -610,12 +603,12 @@
       },
       "closeWhen": "Dragging a file from AmpleFile into GNOME Files or a browser upload field delivers it.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "FE-WIN",
       "resolution": {
-        "merge": "00aeb483",
-        "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag",
-        "status": "blocked"
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
       }
     },
     {
@@ -641,8 +634,13 @@
       },
       "closeWhen": "Opening the Agent shows a frameless 400×560 surface anchored to the window corner or tray, absent from the taskbar.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1; the Wayland tray fallback is compositor-placed exactly as 0.4.1's is",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-PANEL-004",
@@ -781,8 +779,13 @@
       },
       "closeWhen": "Dropping a file on the Agent surface stages a reference chip and shows the drop overlay.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-PANEL-017",
@@ -2038,13 +2041,9 @@
       },
       "closeWhen": "Either browser_tabs, browser_open, browser_navigate, browser_close are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-008",
@@ -2068,13 +2067,9 @@
       },
       "closeWhen": "Either browser_read, browser_screenshot, browser_evaluate, browser_wait are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-009",
@@ -2098,13 +2093,9 @@
       },
       "closeWhen": "Either browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-010",
@@ -2128,13 +2119,9 @@
       },
       "closeWhen": "Either browser_upload, browser_downloads are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-011",
@@ -2158,13 +2145,9 @@
       },
       "closeWhen": "Either browser_dialog are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-012",
@@ -3727,9 +3710,8 @@
       },
       "closeWhen": "A command prepares and verifies signed repository metadata for the rebuild RPM, with the same refusals as the reference.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no repository publication lane for the preview"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-034",
@@ -3757,9 +3739,8 @@
       },
       "closeWhen": "After installing the rebuild package on a clean system, `command -v amplefile` resolves to the rebuild CLI, and an unrelated /usr/bin/amplefile is left alone.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "the preview keeps its own command, amplefile-native"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-035",
@@ -3791,12 +3772,12 @@
       },
       "closeWhen": "The installed rebuild's desktop entry, icon and window app_id match the released identity, and are defined once.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -3821,15 +3802,15 @@
       },
       "closeWhen": "After replacing 0.4.1, the existing folder default and pinned launcher open the rebuild without the person choosing again.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "relatedSlices": [
         "BE-PLAT OS integration (FileManager1 / MIME default)"
       ],
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -3855,9 +3836,8 @@
       },
       "closeWhen": "With the rebuild running, `dnf upgrade` of its package leads to a \"Restart to Update\" offer that restarts into the new version after confirmation.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no dnf-driven replacement of the released app"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-038",
@@ -3974,9 +3954,8 @@
       },
       "closeWhen": "About shows the same status wording per install kind and the restart action once an update is installed.",
       "confidence": "verified",
-      "status": "deferred",
+      "status": "open",
       "slice": "BE-PLAT",
-      "deferredBecause": "no update channel for the preview",
       "originalSeverity": "P2"
     },
     {
@@ -4383,13 +4362,9 @@
       },
       "closeWhen": "The owner decides the cut stands or a browser surface is added.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "FE-WIN",
-      "resolution": {
-        "merge": "a604dd1c",
-        "note": "Browser pane: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "FE-WIN-028",
@@ -6758,11 +6733,16 @@
       },
       "closeWhen": "Each sharing state shows the same guidance sentence as 0.4.1.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-020",
@@ -7331,8 +7311,13 @@
       },
       "closeWhen": "A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-073",
@@ -8250,12 +8235,12 @@
       },
       "closeWhen": "Ctrl+= enlarges the whole window's interface in steps, Ctrl+0 resets it, and the View menu lists the three commands.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "FE-SET",
       "resolution": {
-        "merge": "a1b95bb4",
-        "note": "Whole-window text scaling across fixed-pixel and rem layouts",
-        "status": "blocked"
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
       }
     },
     {
@@ -12546,12 +12531,12 @@
       },
       "closeWhen": "Launching the desktop binary with --amplefile-cli-request <uuid> either answers the request or exits quickly with a written refusal the 0.4.1 CLI can read.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -12852,9 +12837,8 @@
       },
       "closeWhen": "After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no in-place upgrade from a 0.4.1 setup"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-088",
@@ -12878,12 +12862,12 @@
       },
       "closeWhen": "Upgrading with 0.4.1 as folder handler shows On (or offers migration), and turning it off never restores a removed AmpleFile entry.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -12989,12 +12973,12 @@
       },
       "closeWhen": "A 0.4.1 profile's added sidebar folders appear in the rebuild's sidebar.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -13018,12 +13002,12 @@
       },
       "closeWhen": "`amplefile-desktop ~/Documents` from a shell opens the rebuild window after a package install.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -13195,9 +13179,8 @@
       },
       "closeWhen": "After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no update channel for the preview"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-101",
@@ -13249,9 +13232,8 @@
       },
       "closeWhen": "A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no in-place package upgrade of a running app"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-104",
@@ -15347,8 +15329,13 @@
       },
       "closeWhen": "View offers zoom and full screen.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-WIN-084",
@@ -19058,8 +19045,13 @@
       },
       "closeWhen": "The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-074",
@@ -21655,8 +21647,13 @@
       },
       "closeWhen": "Tool texts match 0.4.1's shapes, or the new format is a recorded decision.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "2c9a48a2",
+        "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-ENG-122",
@@ -25085,12 +25082,12 @@
       },
       "closeWhen": "The first rebuild launch on a 0.4.1 profile restores its windows.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -25114,12 +25111,12 @@
       },
       "closeWhen": "Open Recent lists the Connected Folders a 0.4.1 profile showed last.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -25143,12 +25140,12 @@
       },
       "closeWhen": "The folder picker opens in the last directory the 0.4.1 profile used.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -25461,12 +25458,12 @@
       },
       "closeWhen": "Release artifacts follow the published naming, and the release field follows the linux-VERSION-N rule.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {

@@ -1,0 +1,145 @@
+diff --git a/src/platform.rs b/src/platform.rs
+index 6342b34b..a2a43f83 100644
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -555,6 +555,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>);
+     fn on_close(&self, callback: Box<dyn FnOnce()>);
+     fn on_anchored_popup_rejected(&self, _callback: Box<dyn FnOnce()>) {}
++    fn is_anchored_popup(&self) -> bool {
++        false
++    }
++    fn on_external_drag_target_changed(&self, _callback: Box<dyn FnMut(bool)>) {}
+     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
+     fn draw(&self, scene: &Scene);
+     fn completed_frame(&self) {}
+diff --git a/src/platform/linux/wayland/client.rs b/src/platform/linux/wayland/client.rs
+index 9c517d40..7e5309f1 100644
+--- a/src/platform/linux/wayland/client.rs
++++ b/src/platform/linux/wayland/client.rs
+@@ -267,6 +267,9 @@ impl IncomingDrag {
+             .handle_input(PlatformInput::FileDrop(FileDropEvent::Submit {
+                 position: self.position,
+             }));
++        if !self.local {
++            self.window.external_drag_target_changed(false);
++        }
+     }
+ }
+ 
+@@ -2223,8 +2226,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                             super::super::incoming_drop::event(drag.position, bytes, uri_list)
+                         });
+                         let Some(event) = event else {
++                            let window = drag.window.clone();
+                             state.drag.take();
+                             offer.destroy();
++                            drop(state);
++                            window.external_drag_target_changed(false);
+                             return;
+                         };
+                         drag.ready = true;
+@@ -2237,6 +2243,8 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                         }
+                     })
+                     .detach();
++                drop(state);
++                window.external_drag_target_changed(true);
+             }
+             wl_data_device::Event::Motion { x, y, .. } => {
+                 let Some(drag) = state.drag.as_mut() else {
+@@ -2260,8 +2268,8 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                     return;
+                 };
+                 drag.offer.destroy();
++                drop(state);
+                 if drag.ready {
+-                    drop(state);
+                     let event = if drag.local {
+                         FileDropEvent::Left
+                     } else {
+@@ -2269,6 +2277,9 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                     };
+                     drag.window.handle_input(PlatformInput::FileDrop(event));
+                 }
++                if !drag.local {
++                    drag.window.external_drag_target_changed(false);
++                }
+             }
+             wl_data_device::Event::Drop => {
+                 let Some(drag) = state.drag.as_mut() else {
+diff --git a/src/platform/linux/wayland/window.rs b/src/platform/linux/wayland/window.rs
+index d52212d7..46c82d36 100644
+--- a/src/platform/linux/wayland/window.rs
++++ b/src/platform/linux/wayland/window.rs
+@@ -53,6 +53,7 @@ pub(crate) struct Callbacks {
+     should_close: Option<Box<dyn FnMut() -> bool>>,
+     close: Option<Box<dyn FnOnce()>>,
+     popup_rejected: Option<Box<dyn FnOnce()>>,
++    external_drag_target_changed: Option<Box<dyn FnMut(bool)>>,
+     appearance_changed: Option<Box<dyn FnMut()>>,
+ }
+ 
+@@ -433,6 +434,17 @@ impl WaylandWindow {
+ }
+ 
+ impl WaylandWindowStatePtr {
++    pub(super) fn external_drag_target_changed(&self, targeted: bool) {
++        if let Some(callback) = self
++            .callbacks
++            .borrow_mut()
++            .external_drag_target_changed
++            .as_mut()
++        {
++            callback(targeted);
++        }
++    }
++
+     pub fn handle(&self) -> AnyWindowHandle {
+         self.state.borrow().handle
+     }
+@@ -1201,6 +1213,14 @@ impl PlatformWindow for WaylandWindow {
+         self.0.callbacks.borrow_mut().popup_rejected = Some(callback);
+     }
+ 
++    fn is_anchored_popup(&self) -> bool {
++        self.borrow().popup_parent.is_some()
++    }
++
++    fn on_external_drag_target_changed(&self, callback: Box<dyn FnMut(bool)>) {
++        self.0.callbacks.borrow_mut().external_drag_target_changed = Some(callback);
++    }
++
+     fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
+     }
+ 
+diff --git a/src/window.rs b/src/window.rs
+index 2d2b4a9d..37af3799 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -4462,6 +4462,25 @@ impl Window {
+             }));
+     }
+ 
++    /// Whether the compositor owns this window as a popup anchored to another window.
++    pub fn is_anchored_popup(&self) -> bool {
++        self.platform_window.is_anchored_popup()
++    }
++
++    /// Observe a supported external drag targeting or leaving the window, including
++    /// the time spent receiving its data offer.
++    pub fn on_external_drag_target_changed(
++        &self,
++        cx: &App,
++        mut callback: impl FnMut(bool, &mut Window, &mut App) + 'static,
++    ) {
++        let mut cx = self.to_async(cx);
++        self.platform_window
++            .on_external_drag_target_changed(Box::new(move |targeted| {
++                let _ = cx.update(|window, cx| callback(targeted, window, cx));
++            }));
++    }
++
+     /// Register an action listener on the window for the next frame. The type of action
+     /// is determined by the first parameter of the given listener. When the next frame is rendered
+     /// the listener will be cleared.

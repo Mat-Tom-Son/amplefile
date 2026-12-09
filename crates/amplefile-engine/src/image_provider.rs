@@ -95,6 +95,7 @@ impl Engine {
                 "name": provider_name(provider)?,
                 "configured": ready,
                 "requiresReentry": reentry,
+                "previousReleaseKeyRetained": crate::image_key_migration::retained_release_key(state, provider),
                 "revision": revision,
             }));
             if ready {
@@ -153,6 +154,9 @@ impl Engine {
     }
     pub fn migrate_image_provider_key(&self, provider: &str) -> io::Result<bool> {
         provider_name(provider)?;
+        if amplefile_core::identity::RELEASED_LINUX {
+            return Ok(false);
+        }
         let _io = lock(&self.inner.image_key_io);
         let state = &self.inner.store.base;
         let path = image_keyring::marker(state, provider);
@@ -180,7 +184,8 @@ impl Engine {
             return image_keyring::get(state, provider);
         }
         let key = crate::image_key_migration::read(state, provider)?;
-        if let Some(key) = &key
+        if !amplefile_core::identity::RELEASED_LINUX
+            && let Some(key) = &key
             && save_migrated_key(state, provider, key).is_err()
         {
             // An unavailable secret store need not discard the already unlocked key.
@@ -787,6 +792,8 @@ pub(crate) mod tests {
         let status = engine.image_settings().unwrap();
         assert_eq!(status["providers"][1]["configured"], false);
         assert_eq!(status["providers"][1]["requiresReentry"], true);
+        assert!(secure.join("openai.bin").exists());
+        assert!(engine.key_for_picture("openai").is_err());
         assert!(!secure.join("openai.bin").exists());
         let held = fs::read_dir(&secure)
             .unwrap()

@@ -1,18 +1,9 @@
 {
-  "_decision": "2026-12-08: the Rust rebuild stays a side-by-side preview with its own profile, package, command and app id. These findings only matter when it takes over the released identity, so they are deferred until that decision changes.",
-  "BE-DOM-001": "side-by-side preview keeps its own profile",
-  "BE-PLAT-001": "side-by-side preview keeps its own profile",
-  "BE-PLAT-002": "side-by-side preview keeps its own package name",
-  "BE-PLAT-003": "side-by-side preview keeps its own version line",
-  "BE-PLAT-004": "no dnf repository for the preview",
-  "BE-PLAT-005": "preview packages stay unsigned local builds",
-  "BE-PLAT-033": "no repository publication lane for the preview",
-  "BE-PLAT-037": "no dnf-driven replacement of the released app",
-  "BE-PLAT-087": "no in-place upgrade from a 0.4.1 setup",
-  "BE-PLAT-100": "no update channel for the preview",
-  "BE-PLAT-102": "no in-place package upgrade of a running app",
-  "BE-PLAT-103": "no update channel for the preview",
-  "BE-PLAT-034": "the preview keeps its own command, amplefile-native",
-  "BE-ENG-001": "migrating the released app's image keys only matters when taking over its profile",
-  "BE-ENG-002": "migrating the released app's image keys only matters when taking over its profile"
+ "_decision": "2026-12-09: the owner reversed the side-by-side decision; the Rust app takes over the released identity. The findings it had deferred are live again. Only the in-app Browser remains deferred, as out of scope.",
+ "BE-ENG-007": "The in-app Browser is out of scope (owner, 2026-12-08).",
+ "BE-ENG-008": "The in-app Browser is out of scope (owner, 2026-12-08).",
+ "BE-ENG-009": "The in-app Browser is out of scope (owner, 2026-12-08).",
+ "BE-ENG-010": "The in-app Browser is out of scope (owner, 2026-12-08).",
+ "BE-ENG-011": "The in-app Browser is out of scope (owner, 2026-12-08).",
+ "FE-WIN-026": "The in-app Browser is out of scope (owner, 2026-12-08)."
 }

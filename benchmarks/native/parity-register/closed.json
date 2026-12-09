@@ -545,31 +545,6 @@
   "merge": "847924a9",
   "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
  },
- "BE-ENG-007": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-008": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-009": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-010": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-011": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
  "BE-ENG-012": {
   "merge": "847924a9",
   "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
@@ -1003,6 +978,11 @@
   "merge": "b54bab12",
   "note": "Engine parity, fourth pass"
  },
+ "BE-ENG-121": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+  "status": "closed"
+ },
  "BE-ENG-122": {
   "merge": "e2ec5623",
   "note": "Engine parity, third pass"
@@ -1136,14 +1116,14 @@
   "note": "CLI, launch and Linux integration parity"
  },
  "BE-PLAT-035": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-036": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-038": {
   "merge": "f1b39041",
@@ -1294,9 +1274,9 @@
   "note": "CLI, launch and Linux integration parity"
  },
  "BE-PLAT-076": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-077": {
   "merge": "dfaec2d7",
@@ -1327,9 +1307,9 @@
   "note": "CLI and platform parity, second pass"
  },
  "BE-PLAT-088": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-089": {
   "merge": "9f930b2d",
@@ -1348,14 +1328,14 @@
   "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
  },
  "BE-PLAT-093": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-094": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-095": {
   "merge": "f1b39041",
@@ -1698,19 +1678,19 @@
   "note": "CLI, launch and Linux integration parity"
  },
  "BE-PLAT-183": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-184": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-185": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-186": {
   "merge": "dfaec2d7",
@@ -1745,9 +1725,9 @@
   "note": "CLI and platform parity, second pass"
  },
  "BE-PLAT-196": {
-  "merge": "dfaec2d7",
-  "note": "Needs the released identity; blocked by the side-by-side decision",
-  "status": "blocked"
+  "merge": "ab032d76",
+  "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
  },
  "BE-PLAT-197": {
   "merge": "dfaec2d7",
@@ -1845,6 +1825,11 @@
   "merge": "af370a63",
   "note": "Packaging and platform, fifth pass"
  },
+ "FE-PANEL-001": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1; the Wayland tray fallback is compositor-placed exactly as 0.4.1's is",
+  "status": "closed"
+ },
  "FE-PANEL-002": {
   "merge": "cca6f877",
   "note": "AmpleFile Agent popover parity"
@@ -1896,6 +1881,11 @@
  "FE-PANEL-014": {
   "merge": "cca6f877",
   "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-015": {
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
  },
  "FE-PANEL-016": {
   "merge": "cca6f877",
@@ -2425,6 +2415,11 @@
   "merge": "bab6f4bb",
   "note": "Settings and visuals parity, second pass"
  },
+ "FE-SET-017": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+  "status": "closed"
+ },
  "FE-SET-018": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
@@ -2622,6 +2617,16 @@
  "FE-SET-070": {
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-071": {
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
+ },
+ "FE-SET-072": {
+  "merge": "2c9a48a2",
+  "note": "Qualified in a private headless GNOME Shell 50.6 against 0.4.1",
+  "status": "closed"
  },
  "FE-SET-073": {
   "merge": "6132c33d",
@@ -2951,9 +2956,9 @@
   "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-159": {
-  "merge": "a1b95bb4",
-  "note": "Whole-window text scaling across fixed-pixel and rem layouts",
-  "status": "blocked"
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
  },
  "FE-SET-160": {
   "merge": "6132c33d",
@@ -3059,11 +3064,6 @@
  "FE-WIN-025": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
- },
- "FE-WIN-026": {
-  "merge": "a604dd1c",
-  "note": "Browser pane: declared scope cut",
-  "status": "blocked"
  },
  "FE-WIN-027": {
   "merge": "5936ec1a",
@@ -3271,6 +3271,11 @@
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
  },
+ "FE-WIN-083": {
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
+ },
  "FE-WIN-084": {
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
@@ -3376,9 +3381,9 @@
   "note": "File window, fifth pass"
  },
  "FE-WIN-110": {
-  "merge": "00aeb483",
-  "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag",
-  "status": "blocked"
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
  },
  "FE-WIN-111": {
   "merge": "ee6045b1",

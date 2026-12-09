@@ -124,6 +124,8 @@ fn root_text(result: &Value, args: &Value) -> String {
         } else {
             "No roots are currently visible.".to_owned()
         }
+    } else if roots.iter().all(|root| root["kind"] == "shared_screen") {
+        String::new()
     } else {
         let total = result["totalMatches"]
             .as_u64()
@@ -146,6 +148,16 @@ fn root_text(result: &Value, args: &Value) -> String {
         let title = name("title", "(untitled)");
         let id = name("ref", "?");
         let kind = name("kind", "window");
+        if kind == "shared_screen" {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            let _ = write!(
+                text,
+                "{id} shared_screen: {title}. Use observe_ui with this exact root. This is a monitor, not an application window."
+            );
+            continue;
+        }
         let app = name("app", "Unknown App");
         let pid = root["pid"]
             .as_u64()
@@ -217,6 +229,28 @@ mod tests {
             root_text(&json!({"roots":[]}), &json!({"app":"Files"})),
             "No roots matched the supplied filters."
         );
+    }
+
+    #[test]
+    fn shared_screen_roots_use_the_released_monitor_annotation() -> Result<()> {
+        const MONITOR: &str = "@rshare-91 shared_screen: Shared screen. Use observe_ui with this exact root. This is a monitor, not an application window.";
+        let row = json!({"ref":"@rshare-91","kind":"shared_screen","title":"Shared screen"});
+        let monitor = json!({"totalMatches":1,"roots":[row]});
+        let wire = json!({"content":[{"type":"text","text":monitor.to_string()}],"isError":false});
+        let reply = root_reply(wire, &json!({"kind":"shared_screen"}))?;
+        assert_eq!(reply["content"][0]["text"].as_str(), Some(MONITOR));
+        assert_eq!(reply["structuredContent"], monitor);
+
+        let mixed = json!({"totalMatches":2,"roots":[row,{
+            "ref":"@r5","kind":"window","app":"Files","pid":3,"title":"Documents"
+        }]});
+        let text = root_text(&mixed, &json!({}));
+        let mut lines = text.lines().skip(1);
+        assert_eq!(lines.next(), Some(MONITOR));
+        assert!(lines
+            .next()
+            .is_some_and(|line| line.starts_with("- @r5 window Files")));
+        Ok(())
     }
 
     #[test]

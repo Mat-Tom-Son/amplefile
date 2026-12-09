@@ -4525,6 +4525,25 @@ impl Window {
             }));
     }
 
+    /// Whether the compositor owns this window as a popup anchored to another window.
+    pub fn is_anchored_popup(&self) -> bool {
+        self.platform_window.is_anchored_popup()
+    }
+
+    /// Observe a supported external drag targeting or leaving the window, including
+    /// the time spent receiving its data offer.
+    pub fn on_external_drag_target_changed(
+        &self,
+        cx: &App,
+        mut callback: impl FnMut(bool, &mut Window, &mut App) + 'static,
+    ) {
+        let mut cx = self.to_async(cx);
+        self.platform_window
+            .on_external_drag_target_changed(Box::new(move |targeted| {
+                let _ = cx.update(|window, cx| callback(targeted, window, cx));
+            }));
+    }
+
     /// Register an action listener on the window for the next frame. The type of action
     /// is determined by the first parameter of the given listener. When the next frame is rendered
     /// the listener will be cleared.

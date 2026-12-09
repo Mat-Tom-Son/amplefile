@@ -1,6 +1,7 @@
 //! Attach a portal dialog to its requesting application's exported window.
-use gpui::{Context, Window};
+use gpui::{BackgroundExecutor, Context, Pixels, Point, Window};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+use std::time::Duration;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
@@ -107,13 +108,34 @@ impl Drop for WaylandParent {
         let _ = self.connection.flush();
     }
 }
-pub(super) use amplefile_core::identity::APP_ID;
+pub(super) use amplefile_core::identity::WINDOW_APP_ID as APP_ID;
+
+/// GPUI 0.2.2 does not expose an X11 raw window handle. The chooser is
+/// invoked from the focused file window, so use that window only if X11
+/// confirms that it belongs to this process.
+pub(crate) fn active_x11_identifier() -> Option<String> {
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots[screen].root;
+    let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
+    let property = |window, property, kind| {
+        connection
+            .get_property(false, window, property, kind, 0, 1)
+            .ok()?
+            .reply()
+            .ok()?
+            .value32()?
+            .next()
+    };
+    let active = property(root, atom(b"_NET_ACTIVE_WINDOW")?, AtomEnum::WINDOW)
+        .filter(|id| *id != 0)
+        .or_else(|| Some(connection.get_input_focus().ok()?.reply().ok()?.focus))?;
+    let owner = property(active, atom(b"_NET_WM_PID")?, AtomEnum::CARDINAL)?;
+    (owner == std::process::id()).then(|| format!("x11:{active:x}"))
+}
 
 pub(super) struct X11Parent {
-    connection: RustConnection,
-    root: u32,
+    window: X11Window,
     parent: u32,
-    pid_atom: u32,
     modal: bool,
 }
 
@@ -125,12 +147,69 @@ impl X11Parent {
             return None;
         }
         let parent = u32::from_str_radix(id, 16).ok().filter(|&id| id != 0)?;
-        let (connection, screen) = x11rb::connect(None).ok()?;
-        connection
+        let window = X11Window::watch()?;
+        window
+            .connection
             .get_window_attributes(parent)
             .ok()?
             .reply()
             .ok()?;
+        Some(Self {
+            window,
+            parent,
+            modal,
+        })
+    }
+
+    pub fn attach<V: 'static>(self, window: &mut Window, cx: &mut Context<V>) {
+        let executor = cx.background_executor().clone();
+        cx.spawn_in(window, async move |_, _| {
+            let timer = executor.clone();
+            executor
+                .spawn(async move {
+                    let Some(child) = self.window.created(Some(self.parent)) else {
+                        return;
+                    };
+                    if self
+                        .window
+                        .connection
+                        .change_property32(
+                            PropMode::REPLACE,
+                            child,
+                            AtomEnum::WM_TRANSIENT_FOR,
+                            AtomEnum::WINDOW,
+                            &[self.parent],
+                        )
+                        .is_ok_and(|cookie| cookie.check().is_ok())
+                        && self.modal
+                        && self.window.wait_for_map(child, &timer).await
+                    {
+                        self.window.request(child, b"_NET_WM_STATE", |connection| {
+                            let modal = connection
+                                .intern_atom(false, b"_NET_WM_STATE_MODAL")
+                                .ok()?
+                                .reply()
+                                .ok()?
+                                .atom;
+                            Some([1, modal, 0, 1, 0])
+                        });
+                    }
+                })
+                .await;
+        })
+        .detach();
+    }
+}
+
+pub(crate) struct X11Window {
+    connection: RustConnection,
+    root: u32,
+    pid_atom: u32,
+}
+
+impl X11Window {
+    pub fn watch() -> Option<Self> {
+        let (connection, screen) = x11rb::connect(None).ok()?;
         let root = connection.setup().roots[screen].root;
         let pid_atom = connection
             .intern_atom(false, b"_NET_WM_PID")
@@ -140,8 +219,8 @@ impl X11Parent {
             .atom;
 
         // GPUI 0.2.2 does not expose its X11Window's raw handle. Watch the
-        // root before GPUI opens the chooser, so reparenting cannot obscure
-        // the XID and WM_CLASS can identify the app from its first map.
+        // root before GPUI opens the window so reparenting cannot obscure
+        // the original XID.
         connection
             .change_window_attributes(
                 root,
@@ -153,13 +232,11 @@ impl X11Parent {
         Some(Self {
             connection,
             root,
-            parent,
             pid_atom,
-            modal,
         })
     }
 
-    fn chooser_window(&self) -> Option<u32> {
+    fn created(&self, excluded: Option<u32>) -> Option<u32> {
         // GPUI has completed its window setup by the time it calls the view
         // constructor. This round trip delivers the pending CreateNotify.
         self.connection.sync().ok()?;
@@ -168,7 +245,7 @@ impl X11Parent {
                 continue;
             };
             let child = created.window;
-            if created.parent != self.root || child == self.parent {
+            if created.parent != self.root || Some(child) == excluded {
                 continue;
             }
             let pid = self
@@ -194,64 +271,67 @@ impl X11Parent {
         None
     }
 
-    pub fn attach<V: 'static>(self, window: &mut Window, cx: &mut Context<V>) {
-        let executor = cx.background_executor().clone();
-        cx.spawn_in(window, async move |_, _| {
-            let timer = executor.clone();
-            executor
-                .spawn(async move {
-                    let Some(child) = self.chooser_window() else {
-                        return;
-                    };
-                    if !self
-                        .connection
-                        .change_property32(
-                            PropMode::REPLACE,
-                            child,
-                            AtomEnum::WM_TRANSIENT_FOR,
-                            AtomEnum::WINDOW,
-                            &[self.parent],
-                        )
-                        .is_ok_and(|cookie| cookie.check().is_ok())
-                        || !self.modal
-                    {
-                        return;
-                    }
-                    for _ in 0..20 {
-                        let present = self
-                            .connection
-                            .get_window_attributes(child)
-                            .ok()
-                            .and_then(|cookie| cookie.reply().ok());
-                        match present.map(|attributes| attributes.map_state) {
-                            Some(MapState::VIEWABLE) => {
-                                request_modal(&self.connection, self.root, child);
-                                return;
-                            }
-                            Some(_) => timer.timer(std::time::Duration::from_millis(25)).await,
-                            None => return,
-                        }
-                    }
-                })
-                .await;
-        })
-        .detach();
-    }
-}
-
-fn request_modal(connection: &RustConnection, root: u32, child: u32) {
-    let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
-    if let (Some(state), Some(modal)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_MODAL")) {
-        // EWMH: add one state, from an application, via the root window.
-        let event = ClientMessageEvent::new(32, child, state, [1, modal, 0, 1, 0]);
-        if let Ok(cookie) = connection.send_event(
-            false,
-            root,
-            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-            event,
-        ) {
-            let _ = cookie.check();
+    async fn wait_for_map(&self, window: u32, executor: &BackgroundExecutor) -> bool {
+        for _ in 0..20 {
+            let attributes = self
+                .connection
+                .get_window_attributes(window)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok());
+            match attributes.map(|attributes| attributes.map_state) {
+                Some(MapState::VIEWABLE) => return true,
+                Some(_) => executor.timer(Duration::from_millis(25)).await,
+                None => return false,
+            }
         }
-        let _ = connection.flush();
+        false
+    }
+
+    fn request(
+        &self,
+        window: u32,
+        name: &[u8],
+        data: impl FnOnce(&RustConnection) -> Option<[u32; 5]>,
+    ) -> Option<()> {
+        let connection = &self.connection;
+        let atom = connection.intern_atom(false, name).ok()?.reply().ok()?.atom;
+        let event = ClientMessageEvent::new(32, window, atom, data(connection)?);
+        connection
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )
+            .ok()?
+            .check()
+            .ok()
+    }
+
+    pub fn restore_position(
+        self,
+        origin: Point<Pixels>,
+        scale: f32,
+        executor: &BackgroundExecutor,
+    ) {
+        // Resolve the XID while this is still the window GPUI just created.
+        let Some(window) = self.created(None) else {
+            return;
+        };
+        let x = (f32::from(origin.x) * scale).round() as i32;
+        let y = (f32::from(origin.y) * scale).round() as i32;
+        let timer = executor.clone();
+        executor
+            .spawn(async move {
+                if self.wait_for_map(window, &timer).await {
+                    // The WM can choose the position on first map. Request the
+                    // saved client origin after map, without changing its size.
+                    let flags = 10 | (1 << 8) | (1 << 9) | (1 << 12); // StaticGravity, x, y, application
+                    self.request(window, b"_NET_MOVERESIZE_WINDOW", |_| {
+                        Some([flags, x as u32, y as u32, 0, 0])
+                    });
+                }
+            })
+            .detach();
     }
 }

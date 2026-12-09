@@ -24,7 +24,7 @@ pub fn codex_init(wire: &mut Wire) -> io::Result<Value> {
 
 fn codex_initialize(wire: &mut Wire, experimental: bool) -> io::Result<Value> {
     let info = wire.call("initialize", json!({
-        "clientInfo": {"name": "amplefile", "title": "AmpleFile", "version": env!("CARGO_PKG_VERSION")},
+        "clientInfo": {"name": "amplefile", "title": "AmpleFile", "version": amplefile_core::identity::VERSION},
         "capabilities": {"experimentalApi": experimental}
     }))?;
     wire.send(json!({"method":"initialized","params":{}}))?;
@@ -689,7 +689,7 @@ pub fn acp_init(wire: &mut Wire) -> io::Result<Value> {
             "clientCapabilities": {},
             "clientInfo": {
                 "name": "amplefile",
-                "version": env!("CARGO_PKG_VERSION")
+                "version": amplefile_core::identity::VERSION
             }
         }),
     )?;

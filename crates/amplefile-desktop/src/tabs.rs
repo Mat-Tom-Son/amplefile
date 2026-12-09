@@ -1,5 +1,6 @@
 mod chat_menu;
 mod labels;
+pub(super) mod release;
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
@@ -283,6 +284,16 @@ impl FileTabs {
         let hidden = preferences::read(&hidden_files_path(&state))
             .ok()
             .flatten()
+            .or_else(|| {
+                amplefile_core::identity::RELEASED_LINUX
+                    .then(|| {
+                        crate::appearance::legacy::value(&state, "hidden-files")
+                            .ok()
+                            .flatten()
+                    })
+                    .flatten()
+                    .and_then(|value| value.as_bool())
+            })
             .unwrap_or(false);
         let mut view = Self {
             dialogs: cx.new(|_| crate::dialog::DialogLayer::default()),

@@ -46,6 +46,8 @@ mod lineage;
 mod login_environment;
 mod management;
 mod receipt_journal;
+#[cfg(target_os = "linux")]
+mod release_handoff;
 mod suggestions;
 mod templates;
 use ledger::{Admission, Ledger};
@@ -616,6 +618,10 @@ fn serve_with_owner(
         Err(fs::TryLockError::WouldBlock) => return Ok(()),
         Err(fs::TryLockError::Error(e)) => return Err(e),
     }
+    #[cfg(target_os = "linux")]
+    let release_lock = amplefile_core::identity::RELEASED_LINUX
+        .then(|| release_handoff::ProfileLock::acquire(root))
+        .transpose()?;
     let (endpoint, listener) = Endpoint::listen(&state)?;
     let window_endpoint = endpoint.window();
     let window_listener = window_endpoint.bind()?;
@@ -749,6 +755,8 @@ fn serve_with_owner(
     server.window.endpoint.remove_socket();
     server.general.endpoint.remove(&state);
     drop(server);
+    #[cfg(target_os = "linux")]
+    drop(release_lock);
     drop(lock);
     drop(desktop_lease);
     accepted.and(window)

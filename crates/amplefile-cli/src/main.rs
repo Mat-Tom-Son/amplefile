@@ -507,8 +507,7 @@ fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     )?;
     Ok(Output::act(name, id, data))
 }
-fn execute(cli: Action) -> io::Result<Output> {
-    let root = profile()?;
+fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
     match cli {
         Action::Jobs(jobs) => engine_operations::jobs(&root, jobs),
         Action::Worktrees(trees) => engine_operations::worktrees(&root, trees),
@@ -530,7 +529,7 @@ fn execute(cli: Action) -> io::Result<Output> {
         )),
         Action::Version => Ok(Output::read(
             "version",
-            json!({"name":"AmpleFile","version":env!("CARGO_PKG_VERSION"),"protocolVersion":1}),
+            json!({"name":"AmpleFile","version":amplefile_core::identity::VERSION,"protocolVersion":1}),
         )),
         Action::Context(s) => read("context", &root, s),
         Action::Automations(action) => management::automations(&root, action),
@@ -929,7 +928,7 @@ fn fail(e: io::Error, json_output: bool) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().collect();
     let json_output = args.iter().any(|a| a == "--json");
-    match arguments::parse(&args).and_then(execute) {
+    match profile().and_then(|root| arguments::parse(&args).and_then(|cli| execute(cli, root))) {
         Ok(out) => {
             let line = if json_output {
                 serde_json::to_string_pretty(&out.json()).unwrap_or_default()
