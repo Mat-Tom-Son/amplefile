@@ -20,6 +20,12 @@ cp "$root"/scripts/{linux-package-repository.cjs,publish-linux-package-repositor
 cp "$root/src/shared/product-identity.json" "$fixture/src/shared/"
 cp "$root/packaging/native/amplefile.repo.in" "$fixture/packaging/native/"
 gpg --batch --armor --export > "$fixture/packaging/native/RPM-GPG-KEY-amplefile"
+git init -q "$fixture"
+git -C "$fixture" add .
+git -C "$fixture" commit -qm 'First qualification release'
+git -C "$fixture" tag linux-0.4.2
+git -C "$fixture" commit --allow-empty -qm 'Second qualification release'
+git -C "$fixture" tag linux-0.4.3
 node -e 'const r=require(process.argv[1]); console.log(r.repositoryEntry(require(process.argv[2])).trimEnd())' \
   "$fixture/scripts/linux-package-repository.cjs" "$fixture/src/shared/product-identity.json" > "$scratch/amplefile.repo"
 mkdir -p "$scratch"/{spec,build,published,verify-rpmdb}
@@ -57,6 +63,30 @@ refuse() {
     exit 1
   fi
 }
+record_build() {
+  local version=$1 source_tag=$2 dirty=$3
+  local commit
+  commit=$(git -C "$fixture" rev-parse "$source_tag^{commit}")
+  python3 - "$scratch/build" "$version" "$commit" "$dirty" <<'PY'
+from pathlib import Path
+import hashlib
+import json
+import sys
+
+out, version, commit, dirty = sys.argv[1:]
+out = Path(out)
+
+def record(path):
+    return {"name": path.name, "bytes": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+build = out / "linux-build.json"
+build.write_text(json.dumps({"distribution": "rust-linux", "version": version, "rpmRelease": 1,
+                             "sourceCommit": commit, "sourceDirty": dirty == "true",
+                             "artifacts": [record(out / f"AmpleFile-{version}-1-linux-x86_64.rpm")]}))
+(out / "release-source.json").write_text(json.dumps({"sourceCommit": commit, "build": record(build)}))
+PY
+}
 make_rpm 0.4.2
 make_rpm 0.4.3
 a=AmpleFile-0.4.2-1-linux-x86_64.rpm
@@ -82,7 +112,15 @@ prepare=( "${run[@]}" prepare --build-dir "$scratch/build" --no-fetch
           --download-base "http://127.0.0.1:$port/" --git-dir "$scratch/repository" )
 sign=( "${run[@]}" sign --build-dir "$scratch/build" )
 refuse "is not signed with the committed key" "${prepare[@]}" --tag linux-0.4.2
+refuse "Record the Linux build" "${sign[@]}" --tag linux-0.4.2
+record_build 0.4.2 linux-0.4.3 false
+refuse "must match the clean release source" "${sign[@]}" --tag linux-0.4.2
+record_build 0.4.2 linux-0.4.2 true
+refuse "must match the clean release source" "${sign[@]}" --tag linux-0.4.2
+record_build 0.4.2 linux-0.4.2 false
 "${sign[@]}" --tag linux-0.4.2
+"${sign[@]}" --tag linux-0.4.2
+(cd "$scratch/build" && sha256sum --check SHA256SUMS)
 rpmkeys --dbpath "$scratch/verify-rpmdb" --import "$fixture/packaging/native/RPM-GPG-KEY-amplefile"
 rpm -K --dbpath "$scratch/verify-rpmdb" "$scratch/build/$a"
 refuse "answered 404" "${prepare[@]}" --tag linux-0.4.2
@@ -93,9 +131,10 @@ refuse "is not newer" "${prepare[@]}" --tag linux-0.4.2
 gpg --batch --passphrase '' --quick-gen-key 'Unrelated qualification signer' rsa2048 sign 1d
 foreign=$(gpg --batch --with-colons --list-secret-keys 'Unrelated qualification signer' |
   awk -F: '$1 == "fpr" { print $10; exit }')
-rpmsign --define "_gpg_name $foreign" --addsign "$scratch/build/$b"
+rpmsign --define "_gpg_path $GNUPGHOME" --define "_gpg_name $foreign" --addsign "$scratch/build/$b"
 refuse "carries a signature the committed key does not verify" "${sign[@]}" --tag linux-0.4.3
 rpmsign --delsign "$scratch/build/$b"
+record_build 0.4.3 linux-0.4.3 false
 "${sign[@]}" --tag linux-0.4.3
 cp "$scratch/build/$a" "$scratch/published/$b"
 refuse "is not the local signed RPM" "${prepare[@]}" --tag linux-0.4.3

@@ -10,7 +10,8 @@ declare the folder association and leave the person's default untouched.
 
 A build without `AMPLEFILE_LINUX_RELEASE_TAG` uses **AmpleFile Rust
 Development**. The owner’s release tag supplies both the application version
-and the RPM release. Pass it inline to the package build commands. An installed
+and the RPM release. Pass it inline to the `--release` build commands from a
+clean checkout of the tagged commit. An installed
 app can open the default profile from `/opt/AmpleFile` or an AppImage mount.
 To run a release build from the checkout, set `AMPLEFILE_DESKTOP_STATE_DIR`
 to a disposable profile.
@@ -38,8 +39,10 @@ replaces the old package-owned files in one transaction. The native
 package's shell command points to the Rust CLI in the bundle root. The
 0.4.1 removal script only deletes a symlink still pointing at the old
 bundle's `bin/amplefile`. The new bundle also provides that old target for
-existing Terminal links. The packages refuse to overwrite an unrelated
-`/usr/bin/amplefile`. During a package replacement, the outgoing Rust
+existing Terminal links. RPM `%pre` and DEB `preinst` abort installation if
+`/usr/bin/amplefile` exists and points somewhere other than the released CLI.
+Move the unrelated file or symlink before retrying the transaction. During a
+package replacement, the outgoing Rust
 package restores a missing command link if the installed CLI is executable.
 On downgrade to 0.4.1 this restores `/opt/AmpleFile/bin/amplefile` as the
 link target. An old shim launched against the Rust desktop receives
@@ -62,13 +65,16 @@ has settled. Quit one version before opening the other. The Rust desktop uses
 `installed-update.json` and the installed desktop and Engine binaries for
 subsequent replacement checks. About reports system updates for an RPM with
 the AmpleFile repository enabled. A disabled repository, DEB, AppImage or
-development run reports that updates are unavailable.
+development run reports that updates are unavailable. An RPM that discovers
+an installed replacement offers **Restart to Update** even with an opt-out.
 
 Each RPM version-release has its own payload under `/opt/AmpleFile/releases/`.
-The stable launch paths select the current payload. A running process resolves
-its Engine, CLI and other helpers beside its own executable. Once the
-package manager switches the launcher, an older Engine asks the person to
-restart before it accepts a new turn. Release builds use a new version-release
+The stable launch paths select the current payload. The Engine keeps private
+copies of its CLI and tool server for accepted work until the session retires.
+Once the package manager switches the launcher, an older Engine refuses new
+turns. Its session handshake identifies the build so a window opened after
+replacement offers the same restart and a new CLI can explain how to recover.
+Release builds use a new version-release
 for each published RPM. **Restart to Update** saves windows and
 tabs and uses the Engine shutdown path before relaunching. Quit before
 downgrading to Electron. Run one desktop/Engine pair against the profile
@@ -105,18 +111,20 @@ writer in the `linux-0.4.1` source.
 1. Choose the public version and tag. Build all three artifacts from the same
    clean source revision. Extract and verify each artifact, then qualify the
    update from 0.4.1 on disposable Fedora and Debian-derived installations.
-2. Sign the RPM with the key corresponding to
+2. Record the verified RPM, DEB and AppImage with
+   `packaging/native/record-linux-release.py`. Use the recording output as
+   `$RUST_ARTIFACTS`. It contains the packages, source archive, provenance
+   and `SHA256SUMS`.
+3. Sign the RPM with the key corresponding to
    `packaging/native/RPM-GPG-KEY-amplefile`. Keep both RPM and repository
    signature checks enabled. Run `npm run desktop:linux:repository -- check`
    to confirm the signing tools and key are available. Then run
    `npm run desktop:linux:repository -- sign --tag "$TAG" --build-dir "$RUST_ARTIFACTS"`
-   from this checkout. The signer matches the committed fingerprint,
-   verifies the signed RPM using a temporary key database, and refreshes
-   the RPM checksum.
-3. Record the final signed RPM alongside the DEB, AppImage, source archive,
-   provenance and `SHA256SUMS` using `packaging/native/record-linux-release.py`.
-   Use the Linux tag on GitHub and mark it as a prerelease with Latest
-   disabled so the Mac updater keeps its existing feed.
+   from this checkout. The signer checks the recorded clean source against
+   the tag and matches the RPM digest before signing. It verifies the RPM
+   against the committed public key and refreshes the provenance and checksums.
+   Upload the resulting files to the Linux tag as a GitHub prerelease with
+   Latest disabled so the Mac updater keeps its existing feed.
 4. Once the release assets are public, generate and sign the dnf repository
    metadata with `npm run desktop:linux:repository -- prepare --tag "$TAG"
    --build-dir "$RUST_ARTIFACTS" --git-dir "$REPOSITORY_CHECKOUT"`. Review and

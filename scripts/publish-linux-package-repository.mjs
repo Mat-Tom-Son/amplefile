@@ -55,6 +55,7 @@ export const requiredTools = Object.freeze([
   { command: "rpmsign", package: "rpm-sign" },
   { command: "createrepo_c", package: "createrepo_c" },
   { command: "gpg", package: "gnupg2" },
+  { command: "gpgconf", package: "gnupg2" },
   { command: "git", package: "git" },
 ]);
 
@@ -316,11 +317,12 @@ async function preflight(options) {
     await mkdir(showHome, { mode: 0o700 });
     workspace.homes.push(showHome);
     const fingerprint = primaryFingerprint(run("gpg", ["--homedir", showHome, "--batch", "--with-colons", "--show-keys", enrolment.keyPath]));
-    const secret = capture("gpg", ["--batch", "--with-colons", "--list-secret-keys", fingerprint]);
+    const signingHome = process.env.GNUPGHOME ? resolve(process.env.GNUPGHOME) : run("gpgconf", ["--list-dirs", "homedir"]).trim();
+    const secret = capture("gpg", ["--homedir", signingHome, "--batch", "--with-colons", "--list-secret-keys", fingerprint]);
     if (secret.status !== 0 || !/^sec:/m.test(secret.stdout)) {
       throw new Error(`The signing key ${fingerprint} (the committed public key) has no secret key in this GnuPG keyring${process.env.GNUPGHOME ? ` (GNUPGHOME=${process.env.GNUPGHOME})` : ""}. Sign on the computer that holds it.`);
     }
-    return { identity, enrolment, fingerprint, workspace, committedKey: await readFile(enrolment.keyPath, "utf8") };
+    return { identity, enrolment, fingerprint, signingHome, workspace, committedKey: await readFile(enrolment.keyPath, "utf8") };
   } catch (error) {
     await workspace.dispose();
     throw error;
@@ -342,6 +344,28 @@ function describeRpm(options, context) {
   return { file, name, query };
 }
 
+async function recordedBuild(options, rpm) {
+  const buildPath = join(options.buildDir, "linux-build.json");
+  const sourcePath = join(options.buildDir, "release-source.json");
+  if (!existsSync(buildPath) || !existsSync(sourcePath)) {
+    throw new Error("Record the Linux build with record-linux-release.py before signing.");
+  }
+  const build = JSON.parse(await readFile(buildPath, "utf8"));
+  const source = JSON.parse(await readFile(sourcePath, "utf8"));
+  const commit = run("git", ["-C", root, "rev-parse", "--verify", `refs/tags/${options.tag}^{commit}`]).trim();
+  if (build.distribution !== "rust-linux" || build.sourceCommit !== commit || build.sourceDirty !== false
+    || build.version !== rpm.query.version || String(build.rpmRelease) !== rpm.query.release
+    || source.sourceCommit !== commit || source.build?.name !== "linux-build.json"
+    || source.build.sha256 !== await sha256File(buildPath)) {
+    throw new Error(`The recorded Linux build must match the clean release source for ${options.tag}.`);
+  }
+  const asset = build.artifacts?.find(item => item.name === rpm.name);
+  if (asset?.sha256 !== await sha256File(rpm.file) || asset.bytes !== (await stat(rpm.file)).size) {
+    throw new Error(`${rpm.name} differs from the recorded build artifact.`);
+  }
+  return { build, source, asset, buildPath, sourcePath };
+}
+
 async function sign(options) {
   const context = await preflight(options);
   try {
@@ -349,9 +373,11 @@ async function sign(options) {
     const database = await context.workspace.rpmKeyDatabase(context.enrolment.keyPath);
     let signature = rpmSignature(rpm.file, database);
     if (signature.state === "other") throw new Error(`${rpm.name} carries a signature the committed key does not verify:\n${signature.output}`);
+    const { build, source, asset, buildPath, sourcePath } = await recordedBuild(options, rpm);
     const alreadySigned = signature.state === "ours";
     if (!alreadySigned) {
-      const result = capture("rpmsign", ["--define", `_gpg_name ${context.fingerprint}`, "--define", "_gpg_digest_algo sha512", "--addsign", rpm.file], { stdio: ["inherit", "pipe", "pipe"] });
+      const home = process.env.GNUPGHOME ? ["--define", `_gpg_path ${context.signingHome}`] : [];
+      const result = capture("rpmsign", [...home, "--define", `_gpg_name ${context.fingerprint}`, "--define", "_gpg_digest_algo sha512", "--addsign", rpm.file], { stdio: ["inherit", "pipe", "pipe"] });
       if (result.status !== 0) throw new Error(`rpmsign could not sign ${rpm.name} (${result.status}): ${(result.stderr || result.stdout).trim()}`);
       signature = rpmSignature(rpm.file, database);
       if (signature.state !== "ours") throw new Error(`${rpm.name} was signed, but the committed public key does not verify it:\n${signature.output}`);
@@ -360,18 +386,18 @@ async function sign(options) {
     const { size: bytes } = await stat(rpm.file);
     const sumsPath = join(options.buildDir, "SHA256SUMS");
     const sums = existsSync(sumsPath) ? await readFile(sumsPath, "utf8") : "";
-    await writeFile(sumsPath, withChecksum(sums, rpm.name, sha256));
-    const buildPath = join(options.buildDir, "linux-build.json");
-    if (existsSync(buildPath)) {
-      const build = JSON.parse(await readFile(buildPath, "utf8"));
-      build.artifacts = (build.artifacts ?? []).map(item => item.name === rpm.name ? { ...item, bytes, sha256 } : item);
-      build.rpm = { ...(build.rpm ?? {}), name: rpm.name, release: rpm.query.release, signedBy: context.fingerprint };
-      await writeFile(buildPath, `${JSON.stringify(build, null, 2)}\n`);
-    }
+    Object.assign(asset, { bytes, sha256 });
+    build.rpm = { name: rpm.name, release: rpm.query.release, signedBy: context.fingerprint };
+    await writeFile(buildPath, `${JSON.stringify(build, null, 2)}\n`);
+    source.build.bytes = (await stat(buildPath)).size;
+    source.build.sha256 = await sha256File(buildPath);
+    await writeFile(sourcePath, `${JSON.stringify(source, null, 2)}\n`);
+    await writeFile(sumsPath, withChecksum(withChecksum(withChecksum(sums, rpm.name, sha256),
+      "linux-build.json", source.build.sha256), "release-source.json", await sha256File(sourcePath)));
     console.log(`${alreadySigned ? "Already signed" : "Signed"} ${rpm.file}
   ${rpm.query.name} ${rpm.query.version}-${rpm.query.release} (${rpm.query.arch}), key ${context.fingerprint}
   ${signature.output.split("\n").filter(line => /signature/i.test(line)).map(line => line.trim()).join("\n  ")}
-  sha256 ${sha256}${existsSync(sumsPath) ? `\n  Updated ${sumsPath}${existsSync(buildPath) ? " and linux-build.json" : ""}.` : ""}
+  sha256 ${sha256}\n  Updated ${sumsPath}, linux-build.json and release-source.json.
 
 This signed RPM is the file the prerelease carries. Next:
   1. Make the release folder and its SHA256SUMS from these files, and upload them to ${options.tag}.
@@ -454,7 +480,7 @@ async function prepare(options) {
   assertDownloadBaseAllowed({ downloadBase: options.downloadBase, gitDir: options.gitDir, sourceRoot: root, commonDirectory: gitCommonDirectory });
   const context = await preflight(options);
   try {
-    const { identity, enrolment, fingerprint, workspace } = context;
+    const { identity, enrolment, fingerprint, signingHome, workspace } = context;
     const repository = enrolment.repository;
     const rpm = describeRpm(options, context);
     const database = await workspace.rpmKeyDatabase(enrolment.keyPath);
@@ -501,7 +527,7 @@ async function prepare(options) {
 
     // Detached, armored signature on repomd.xml, checked against the committed key.
     const signaturePath = `${repomdPath}.asc`;
-    const signed = capture("gpg", ["--yes", "--local-user", fingerprint, "--armor", "--detach-sign", "--output", signaturePath, repomdPath], { stdio: ["inherit", "pipe", "pipe"] });
+    const signed = capture("gpg", ["--homedir", signingHome, "--yes", "--local-user", fingerprint, "--armor", "--detach-sign", "--output", signaturePath, repomdPath], { stdio: ["inherit", "pipe", "pipe"] });
     if (signed.status !== 0) throw new Error(`gpg could not sign repomd.xml (${signed.status}): ${signed.stderr.trim()}`);
     const verifyHome = await workspace.keyHome(enrolment.keyPath);
     const verified = capture("gpg", ["--homedir", verifyHome, "--batch", "--status-fd", "1", "--verify", signaturePath, repomdPath]);
