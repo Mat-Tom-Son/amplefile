@@ -2149,7 +2149,8 @@ def dialogs(exe, folder, scratch):
                         if focused(item):
                             reached.add(item.name)
                             if item.name == "Recents":
-                                assert image_pixels(item) != without_focus, "Recents has no painted focus indicator"
+                                eventually("Recents painted its focus indicator", lambda:
+                                           image_pixels(item) != without_focus)
                     if expected <= reached:
                         break
                 assert expected <= reached, (direction, expected - reached)
