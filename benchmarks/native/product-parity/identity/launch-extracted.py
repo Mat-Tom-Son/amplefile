@@ -45,15 +45,18 @@ try:
             break
         time.sleep(0.2)
     assert window, "The retained folder default did not open the package's window"
-    # Wait for the restored window and its folder to settle before sending Quit.
-    for _ in range(40):
-        title = subprocess.check_output(["xdotool", "getwindowname", window], text=True)
-        if target.name in title:
-            break
-        time.sleep(0.2)
+    # An ordinary folder can keep the generic window title. Verify the
+    # window's selected tab in the released default profile.
     profile = config / "AmpleFile"
-    assert (profile / "native-window").is_dir(), "The package did not open the released default profile"
-    assert target.name in title, title
+    session = profile / "native-window/tabs.json"
+    for _ in range(50):
+        if session.is_file():
+            tabs = json.loads(session.read_text())
+            if Path(os.fsdecode(bytes(tabs["tabs"][tabs["active"]]["location"]))) == target:
+                break
+        time.sleep(0.2)
+    else:
+        raise AssertionError("The package did not open the requested tab in the released profile")
     receipt.write_text(json.dumps({
         "checks": ["retained XDG folder default", "existing desktop entry",
                    "released WM class", "package executable opens the requested folder",
