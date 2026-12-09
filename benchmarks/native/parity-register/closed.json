@@ -543,6 +543,16 @@
   "merge": "53bed2e7",
   "note": "Domain parity: Automations, requests, History and folder removal"
  },
+ "BE-ENG-001": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
+ "BE-ENG-002": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
  "BE-ENG-003": {
   "merge": "e2ec5623",
   "note": "Engine parity, third pass"
@@ -1032,6 +1042,31 @@
   "merge": "847924a9",
   "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
  },
+ "BE-PLAT-001": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
+ "BE-PLAT-002": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
+ "BE-PLAT-003": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
+ "BE-PLAT-004": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
+ "BE-PLAT-005": {
+  "merge": "f98cde55",
+  "note": "Guarded signer and verification pass with disposable keys; signing the production RPM with the committed key is the owner's release step.",
+  "status": "blocked"
+ },
  "BE-PLAT-006": {
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
@@ -1136,6 +1171,16 @@
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
  },
+ "BE-PLAT-033": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
+ "BE-PLAT-034": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
  "BE-PLAT-035": {
   "merge": "ab032d76",
   "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
@@ -1144,6 +1189,11 @@
  "BE-PLAT-036": {
   "merge": "ab032d76",
   "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+  "status": "closed"
+ },
+ "BE-PLAT-037": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
   "status": "closed"
  },
  "BE-PLAT-038": {
@@ -1327,6 +1377,11 @@
   "merge": "dc6d694b",
   "note": "CLI and platform parity, second pass"
  },
+ "BE-PLAT-087": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
  "BE-PLAT-088": {
   "merge": "ab032d76",
   "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
@@ -1378,9 +1433,24 @@
   "merge": "af370a63",
   "note": "Packaging and platform, fifth pass"
  },
+ "BE-PLAT-100": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
  "BE-PLAT-101": {
   "merge": "d297adba",
   "note": "Engine, fifth pass"
+ },
+ "BE-PLAT-102": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
+ },
+ "BE-PLAT-103": {
+  "merge": "f98cde55",
+  "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+  "status": "closed"
  },
  "BE-PLAT-104": {
   "merge": "f1b39041",

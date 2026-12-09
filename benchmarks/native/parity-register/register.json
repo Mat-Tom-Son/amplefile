@@ -150,8 +150,13 @@
       },
       "closeWhen": "An OpenAI or Google key saved by 0.4.1 on a KWallet desktop makes a picture in the rebuild without being entered again.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-ENG-002",
@@ -175,8 +180,13 @@
       },
       "closeWhen": "On GNOME, a key saved by the 0.4.1 desktop is migrated and used by the rebuild, run against an actual 0.4.1 profile.",
       "confidence": "unverified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-DOM-001",
@@ -267,8 +277,13 @@
       },
       "closeWhen": "A fresh install over a 0.4.1 profile opens with that profile's Connected Folders and Chats without any environment variable.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-002",
@@ -293,8 +308,13 @@
       },
       "closeWhen": "On a computer with amplefile-desktop-0.4.1-1, `dnf upgrade` from the published repository installs the rebuild and leaves one AmpleFile package and one launcher.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-003",
@@ -322,8 +342,13 @@
       },
       "closeWhen": "About, `amplefile version --json` and the package all report a version above 0.4.1, from one source.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-004",
@@ -349,8 +374,13 @@
       },
       "closeWhen": "The rebuild RPM carries the same repository entry as %config(noreplace) and the committed key, and an upgrade from 0.4.1 keeps /etc/yum.repos.d/amplefile.repo, including a person's enabled=0.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-005",
@@ -375,8 +405,13 @@
       },
       "closeWhen": "The release RPM is signed with the committed key, and `rpm -K` passes against a database holding only that key.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Guarded signer and verification pass with disposable keys; signing the production RPM with the committed key is the owner's release step.",
+        "status": "blocked"
+      }
     },
     {
       "id": "FE-WIN-001",
@@ -3715,8 +3750,13 @@
       },
       "closeWhen": "A command prepares and verifies signed repository metadata for the rebuild RPM, with the same refusals as the reference.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-034",
@@ -3744,8 +3784,13 @@
       },
       "closeWhen": "After installing the rebuild package on a clean system, `command -v amplefile` resolves to the rebuild CLI, and an unrelated /usr/bin/amplefile is left alone.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-035",
@@ -3841,8 +3886,13 @@
       },
       "closeWhen": "With the rebuild running, `dnf upgrade` of its package leads to a \"Restart to Update\" offer that restarts into the new version after confirmation.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-038",
@@ -3959,8 +4009,13 @@
       },
       "closeWhen": "About shows the same status wording per install kind and the restart action once an update is installed.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      },
       "originalSeverity": "P2"
     },
     {
@@ -12852,8 +12907,13 @@
       },
       "closeWhen": "After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-088",
@@ -13194,8 +13254,13 @@
       },
       "closeWhen": "After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-101",
@@ -13247,8 +13312,13 @@
       },
       "closeWhen": "A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f98cde55",
+        "note": "Takeover lane: real 0.4.1 keys, dnf upgrade and downgrade from 0.4.1 in a signed container replay, tag-verified releases, restart when an older Engine survives an upgrade",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-PLAT-104",
