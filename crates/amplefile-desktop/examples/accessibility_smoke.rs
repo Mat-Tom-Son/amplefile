@@ -375,7 +375,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     check_preference("textSize", "comfortable")?;
-    activate(&bus, "Preset, Paper")?;
+    activate(&bus, "Paper")?;
     check_preference("palette", "paper")?;
     activate(&bus, "Undo Appearance")?;
     check_preference("palette", "original")?;

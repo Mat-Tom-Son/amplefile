@@ -29,7 +29,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let mut w = String::new();
     wait_until(
         || {
-            w = xd(&["search", "--onlyvisible", "--name", "^Archive Fixture"]).unwrap_or_default();
+            w = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !w.is_empty()
         },
         "native archive fixture",

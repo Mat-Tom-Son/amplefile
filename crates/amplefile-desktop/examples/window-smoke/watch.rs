@@ -51,7 +51,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let _app = WindowProcess(child, profile.clone());
     let mut windows = vec![];
     let find = || {
-        xd(&["search", "--onlyvisible", "--name", "^Watch Fixture"])
+        xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"])
             .unwrap_or_default()
             .lines()
             .map(str::to_owned)

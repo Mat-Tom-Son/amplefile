@@ -56,7 +56,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let mut windows = Vec::new();
     wait_until(
         || {
-            windows = xd(&["search", "--onlyvisible", "--name", "^Setup Workshop"])
+            windows = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"])
                 .unwrap_or_default()
                 .lines()
                 .map(str::to_owned)

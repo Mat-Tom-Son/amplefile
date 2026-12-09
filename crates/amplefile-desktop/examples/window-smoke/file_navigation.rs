@@ -311,7 +311,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let mut new_id = String::new();
     wait_until(
         || {
-            new_id = xd(&["search", "--onlyvisible", "--name", "^Downloads"])
+            new_id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"])
                 .unwrap_or_default()
                 .split_whitespace()
                 .find(|window| *window != id)

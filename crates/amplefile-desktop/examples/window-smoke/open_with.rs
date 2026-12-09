@@ -165,7 +165,7 @@ fi
     let mut id = String::new();
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "^PDF Fixtures"]).unwrap_or_default();
+            id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !id.is_empty()
         },
         "PDF fixture window",
