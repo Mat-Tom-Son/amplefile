@@ -19,7 +19,6 @@ Requires:       xdg-desktop-portal
 Recommends:     gnome-keyring
 Recommends:     tesseract-libs
 Recommends:     tesseract-langpack-eng
-Recommends:     poppler-utils
 Recommends:     udisks2
 
 %description

@@ -259,6 +259,7 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui-component-assets",
+ "hayro",
  "icu_collator",
  "icu_locale_core",
  "image",

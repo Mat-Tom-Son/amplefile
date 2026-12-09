@@ -24,7 +24,7 @@ EXECUTABLES = (
     "amplefile-wayland", "amplefile-document-reader", "amplefile-index-worker",
 )
 COMMON_REQUIRES = {"mesa-vulkan-drivers", "xdg-desktop-portal", "xdg-utils"}
-COMMON_RECOMMENDS = {"gnome-keyring", "poppler-utils", "udisks2"}
+COMMON_RECOMMENDS = {"gnome-keyring", "udisks2"}
 
 
 def ensure(condition, message):
