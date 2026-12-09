@@ -17,6 +17,7 @@ LP_NUM_THREADS=8 bash benchmarks/native/product-parity/motion/capture.sh target/
 LP_NUM_THREADS=6 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components
 LP_NUM_THREADS=6 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components --reduced
 LP_NUM_THREADS=6 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components --system-reduced
+LP_NUM_THREADS=8 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components --dialog-size 1024 720
 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/motion-dialogs/base-bin/amplefile-desktop \
   target/motion-dialogs/qualified-bin/amplefile-desktop target/motion-dialogs/performance-retry \
@@ -35,19 +36,27 @@ The Tour capture aligned the departing paint to its new callout before
 comparing opacity with the reversed Smooth curve. RMS error was 0.0102.
 The Settings disclosure collapse opacity fit the 180 ms ease-out with RMS
 error 0.0422 in a separate run. The app and system Reduce Motion passes
-showed endpoints only on the sampled Settings and Tour paths. Software
-rendering skipped intermediate frames on the normal Settings rail and
-catalog entrance. The review card's timing and the position, scale and opacity of flipped
-composer placement still need a qualifying window
-sample. [Settings and Tour frames](dialog-run-frames.json)
+showed endpoints only on the sampled Settings and Tour paths. In the
+1280×800 runs, software rendering skipped intermediate frames on several
+normal Settings paths. [Settings and Tour frames](dialog-run-frames.json)
 
 The Tour outline remained outside its highlighted control in the physical
 Tour journey. A separate grouped capture read the inner ring opacity at the
 Connected Folders step and fit the 180 ms ease-out with 0.0217 RMS error. App
 and system Reduce Motion showed only resting endpoints for the outline,
-About page, and remaining grouped components. The normal About transition
-still needs enough frames to qualify its 4 px displacement against the
-Smooth curve. [Follow-up frames](dialog-tour-outline-frames.json)
+About page, and remaining grouped components. The 1024×720 About capture
+measured a 2 px offset at 0.4511 opacity and a 1 px offset at 0.7557. Its
+sampled opacity fit the 180 ms Smooth curve with 0.0376 RMS error. The
+Version History card edge measured x=848 on entrance and x=846 on exit.
+The expected positions were 847.67 and 845.89. The Settings rail hover fill
+fit 140 ms ease-out with 0.0070 RMS error.
+
+The composer Model list settled above its trigger at both sizes. In the
+1024×720 run, the list bottom was y=666 and the trigger top was y=684.
+Solid patches within the menu fit the 150 ms Smooth entrance with 0.0215
+RMS error and the 110 ms ease-out exit with 0.0419 RMS error. Both Reduce
+Motion cases settled directly. Flipped scale and position still need
+curve samples. [Follow-up frames](dialog-tour-outline-frames.json)
 
 The GPUI fixture captured sharp shadow and brightness with RMS errors of
 0.0093 and 0.0138 against the 110 ms ease-out track. The reduced fixture
@@ -55,6 +64,68 @@ reached both endpoints immediately. [Control frames](dialog-control-frames.json)
 
 The release performance comparator alternates baseline and candidate order. Each launch uses a fresh profile and the same 100,000-file fixture. The List and Icons workloads measure the time from an X11 wheel detent to the first changed filename pixels. The stationary List workload reads desktop and Engine CPU ticks for 30 seconds.
 
+Five release pairs compared `f3ec11c9` and `92fc7451` with four lavapipe
+threads. One attempt ended when the Python driver segfaulted in `XGetImage`.
+The five completed pairs came from a fresh invocation. Host load across
+those trials ranged from 18.26 to 27.36 on 12 logical CPUs. CPU percentages
+use one logical CPU as the denominator.
+
+| Workload | Baseline median | Candidate median | Median paired change |
+| --- | ---: | ---: | ---: |
+| 100,000-file List wheel to first filename pixels | 76.703 ms | 66.535 ms | −18.474 ms |
+| 100,000-file Icons wheel to first filename pixels | 62.831 ms | 74.514 ms | +7.778 ms |
+| Stationary desktop CPU | 0.800% | 0.767% | −0.033 pp |
+| Stationary Engine CPU | 0.033% | 0.033% | 0.000 pp |
+
+Paired Icons changes ranged from −30.098 to +23.835 ms. The Icons-only
+repeat measured +16.225 ms on five pairs. A five-pair control run comparing
+the baseline binary against itself measured a +12.216 ms paired change.
+Seven more interleaved Icons pairs ran after the host load fell to 8.12–10.14.
+The baseline and candidate medians were 25.231 ms and 25.160 ms. The median
+paired change was −0.071 ms, with changes from −7.369 to +1.238 ms. Those
+lower-load pairs showed no repeatable Icons regression.
+[Release pairs and control runs](dialog-performance.json)
+
+## Final checks
+
+```sh
+cargo fmt --all
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo test --locked --offline -j 2 -p amplefile-desktop --no-fail-fast
+cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 2 --no-fail-fast
+cargo test --manifest-path vendor/gpui/Cargo.toml --target-dir target/motion-dialogs/gpui-tests-target --locked --offline -j 2 --no-fail-fast
+python3 scripts/check-gpui-vendor.py
+python3 scripts/check-accesskit-vendor.py
+bash benchmarks/native/accessibility/run-parity.sh target/motion-dialogs/qualified-bin/amplefile-desktop all
+bash benchmarks/native/run-all-journeys.sh 'window-*'
+git diff --check f3ec11c9..HEAD
+```
+
+Format, workspace check, desktop tests, window test targets, and both
+vendor drift checks passed. The desktop suite had 134 passes and one
+ignored test. The standalone GPUI suite could not resolve the pinned
+`backtrace` dependency offline. The workspace and the X11 primitive
+fixture exercised the patched renderer.
+
+The window sweep initially passed 37 of 46 journeys. Fresh sessions
+and frozen desktop bundles cleared the failures. The installed reference
+Eject fixture needed a short disposable `TMPDIR` alias and GVFS enabled.
+The Wayland terminal-drop fixture passed with an extracted `foot` binary.
+All 46 journeys passed across the sweep and retries.
+
+All 27 AT-SPI walks passed across the final run and fresh follow-ups. The
+dialogs walk passed in a quieter session. Earlier attempts reached a
+duplicate AccessKit child panic when opening the file Context Menu with
+Shift+F10 before Version History. The same walk reproduced the panic with
+the frozen baseline and the final debug executable. The physical
+dialog-motion journey passed.
+
 ## Fixture tools
 
 The lane built xdotool 3.20211022.1 from its BSD 3-Clause source and used libXinerama 1.1.5 headers under the X11 license. It extracted Fedora's Openbox 3.6.1-30 and imlib2 1.12.5-2 RPMs under the disposable target, and used the already cached Tesseract 5.5.4-1 executable. The versions, licenses, download sources and checksums are recorded in the [motion qualification tool table](README.md#local-verification-tools). The Wayland input helper came from the Fedora wtype 0.4-11 MIT package with SHA-256 `97646d188ca009d47297227d8832657d052c19c2670d976e1619a13ecfcac348`. [Fedora archive](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/w/wtype-0.4-11.fc44.x86_64.rpm)
+
+The Wayland terminal-drop journey used Fedora's signed foot 1.26.1-1 RPM,
+extracted under the disposable target. Its license is MIT AND CC-BY-SA-4.0
+and its SHA-256 is `9ad86a78e3b8bdeee4227f18c2d4c249366abfbb6810c9507f671bfce0eeebcd`.
+[Fedora archive](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/f/foot-1.26.1-1.fc44.x86_64.rpm)

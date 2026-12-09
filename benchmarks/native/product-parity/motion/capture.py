@@ -562,6 +562,7 @@ def main():
     parser.add_argument("--reduced", action="store_true")
     parser.add_argument("--system-reduced", action="store_true")
     parser.add_argument("--dialog-components", action="store_true")
+    parser.add_argument("--dialog-size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")
     parser.add_argument("--press", action="store_true")
@@ -571,6 +572,8 @@ def main():
     parser.add_argument("--rapid-pointer", action="store_true")
     parser.add_argument("--warm", action="store_true", help="open and close the surface once before sampling")
     args = parser.parse_args()
+    if args.dialog_size and not args.dialog_components:
+        parser.error("--dialog-size needs --dialog-components")
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
     assert state.is_dir() and state.parent == args.output
     if args.paint_primitives:
@@ -621,7 +624,9 @@ def main():
         )
         try:
             window = x11.wait_window("AmpleFile" if args.release else None, None if args.release else app.pid)
-            x11.front(window, resize=True)
+            if args.dialog_size:
+                x11.move_resize(x11.display, window, 0, 0, *args.dialog_size)
+            x11.front(window, resize=args.dialog_size is None)
             time.sleep(2)
             if args.release:
                 x11.click(668, 457)

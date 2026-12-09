@@ -51,16 +51,31 @@ def frames(window, region, action, seconds=.42):
         recorder.close()
 
 
-def paint_progress(samples):
+def paint_progress(samples, offsets=None):
     """Project each raster onto the measured resting-to-final paint change."""
     first, last = samples[0][1], samples[-1][1]
-    deltas = [(i, b - a) for i, (a, b) in enumerate(zip(first, last))
-              if i % 4 != 3 and abs(b - a) >= 4]
+    if offsets is None:
+        offsets = range(len(first))
+    deltas = [(i, last[i] - first[i]) for i in offsets
+              if i % 4 != 3 and abs(last[i] - first[i]) >= 4]
     energy = sum(change ** 2 for _, change in deltas)
     assert energy > 100, ("the target didn't change paint", len(samples))
     return [(round(elapsed, 2), round(sum((frame[i] - first[i]) * change
                                       for i, change in deltas) / energy, 4))
             for elapsed, frame in samples]
+
+
+def flat_progress(samples, width, height):
+    # Sample uniform patches on both endpoints. Text and borders can move
+    # through a fixed pixel as the composer scales about its bottom edge.
+    stride = width * 4
+    neighbors = [dy * stride + dx * 4 for dy in (-8, 0, 8) for dx in (-5, 0, 5)]
+    ends = (samples[0][1], samples[-1][1])
+    offsets = (y * stride + x * 4 + channel for y in range(8, height - 8)
+               for x in range(5, width - 5) for channel in range(3))
+    flat = [i for i in offsets if all(abs(frame[i] - frame[i + offset]) <= 2
+                                    for frame in ends for offset in neighbors)]
+    return paint_progress(samples, flat)
 
 
 def outline_progress(samples):
@@ -112,15 +127,18 @@ def settings_page_paint(samples, width, height, reduced):
             observations.append((round(elapsed, 2), 0., None))
         elif error < power * .23:
             observations.append((round(elapsed, 2), round(opacity, 4), dy))
-    fit = assert_progress([(ms, alpha) for ms, alpha, _ in observations], 180, SMOOTH, reduced)
+    fit = assert_progress([(ms, alpha) for ms, alpha, _ in observations],
+                          180, SMOOTH, reduced, max_rms=.045)
     for _, opacity, dy in observations:
         if dy is not None:
             assert abs(dy - 4 * (1. - opacity)) <= 1.5, observations
+    if not reduced:
+        assert any(dy is not None and dy >= 2 for _, _, dy in observations), observations
     fit["positionSamples"] = observations
     return fit
 
 
-def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False):
+def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False, max_rms=.095):
     if reduced:
         assert all(min(abs(value), abs(1. - value)) < .035
                    for _, value in samples), samples
@@ -148,7 +166,7 @@ def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False)
                    for ms, value in moving + [(final, 1.)]]
     rms = math.sqrt(sum((actual - target) ** 2 for _, actual, target in comparisons)
                     / len(comparisons))
-    assert rms < .095, ("curve differs from 0.4.1", start, rms, comparisons, samples)
+    assert rms < max_rms, ("curve differs from 0.4.1", start, rms, comparisons, samples)
     return {"samples": samples, "predicted": comparisons, "rms": round(rms, 4)}
 
 
@@ -212,6 +230,36 @@ def review_dialog(window, at, reduced, binary, folder):
     return {"settledRight": settled_right, "observedAndExpectedEdges": observations}
 
 
+def composer_model(window, at, reduced):
+    at.activate(at.named("Planning — Fixture", "button"))
+    trigger = at.named("Model, Fixture Model", "button")
+    click = press(at, trigger)
+    _, trigger_y, _, _ = extents(at, trigger)
+    click()
+    x, y, width, height = extents(at, at.named("Chat Models", "list box"))
+    assert width > 20 and height > 20 and y + height < trigger_y, (x, y, width, height, trigger_y)
+    geometry = x11.attributes(window)
+    region = (x - geometry.x + 6, y - geometry.y + 4, min(140, width - 6), min(40, height - 4))
+    close = lambda: x11.keys("Escape", delay=0)
+    close()
+    at.eventually("Chat Models removed from the tree", lambda: not any(
+        node.name == "Chat Models" and node.getRoleName() == "list box" for node in at.tree()
+    ))
+    time.sleep(.4)
+    opening = frames(window, region, click, .7)
+    at.named("Chat Models", "list box")
+    closing = frames(window, region, close, .55)
+    result = {"menuBottom": y + height, "triggerTop": trigger_y}
+    try:
+        result["enter"] = assert_progress(flat_progress(opening, *region[2:]),
+                                          150, SMOOTH, reduced, max_rms=.045)
+        result["exit"] = assert_progress(flat_progress(closing, *region[2:]),
+                                         110, EASE_OUT, reduced, max_rms=.043)
+    except (AssertionError, StopIteration) as error:
+        result["failure"] = str(error) or "no settled frame"
+    return result
+
+
 def capture_components(window, at, reduced, binary, folder):
     report = {}
 
@@ -245,7 +293,7 @@ def capture_components(window, at, reduced, binary, folder):
     x, y, width, height = extents(at, providers)
     probe = (x - geometry.x + width - 26, y - geometry.y + height // 2 - 3, 8, 6)
     samples = frames(window, probe, lambda: x11.move(x + width - 18, y + height // 2))
-    verify("settingsTabHover", samples, 140, EASE_OUT)
+    verify("settingsTabHover", samples, 140, EASE_OUT, max_rms=.010)
     x11.move(*away)
     time.sleep(.2)
 
@@ -314,14 +362,19 @@ def capture_components(window, at, reduced, binary, folder):
         # the previous step's layout can place the card several pixels away.
         alignment = samples[1][0]
         samples = [(ms - alignment, raw) for ms, raw in samples[1:]]
-    verify("tourStep", samples, 180, SMOOTH, reversed_curve=True)
+    verify("tourStep", samples, 180, SMOOTH, reversed_curve=True, max_rms=.060)
     next_button = at.named("Next", "button", at.named("Connect Any Folder", "dialog"))
     outline_samples = frames(window, tour_region, press(at, next_button), .85)
     at.named("Connected Folders", "dialog")
-    verify("tourOutline", outline_samples, 180, EASE_OUT, measure=outline_progress)
+    verify("tourOutline", outline_samples, 180, EASE_OUT, measure=outline_progress, max_rms=.040)
     at.activate(at.named("Skip", "button"))
     try:
         report["versionHistory"] = review_dialog(window, at, reduced, binary, folder)
     except (AssertionError, StopIteration) as error:
         report["versionHistory"] = {"failure": str(error) or "no settled frame"}
+    x11.keys("Escape")
+    try:
+        report["composerModelAbove"] = composer_model(window, at, reduced)
+    except (AssertionError, StopIteration) as error:
+        report["composerModelAbove"] = {"failure": str(error) or "no settled frame"}
     return report
