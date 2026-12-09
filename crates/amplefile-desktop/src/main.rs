@@ -42,6 +42,8 @@ mod folder_suggestions;
 mod folder_watch;
 mod history_comparison;
 mod history_panel;
+#[cfg(target_os = "linux")]
+mod installed_updates;
 mod instance;
 mod interactions;
 mod item_info;
@@ -703,6 +705,12 @@ fn launch_paths(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &Path) 
         .take(64)
         .collect()
 }
+enum QuitRequest {
+    Quit(Option<Box<dyn FnOnce() + Send>>),
+    #[cfg(target_os = "linux")]
+    Restart,
+}
+
 fn main() {
     #[cfg(target_os = "linux")]
     if amplefile_platform::appimage::invoked_as_cli()
@@ -757,23 +765,23 @@ fn main() {
         let _ = amplefile_host::HostClient::shutdown_desktop(&state);
         return;
     }
-    let (quit, quitting) = async_channel::unbounded::<Option<Box<dyn FnOnce() + Send>>>();
+    let (quit, quitting) = async_channel::unbounded::<QuitRequest>();
     #[cfg(target_os = "linux")]
     let logout_watch = {
         let termination = quit.clone();
         if let Err(error) = amplefile_host::watch_termination(move || {
-            let _ = termination.try_send(None);
+            let _ = termination.try_send(QuitRequest::Quit(None));
         }) {
             eprintln!("Could not observe AmpleFile termination: {error}");
         }
         let shutdown = quit.clone();
         let _ = amplefile_platform::linux_power::watch_shutdown(move || {
-            let _ = shutdown.try_send(None);
+            let _ = shutdown.try_send(QuitRequest::Quit(None));
         });
         let logout = quit.clone();
         amplefile_platform::linux_power::watch_logout(move |finished| {
-            if let Err(async_channel::TrySendError::Closed(Some(acknowledge))) =
-                logout.try_send(Some(finished))
+            if let Err(async_channel::TrySendError::Closed(QuitRequest::Quit(Some(acknowledge)))) =
+                logout.try_send(QuitRequest::Quit(Some(finished)))
             {
                 acknowledge();
             }
@@ -807,7 +815,19 @@ fn main() {
             let _ = events.try_send(instance::Intent::folders(&[]));
         });
     }
+    #[cfg(target_os = "linux")]
+    let restart = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(target_os = "linux")]
+    let relaunch = restart.clone();
     application.run(move |cx| {
+        #[cfg(target_os = "linux")]
+        {
+            let restart = quit.clone();
+            installed_updates::InstalledUpdate::watch(cx, move || {
+                let _ = restart.try_send(QuitRequest::Restart);
+            });
+        }
+
         gpui_component::init(cx);
         crate::menus::bind_keys(cx);
         dialog::bind_keys(cx);
@@ -1001,7 +1021,7 @@ fn main() {
             window_book::new(path, cx);
         });
         cx.on_action(move |_: &Quit, _| {
-            let _ = quit.try_send(None);
+            let _ = quit.try_send(QuitRequest::Quit(None));
         });
         let quit_state = state.clone();
         cx.spawn(async move |cx| {
@@ -1010,17 +1030,28 @@ fn main() {
                     return;
                 }
                 let task = cx.background_executor().spawn(async move {
-                    if let Err(error) = amplefile_host::HostClient::shutdown_desktop(&quit_state) {
-                        eprintln!("Could not finish quitting AmpleFile: {error}");
-                    }
+                    let result = match finished {
+                        QuitRequest::Quit(acknowledge) => {
+                            let result = amplefile_host::HostClient::shutdown_desktop(&quit_state);
+                            if let Some(acknowledge) = acknowledge {
+                                acknowledge();
+                            }
+                            result
+                        }
+                        #[cfg(target_os = "linux")]
+                        QuitRequest::Restart => {
+                            amplefile_host::HostClient::shutdown_desktop_for_restart(&quit_state)
+                                .map(|()| restart.store(true, std::sync::atomic::Ordering::Release))
+                        }
+                    };
                     quitting.close();
-                    if let Some(acknowledge) = finished {
-                        acknowledge();
-                    }
-                    while let Ok(finished) = quitting.recv().await {
-                        if let Some(acknowledge) = finished {
+                    while let Ok(request) = quitting.recv().await {
+                        if let QuitRequest::Quit(Some(acknowledge)) = request {
                             acknowledge();
                         }
+                    }
+                    if let Err(error) = result {
+                        eprintln!("Could not finish quitting AmpleFile: {error}");
                     }
                     #[cfg(target_os = "linux")]
                     if let Some(watch) = logout_watch {
@@ -1043,7 +1074,6 @@ fn main() {
             agent::open_at(state, at, cx);
         }
         cx.spawn(async move |cx| {
-            let _server = server;
             while let Ok(intent) = requests.recv().await {
                 if cx.update(|cx| intent.deliver(cx)).is_err() {
                     break;
@@ -1052,7 +1082,14 @@ fn main() {
         })
         .detach();
         cx.activate(true);
-    })
+    });
+    drop(server);
+    #[cfg(target_os = "linux")]
+    if relaunch.load(std::sync::atomic::Ordering::Acquire) {
+        use std::os::unix::process::CommandExt;
+        let error = std::process::Command::new(amplefile_core::identity::INSTALLED_DESKTOP).exec();
+        eprintln!("Could not restart AmpleFile: {error}");
+    }
 }
 
 #[cfg(test)]

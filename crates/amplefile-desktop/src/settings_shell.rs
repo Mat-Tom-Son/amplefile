@@ -397,6 +397,8 @@ impl Settings {
                 .child(label)
                 .child(note(value))
         };
+        #[cfg(target_os = "linux")]
+        let installed = crate::installed_updates::InstalledUpdate::version(cx);
         col()
             .gap(px(18.))
             .child(
@@ -418,21 +420,29 @@ impl Settings {
                     .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")))),
             )
             .child(
-                settings_card().child(details("License", "MIT")).child(
-                    details(
+                settings_card().child(details("License", "MIT")).child({
+                    let updates = details(
                         "Updates",
                         if cfg!(target_os = "linux")
                             && std::env::current_exe()
                                 .is_ok_and(|p| p.starts_with(amplefile_core::identity::INSTALL_PREFIX))
                         {
-                            "Install a newer local package with your system package manager."
+                            "AmpleFile updates arrive with your system's software updates."
                         } else {
                             "Replace this local build with a newer version to update."
                         },
-                    )
-                    .border_t_1()
-                    .border_color(crate::appearance::rgb(Color::Border)),
-                ),
+                    );
+                    #[cfg(target_os = "linux")]
+                    let updates = if let Some(version) = installed {
+                        row().justify_between().px(px(14.)).min_h(px(42.))
+                            .child(col().child("Updates").child(note(format!("AmpleFile {version} was installed. Restart AmpleFile to use it."))))
+                            .child(settings_action("restart-installed-update", "Restart to Update")
+                                .on_click(cx.listener(|s, _, window, cx| crate::installed_updates::confirm(&s.state, window, cx))))
+                    } else {
+                        updates
+                    };
+                    updates.border_t_1().border_color(crate::appearance::rgb(Color::Border))
+                }),
             )
             .child(
                 col()

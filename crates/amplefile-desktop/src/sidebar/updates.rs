@@ -168,9 +168,29 @@ fn request(view: &mut FileManager, harness: Harness, row: Update, cx: &mut Conte
     .detach();
 }
 
+#[cfg(target_os = "linux")]
+fn installed_update(cx: &Context<FileManager>) -> Option<Div> {
+    crate::installed_updates::InstalledUpdate::version(cx).map(|version| {
+        use crate::appearance::{rgb, theme::Color};
+        row().mx(px(11.)).mb(px(4.)).child(
+            Button::new("sidebar-installed-update")
+                .small()
+                .ghost()
+                .w_full()
+                .accessible_as(Role::Button, format!("Restart to Update: AmpleFile {version}"))
+                .tooltip(format!("AmpleFile {version} was installed with your system's software updates. AmpleFile asks, then quits and opens again to use it."))
+                .child(row().gap(px(6.)).items_center().w_full()
+                    .child(div().size(px(6.)).rounded_full().bg(rgb(Color::AccentText)))
+                    .child(div().flex_1().child("Restart to Update"))
+                    .child(div().text_color(rgb(Color::TextMuted)).child(version.to_owned())))
+                .on_click(cx.listener(|view, _, window, cx| crate::installed_updates::confirm(&view.state, window, cx)))
+        )
+    })
+}
+
 pub(super) fn footer(cx: &Context<FileManager>) -> impl IntoElement {
     let updates = cx.global::<Updates>();
-    column().children(updates.rows.iter().filter_map(|(harness, update)| {
+    let providers = column().children(updates.rows.iter().filter_map(|(harness, update)| {
         let harness = *harness;
         if !updates.visible(harness, update) {
             return None;
@@ -247,5 +267,8 @@ pub(super) fn footer(cx: &Context<FileManager>) -> impl IntoElement {
             );
         }
         Some(line)
-    }))
+    }));
+    #[cfg(target_os = "linux")]
+    let providers = providers.children(installed_update(cx));
+    providers
 }

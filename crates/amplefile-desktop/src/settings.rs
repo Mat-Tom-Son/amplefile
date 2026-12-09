@@ -811,6 +811,8 @@ fn open_in(
             },
         )
         .detach();
+        #[cfg(target_os = "linux")]
+        crate::installed_updates::InstalledUpdate::observe(cx);
         cx.observe_window_activation(w, |settings, w, cx| {
             if w.is_window_active() {
                 crate::appearance::refresh_saved(&settings.state, cx);

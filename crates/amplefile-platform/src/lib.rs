@@ -10,6 +10,8 @@ use std::{
 #[cfg(target_os = "linux")]
 pub mod appimage;
 #[cfg(target_os = "linux")]
+pub mod installed_update;
+#[cfg(target_os = "linux")]
 pub mod portal_file;
 #[cfg(target_os = "linux")]
 mod user_directories;
