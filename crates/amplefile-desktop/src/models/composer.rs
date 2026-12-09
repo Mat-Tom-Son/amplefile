@@ -208,41 +208,44 @@ impl FileManager {
             if items.is_empty() {
                 continue;
             }
-            let group =
-                crate::accessibility::id(("composer-model-group", cx.entity_id(), group_index));
-            let label_element = if show_heading {
-                heading(label.clone())
-            } else {
-                div().h_0()
-            };
-            list = list.child(
-                Description::new(("composer-model-group", group_index), Role::Group, label)
-                    .identified_by(group)
-                    .wrap(label_element),
-            );
-            line += 1;
+            let group = (!label.is_empty()).then(|| {
+                crate::accessibility::id(("composer-model-group", cx.entity_id(), group_index))
+            });
+            if let Some(group) = group {
+                let label_element = if show_heading {
+                    heading(label.clone())
+                } else {
+                    div().h_0()
+                };
+                list = list.child(
+                    Description::new(("composer-model-group", group_index), Role::Group, label)
+                        .identified_by(group)
+                        .wrap(label_element),
+                );
+                line += 1;
+            }
             for item in items {
                 let index = actions.len();
                 let action = item.action;
                 actions.push(action.clone());
                 scroll_rows.push(line);
                 line += 1;
-                let role = if matches!(action, Pick::Model(_)) {
-                    Role::ListBoxOption
+                let desc = Description::new(
+                    ("composer-model-option", index),
+                    Role::ListBoxOption,
+                    item.title.clone(),
+                )
+                .properties(|node| {
+                    node.set_selected(item.selected);
+                    if let Some(status) = item.status {
+                        node.set_description(status);
+                    }
+                });
+                let desc = if let Some(group) = group {
+                    desc.with_parent(group)
                 } else {
-                    Role::Button
+                    desc
                 };
-                let desc =
-                    Description::new(("composer-model-option", index), role, item.title.clone())
-                        .with_parent(group)
-                        .properties(|node| {
-                            if role == Role::ListBoxOption {
-                                node.set_selected(item.selected);
-                            }
-                            if let Some(status) = item.status {
-                                node.set_description(status);
-                            }
-                        });
                 list = list.child(
                     desc.press(
                         div()
@@ -596,22 +599,21 @@ impl FileManager {
             })
             .reduce(u64::saturating_add)
             .map(|n| format!("{} tokens processed in this Chat", format_tokens(n)));
-        let tooltip = if compacting {
+        let usage = if compacting {
             "Compacting conversation context".into()
-        } else if let Some(processed) = &processed {
-            format!("{label} · {processed}")
         } else if percent.is_none() {
             "Usage updates after the next reply".into()
         } else {
             label.clone()
         };
+        let tooltip = processed.as_ref().map_or_else(
+            || usage.clone(),
+            |processed| format!("{usage} · {processed}"),
+        );
         let expanded = self.chat.models.context_open;
-        let description = tooltip.clone();
         let button = Button::new("conversation-context")
-            .accessible_as(Role::Button, "Context")
+            .accessible_as(Role::Button, format!("Context. {usage}"))
             .accessible_properties(move |node| {
-                node.set_description(description);
-                node.set_has_popup(accesskit::HasPopup::Dialog);
                 node.set_expanded(expanded);
                 if expanded {
                     node.set_controls(vec![crate::accessibility::id("context-details")]);
@@ -695,7 +697,7 @@ impl FileManager {
             .trigger(button)
             .on_open_change(cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)))
             .child(
-                Description::new("context-details", Role::Dialog, "Context Details")
+                Description::new("context-details", Role::Dialog, "Context")
                     .identified_by(crate::accessibility::id("context-details"))
                     .wrap(details),
             )
