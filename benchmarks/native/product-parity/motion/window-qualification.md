@@ -158,12 +158,15 @@ At `489ac6bb`, the complete workspace suite passed with 640 passing tests and 21
 
 The aggregate window sweep passed 39 of 46 cases on `6b8e80b6`. The other seven passed at `489ac6bb` in fresh isolated runs. The reruns covered smoke, folder actions, file navigation, recorder, recorder setup, the recorder's accessible question, and dialog motion. File Window and Pointer Feedback passed again on `c834f860`, as did all 27 AT-SPI walks in one aggregate. The workspace source check required moving the new tab color literals into the palette, which `6d937c2c` does.
 
+The resumed checks use the order build, accessibility, window sweep, then paired List and idle measurements. The final workspace run at `613febb2` passed 644 tests with 21 ignored. There were zero OOM kills during the serial build and test phase. All 27 AT-SPI walks passed together on the corresponding release binary with one initial-tree retry. Merge `ea096985` carries `7749d207`, a documentation-only update to the integration parent.
+
 ```sh
 cargo fmt --all
 cargo fmt --all --check
-cargo check --workspace --all-targets --locked --offline -j 2
-cargo test --workspace --locked --offline -j 2 --no-fail-fast
-cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+cargo check --workspace --all-targets --locked --offline -j 1
+cargo test --workspace --locked --offline -j 1 --no-fail-fast
+cargo clippy --workspace --all-targets --locked --offline -j 1 -- -D warnings
+cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 1 --no-fail-fast
 python3 scripts/check-gpui-vendor.py
 python3 scripts/check-accesskit-vendor.py
 export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey"
