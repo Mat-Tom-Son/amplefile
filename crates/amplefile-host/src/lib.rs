@@ -354,7 +354,7 @@ impl Server {
             ),
             Command::FolderSuggestions{folder,path}=>Response::from_result(self.begin_suggestions(folder,path)),
             Command::PollFolderSuggestions{reader,leave}=>Response::from_result(self.poll_suggestions(reader,leave)),
-            Command::Ping=>Response::from_result(Ok(())),
+            Command::Ping=>Response::from_result(Ok(request.report_build.then(wire::Build::current).flatten())),
             Command::DesktopBackgrounded { backgrounded } => {
                 self.desktop_background.set(backgrounded);
                 Response::from_result(Ok(()))

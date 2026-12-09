@@ -145,8 +145,12 @@ pub(super) fn start(root: &Path, engine: &amplefile_engine::Engine) -> Option<Se
 
 fn start_tray(root: &Path) -> Option<mpsc::Sender<usize>> {
     let executable = std::env::current_exe().ok()?;
-    let desktop = amplefile_platform::appimage::image_for_current_binary()
-        .unwrap_or_else(|| executable.with_file_name("amplefile-desktop"));
+    let desktop = if amplefile_core::rpm_installation::running().is_some() {
+        PathBuf::from(amplefile_core::identity::INSTALLED_DESKTOP)
+    } else {
+        amplefile_platform::appimage::image_for_current_binary()
+            .unwrap_or_else(|| executable.with_file_name("amplefile-desktop"))
+    };
     if !desktop.is_file() {
         return None;
     }

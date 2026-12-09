@@ -137,3 +137,6 @@ pub use accent_roles::{
 pub mod identity {
     include!(concat!(env!("OUT_DIR"), "/product_identity.rs"));
 }
+
+#[cfg(target_os = "linux")]
+pub mod rpm_installation;

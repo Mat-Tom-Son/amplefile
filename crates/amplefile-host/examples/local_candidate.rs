@@ -168,10 +168,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(release) = amplefile_core::identity::LINUX_RPM_RELEASE {
             manifest["rpmRelease"] = json!(release);
         }
-        manifest["source"] = json!({
-            "commit": git(&["rev-parse", "HEAD"])?,
-            "dirty": !git(&["status", "--porcelain"])?.is_empty(),
-        });
+        let commit = git(&["rev-parse", "HEAD"])?;
+        let dirty = !git(&["status", "--porcelain=v1", "--untracked-files=all"])?.is_empty();
+        if amplefile_core::identity::LINUX_RELEASE_SOURCE
+            .is_some_and(|built| built != commit || dirty)
+        {
+            return Err("Assemble the Linux release at its original clean build commit.".into());
+        }
+        manifest["source"] = json!({"commit": commit, "dirty": dirty});
         let notices = "THIRD-PARTY-LICENSES.txt";
         let notice_path = stage.path().join(notices);
         let result = std::process::Command::new("python3")

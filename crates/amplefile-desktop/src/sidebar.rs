@@ -636,7 +636,7 @@ impl FileManager {
                 Description::new("sidebar-chats-section", Role::Group, "Chats")
                     .wrap(chats.children(self.tour.mark(tour::Step::Chats, cx)))
             })))
-            .child(updates::footer(cx))
+            .child(updates::footer(self.side_width(window), cx))
             .child(
                 Description::new("sidebar-settings", Role::Button, "Settings").press(
                     row()
