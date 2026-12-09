@@ -49,6 +49,7 @@ def assemble(bundle, artifacts, out):
             write_json(build, {
                 "distribution": "rust-linux",
                 "version": version,
+                "rpmRelease": manifest["rpmRelease"],
                 "platform": "linux", "arch": "x64",
                 "updates": {"rpm": "system-package-repository", "deb": "manual", "appimage": "manual"},
                 "sourceCommit": commit, "sourceDirty": False,

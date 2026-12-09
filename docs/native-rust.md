@@ -483,7 +483,7 @@ See the [Linux package and installation guide](native-linux.md) for prerequisite
 The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and English language data are recommended for offline OCR. The RPM and DEB declare libsecret for image-provider secure storage, a Mesa Vulkan driver for software rendering and XDG Desktop Portal for integration.
 
 ```sh
-export AMPLEFILE_LINUX_RELEASE_VERSION="$VERSION"
+export AMPLEFILE_LINUX_RELEASE_TAG="$TAG"
 cargo build --release --locked --workspace
 cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml --target-dir target --bin amplefile-wayland
 cargo build --release --locked -p amplefile-core --features document-reader --bin amplefile-document-reader
@@ -492,7 +492,7 @@ cargo build --release --locked -p amplefile-host --example local_candidate --exa
 target/release/examples/local_candidate target/release "$RELEASE_MODEL_DIR" out/native "$RELEASE_ENGINE_DIR"
 ```
 
-The last command prints the immutable bundle directory. Pass it and an output directory to `target/release/examples/local_rpm`, and pass the RPM release number for a later build of the same version. DEB and AppImage also take this bundle. The distribution reuses `/opt/AmpleFile` and the 0.4.1 desktop entry and command. Verify the artifacts by extraction. [Linux release formats](linux-build.md)
+The last command prints the immutable bundle directory. Pass it and an output directory to `target/release/examples/local_rpm`. RPM, DEB and AppImage use the release metadata recorded by the same build. The distribution reuses `/opt/AmpleFile` and the 0.4.1 desktop entry and command. Verify the artifacts by extraction. [Linux release formats](linux-build.md)
 
 A historical disposable profile fixture completed a release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
 

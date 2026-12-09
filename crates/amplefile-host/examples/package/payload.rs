@@ -29,7 +29,7 @@ pub struct Bundle {
     )]
     pub id: String,
     manifest: Vec<u8>,
-    contents: Value,
+    pub(super) contents: Value,
 }
 impl Bundle {
     pub fn read(bundle: &Path, target: &str) -> Result<Self> {

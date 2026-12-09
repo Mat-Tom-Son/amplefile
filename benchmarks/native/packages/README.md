@@ -25,7 +25,7 @@ The third CLI lane verified a fresh RPM and type 2 AppImage from the same
 17-file bundle. The RPM retained the preview identity, required Linux
 dependencies and GNOME Keyring recommendation. [RPM receipt](linux-cli3-rpm.json) · [AppImage receipt](linux-cli3-appimage.json)
 
-The [native development guide](../../../docs/native-rust.md) contains the release-mode build commands. `local_rpm BUNDLE OUTPUT_DIRECTORY REVISION` produces each RPM. Use a larger positive revision for the second candidate. The release's `linux-installed-smoke` seed initializes a disposable profile. The Rust `profile_journey` driver accepts `native-read` or `release`, a desktop executable, matching CLI, that profile and a new receipt path. The `native_smoke` driver accepts the installed binary directory, an independently installed Pi executable and a new receipt path. [Profile driver](../profile/README.md)
+The [native development guide](../../../docs/native-rust.md) contains the release-mode build commands. `local_rpm BUNDLE OUTPUT_DIRECTORY` reads the RPM release from the metadata produced by `AMPLEFILE_LINUX_RELEASE_TAG`. The release's `linux-installed-smoke` seed initializes a disposable profile. The Rust `profile_journey` driver accepts `native-read` or `release`, a desktop executable, matching CLI, that profile and a new receipt path. The `native_smoke` driver accepts the installed binary directory, an independently installed Pi executable and a new receipt path. [Profile driver](../profile/README.md)
 
 Use the package verifier with the bundle that produced the artifact. It
 checks package metadata and dependencies, install script presence, the

@@ -1,6 +1,6 @@
 // Run the 0.4.1 monitor against a replacement in a disposable directory.
 import assert from "node:assert/strict";
-import { copyFile, link, mkdir, rename } from "node:fs/promises";
+import { copyFile, link, mkdir, readFile, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { releaseModules } from "./release-types.mjs";
 
@@ -13,6 +13,8 @@ const watchedFile = join(scratch, "app.asar");
 await link(oldArchive, watchedFile);
 const oldVersion = installedAsarVersion(watchedFile);
 assert.equal(oldVersion, "0.4.1");
+const { productVersion } = JSON.parse(await readFile(join(bundle, "manifest.json"), "utf8"));
+assert.match(productVersion, /^\d+\.\d+\.\d+$/);
 const handoff = [];
 const watcher = new SystemPackageUpdates({
   installation: { repositoryFile: join(scratch, "amplefile.repo"), watchedFile },
@@ -34,8 +36,10 @@ await rename(stage, watchedFile);
 assert.equal((await watcher.check()).phase, "unsupported");
 const available = await watcher.check();
 assert.equal(available.phase, "ready");
-assert.equal(available.availableVersion, "0.4.2");
-assert.equal(available.message, "AmpleFile 0.4.2 was installed. Restart AmpleFile to use it.");
+assert.equal(available.availableVersion, productVersion);
+assert.equal(available.message, productVersion === oldVersion
+  ? "AmpleFile was updated. Restart AmpleFile to use the update."
+  : `AmpleFile ${productVersion} was installed. Restart AmpleFile to use it.`);
 assert.deepEqual(handoff, []);
 await watcher.updateNow();
 assert.deepEqual(handoff, ["settle Electron", "relaunch"]);

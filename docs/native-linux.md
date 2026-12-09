@@ -22,7 +22,7 @@ pinned Node and npm distribution with its licenses. Assembly also collects
 the locked Rust dependency notices from Cargo's offline cache. Keep a local
 build's complete bundle and companion helpers together. The RPM and DEB declare a Mesa Vulkan driver for software rendering, XDG Desktop Portal and libsecret. GNOME Keyring is a recommended Secret Service implementation. The packages recommend Tesseract and English language data for offline OCR. The document reader can still index supported embedded text without OCR. [Build and package verification](../benchmarks/native/packages/README.md)
 
-Set `AMPLEFILE_LINUX_RELEASE_VERSION` consistently when building the bundle and packagers. Build against the oldest supported DEB distribution and verify dependencies against that distribution. The package identifies its minimum glibc requirement from the binaries supplied. The package owns both `/usr/bin/amplefile-desktop` and `/usr/bin/amplefile`.
+Set `AMPLEFILE_LINUX_RELEASE_TAG` to the owner’s Linux tag when building the bundle and packagers. Build against the oldest supported DEB distribution and verify dependencies against that distribution. The package identifies its minimum glibc requirement from the binaries supplied. The package owns both `/usr/bin/amplefile-desktop` and `/usr/bin/amplefile`.
 
 Inspect each package with `packaging/native/verify-linux.py` before using it. From a clean checkout at the bundle’s recorded revision, assemble an offline handoff with `packaging/native/record-linux-release.py BUNDLE NEW_DIRECTORY ARTIFACT...`. It extracts each installer and writes source and build records and `SHA256SUMS`. [Release handoff](linux-build.md)
 

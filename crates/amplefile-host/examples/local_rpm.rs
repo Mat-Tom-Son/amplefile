@@ -12,27 +12,12 @@ fn main() -> Result<()> {
         .skip(1)
         .map(PathBuf::from)
         .collect::<Vec<_>>();
-    let (bundle, out, revision) = match argv.as_slice() {
-        [bundle, out] => (bundle, out, 1),
-        [bundle, out, revision] => (
-            bundle,
-            out,
-            revision
-                .to_str()
-                .ok_or("Invalid RPM revision")?
-                .parse::<u32>()?,
-        ),
-        _ => {
-            return Err(
-                "Usage: local_rpm NATIVE_BUNDLE OUTPUT_DIRECTORY [POSITIVE_RPM_REVISION]".into(),
-            );
-        }
+    let [bundle, out] = argv.as_slice() else {
+        return Err("Usage: local_rpm NATIVE_BUNDLE OUTPUT_DIRECTORY".into());
     };
-    if !(1..=999_999).contains(&revision) {
-        return Err("Use an RPM release number from 1 to 999999.".into());
-    }
     let bundle = bundle.canonicalize()?;
     let files = Bundle::read(&bundle, "linux-x86_64")?;
+    let revision = files.rpm_release()?;
     fs::create_dir_all(out)?;
     let result = out.join(format!("{PROFILE}-{VERSION}-{revision}-linux-x86_64.rpm"));
     if result.try_exists()? {

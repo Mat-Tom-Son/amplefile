@@ -8,9 +8,10 @@ class use `amplefile-desktop`. The logical application ID remains
 association continue to resolve the same desktop entry. The packages
 declare the folder association and leave the person's default untouched.
 
-A build without `AMPLEFILE_LINUX_RELEASE_VERSION` uses **AmpleFile Rust
-Development**. Build the desktop, Engine, CLI, and packagers with the same
-release version in the build environment. See [Linux build
+A build without `AMPLEFILE_LINUX_RELEASE_TAG` uses **AmpleFile Rust
+Development**. The owner’s release tag supplies both the application version
+and the RPM release. Set it once for the desktop, Engine, CLI, and packagers.
+See [Linux build
 prerequisites](native-linux.md) and [bundle assembly](native-rust.md#build-a-complete-local-fedora-bundle).
 
 | Format | Artifact | Update source |
@@ -19,13 +20,13 @@ prerequisites](native-linux.md) and [bundle assembly](native-rust.md#build-a-com
 | Debian package | `AmpleFile-VERSION-linux-amd64.deb` | Download and install the next DEB |
 | AppImage | `AmpleFile-VERSION-linux-x86_64.AppImage` | Replace the AppImage at its stable path |
 
-The RPM release defaults to 1. Pass a positive release number as the third
-argument to `local_rpm` for a later build of the same version. Name its tag
-`linux-VERSION-N` with N at least 2. The first Rust distribution should use
-a version newer than 0.4.1 so it also upgrades the DEB and gives the AppImage
-a new filename. Build the DEB/AppImage on the oldest Linux ABI you intend to
-support. The DEB records the glibc floor of the payload; test the result on
-the target distribution.
+The `linux-VERSION` tag gives RPM release 1. A later RPM build of the same
+version uses `linux-VERSION-N` with N at least 2. The bundle records the
+application version and the RPM release. Packaging and verification both
+check those values. To upgrade 0.4.1 through APT, choose a higher application
+version. Build the DEB/AppImage on the oldest Linux ABI you intend to support.
+The DEB records the glibc floor of the payload. Test it on the target
+distribution.
 
 ## Replacement and restart
 

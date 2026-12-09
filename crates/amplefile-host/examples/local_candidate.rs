@@ -165,6 +165,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
         };
         manifest["productVersion"] = json!(amplefile_core::identity::VERSION);
+        if let Some(release) = amplefile_core::identity::LINUX_RPM_RELEASE {
+            manifest["rpmRelease"] = json!(release);
+        }
         manifest["source"] = json!({
             "commit": git(&["rev-parse", "HEAD"])?,
             "dirty": !git(&["status", "--porcelain"])?.is_empty(),

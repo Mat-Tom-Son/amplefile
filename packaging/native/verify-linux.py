@@ -60,15 +60,15 @@ def requires(actual, expected, label):
     ensure(not expected - actual, f"Missing {label}: {', '.join(sorted(expected - actual))}")
 
 
-def unpack_rpm(artifact, root, version):
+def unpack_rpm(artifact, root, version, rpm_release):
     subprocess.run(["rpm", "-K", "--nosignature", artifact], stdout=subprocess.DEVNULL, check=True)
     name, homepage, packager = capture("rpm", "-qp", "--qf", "%{NAME}\n%{URL}\n%{PACKAGER}", artifact).splitlines()
     ensure(name == NAME and homepage == "https://amplefile.com" and packager == "Mat-Tom-Son",
            "The RPM identifies a different application.")
     actual_version, release = capture("rpm", "-qp", "--qf", "%{VERSION} %{RELEASE}", artifact).split()
-    ensure(actual_version == version and release.isascii() and release.isdecimal() and 1 <= int(release) <= 999999
-           and artifact.name == f"{PRODUCT}-{version}-{release}-linux-x86_64.rpm",
-           "The RPM version, release or artifact name differs.")
+    ensure(actual_version == version and release == str(rpm_release)
+           and artifact.name == f"{PRODUCT}-{version}-{rpm_release}-linux-x86_64.rpm",
+           "The RPM version, release or artifact name differs from the bundle.")
     entries = capture("rpm", "-qp", "--qf", "[%{FILENAMES} %{FILEFLAGS:fflags}\n]", artifact)
     flags = {path: value for path, _, value in (line.partition(" ") for line in entries.splitlines())}
     ensure("c" in flags[f"/{REPO}"] and "n" in flags[f"/{REPO}"] and "c" not in flags[f"/{KEY}"],
@@ -131,6 +131,9 @@ def verify(artifact, bundle, work):
     ensure(files["version"] == 1 and files["target"] == "linux-x86_64",
            "Expected a Linux x86_64 native bundle.")
     version = files["productVersion"]
+    rpm_release = files.get("rpmRelease")
+    ensure(type(rpm_release) is int and 1 <= rpm_release <= 999999,
+           "The bundle must record its RPM release number.")
     expected = files["files"]
     required = set(EXECUTABLES) | {
         "THIRD-PARTY-LICENSES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
@@ -143,7 +146,7 @@ def verify(artifact, bundle, work):
         root = Path(scratch)
         image = artifact.suffix.lower() == ".appimage"
         if artifact.suffix == ".rpm":
-            unpack_rpm(artifact, root, version)
+            unpack_rpm(artifact, root, version, rpm_release)
         elif artifact.suffix == ".deb":
             unpack_deb(artifact, root, version)
         elif image:

@@ -3,19 +3,26 @@
 mod payload;
 use amplefile_core::identity::{
     APP_ID, CLI_COMMAND, CLI_PATH, DESKTOP_ENTRY, DESKTOP_ICON, DESKTOP_PATH, INSTALL_PREFIX,
-    INSTALLED_CLI, INSTALLED_DESKTOP, PACKAGE, PICKER_BUS, PROFILE, RELEASE_SHIM_TARGET,
-    RELEASED_LINUX, RPM_KEY_PATH, RPM_REPO_ID, RPM_REPO_PATH, RPM_REPO_URL, VERSION, WINDOW_APP_ID,
+    INSTALLED_CLI, INSTALLED_DESKTOP, LINUX_RPM_RELEASE, PACKAGE, PICKER_BUS, PROFILE,
+    RELEASE_SHIM_TARGET, RPM_KEY_PATH, RPM_REPO_ID, RPM_REPO_PATH, RPM_REPO_URL, VERSION,
+    WINDOW_APP_ID,
 };
 pub use payload::{Bundle, Result, checked, put};
 use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
 impl Bundle {
-    pub fn stage(&self, bundle: &Path, payload: &Path) -> Result<()> {
-        if !RELEASED_LINUX {
+    pub fn rpm_release(&self) -> Result<u32> {
+        let release = LINUX_RPM_RELEASE
+            .ok_or("Build the bundle and packagers with AMPLEFILE_LINUX_RELEASE_TAG.")?;
+        if self.contents["productVersion"] != VERSION || self.contents["rpmRelease"] != release {
             return Err(
-                "Build the complete bundle and packagers with AMPLEFILE_LINUX_RELEASE_VERSION."
-                    .into(),
+                "The bundle and packager were built for different Linux release tags.".into(),
             );
         }
+        Ok(release)
+    }
+
+    pub fn stage(&self, bundle: &Path, payload: &Path) -> Result<()> {
+        self.rpm_release()?;
         let installed: serde_json::Value =
             serde_json::from_reader(fs::File::open(bundle.join("installed-update.json"))?)?;
         if installed["packageName"] != PACKAGE

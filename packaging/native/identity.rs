@@ -2,8 +2,8 @@
 use std::{env, fs, io, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    const RELEASE_VERSION: &str = "AMPLEFILE_LINUX_RELEASE_VERSION";
-    println!("cargo:rerun-if-env-changed={RELEASE_VERSION}");
+    const RELEASE_TAG: &str = "AMPLEFILE_LINUX_RELEASE_TAG";
+    println!("cargo:rerun-if-env-changed={RELEASE_TAG}");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../..");
     let read = |relative: &str| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
         let file = root.join(relative);
@@ -40,14 +40,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("The development identity must use separate registrations.".into());
     }
-    let release_version = env::var(RELEASE_VERSION).ok();
-    let released = release_version.is_some();
-    if let Some(version) = &release_version
-        && (env::var("CARGO_CFG_TARGET_OS")? != "linux" || !valid_version(version))
-    {
-        return Err(format!("{RELEASE_VERSION} must be a Linux version in X.Y.Z form.").into());
-    }
-    let version = release_version.unwrap_or(env::var("CARGO_PKG_VERSION")?);
+    let (version, rpm_release) = match env::var(RELEASE_TAG) {
+        Err(env::VarError::NotPresent) => (env::var("CARGO_PKG_VERSION")?, None),
+        Err(error) => return Err(error.into()),
+        Ok(tag) => {
+            let (version, release) = linux_release(&tag)
+                .filter(|_| env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux"))
+                .ok_or(format!("{RELEASE_TAG} must be linux-X.Y.Z or linux-X.Y.Z-N (N from 2 to 999999)."))?;
+            (version.to_owned(), Some(release))
+        }
+    };
+    let released = rpm_release.is_some();
     let (profile, package, id, desktop_stem, cli, protocol) = if released {
         (
             &product,
@@ -123,7 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("RPM_REPO_ID", repo),
         ("RPM_REPO_URL", repo_url),
     ];
-    let mut rust = format!("pub const RELEASED_LINUX: bool = {released};\n");
+    let mut rust = format!("pub const RELEASED_LINUX: bool = {released};\n\
+                            pub const LINUX_RPM_RELEASE: Option<u32> = {rpm_release:?};\n");
     for (name, value) in values {
         rust.push_str(&format!("pub const {name}: &str = {value:?};\n"));
     }
@@ -134,11 +138,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn valid_version(version: &str) -> bool {
-    let parts = version.split('.').collect::<Vec<_>>();
-    parts.len() == 3
-        && parts.iter().all(|part| {
-            part.parse::<u32>()
-                .is_ok_and(|value| value.to_string() == *part)
-        })
+fn number(value: &str) -> Option<u32> {
+    value.parse::<u32>().ok().filter(|n| n.to_string() == value)
+}
+
+fn linux_release(tag: &str) -> Option<(&str, u32)> {
+    let body = tag.strip_prefix("linux-")?;
+    let (version, release) = match body.split_once('-') {
+        Some((version, suffix)) => (version, number(suffix).filter(|n| (2..=999_999).contains(n))?),
+        None => (body, 1),
+    };
+    let mut parts = version.split('.');
+    for _ in 0..3 {
+        number(parts.next()?)?;
+    }
+    parts.next().is_none().then_some((version, release))
 }
