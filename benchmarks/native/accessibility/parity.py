@@ -869,18 +869,24 @@ def ordinary_notice(exe, folder, scratch):
             listing = named(f"{folder.name} contents", "list box")
             frame = named(folder.name, "frame")
             places = named("Standard Folders", "panel", named("Sidebar", "landmark"))
+            activate(named("Parity note.txt", "list item", listing))
+            current_path = named("Parity note.txt", "button", named("Path", "landmark"))
             pointer(named(added.name, "button", places), "b3c")
             with announcements() as heard:
                 activate(named("Remove from Sidebar", "menu item", named("Context Menu", "menu")))
                 message = f"{added.name} was removed from the sidebar. The folder is still on your computer."
                 notice = named(message, "status bar")
+                pointer(notice, "abs")
                 heard(message, 1)
             notice_geometry(notice, listing, frame)
             assert notice_color_count(notice, 0, 4, "red") == 0
             assert added.is_dir()
             with announcements() as heard:
-                copy_notice(folder)
+                # Copy through the Path control while the pointer pauses the
+                # first card. Its expiry is exercised by notice-timeout.
+                activate(current_path)
                 success = named("Path copied", "status bar")
+                pointer(notice, "abs")
                 heard("Path copied", 1)
             notice_geometry(success, listing, frame)
             eventually("Path copied paints a green success mark",
