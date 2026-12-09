@@ -121,6 +121,46 @@ Shift+F10 before Version History. The same walk reproduced the panic with
 the frozen baseline and the final debug executable. The physical
 dialog-motion journey passed.
 
+### AccessKit folder-alias regression
+
+Tracing the rejected frame showed two `ListBoxOption` descriptions named
+`Parity note.txt` under `Accessibility Folder contents`. Both had the same
+path-based node ID. The watcher keyed an incremental update by the folder
+alias while the file listing used the canonical path. The edit appended a
+second copy of the same row before the Context Menu opened.
+
+The listing watch now uses the canonical folder path for patch keys and
+rename endpoints. Before publishing, `Frame::merge` keeps the first
+reachable attachment in tree order and drops duplicate definitions,
+repeated or missing child edges, cycles and detached nodes. Debug builds
+report malformed frames by node ID. The focused tests cover editing and
+removing the aliased file and publishing the original duplicate-row frame.
+The dialogs walk edits the file through a private symlink, requires one
+updated row and opens and dismisses its Context Menu before proceeding to
+the existing Version History checks. The instrumented pre-fix executable
+panicked at the duplicate child. The repaired executable passed the walk.
+
+### Flipped popovers, swatches and picture actions
+
+In the 900×650 release capture, the Model list ended at y=570 above
+its trigger at y=614. The Context panel ended at y=610, 7 px above its
+trigger, and the right edges were within 1 px. The popover uses the
+trigger's top edge when placed above. Model entrance opacity fit the
+150 ms Smooth curve. Replaying the same frames against a 150 ms linear
+curve crossed the probe's error threshold. The Context captures still
+need a curve fit across rendered position and scale.
+
+Picture actions now overlay the bottom right of the image and reveal
+on hover and keyboard focus. The 760×560 pointer capture fit the 120 ms
+CSS Ease curve with 0.0404 RMS error on reveal and 0.0260 on hide. A
+linear fit gave 0.0907 and 0.1197 on the same frames. Both Reduce Motion
+sources showed only the resting and revealed endpoints.
+
+The grouped probes also sample the color on a Customize swatch and
+the angle of the Settings Icon Credits caret. Both reduced runs showed
+their expected endpoints. The normal-motion samples remain incomplete.
+[Specialty frames](dialog-specialty-frames.json)
+
 ## Fixture tools
 
 The lane built xdotool 3.20211022.1 from its BSD 3-Clause source and used libXinerama 1.1.5 headers under the X11 license. It extracted Fedora's Openbox 3.6.1-30 and imlib2 1.12.5-2 RPMs under the disposable target, and used the already cached Tesseract 5.5.4-1 executable. The versions, licenses, download sources and checksums are recorded in the [motion qualification tool table](README.md#local-verification-tools). The Wayland input helper came from the Fedora wtype 0.4-11 MIT package with SHA-256 `97646d188ca009d47297227d8832657d052c19c2670d976e1619a13ecfcac348`. [Fedora archive](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/w/wtype-0.4-11.fc44.x86_64.rpm)

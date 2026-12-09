@@ -14,6 +14,7 @@ from capture import DamageRecorder, changes, css_bezier, pixels, shade, x11
 SMOOTH = ((0.2, 0.), (0., 1.))
 EASE_OUT = ((0., 0.), (0.58, 1.))
 EASE = ((0.25, 0.1), (0.25, 1.))
+LINEAR = ((0., 0.), (1., 1.))
 
 
 def seed_components(at, folder, state):
@@ -213,7 +214,8 @@ def settings_page_paint(samples, width, height, reduced):
     return fit
 
 
-def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False, max_rms=.095):
+def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False, max_rms=.095,
+                    distinguish_linear=False):
     if reduced:
         assert all(min(abs(value), abs(1. - value)) < .035
                    for _, value in samples), samples
@@ -226,25 +228,33 @@ def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False,
     moving = [(ms, value) for ms, value in samples if .035 < value < .965]
     assert len(moving) >= 2, ("insufficient intermediate frames", samples)
 
-    def expected(ms, start):
+    def expected(ms, start, curve):
         t = max(0., min(1., (ms - start) / duration))
         if reversed_curve:
-            return 1. - css_bezier(1. - t, *bezier)
-        return css_bezier(t, *bezier)
+            return 1. - css_bezier(1. - t, *curve)
+        return css_bezier(t, *curve)
 
     final = next(sample for sample in samples if sample[0] > moving[-1][0] and sample[1] >= .965)
     baseline = [(ms, value) for ms, value in samples if 0. < ms < moving[0][0] and value < .035]
     measured = baseline[-1:] + moving + [final]
     times = range(max(-20, int(final[0] - duration - 42)), int(moving[0][0]) + 1)
     assert times, ("clock fit has no feasible endpoint", samples)
-    start = min(times, key=lambda offset: sum((value - expected(ms, offset)) ** 2
-                                             for ms, value in measured))
-    comparisons = [(ms, value, round(expected(ms, start), 4))
-                   for ms, value in measured]
-    rms = math.sqrt(sum((actual - target) ** 2 for _, actual, target in comparisons)
-                    / len(comparisons))
+    def fit(curve):
+        def squared_error(offset):
+            return sum((value - expected(ms, offset, curve)) ** 2 for ms, value in measured)
+
+        start = min(times, key=squared_error)
+        return start, math.sqrt(squared_error(start) / len(measured))
+
+    start, rms = fit(bezier)
+    comparisons = [(ms, value, round(expected(ms, start, bezier), 4)) for ms, value in measured]
     assert rms < max_rms, ("curve differs from 0.4.1", start, rms, comparisons, samples)
-    return {"samples": samples, "predicted": comparisons, "rms": round(rms, 4)}
+    report = {"samples": samples, "predicted": comparisons, "rms": round(rms, 4)}
+    if distinguish_linear:
+        _, linear_rms = fit(LINEAR)
+        assert linear_rms - rms >= .018, ("samples also fit a linear track", rms, linear_rms, samples)
+        report["linearRms"] = round(linear_rms, 4)
+    return report
 
 
 def extents(at, node):
@@ -377,7 +387,8 @@ def composer_model(window, at, reduced):
     result = {"menuBottom": y + height, "triggerTop": trigger_y}
     try:
         result["enter"] = assert_progress(flat_progress(opening, *region[2:]),
-                                          150, SMOOTH, reduced, max_rms=.045)
+                                          150, SMOOTH, reduced, max_rms=.045,
+                                          distinguish_linear=True)
         result["exit"] = assert_progress(flat_progress(closing, *region[2:]),
                                          110, EASE_OUT, reduced, max_rms=.043)
     except (AssertionError, StopIteration) as error:
@@ -406,13 +417,22 @@ def composer_context(window, at, reduced):
     ), None))
     tx, ty, tw, _ = extents(at, trigger)
     click = press(at, trigger)
+    geometry = x11.attributes(window)
+    pointer_away = (geometry.x + 25, geometry.y + 60)
+    x11.move(*pointer_away)
+    time.sleep(.25)
+    trigger_region = (tx - geometry.x + 8, ty - geometry.y + 3, 12, 4)
+    trigger_paint = frames(window, trigger_region, lambda: x11.move(tx + tw // 2, ty + 9),
+                           keep_baseline=True)
+    meter = capture_component(lambda: assert_progress(
+        paint_progress(trigger_paint), 110, EASE, reduced, max_rms=.04,
+    ))
     click()
     details = at.named("Context", "dialog")
     x, y, width, height = extents(at, details)
     assert y + height + 12 <= ty and abs((x + width + 12) - (tx + tw)) <= 3, (
         "Context panel must anchor above the right edge", (x, y, width, height), (tx, ty, tw),
     )
-    geometry = x11.attributes(window)
     region = (x - geometry.x + 6, y - geometry.y + 3, min(width - 6, 180), height - 4)
     point = (geometry.x + geometry.width // 2, geometry.y + geometry.height // 2)
 
@@ -434,12 +454,12 @@ def composer_context(window, at, reduced):
     at.named("Context", "dialog")
     closing = frames(window, region, dismiss, .55)
     result = {"panelBottom": y + height + 12, "triggerTop": ty,
-              "panelRight": x + width + 12, "triggerRight": tx + tw}
+              "panelRight": x + width + 12, "triggerRight": tx + tw, "triggerFill": meter}
     for phase, samples, duration, curve in (
         ("enter", opening, 150, SMOOTH), ("exit", closing, 110, EASE_OUT),
     ):
         result[phase] = capture_component(lambda: assert_progress(
-            paint_progress(samples), duration, curve, reduced,
+            paint_progress(samples), duration, curve, reduced, distinguish_linear=True,
         ))
         if "failure" in result[phase]:
             result["failure"] = result[phase]["failure"]
@@ -481,7 +501,9 @@ def picture_toolbar(window, at, reduced):
     report = {}
     for name, frameset in (("reveal", enter), ("hide", exit)):
         progress = paint_progress(frameset)
-        check = capture_component(lambda: assert_progress(progress, 120, EASE, reduced, max_rms=.06))
+        check = capture_component(lambda: assert_progress(
+            progress, 120, EASE, reduced, max_rms=.06, distinguish_linear=True,
+        ))
         report[name] = {"samples": progress, **check}
         if "failure" in check:
             report["failure"] = check["failure"]
@@ -510,8 +532,10 @@ def customize_swatch(window, at, reduced):
     settle = frames(window, region, lambda: x11.move(*away))
     at.activate(at.named("Close Customize Connected Folder", "button", panel))
     return {
-        "enter": assert_progress(paint_progress(hover), 120, EASE, reduced, max_rms=.075),
-        "exit": assert_progress(paint_progress(settle), 120, EASE, reduced, max_rms=.075),
+        "enter": assert_progress(paint_progress(hover), 120, EASE, reduced, max_rms=.075,
+                                 distinguish_linear=True),
+        "exit": assert_progress(paint_progress(settle), 120, EASE, reduced, max_rms=.075,
+                                distinguish_linear=True),
     }
 
 
@@ -601,7 +625,8 @@ def capture_components(window, at, reduced, binary, folder, group="all"):
     time.sleep(.2)
     caret = frames(window, caret_region, press(at, credits))
     verify("settingsDisclosureCaret", caret, 180, SMOOTH,
-           measure=lambda samples: caret_progress(samples, *caret_region[2:]), max_rms=.07)
+           measure=lambda samples: caret_progress(samples, *caret_region[2:]), max_rms=.07,
+           distinguish_linear=True)
     at.activate(credits)
     time.sleep(.35)
     _, cy, _, ch = extents(at, credits)
