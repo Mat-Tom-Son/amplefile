@@ -19,6 +19,9 @@ and marks its publication checkout as dirty.
 4. [Anchored popups](patches/04-anchored-popups.patch) open a Wayland
    xdg_popup relative to the window that received the gesture. Windows
    opened without an eligible gesture use the existing floating role.
+5. [Wayland dialog hints](patches/05-wayland-dialogs.patch) expose compositor
+   modality for toplevels. The patch uses the workspace’s already-locked
+   `wayland-protocols` 0.32.13 to access xdg-dialog-v1.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

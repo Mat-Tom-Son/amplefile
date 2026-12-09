@@ -178,6 +178,9 @@ impl Dialog {
         let parent = (cx.compositor_name() == "Wayland")
             .then(|| picker_parent::WaylandParent::attach(w, &request.parent_window))
             .flatten();
+        if parent.is_some() && request.modal {
+            w.set_modal(true);
+        }
         if let Some(parent) = x11_parent {
             parent.attach(w, cx);
         }

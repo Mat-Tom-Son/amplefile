@@ -4213,6 +4213,11 @@ impl Window {
         self.platform_window.activate();
     }
 
+    /// Hints to the platform that this dialog requires a response before its parent is used.
+    pub fn set_modal(&self, modal: bool) {
+        self.platform_window.set_modal(modal);
+    }
+
     /// Minimize the current window at the platform level.
     pub fn minimize_window(&self) {
         self.platform_window.minimize();

@@ -17,6 +17,7 @@ use wayland_client::WEnum;
 use wayland_client::{Proxy, protocol::wl_surface};
 use wayland_protocols::wp::viewporter::client::wp_viewport;
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1;
+use wayland_protocols::xdg::dialog::v1::client::xdg_dialog_v1;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{self};
 use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface};
 use wayland_protocols::{
@@ -92,6 +93,7 @@ pub struct WaylandWindowState {
     appearance: WindowAppearance,
     blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
     toplevel: Option<XdgToplevel>,
+    dialog: Option<xdg_dialog_v1::XdgDialogV1>,
     popup: Option<xdg_popup::XdgPopup>,
     popup_parent: Option<AnyWindowHandle>,
     viewport: Option<wp_viewport::WpViewport>,
@@ -169,6 +171,7 @@ impl WaylandWindowState {
             app_id: None,
             blur: None,
             toplevel,
+            dialog: None,
             popup_parent: popup.as_ref().map(|(_, parent)| *parent),
             popup: popup.map(|(popup, _)| popup),
             viewport,
@@ -257,6 +260,9 @@ impl Drop for WaylandWindow {
         if let Some(popup) = state.popup.take() {
             popup.destroy();
         }
+        if let Some(dialog) = state.dialog.take() {
+            dialog.destroy();
+        }
         if let Some(toplevel) = state.toplevel.take() {
             toplevel.destroy();
         }
@@ -324,10 +330,9 @@ impl WaylandWindow {
             positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
             positioner.set_gravity(xdg_positioner::Gravity::BottomLeft);
             positioner.set_constraint_adjustment(
-                (xdg_positioner::ConstraintAdjustment::SlideX
+                xdg_positioner::ConstraintAdjustment::SlideX
                     | xdg_positioner::ConstraintAdjustment::SlideY
-                    | xdg_positioner::ConstraintAdjustment::FlipY)
-                    .bits(),
+                    | xdg_positioner::ConstraintAdjustment::FlipY,
             );
             let popup = xdg_surface.get_popup(
                 Some(&placement.surface),
@@ -898,6 +903,23 @@ impl rwh::HasDisplayHandle for WaylandWindow {
 }
 
 impl PlatformWindow for WaylandWindow {
+    fn set_modal(&self, modal: bool) {
+        let mut state = self.borrow_mut();
+        if modal {
+            if state.dialog.is_none()
+                && let (Some(manager), Some(toplevel)) =
+                    (&state.globals.dialog_manager, &state.toplevel)
+            {
+                state.dialog = Some(manager.get_xdg_dialog(toplevel, &state.globals.qh, ()));
+            }
+            if let Some(dialog) = &state.dialog {
+                dialog.set_modal();
+            }
+        } else if let Some(dialog) = &state.dialog {
+            dialog.unset_modal();
+        }
+    }
+
     fn start_file_drag(
         &self,
         paths: &[std::path::PathBuf],

@@ -18,6 +18,7 @@ PATCHES = (
     "patches/02-text-drops.patch",
     "patches/03-content-scale.patch",
     "patches/04-anchored-popups.patch",
+    "patches/05-wayland-dialogs.patch",
 )
 
 
