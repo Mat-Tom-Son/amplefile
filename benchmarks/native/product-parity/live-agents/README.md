@@ -9,7 +9,7 @@ and npm from PATH and disabled login-shell PATH discovery.
 | Finding | Result |
 | --- | --- |
 | BE-ENG-006 | **Partial.** The official registry installs completed for both packages through the Rust Engine's Settings setup API. Pi completed a Worker Chat with a local model fixture using the managed runtime. Copilot 1.0.123 initialized ACP v1 using the managed runtime, advertised `copilot-login`, and returned `-32000 Authentication required` for `session/new`. |
-| BE-ENG-024 | **Partial.** A live Codex Worker started an AmpleFile background job that outlived the Codex process. Exactly one continuation on the same request returned the output and exit code. The protocol suite exercises native Claude Code and Antigravity completion, an opaque-ID disconnect and the Linux process exit fallback. The signed-in native waits for Claude Code and Antigravity remain open. |
+| BE-ENG-024 | A live Codex Worker started an AmpleFile background job that outlived the Codex process. Exactly one continuation on the same request returned the output and exit code. The protocol suite exercises native Claude Code and Antigravity completion, an opaque-ID disconnect and the Linux process exit fallback. The [Claude Code follow-up](../live-claude/background.md) qualified native waits and AmpleFile jobs on a signed-in Worker. Antigravity's live native wait still needs sign-in. |
 | BE-ENG-113 | **Blocked for live Claude Code and ACP.** Both vendor paths need sign-in. The merged window journey covers stored picture rendering, tamper rejection, Add to Folder and Show in Files. [Generated Chat pictures](../../window/README.md#generated-chat-pictures) |
 
 ## Registry and runtime evidence
