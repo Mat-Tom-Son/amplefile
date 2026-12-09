@@ -237,12 +237,18 @@ impl FileManager {
             }
             content = content.child(options);
         }
-        let problem = self.tour.error.as_deref().or_else(|| match step {
-            Open if self.folder_unavailable => Some("AmpleFile couldn’t open Documents."),
-            Connect if self.folder_unavailable => Some("AmpleFile couldn’t open that folder."),
-            Connect if self.error.is_some() => Some("AmpleFile couldn’t connect this folder."),
-            _ => None,
-        });
+        let at_documents = self.tour_documents() == Some(self.path.as_path());
+        let listing_failed = !self.loading && self.folder_unavailable;
+        let problem = if listing_failed && at_documents {
+            Some("AmpleFile couldn’t open Documents.")
+        } else if step == Connect && listing_failed {
+            Some("AmpleFile couldn’t open that folder.")
+        } else {
+            self.tour.error.as_deref().or_else(|| {
+                (step == Connect && self.error.is_some())
+                    .then_some("AmpleFile couldn’t connect this folder.")
+            })
+        };
         if let Some(problem) = problem {
             content = content.child(
                 Description::new("tour-error", Role::Alert, problem)

@@ -307,6 +307,11 @@ impl FileManager {
         self.tour_step(Opening, w, cx);
         w.refresh();
     }
+    fn tour_documents(&self) -> Option<&Path> {
+        self.standard
+            .iter()
+            .find_map(|(path, _, kind)| (*kind == "documents").then_some(path.as_path()))
+    }
     fn tour_step(&mut self, step: Step, w: &mut Window, cx: &mut Context<Self>) {
         self.tour.step = Some(step);
         self.tour.serial += 1;
@@ -323,6 +328,11 @@ impl FileManager {
             && let Some(first) = self.folders.first()
         {
             self.go(first.root.clone(), w, cx);
+        }
+        if step == Make
+            && let Some(documents) = self.tour_documents()
+        {
+            self.go(documents.to_path_buf(), w, cx);
         }
         if matches!(step, Connect | Model | Message | History) {
             self.panel = true;
@@ -464,11 +474,7 @@ impl FileManager {
                 }
             }
             C::Create if !self.tour.busy => {
-                let documents = self
-                    .standard
-                    .iter()
-                    .find(|(_, _, kind)| *kind == "documents")
-                    .map(|(p, _, _)| p.clone());
+                let documents = self.tour_documents().map(Path::to_path_buf);
                 let Some(documents) = documents else {
                     self.tour.error = Some("AmpleFile couldn’t open Documents.".into());
                     cx.notify();
