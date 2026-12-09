@@ -1,0 +1,216 @@
+diff --git a/src/interactive.rs b/src/interactive.rs
+index 4f09bdd8..dbee8706 100644
+--- a/src/interactive.rs
++++ b/src/interactive.rs
+@@ -495,12 +495,28 @@ impl Deref for MouseExitEvent {
+ 
+ /// A collection of paths from the platform, such as from a file drop.
+ #[derive(Debug, Clone, Default)]
+-pub struct ExternalPaths(pub(crate) SmallVec<[PathBuf; 2]>);
++pub struct ExternalPaths {
++    pub(crate) paths: SmallVec<[PathBuf; 2]>,
++    pub(crate) links: Vec<String>,
++}
+ 
+ impl ExternalPaths {
++    #[cfg(any(target_os = "macos", target_os = "windows"))]
++    pub(crate) fn new(paths: SmallVec<[PathBuf; 2]>) -> Self {
++        Self {
++            paths,
++            links: Vec::new(),
++        }
++    }
++
+     /// Convert this collection of paths into a slice.
+     pub fn paths(&self) -> &[PathBuf] {
+-        &self.0
++        &self.paths
++    }
++
++    /// The web links that accompanied these paths in a mixed URI drop.
++    pub fn links(&self) -> &[String] {
++        &self.links
+     }
+ }
+ 
+@@ -587,6 +603,8 @@ pub enum FileDropEvent {
+     },
+     /// The user has stopped dragging the files over the window.
+     Exited,
++    /// A local platform drag left this window and is still in progress.
++    Left,
+     /// A platform-owned drag finished or was cancelled.
+     Ended,
+ }
+diff --git a/src/platform.rs b/src/platform.rs
+index 2aa6192d..31d1fcbe 100644
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -506,6 +506,7 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>);
+     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>);
+     fn on_close(&self, callback: Box<dyn FnOnce()>);
++    fn on_anchored_popup_rejected(&self, _callback: Box<dyn FnOnce()>) {}
+     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
+     fn draw(&self, scene: &Scene);
+     fn completed_frame(&self) {}
+diff --git a/src/platform/linux/incoming_drop.rs b/src/platform/linux/incoming_drop.rs
+index da2e573a..baeb1b66 100644
+--- a/src/platform/linux/incoming_drop.rs
++++ b/src/platform/linux/incoming_drop.rs
+@@ -5,26 +5,34 @@ use http_client::Url;
+ 
+ pub(super) const MAX_DROP_BYTES: usize = 4 * 1024 * 1024;
+ 
+-pub(super) fn event(position: Point<Pixels>, payload: Vec<u8>) -> Option<FileDropEvent> {
++pub(super) fn event(
++    position: Point<Pixels>,
++    payload: Vec<u8>,
++    uri_list: bool,
++) -> Option<FileDropEvent> {
+     let text = String::from_utf8(payload).ok()?;
+     if text.trim().is_empty() || text.as_bytes().contains(&0) {
+         return None;
+     }
+-    let paths = text
+-        .lines()
+-        .filter_map(|line| Url::parse(line.trim()).ok())
+-        .filter_map(|url| url.to_file_path().ok())
+-        .collect::<smallvec::SmallVec<[_; 2]>>();
+-    if paths.is_empty() {
++    let mut paths = ExternalPaths::default();
++    if uri_list {
++        for line in text.lines().map(str::trim) {
++            if let Ok(url) = Url::parse(line) {
++                if let Ok(path) = url.to_file_path() {
++                    paths.paths.push(path);
++                } else if matches!(url.scheme(), "http" | "https") {
++                    paths.links.push(line.to_owned());
++                }
++            }
++        }
++    }
++    if paths.paths().is_empty() {
+         Some(FileDropEvent::TextEntered {
+             position,
+             text: ExternalText(text.into()),
+         })
+     } else {
+-        Some(FileDropEvent::Entered {
+-            position,
+-            paths: ExternalPaths(paths),
+-        })
++        Some(FileDropEvent::Entered { position, paths })
+     }
+ }
+ 
+@@ -36,7 +44,7 @@ mod tests {
+     fn uri_list_comments_and_plain_text_survive_platform_decoding() {
+         let position = Point::default();
+         let list = b"# drag from browser\r\nhttps://example.com/home?id=4\r\n".to_vec();
+-        let Some(FileDropEvent::TextEntered { text, .. }) = event(position, list) else {
++        let Some(FileDropEvent::TextEntered { text, .. }) = event(position, list, true) else {
+             panic!("expected URI list");
+         };
+         assert_eq!(
+@@ -45,7 +53,8 @@ mod tests {
+         );
+         let Some(FileDropEvent::Entered { paths, .. }) = event(
+             position,
+-            b"file:///test/a%20b\r\nfile:///test/link\r\n".to_vec(),
++            b"file:///test/a%20b\r\nhttps://example.com/guide\r\nfile:///test/link\r\n".to_vec(),
++            true,
+         ) else {
+             panic!("expected local files");
+         };
+@@ -53,6 +62,13 @@ mod tests {
+             paths.paths(),
+             [std::path::PathBuf::from("/test/a b"), "/test/link".into()]
+         );
+-        assert!(event(position, b"\0https://example.com".to_vec()).is_none());
++        assert_eq!(paths.links(), ["https://example.com/guide"]);
++        let Some(FileDropEvent::TextEntered { text, .. }) =
++            event(position, b"file:///test/a%20b".to_vec(), false)
++        else {
++            panic!("plain text must not become a file payload");
++        };
++        assert_eq!(text.text(), "file:///test/a%20b");
++        assert!(event(position, b"\0https://example.com".to_vec(), false).is_none());
+     }
+ }
+diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
+index 95efffa3..a145e2f8 100644
+--- a/src/platform/mac/window.rs
++++ b/src/platform/mac/window.rs
+@@ -1,3 +1,5 @@
++// Modified by AmpleFile. See PATCHES.md.
++
+ use super::{BoolExt, MacDisplay, NSRange, NSStringExt, ns_string, renderer};
+ use crate::{
+     AnyWindowHandle, Bounds, Capslock, DisplayLink, ExternalPaths, FileDropEvent,
+@@ -2422,7 +2424,7 @@ fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths
+         };
+         paths.push(PathBuf::from(path))
+     }
+-    Some(ExternalPaths(paths))
++    Some(ExternalPaths::new(paths))
+ }
+ 
+ extern "C" fn conclude_drag_operation(this: &Object, _: Sel, _: id) {
+diff --git a/src/platform/windows/window.rs b/src/platform/windows/window.rs
+index e765fa1a..08a7115c 100644
+--- a/src/platform/windows/window.rs
++++ b/src/platform/windows/window.rs
+@@ -1,3 +1,5 @@
++// Modified by AmpleFile. See PATCHES.md.
++
+ #![deny(unsafe_op_in_unsafe_fn)]
+ 
+ use std::{
+@@ -922,7 +924,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+                         cursor_position.y as f32,
+                         scale_factor,
+                     ),
+-                    paths: ExternalPaths(paths),
++                    paths: ExternalPaths::new(paths),
+                 });
+                 self.handle_drag_drop(input);
+             } else {
+diff --git a/src/window.rs b/src/window.rs
+index a324e787..2d2b4a9d 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -3730,6 +3730,16 @@ impl Window {
+                         click_count: 1,
+                     })
+                 }
++                FileDropEvent::Left => {
++                    let position = point(px(-1.), px(-1.));
++                    self.mouse_position = position;
++                    self.refresh();
++                    PlatformInput::MouseMove(MouseMoveEvent {
++                        position,
++                        pressed_button: Some(MouseButton::Left),
++                        modifiers: Modifiers::default(),
++                    })
++                }
+                 FileDropEvent::Ended | FileDropEvent::Exited => {
+                     cx.active_drag.take();
+                     self.refresh();
+@@ -4442,6 +4452,16 @@ impl Window {
+         }))
+     }
+ 
++    /// Run when the compositor rejects an anchored popup before it is configured.
++    /// The platform closes the rejected window. The callback can open a floating replacement.
++    pub fn on_anchored_popup_rejected(&self, cx: &App, callback: impl FnOnce(&mut App) + 'static) {
++        let mut cx = cx.to_async();
++        self.platform_window
++            .on_anchored_popup_rejected(Box::new(move || {
++                let _ = cx.update(callback);
++            }));
++    }
++
+     /// Register an action listener on the window for the next frame. The type of action
+     /// is determined by the first parameter of the given listener. When the next frame is rendered
+     /// the listener will be cleared.

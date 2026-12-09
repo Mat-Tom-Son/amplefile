@@ -52,6 +52,7 @@ pub(crate) struct Callbacks {
     moved: Option<Box<dyn FnMut()>>,
     should_close: Option<Box<dyn FnMut() -> bool>>,
     close: Option<Box<dyn FnOnce()>>,
+    popup_rejected: Option<Box<dyn FnOnce()>>,
     appearance_changed: Option<Box<dyn FnMut()>>,
 }
 
@@ -324,8 +325,8 @@ impl WaylandWindow {
                 (anchor.size.height.0 as i32).max(1),
             );
             positioner.set_size(
-                params.bounds.size.width.0 as i32,
-                params.bounds.size.height.0 as i32,
+                (params.bounds.size.width.0 as i32).max(1),
+                (params.bounds.size.height.0 as i32).max(1),
             );
             positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
             positioner.set_gravity(xdg_positioner::Gravity::BottomLeft);
@@ -444,7 +445,14 @@ impl WaylandWindowStatePtr {
             .detach();
     }
 
+    fn popup_role_destroyed(state: &WaylandWindowState) -> bool {
+        state.popup_parent.is_some() && state.popup.is_none()
+    }
+
     pub(super) fn handle_popup_event(&self, event: xdg_popup::Event) {
+        if self.state.borrow().popup.is_none() {
+            return;
+        }
         match event {
             xdg_popup::Event::Configure { width, height, .. } => {
                 if width > 0 && height > 0 {
@@ -457,7 +465,16 @@ impl WaylandWindowStatePtr {
                     });
                 }
             }
-            xdg_popup::Event::PopupDone => self.close(),
+            xdg_popup::Event::PopupDone => {
+                let rejected = !self.state.borrow().acknowledged_first_configure;
+                self.destroy_popup();
+                if rejected {
+                    let callback = self.callbacks.borrow_mut().popup_rejected.take();
+                    if let Some(callback) = callback {
+                        callback();
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -468,6 +485,9 @@ impl WaylandWindowStatePtr {
 
     pub fn frame(&self) {
         let mut state = self.state.borrow_mut();
+        if Self::popup_role_destroyed(&state) {
+            return;
+        }
         state.surface.frame(&state.globals.qh, state.surface.id());
         state.resize_throttle = false;
         drop(state);
@@ -479,6 +499,9 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn handle_xdg_surface_event(&self, event: xdg_surface::Event) {
+        if Self::popup_role_destroyed(&self.state.borrow()) {
+            return;
+        }
         if let xdg_surface::Event::Configure { serial } = event {
             {
                 let mut state = self.state.borrow_mut();
@@ -1163,6 +1186,10 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().close = Some(callback);
     }
 
+    fn on_anchored_popup_rejected(&self, callback: Box<dyn FnOnce()>) {
+        self.0.callbacks.borrow_mut().popup_rejected = Some(callback);
+    }
+
     fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
     }
 
@@ -1172,12 +1199,16 @@ impl PlatformWindow for WaylandWindow {
 
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
-        state.renderer.draw(scene);
+        if !WaylandWindowStatePtr::popup_role_destroyed(&state) {
+            state.renderer.draw(scene);
+        }
     }
 
     fn completed_frame(&self) {
         let state = self.borrow();
-        state.surface.commit();
+        if !WaylandWindowStatePtr::popup_role_destroyed(&state) {
+            state.surface.commit();
+        }
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {

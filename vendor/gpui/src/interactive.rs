@@ -495,12 +495,28 @@ impl Deref for MouseExitEvent {
 
 /// A collection of paths from the platform, such as from a file drop.
 #[derive(Debug, Clone, Default)]
-pub struct ExternalPaths(pub(crate) SmallVec<[PathBuf; 2]>);
+pub struct ExternalPaths {
+    pub(crate) paths: SmallVec<[PathBuf; 2]>,
+    pub(crate) links: Vec<String>,
+}
 
 impl ExternalPaths {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    pub(crate) fn new(paths: SmallVec<[PathBuf; 2]>) -> Self {
+        Self {
+            paths,
+            links: Vec::new(),
+        }
+    }
+
     /// Convert this collection of paths into a slice.
     pub fn paths(&self) -> &[PathBuf] {
-        &self.0
+        &self.paths
+    }
+
+    /// The web links that accompanied these paths in a mixed URI drop.
+    pub fn links(&self) -> &[String] {
+        &self.links
     }
 }
 
@@ -587,6 +603,8 @@ pub enum FileDropEvent {
     },
     /// The user has stopped dragging the files over the window.
     Exited,
+    /// A local platform drag left this window and is still in progress.
+    Left,
     /// A platform-owned drag finished or was cancelled.
     Ended,
 }

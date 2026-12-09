@@ -194,7 +194,7 @@ impl FileManager {
                 .id("agent-drop-target")
                 .capture_action(cx.listener(Self::capture_agent_paste))
                 .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, w, cx| {
-                    this.drop_agent_paths(paths.paths(), w, cx);
+                    this.drop_agent_paths(paths.paths(), paths.links(), w, cx);
                     cx.stop_propagation();
                 }))
                 .on_drop(cx.listener(|this, text: &gpui::ExternalText, w, cx| {
@@ -203,43 +203,48 @@ impl FileManager {
                 }))
                 .on_drop(
                     cx.listener(|this, drag: &crate::transfers::Dragged, w, cx| {
-                        this.drop_agent_paths(&drag.paths(), w, cx);
+                        this.drop_agent_paths(&drag.paths(), &[], w, cx);
                         cx.stop_propagation();
                     }),
                 )
                 .child(pane)
-                .when(cx.has_active_drag(), |pane| {
-                    pane.child(
-                        Description::new(
-                            "agent-drop-overlay",
-                            Role::Status,
-                            "Drop to Add. Files, folders, or links",
+                .when(
+                    cx.has_active_drag()
+                        && Bounds::new(gpui::point(px(0.), px(0.)), w.viewport_size())
+                            .contains(&w.mouse_position()),
+                    |pane| {
+                        pane.child(
+                            Description::new(
+                                "agent-drop-overlay",
+                                Role::Status,
+                                "Drop to Add. Files, folders, or links",
+                            )
+                            .properties(|node| node.set_live(accesskit::Live::Polite))
+                            .wrap(
+                                gpui::div()
+                                    .absolute()
+                                    .inset_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .border_2()
+                                    .border_color(rgb(crate::views::BLUE))
+                                    .bg(rgb(Color::Panel))
+                                    .child(
+                                        column()
+                                            .items_center()
+                                            .gap(px(4.))
+                                            .child(
+                                                gpui::div()
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .child("Drop to Add"),
+                                            )
+                                            .child(caption("Files, folders, or links")),
+                                    ),
+                            ),
                         )
-                        .properties(|node| node.set_live(accesskit::Live::Polite))
-                        .wrap(
-                            gpui::div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .border_2()
-                                .border_color(rgb(crate::views::BLUE))
-                                .bg(rgb(Color::Panel))
-                                .child(
-                                    column()
-                                        .items_center()
-                                        .gap(px(4.))
-                                        .child(
-                                            gpui::div()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .child("Drop to Add"),
-                                        )
-                                        .child(caption("Files, folders, or links")),
-                                ),
-                        ),
-                    )
-                }),
+                    },
+                ),
         )
     }
 }

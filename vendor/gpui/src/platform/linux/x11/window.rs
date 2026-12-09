@@ -48,7 +48,6 @@ x11rb::atom_manager! {
         XdndFinished,
         XdndTypeList,
         XdndActionCopy,
-        XdndActionMove,
         XdndActionLink,
         XdndActionList,
         XdndProxy,

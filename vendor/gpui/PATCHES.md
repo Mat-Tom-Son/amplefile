@@ -6,13 +6,15 @@ including its Apache 2.0 license. The archive SHA-256 is
 Cargo records upstream commit `69e2130295c2649963eb639fc70b4f2ee8ea1624`
 and marks its publication checkout as dirty.
 
-1. [Native file drag sources](patches/01-native-file-drag.patch) offer local
-   paths to other applications on X11 and Wayland. The protocol state and
-   icon resources follow the initiating pointer gesture and have no effect
-   on the clipboard. The application can retain its typed in-window drag.
-2. [External text drops](patches/02-text-drops.patch) preserve URI lists and
-   plain text that contain no local file paths. Both Linux backends feed
-   the payload into the normal drop event lifecycle.
+1. [Native file drag API](patches/01-file-drag-api.patch) lets applications
+   pair their typed in-window drag with an OS offer of local paths.
+   [Wayland](patches/01-wayland-file-drag.patch) and
+   [X11](patches/01-x11-file-drag.patch) own their respective source
+   protocol and drag icon for the initiating pointer gesture.
+2. [External text drop API](patches/02-text-drop-api.patch) carries URI
+   lists and plain text into the drop lifecycle.
+   [Wayland](patches/02-wayland-text-drops.patch) and
+   [X11](patches/02-x11-text-drops.patch) negotiate and read those formats.
 3. [Window content scale](patches/03-content-scale.patch) combines zoom
    with display scale for layout and painting. Pointer coordinates and IME
    geometry convert at the platform boundary.
@@ -24,6 +26,18 @@ and marks its publication checkout as dirty.
    `wayland-protocols` 0.32.13 to access xdg-dialog-v1.
 6. [Prompt popup commit](patches/06-popup-initial-commit.patch) lets the
    compositor validate the input serial before allocating the renderer.
+7. [XDND source lifecycle](patches/07-x11-drag-review.patch) limits
+   outbound actions to Copy and Link, cancels an interrupted gesture,
+   and sequences position requests against XdndStatus. It caches target
+   resolution while the pointer stays in the same top-level window.
+8. [Wayland drag and popup lifecycle](patches/08-wayland-drag-and-popup-review.patch)
+   offers Copy, bounds writes and source lifetimes, and sends a local
+   leave event. Popup grabs use an input press, signal early dismissal
+   to the caller, and stop drawing when the role is destroyed.
+9. [Drop and popup hooks](patches/09-external-drop-and-popup-hooks.patch)
+   preserve mixed paths and links, distinguish plain text from URI lists,
+   keep the typed drag on local leave, and let callers reopen a popup
+   that the compositor rejected before its first configure.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

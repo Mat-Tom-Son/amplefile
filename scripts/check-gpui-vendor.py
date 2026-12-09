@@ -14,12 +14,19 @@ VENDOR = ROOT / "vendor" / "gpui"
 RELEASE = "gpui-0.2.2"
 CHECKSUM = "979b45cfa6ec723b6f42330915a1b3769b930d02b2d505f9697f8ca602bee707"
 PATCHES = (
-    "patches/01-native-file-drag.patch",
-    "patches/02-text-drops.patch",
+    "patches/01-file-drag-api.patch",
+    "patches/01-wayland-file-drag.patch",
+    "patches/01-x11-file-drag.patch",
+    "patches/02-text-drop-api.patch",
+    "patches/02-wayland-text-drops.patch",
+    "patches/02-x11-text-drops.patch",
     "patches/03-content-scale.patch",
     "patches/04-anchored-popups.patch",
     "patches/05-wayland-dialogs.patch",
     "patches/06-popup-initial-commit.patch",
+    "patches/07-x11-drag-review.patch",
+    "patches/08-wayland-drag-and-popup-review.patch",
+    "patches/09-external-drop-and-popup-hooks.patch",
 )
 
 

@@ -13,6 +13,7 @@ use x11rb::{
     protocol::{
         Event,
         shape::{self, ConnectionExt as _},
+        xinput,
         xproto::{self, ConnectionExt as _},
     },
     wrapper::ConnectionExt as _,
@@ -40,6 +41,19 @@ struct Target {
     version: u8,
 }
 
+#[derive(Clone, Copy)]
+enum Destination {
+    Local(u32),
+    Foreign(Target),
+}
+
+#[derive(Clone, Copy)]
+struct Position {
+    coordinates: u32,
+    time: u32,
+    action: u32,
+}
+
 #[derive(Default)]
 enum Progress {
     #[default]
@@ -56,8 +70,13 @@ pub(super) struct OutgoingDrag {
     atoms: XcbAtoms,
     data: FileDragData,
     icon: Option<DragIcon>,
+    top_level: Option<u32>,
+    destination: Option<Destination>,
     target: Option<Target>,
     accepted: Option<bool>,
+    sent: Option<Position>,
+    awaiting_status: bool,
+    pending: Option<Position>,
     progress: Progress,
     selection_owned: bool,
 }
@@ -99,8 +118,13 @@ impl OutgoingDrag {
             atoms,
             data,
             icon,
+            top_level: None,
+            destination: None,
             target: None,
             accepted: None,
+            sent: None,
+            awaiting_status: false,
+            pending: None,
             progress: Progress::Dragging,
             selection_owned: true,
         };
@@ -110,11 +134,7 @@ impl OutgoingDrag {
                 source,
                 atoms.XdndActionList,
                 xproto::AtomEnum::ATOM,
-                &[
-                    atoms.XdndActionCopy,
-                    atoms.XdndActionMove,
-                    atoms.XdndActionLink,
-                ],
+                &[atoms.XdndActionCopy, atoms.XdndActionLink],
             )?
             .check()?;
         Ok(drag)
@@ -122,7 +142,27 @@ impl OutgoingDrag {
 
     pub(super) fn handle_event(&mut self, event: &Event, local: impl Fn(u32) -> bool) -> DragEvent {
         match event {
+            Event::XinputButtonPress(_) | Event::ButtonPress(_) => DragEvent::EndAndPass,
+            Event::XinputLeave(event)
+                if event.event == self.source
+                    && matches!(self.progress, Progress::Dragging)
+                    && matches!(
+                        event.mode,
+                        xinput::NotifyMode::GRAB
+                            | xinput::NotifyMode::UNGRAB
+                            | xinput::NotifyMode::PASSIVE_UNGRAB
+                    ) =>
+            {
+                DragEvent::EndAndPass
+            }
             Event::XinputMotion(event) if matches!(self.progress, Progress::Dragging) => {
+                if event
+                    .button_mask
+                    .first()
+                    .is_none_or(|mask| mask & (1 << 1) == 0)
+                {
+                    return DragEvent::EndAndPass;
+                }
                 let (x, y) = ((event.root_x >> 16) as i16, (event.root_y >> 16) as i16);
                 if let Some(icon) = &self.icon {
                     icon.move_to(x, y);
@@ -175,14 +215,17 @@ impl OutgoingDrag {
                         DragEvent::Consume
                     };
                 }
+                if !self.awaiting_status {
+                    return DragEvent::Consume;
+                }
+                self.awaiting_status = false;
                 let accepted = flags & 1 != 0
-                    && [
-                        self.atoms.XdndActionCopy,
-                        self.atoms.XdndActionMove,
-                        self.atoms.XdndActionLink,
-                    ]
-                    .contains(&action);
+                    && [self.atoms.XdndActionCopy, self.atoms.XdndActionLink].contains(&action);
                 self.accepted = Some(accepted);
+                if let Some(pending) = self.pending.take() {
+                    self.send_position(target, pending);
+                    return DragEvent::Consume;
+                }
                 if let Progress::Released(time) = self.progress {
                     if !accepted {
                         return DragEvent::End;
@@ -216,33 +259,28 @@ impl OutgoingDrag {
         mods: x11rb::protocol::xinput::ModifierInfo,
         local: impl Fn(u32) -> bool,
     ) -> Option<(u32, i16, i16)> {
-        let mut window = self.root;
-        let mut destination = None;
-        // The root's child may be a window-manager frame. Walk toward the
-        // pointer and keep the deepest window that speaks XDND.
-        for _ in 0..32 {
-            let Some(reply) = self
-                .connection
-                .translate_coordinates(self.root, window, x, y)
-                .ok()
-                .and_then(|cookie| cookie.reply().ok())
-            else {
-                break;
-            };
-            if local(window) {
+        let top_level = self
+            .child_at(self.root, x, y)
+            .filter(|window| *window != NONE);
+        if top_level != self.top_level {
+            self.top_level = top_level;
+            self.destination =
+                top_level.and_then(|window| self.destination_at(window, x, y, local));
+        }
+        let destination = match self.destination {
+            Some(Destination::Local(window)) => {
                 self.leave();
+                let reply = self
+                    .connection
+                    .translate_coordinates(self.root, window, x, y)
+                    .ok()?
+                    .reply()
+                    .ok()?;
                 return Some((window, reply.dst_x, reply.dst_y));
             }
-            if window != self.root
-                && let Some(target) = self.target_for(window)
-            {
-                destination = Some(target);
-            }
-            if reply.child == NONE || reply.child == window {
-                break;
-            }
-            window = reply.child;
-        }
+            Some(Destination::Foreign(target)) => Some(target),
+            None => None,
+        };
         if destination != self.target {
             self.leave();
             if let Some(target) = destination {
@@ -264,19 +302,80 @@ impl OutgoingDrag {
             let modifiers = modifiers_from_xinput_info(mods);
             let action = if modifiers.alt || (modifiers.shift && modifiers.control) {
                 self.atoms.XdndActionLink
-            } else if modifiers.shift {
-                self.atoms.XdndActionMove
             } else {
                 self.atoms.XdndActionCopy
             };
-            let position = (u32::from(x as u16) << 16) | u32::from(y as u16);
-            self.send(
-                target,
-                self.atoms.XdndPosition,
-                [self.source, 0, position, time, action],
-            );
+            let position = Position {
+                coordinates: (u32::from(x as u16) << 16) | u32::from(y as u16),
+                time,
+                action,
+            };
+            if self.sent.is_some_and(|sent| {
+                sent.coordinates == position.coordinates && sent.action == action
+            }) {
+                self.pending = None;
+            } else if self.awaiting_status {
+                self.pending = Some(position);
+            } else {
+                self.send_position(target, position);
+            }
         }
         None
+    }
+
+    fn child_at(&self, window: u32, x: i16, y: i16) -> Option<u32> {
+        Some(
+            self.connection
+                .translate_coordinates(self.root, window, x, y)
+                .ok()?
+                .reply()
+                .ok()?
+                .child,
+        )
+    }
+
+    fn destination_at(
+        &self,
+        mut window: u32,
+        x: i16,
+        y: i16,
+        local: impl Fn(u32) -> bool,
+    ) -> Option<Destination> {
+        let mut target = None;
+        // Resolve a window-manager frame to its client only on entry.
+        for _ in 0..32 {
+            if local(window) {
+                return Some(Destination::Local(window));
+            }
+            if let Some(next) = self.target_for(window) {
+                target = Some(next);
+            }
+            let Some(child) = self
+                .child_at(window, x, y)
+                .filter(|child| *child != NONE && *child != window)
+            else {
+                break;
+            };
+            window = child;
+        }
+        target.map(Destination::Foreign)
+    }
+
+    fn send_position(&mut self, target: Target, position: Position) {
+        self.send(
+            target,
+            self.atoms.XdndPosition,
+            [
+                self.source,
+                0,
+                position.coordinates,
+                position.time,
+                position.action,
+            ],
+        );
+        self.sent = Some(position);
+        self.accepted = None;
+        self.awaiting_status = true;
     }
 
     fn property(&self, window: u32, property: u32, ty: xproto::AtomEnum) -> Option<u32> {
@@ -318,6 +417,9 @@ impl OutgoingDrag {
             self.send(target, self.atoms.XdndLeave, [self.source, 0, 0, 0, 0]);
         }
         self.accepted = None;
+        self.sent = None;
+        self.awaiting_status = false;
+        self.pending = None;
     }
 
     fn drop_on(&mut self, target: Target, time: u32) {

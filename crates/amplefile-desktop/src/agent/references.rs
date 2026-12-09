@@ -26,6 +26,7 @@ impl FileManager {
     pub(super) fn drop_agent_paths(
         &mut self,
         paths: &[PathBuf],
+        links: &[String],
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -38,7 +39,9 @@ impl FileManager {
             })
             .collect::<std::io::Result<Vec<_>>>();
         match references {
-            Ok(paths) => {
+            Ok(mut paths) => {
+                let room = 1000usize.saturating_sub(paths.len());
+                paths.extend(links.iter().filter_map(|link| lone_link(link)).take(room));
                 if self.stage_agent_references(paths, cx) {
                     self.chat.input.update(cx, |input, cx| input.focus(w, cx));
                 }

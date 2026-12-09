@@ -3730,6 +3730,16 @@ impl Window {
                         click_count: 1,
                     })
                 }
+                FileDropEvent::Left => {
+                    let position = point(px(-1.), px(-1.));
+                    self.mouse_position = position;
+                    self.refresh();
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Modifiers::default(),
+                    })
+                }
                 FileDropEvent::Ended | FileDropEvent::Exited => {
                     cx.active_drag.take();
                     self.refresh();
@@ -4440,6 +4450,16 @@ impl Window {
         self.platform_window.on_should_close(Box::new(move || {
             cx.update(|window, cx| f(window, cx)).unwrap_or(true)
         }))
+    }
+
+    /// Run when the compositor rejects an anchored popup before it is configured.
+    /// The platform closes the rejected window. The callback can open a floating replacement.
+    pub fn on_anchored_popup_rejected(&self, cx: &App, callback: impl FnOnce(&mut App) + 'static) {
+        let mut cx = cx.to_async();
+        self.platform_window
+            .on_anchored_popup_rejected(Box::new(move || {
+                let _ = cx.update(callback);
+            }));
     }
 
     /// Register an action listener on the window for the next frame. The type of action

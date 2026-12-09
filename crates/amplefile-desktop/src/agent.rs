@@ -100,6 +100,17 @@ fn show(
     if let Err(e) = cx.open_window(options, move |w, cx| {
         #[cfg(target_os = "linux")]
         crate::application_menu::apply_zoom(w, cx);
+        let handle = w.window_handle();
+        let fallback_state = state.clone();
+        w.on_anchored_popup_rejected(cx, move |cx| {
+            if cx
+                .try_global::<AgentHandle>()
+                .is_some_and(|agent| agent.0 == handle)
+            {
+                cx.remove_global::<AgentHandle>();
+                show(fallback_state, None, None, cx);
+            }
+        });
         #[cfg(target_os = "linux")]
         w.on_next_frame(|_, cx| {
             cx.background_executor()
@@ -120,7 +131,7 @@ fn show(
             }
             view
         });
-        cx.set_global(AgentHandle(w.window_handle(), view.downgrade()));
+        cx.set_global(AgentHandle(handle, view.downgrade()));
         cx.new(|cx| Root::new(view, w, cx))
     }) {
         eprintln!("Could not open AmpleFile Agent: {e}");

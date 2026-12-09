@@ -251,6 +251,7 @@ struct IncomingDrag {
     position: Point<Pixels>,
     ready: bool,
     submitted: bool,
+    local: bool,
 }
 
 impl IncomingDrag {
@@ -419,8 +420,55 @@ impl WaylandClientStatePtr {
             return false;
         };
         state.drag_press.take();
+        self.arm_file_drag_deadline(&state, drag.source.id(), Duration::from_secs(120));
         state.file_drag = Some(drag);
         true
+    }
+
+    fn arm_file_drag_deadline(&self, state: &WaylandClientState, source: ObjectId, wait: Duration) {
+        let client = self.clone();
+        state
+            .common
+            .foreground_executor
+            .spawn(async move {
+                smol::Timer::after(wait).await;
+                client.finish_file_drag(Some(&source));
+            })
+            .detach();
+    }
+
+    fn finish_file_drag(&self, source: Option<&ObjectId>) {
+        let Some(client) = self.0.upgrade() else {
+            return;
+        };
+        let mut state = client.borrow_mut();
+        if !state
+            .file_drag
+            .as_ref()
+            .is_some_and(|drag| source.is_none_or(|id| drag.source.id() == *id))
+        {
+            return;
+        }
+        let Some(drag) = state.file_drag.take() else {
+            return;
+        };
+        let origin = state.windows.get(&drag.origin).cloned();
+        let incoming = if state.drag.as_ref().is_some_and(|incoming| incoming.local) {
+            state.drag.take()
+        } else {
+            None
+        };
+        drop(state);
+        drop(drag);
+        if let Some(incoming) = incoming {
+            incoming.offer.destroy();
+            incoming
+                .window
+                .handle_input(PlatformInput::FileDrop(FileDropEvent::Left));
+        }
+        if let Some(origin) = origin {
+            origin.handle_input(PlatformInput::FileDrop(FileDropEvent::Ended));
+        }
     }
 
     pub(super) fn close_anchored_popups(&self, parent: AnyWindowHandle) {
@@ -1407,8 +1455,6 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(key_state),
                 ..
             } => {
-                state.serial_tracker.update(SerialKind::KeyPress, serial);
-
                 let focused_window = state.keyboard_focused_window.clone();
                 let Some(focused_window) = focused_window else {
                     return;
@@ -1422,6 +1468,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     wl_keyboard::KeyState::Pressed if !keysym.is_modifier_key() => {
                         let mut keystroke =
                             Keystroke::from_xkb(keymap_state, state.modifiers, keycode);
+                        state.serial_tracker.update(SerialKind::KeyPress, serial);
                         state.popup_trigger =
                             Some((focused_window.handle(), serial, Instant::now()));
                         if let Some(mut compose) = state.compose_state.take() {
@@ -1726,15 +1773,21 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(button_state),
                 ..
             } => {
-                state.serial_tracker.update(SerialKind::MousePress, serial);
+                if button_state == wl_pointer::ButtonState::Pressed && state.file_drag.is_some() {
+                    drop(state);
+                    this.finish_file_drag(None);
+                    state = client.borrow_mut();
+                }
                 let button = linux_button_to_gpui(button);
                 let Some(button) = button else { return };
                 let Some(window) = state.mouse_focused_window.as_ref() else {
                     return;
                 };
-                state.popup_trigger = Some((window.handle(), serial, Instant::now()));
+                let handle = window.handle();
                 match button_state {
                     wl_pointer::ButtonState::Pressed => {
+                        state.serial_tracker.update(SerialKind::MousePress, serial);
+                        state.popup_trigger = Some((handle, serial, Instant::now()));
                         if let Some(window) = state.keyboard_focused_window.clone() {
                             if state.composing && state.text_input.is_some() {
                                 drop(state);
@@ -2080,6 +2133,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     position,
                     ready: local,
                     submitted: false,
+                    local,
                 });
                 if local {
                     drop(state);
@@ -2093,6 +2147,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     offer.destroy();
                     return;
                 };
+                let uri_list = mime == FILE_LIST_MIME_TYPE;
                 offer.receive(mime.to_owned(), writer.as_fd());
                 drop(writer);
 
@@ -2109,7 +2164,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                             return;
                         };
                         let event = payload.and_then(|bytes| {
-                            super::super::incoming_drop::event(drag.position, bytes)
+                            super::super::incoming_drop::event(drag.position, bytes, uri_list)
                         });
                         let Some(event) = event else {
                             state.drag.take();
@@ -2149,10 +2204,14 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     return;
                 };
                 drag.offer.destroy();
-                if drag.ready && state.file_drag.is_none() {
+                if drag.ready {
                     drop(state);
-                    drag.window
-                        .handle_input(PlatformInput::FileDrop(FileDropEvent::Exited));
+                    let event = if drag.local {
+                        FileDropEvent::Left
+                    } else {
+                        FileDropEvent::Exited
+                    };
+                    drag.window.handle_input(PlatformInput::FileDrop(event));
                 }
             }
             wl_data_device::Event::Drop => {
@@ -2214,7 +2273,7 @@ impl Dispatch<wl_data_source::WlDataSource, std::sync::Arc<super::super::file_dr
         _: &QueueHandle<Self>,
     ) {
         let client = this.get_client();
-        let mut state = client.borrow_mut();
+        let state = client.borrow();
         match event {
             wl_data_source::Event::Send { mime_type, fd } => {
                 let payload = payload.clone();
@@ -2222,28 +2281,20 @@ impl Dispatch<wl_data_source::WlDataSource, std::sync::Arc<super::super::file_dr
                     .common
                     .background_executor
                     .spawn(async move {
-                        use std::io::Write;
                         if let Some(bytes) = payload.bytes(&mime_type) {
-                            let _ = std::fs::File::from(fd).write_all(bytes);
+                            super::drag_io::write_drop(fd, bytes, Duration::from_secs(3))
+                                .await
+                                .log_err();
                         }
                     })
                     .detach();
             }
             wl_data_source::Event::Cancelled | wl_data_source::Event::DndFinished => {
-                if state
-                    .file_drag
-                    .as_ref()
-                    .is_some_and(|drag| &drag.source == source)
-                {
-                    let Some(drag) = state.file_drag.take() else {
-                        return;
-                    };
-                    let origin = state.windows.get(&drag.origin).cloned();
-                    drop(state);
-                    if let Some(origin) = origin {
-                        origin.handle_input(PlatformInput::FileDrop(FileDropEvent::Ended));
-                    }
-                }
+                drop(state);
+                this.finish_file_drag(Some(&source.id()));
+            }
+            wl_data_source::Event::DndDropPerformed => {
+                this.arm_file_drag_deadline(&state, source.id(), Duration::from_secs(5));
             }
             _ => {}
         }

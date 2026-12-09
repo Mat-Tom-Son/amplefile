@@ -782,7 +782,10 @@ impl X11Client {
     }
 
     fn finish_file_drag(&self) {
-        let drag = self.0.borrow_mut().file_drag.take();
+        let mut state = self.0.borrow_mut();
+        let drag = state.file_drag.take();
+        state.drag_button_window.take();
+        drop(state);
         if let Some(drag) = drag {
             let source = drag.source;
             drop(drag);
@@ -1029,7 +1032,13 @@ impl X11Client {
                     )
                     .log_err()
                     .filter(|reply| reply.bytes_after == 0 && reply.format == 8)
-                    .and_then(|reply| incoming_drop::event(state.xdnd_state.position, reply.value))
+                    .and_then(|reply| {
+                        incoming_drop::event(
+                            state.xdnd_state.position,
+                            reply.value,
+                            event.target == state.atoms.TextUriList,
+                        )
+                    })
                 } else {
                     None
                 };

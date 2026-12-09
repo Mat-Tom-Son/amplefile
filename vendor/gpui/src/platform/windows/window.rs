@@ -1,3 +1,5 @@
+// Modified by AmpleFile. See PATCHES.md.
+
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::{
@@ -922,7 +924,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                         cursor_position.y as f32,
                         scale_factor,
                     ),
-                    paths: ExternalPaths(paths),
+                    paths: ExternalPaths::new(paths),
                 });
                 self.handle_drag_drop(input);
             } else {

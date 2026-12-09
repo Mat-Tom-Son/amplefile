@@ -37,7 +37,7 @@ impl OutgoingDrag {
         }
         // Core Wayland provides copy, move and ask. Link has no wire value.
         use wl_data_device_manager::DndAction;
-        source.set_actions(DndAction::Copy | DndAction::Move);
+        source.set_actions(DndAction::Copy);
 
         let icon = image.and_then(|image| DragIcon::new(globals, image));
         device.start_drag(
