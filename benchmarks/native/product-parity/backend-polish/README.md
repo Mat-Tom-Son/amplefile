@@ -1,7 +1,8 @@
 # Backend parity against Linux 0.4.1
 
-The lane starts at `d29ca9a1`. The coordinator owns the parity register. The
-backend changes leave the desktop crate and existing preview identities intact.
+The earlier backend polish pass started at `d29ca9a1`. Domain5 follows up the
+remaining BE-DOM findings. The coordinator owns the register. The window uses
+the preview’s existing profile and command identity.
 
 ## First index
 
@@ -123,6 +124,41 @@ the window's Restore button. It also preserved a later occupant. The older
 [domain2 recovery driver](../domain2/window.py) timed out on its two History
 deletes. The Host suite passed its row-receipt, delete and restore checks.
 
+## Domain5 window checks
+
+[The paired window driver](domain5-window.sh) runs the installed Linux 0.4.1
+release and the preview on separate 1280 × 800 X11 displays and private
+session buses. Both runs register an ordinary folder through a symlinked
+ancestor and select three text files. Delete creates three row receipts and
+one History restore point. Undo restores all three original byte sequences.
+The driver also checks the written ancestor in the path bar with a file selected.
+
+The preview driver leaves a **Connect This Folder** menu open while the
+Engine registers the child, then invokes the original menu item and reads
+the refusal from AT-SPI. It also opens a Standard Folder, checks that the root
+file’s text match precedes its subfolder’s match, and opens system Trash.
+These reads leave both journals byte-for-byte unchanged.
+The `native-fuse` run repeats the window check with the Connected Folder on
+an unprivileged fuse2fs mount. Its History Undo restores all three files there.
+Both preview modes also send a Worker Chat from the window opened through the
+written root. The private Pi peer supplies the reply and the journey checks
+the portable transcript.
+[Recorded results](domain5-evidence.json)
+
+```sh
+bash benchmarks/native/product-parity/backend-polish/domain5-window.sh release
+bash benchmarks/native/product-parity/backend-polish/domain5-window.sh native
+bash benchmarks/native/product-parity/backend-polish/domain5-window.sh native-fuse
+bash benchmarks/native/product-parity/backend-polish/noreplace-mount.sh
+```
+
+The normal Core and Platform suites create their own disposable fuse2fs images
+when user mounts are available. The fixture prints its reason if it skips the
+mount. It also accepts `AMPLEFILE_TEST_NOREPLACE_MOUNT` for qualification against
+a supplied mount. The Core suite reads a captured 0.4.1 registry row and
+interrupts reconnect after moving History but before saving the changed root.
+The Platform suite checks that window rename requires the shared claim record.
+
 ## Disposition
 
 | ID | Status | Commit and evidence |
@@ -149,17 +185,18 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-ENG-078 | Closed | Released job_start teaching and schema match. The Engine uses a validated JavaScript regex subset and scans kept output beyond the model tail. [Engine5 evidence](../engine5/README.md). |
 | BE-ENG-113 | Closed | Protocol fixtures show one picture step for a native Codex item and a late-identified MCP result. Live Claude Code and ACP remain unqualified. [Engine5 evidence](../engine5/README.md). |
 | BE-ENG-121 | Partial | The native window verifies action and diff prose, postconditions, text and the condition reply. Search and observation notes and Wayland and macOS annotation parity remain partial. [Engine5 evidence](../engine5/README.md). |
-| BE-DOM-012 | Partial | The released written-path reconnect fixture retains its original History key. Fresh alias-root registration still uses the resolved spelling. |
-| BE-DOM-041, BE-DOM-050 | Partial | Cut still journals the batch. Per-item departure receipts and exclusions for plain copies and Trash reads remain. |
-| BE-DOM-044 | Partial | The fixture exercises claims, occupied names and crash cleanup. No actual NFS mount was available, and the fallback deliberately limits itself to Linux NFS. |
-| BE-DOM-049 | Partial | Per-row receipts exist. A shared pre-delete restore point for the selection remains. |
-| BE-DOM-055 | Partial | `db781993`, `d94d59f0`. The Host suite checks operation-specific refusals during a Worker turn. Job and Automation refusals still need the kernel's individual blocker text. |
-| BE-DOM-061 | Partial | Ordinary copy still transfers supported extended attributes. Cross-volume release continues to verify the landed copy. |
-| BE-DOM-084 | Partial | History restore has an effectful safety plan. The read-only preview projection remains. |
-| BE-DOM-089 | Partial | Standard Folder search still differs in page budgets, order and stop reasons. |
-| BE-DOM-093 | Partial | `c58a6401`. Single-folder recall identifies unread material, stale and empty hits, and supplies age. Tree recall still needs aggregate coverage text. |
-| BE-DOM-094 | Partial | `feb0ebd3`. Ranked coverage is true during an actual active refresh. Queued and due work remain outside that projection. |
-| BE-DOM-027 | Blocked in this lane | The window's Connect This Folder action needs to pass its parent registration to a nested Connect route. |
+| BE-DOM-012 | Closed | The compatibility suite reads the released registry shape, preserves the written path and identity, repairs a missing manifest, and fences the original after a retarget. The interrupted reconnect test recovers History. The preview window sends a Worker Chat through the written path. |
+| BE-DOM-041 | Per-item receipts | The Host Cut fixture checks three separate departures including an error for the original the filesystem refused to release. |
+| BE-DOM-050 | Journal exclusions | The Host fixture checks both journals across plain Copy, Trash listing, Move to Trash, and Put Back. |
+| BE-DOM-044 | Closed | [The fuse2fs fixture](noreplace-mount.sh) verifies that `renameat2` returns `EINVAL` for `RENAME_NOREPLACE`. It checks an occupied name, a plain rename and folder move, staged copy publication, registration followed by rename and move inside a Connected Folder, History Restore and its safety checkpoint, and rollback that preserves a later occupant on that mount. |
+| BE-DOM-049 | Shared restore point | The Host IPC fixture deletes three rows, verifies that they point to one restore point, and restores their original bytes in one action. |
+| BE-DOM-055 | Settled-work wording | The Host suite covers deletion, moving out, and a request that appears while reading blockers. The Engine fixture checks target-only files hops and the released refusal when a running declaration cannot be verified. |
+| BE-DOM-061 | Copy and release | The transfer suite checks that Copy preserves bytes, mode and mtime without the source xattr, and that a move between the worktree and tmpfs retains an original whose destination lacks that xattr. |
+| BE-DOM-084 | Restore preview | A Core test checks the would-write and would-remove sets, a folder collision, and verifies there are no new objects or checkpoints. |
+| BE-DOM-089 | Files-first pages | The search suite checks the files-first continuation, file and byte stop reasons, the UTF-16 query limit, and a long-path fixture that crosses the result-byte budget without skipping rows. |
+| BE-DOM-093 | Worker recall coverage | Engine tests exercise single-folder and tree recall over real indexed files, unsupported and oversized files, stale hits, and an empty search. |
+| BE-DOM-094 | Ranked coverage | The active-refresh fixture remains in Core. The low-power queue fixture checks both single-folder and everywhere ranked coverage while work is pending. |
+| BE-DOM-027 | Nested Connect refusals | The Host fixture checks connecting an existing child, a subfolder owned by that child, hidden Pi data, and an eligible new child. |
 | BE-DOM-079, 080, 081, 095 | Blocked | Packaged readers and OCR remain explicitly blocked. |
 | BE-ENG-007–011 | Blocked | Browser tools remain explicitly blocked. |
 

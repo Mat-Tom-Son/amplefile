@@ -35,7 +35,7 @@ impl Item {
     }
 }
 impl ModelPicker {
-    fn groups(&self, query: &str, show_setup: bool) -> Vec<(String, Vec<Item>)> {
+    fn groups(&self, query: &str, show_setup: bool) -> Vec<(String, bool, Vec<Item>)> {
         let mut groups = BTreeMap::<String, Vec<Item>>::new();
         let mut current = None;
         let mut all_groups = std::collections::BTreeSet::new();
@@ -64,18 +64,21 @@ impl ModelPicker {
         }
         let mut rows = Vec::new();
         if let Some(current) = current {
-            let label = if !self.overridden {
-                "Default"
-            } else if groups.is_empty() {
-                ""
-            } else {
+            let label = if self.overridden {
                 "Current"
+            } else {
+                "Default"
             };
-            rows.push((label.into(), vec![current]));
+            rows.push((
+                label.into(),
+                !self.overridden || !groups.is_empty(),
+                vec![current],
+            ));
         }
         if self.overridden && query.is_empty() {
             rows.push((
                 String::new(),
+                false,
                 vec![Item {
                     title: "Use Default".into(),
                     status: None,
@@ -84,16 +87,11 @@ impl ModelPicker {
                 }],
             ));
         }
-        rows.extend(groups.into_iter().map(|(name, items)| {
-            (
-                if all_groups.len() > 1 {
-                    name
-                } else {
-                    String::new()
-                },
-                items,
-            )
-        }));
+        rows.extend(
+            groups
+                .into_iter()
+                .map(|(name, items)| (name, all_groups.len() > 1, items)),
+        );
         if show_setup && query.is_empty() {
             let waiting = self
                 .catalog
@@ -110,7 +108,7 @@ impl ModelPicker {
                     }),
                 })
                 .collect();
-            rows.push((String::new(), waiting));
+            rows.push((String::new(), false, waiting));
         }
         rows
     }
@@ -204,47 +202,50 @@ impl FileManager {
             .max_h(px(260.))
             .overflow_y_scroll()
             .track_scroll(&picker.scroll);
-        for (group_index, (label, items)) in
+        for (group_index, (label, show_heading, items)) in
             picker.groups(&query, !self.agent).into_iter().enumerate()
         {
             if items.is_empty() {
                 continue;
             }
-            let group =
-                crate::accessibility::id(("composer-model-group", cx.entity_id(), group_index));
-            let label_element = if label.is_empty() {
-                div().h_0()
-            } else {
-                heading(label.clone())
-            };
-            list = list.child(
-                Description::new(("composer-model-group", group_index), Role::Group, label)
-                    .identified_by(group)
-                    .wrap(label_element),
-            );
-            line += 1;
+            let group = (!label.is_empty()).then(|| {
+                crate::accessibility::id(("composer-model-group", cx.entity_id(), group_index))
+            });
+            if let Some(group) = group {
+                let label_element = if show_heading {
+                    heading(label.clone())
+                } else {
+                    div().h_0()
+                };
+                list = list.child(
+                    Description::new(("composer-model-group", group_index), Role::Group, label)
+                        .identified_by(group)
+                        .wrap(label_element),
+                );
+                line += 1;
+            }
             for item in items {
                 let index = actions.len();
                 let action = item.action;
                 actions.push(action.clone());
                 scroll_rows.push(line);
                 line += 1;
-                let role = if matches!(action, Pick::Model(_)) {
-                    Role::ListBoxOption
+                let desc = Description::new(
+                    ("composer-model-option", index),
+                    Role::ListBoxOption,
+                    item.title.clone(),
+                )
+                .properties(|node| {
+                    node.set_selected(item.selected);
+                    if let Some(status) = item.status {
+                        node.set_description(status);
+                    }
+                });
+                let desc = if let Some(group) = group {
+                    desc.with_parent(group)
                 } else {
-                    Role::Button
+                    desc
                 };
-                let desc =
-                    Description::new(("composer-model-option", index), role, item.title.clone())
-                        .with_parent(group)
-                        .properties(|node| {
-                            if role == Role::ListBoxOption {
-                                node.set_selected(item.selected);
-                            }
-                            if let Some(status) = item.status {
-                                node.set_description(status);
-                            }
-                        });
                 list = list.child(
                     desc.press(
                         div()
@@ -294,7 +295,9 @@ impl FileManager {
             }));
         }
         panel = panel.child(
-            Description::new("composer-model-list", Role::ListBox, "Chat Models").wrap(list),
+            Description::new("composer-model-list", Role::ListBox, "Chat Models")
+                .identified_by(crate::accessibility::id("composer-model-list"))
+                .wrap(list),
         );
         if let Some(choice) = &picker.selected
             && let Some(reasoning) =
@@ -328,13 +331,14 @@ impl FileManager {
                         })),
                 );
             }
-            panel = panel
-                .child(heading(if self.chat.tab == crate::chat::PanelTab::Chat {
-                    "Reasoning for This Chat"
-                } else {
-                    "Reasoning"
-                }))
-                .child(levels);
+            let label = if self.chat.tab == crate::chat::PanelTab::Chat {
+                "Reasoning for This Chat"
+            } else {
+                "Reasoning"
+            };
+            panel = panel.child(heading(label)).child(
+                Description::new("composer-reasoning", Role::RadioGroup, label).wrap(levels),
+            );
         }
         if let Some(error) = &picker.error {
             panel = panel.child(heading(error.clone()));
@@ -595,22 +599,25 @@ impl FileManager {
             })
             .reduce(u64::saturating_add)
             .map(|n| format!("{} tokens processed in this Chat", format_tokens(n)));
-        let tooltip = if compacting {
+        let usage = if compacting {
             "Compacting conversation context".into()
-        } else if let Some(processed) = &processed {
-            format!("{label} · {processed}")
         } else if percent.is_none() {
             "Usage updates after the next reply".into()
         } else {
             label.clone()
         };
+        let tooltip = processed.as_ref().map_or_else(
+            || usage.clone(),
+            |processed| format!("{usage} · {processed}"),
+        );
         let expanded = self.chat.models.context_open;
-        let description = tooltip.clone();
         let button = Button::new("conversation-context")
-            .accessible_as(Role::Button, "Context")
+            .accessible_as(Role::Button, format!("Context. {usage}"))
             .accessible_properties(move |node| {
-                node.set_description(description);
                 node.set_expanded(expanded);
+                if expanded {
+                    node.set_controls(vec![crate::accessibility::id("context-details")]);
+                }
             })
             .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
                 if matches!(event, gpui::ClickEvent::Keyboard(_)) {
@@ -690,7 +697,9 @@ impl FileManager {
             .trigger(button)
             .on_open_change(cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)))
             .child(
-                Description::new("context-details", Role::Group, "Context Details").wrap(details),
+                Description::new("context-details", Role::Dialog, "Context")
+                    .identified_by(crate::accessibility::id("context-details"))
+                    .wrap(details),
             )
     }
 

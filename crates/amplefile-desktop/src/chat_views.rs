@@ -330,7 +330,14 @@ impl FileManager {
                 let t = &self.chat.turns[i];
                 if t.delegated_follow_up {
                     return wrap
-                        .child(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE))
+                        .child(
+                            Description::new(
+                                "delegated-follow-up",
+                                Role::Note,
+                                amplefile_engine::DELEGATED_FOLLOW_UP_NOTE,
+                            )
+                            .wrap(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE)),
+                        )
                         .into_any_element();
                 }
                 chips = self.sent_attachment_chips(
@@ -389,12 +396,14 @@ impl FileManager {
                     .into_any_element();
             }
             Line::Working(i) => {
+                let turn = &self.chat.turns[i];
+                let working = semantics::text("chat-working", "Working…", caption("Working…"));
                 return wrap
-                    .children(self.child_links(Some(self.chat.turns[i].request.id), cx))
-                    .child(semantics::text(
-                        "chat-working",
-                        "Working…",
-                        caption("Working…"),
+                    .children(self.child_links(Some(turn.request.id), cx))
+                    .child(crate::chat_steps::turn_steps(
+                        &turn.assistant_message_id(),
+                        div().child(working),
+                        true,
                     ))
                     .into_any_element();
             }
@@ -892,6 +901,9 @@ impl FileManager {
                 if !setup {
                     node.set_has_popup(accesskit::HasPopup::Listbox);
                     node.set_expanded(expanded);
+                    if expanded {
+                        node.set_controls(vec![crate::accessibility::id("composer-model-list")]);
+                    }
                 }
             })
             .relative()

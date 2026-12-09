@@ -35,6 +35,10 @@
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
  },
+ "BE-DOM-012": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-013": {
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
@@ -91,6 +95,10 @@
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
  },
+ "BE-DOM-027": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-028": {
   "merge": "8ae0d3d8",
   "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
@@ -143,6 +151,10 @@
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
  },
+ "BE-DOM-041": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-042": {
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
@@ -150,6 +162,10 @@
  "BE-DOM-043": {
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
+ },
+ "BE-DOM-044": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-045": {
   "merge": "00aeb483",
@@ -167,6 +183,14 @@
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
  },
+ "BE-DOM-049": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
+ "BE-DOM-050": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-051": {
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
@@ -182,6 +206,10 @@
  "BE-DOM-054": {
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
+ },
+ "BE-DOM-055": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-056": {
   "merge": "ca2f2a81",
@@ -202,6 +230,10 @@
  "BE-DOM-060": {
   "merge": "d25a6a92",
   "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-061": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-062": {
   "merge": "4a5030b5",
@@ -294,6 +326,10 @@
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
  },
+ "BE-DOM-084": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-085": {
   "merge": "8ae0d3d8",
   "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
@@ -310,6 +346,10 @@
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
  },
+ "BE-DOM-089": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-090": {
   "merge": "d25a6a92",
   "note": "Domain parity, fourth pass"
@@ -321,6 +361,14 @@
  "BE-DOM-092": {
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
+ },
+ "BE-DOM-093": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
+ "BE-DOM-094": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-095": {
   "merge": "ca2f2a81",
@@ -2283,6 +2331,10 @@
   "merge": "9585a53c",
   "note": "Panel and Worker Chat parity, second pass"
  },
+ "FE-PANEL-134": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-PANEL-135": {
   "merge": "1f91827b",
   "note": "Panel and Worker Chat parity, third pass"
@@ -2299,6 +2351,10 @@
   "merge": "10ae4493",
   "note": "Panel and Worker Chat parity, fourth pass"
  },
+ "FE-PANEL-139": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-PANEL-140": {
   "merge": "10ae4493",
   "note": "Panel and Worker Chat parity, fourth pass"
@@ -2314,6 +2370,10 @@
  "FE-SET-003": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-004": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-005": {
   "merge": "6132c33d",
@@ -2415,6 +2475,10 @@
  "FE-SET-034": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
+ },
+ "FE-SET-037": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-038": {
   "merge": "595bb558",
@@ -2717,6 +2781,10 @@
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
  },
+ "FE-SET-118": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-SET-119": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
@@ -2829,6 +2897,10 @@
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
  },
+ "FE-SET-148": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-SET-149": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
@@ -2836,6 +2908,14 @@
  "FE-SET-150": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-151": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
+ "FE-SET-152": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-153": {
   "merge": "6132c33d",
@@ -2857,6 +2937,10 @@
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
  },
+ "FE-SET-158": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-SET-159": {
   "merge": "a1b95bb4",
   "note": "Whole-window text scaling across fixed-pixel and rem layouts",
@@ -2865,6 +2949,10 @@
  "FE-SET-160": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-161": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-WIN-001": {
   "merge": "a604dd1c",

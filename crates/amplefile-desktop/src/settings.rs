@@ -83,6 +83,14 @@ impl Page {
             Self::About => "About",
         }
     }
+
+    fn inline_read_error(self) -> bool {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::FileManager => true,
+            _ => false,
+        }
+    }
 }
 pub(crate) struct Settings {
     setup: harness_setup::Controls,
@@ -346,11 +354,17 @@ impl Settings {
             self.observe_automations(version, cx);
         }
         let read = cx.background_executor().spawn(async move {
+            if page == Page::Search {
+                return Ok((search_page::read(&state)?, vec![], vec![]));
+            }
+            #[cfg(target_os = "linux")]
+            if page == Page::FileManager {
+                return Ok((serde_json::to_value(linux?.status()?)?, vec![], vec![]));
+            }
             let client = HostClient::launch(&state)?;
             let mut catalog = vec![];
             let mut model_rows = vec![];
             let data = match page {
-                Page::Search => search_page::read(&state)?,
                 Page::ComputerControl => client.computer_control(ComputerControlAction::Status)?,
                 Page::Providers => {
                     catalog = client.model_catalog(refresh)?;
@@ -361,8 +375,6 @@ impl Settings {
                     model_rows = model_page::read_rows(&client, &state, &catalog)?;
                     images::read(&client)
                 }
-                #[cfg(target_os = "linux")]
-                Page::FileManager => serde_json::to_value(linux?.status()?)?,
                 Page::CommandLine => client.management(
                     Uuid::new_v4(),
                     ManagementAct::CommandLineStatus,
@@ -395,11 +407,13 @@ impl Settings {
                         if page == Page::Search {
                             search_page::retain_folder_rows(&this.data, &mut data);
                         }
-                        if page == Page::Providers
+                        if matches!(page, Page::Providers | Page::Models)
                             && data["error"].is_string()
-                            && this.data["providers"].is_array()
+                            && this.data.is_object()
                         {
-                            data["providers"] = this.data["providers"].clone();
+                            let error = std::mem::take(&mut data["error"]);
+                            data = this.data.clone();
+                            data["error"] = error;
                         }
                         this.data = data;
                         this.catalog = catalog;
@@ -410,14 +424,10 @@ impl Settings {
                     }
                     Err(e) => {
                         this.read_failed = true;
-                        this.error = Some(match page {
-                            Page::Search => format!("Couldn’t read Search settings. {e}"),
-                            #[cfg(target_os = "linux")]
-                            Page::FileManager => {
-                                let message = "AmpleFile couldn't read the file manager settings.";
-                                format!("{message} {e}")
-                            }
-                            _ => format!("Couldn’t read {} settings. {e}", page.label()),
+                        this.error = Some(if page == Page::Search {
+                            format!("Couldn’t read Search settings. {e}")
+                        } else {
+                            e.to_string()
                         });
                     }
                 }
@@ -583,20 +593,23 @@ impl Render for Settings {
         let narrow = width < 700.;
         self.update_navigation_layout(w, cx);
         let nav = self.navigation(narrow, cx);
-        let inner = match self.page {
-            _ if self.read_failed && self.data.is_null() => col(),
-            Page::Models => self.model(width - if narrow { 48. } else { 244. }, cx),
-            Page::Providers => self.providers(cx),
-            Page::ComputerControl => self.computer(cx),
-            Page::Appearance => self.appearance(cx),
-            Page::Search => search_page::render(self, cx),
-            Page::CommandLine => self.command_line(cx),
-            Page::Automations => self.automations(width - if narrow { 48. } else { 244. }, cx),
-            #[cfg(target_os = "linux")]
-            Page::FileManager => crate::linux_integration::render(self, cx),
-            Page::RecentlyDeleted => self.recently_deleted(w, cx),
-            Page::About => self.about(cx),
-            Page::Shortcuts => self.shortcuts(cx),
+        let inner = if self.read_failed && self.data.is_null() && !self.page.inline_read_error() {
+            div()
+        } else {
+            match self.page {
+                Page::Models => self.model(width - if narrow { 48. } else { 244. }, cx),
+                Page::Providers => self.providers(cx),
+                Page::ComputerControl => self.computer(cx),
+                Page::Appearance => self.appearance(cx),
+                Page::Search => search_page::render(self, cx),
+                Page::CommandLine => self.command_line(cx),
+                Page::Automations => self.automations(width - if narrow { 48. } else { 244. }, cx),
+                #[cfg(target_os = "linux")]
+                Page::FileManager => crate::linux_integration::render(self, cx),
+                Page::RecentlyDeleted => self.recently_deleted(w, cx),
+                Page::About => self.about(cx),
+                Page::Shortcuts => self.shortcuts(cx),
+            }
         };
         use gpui::AnimationExt;
         let inner = if crate::appearance::reduce_motion() {

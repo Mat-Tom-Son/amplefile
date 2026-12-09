@@ -1,11 +1,11 @@
 //! Ephemeral file-window inverses. The window holds opaque, one-use tokens;
 //! ownership, History points and the observed filesystem entries stay here.
-use crate::{Server, WindowAction};
+use crate::{Server, Surface, WindowAction};
 use amplefile_core::{self as core, CheckpointGuard, ConnectedFolder, Registry};
 use amplefile_platform::{Entry, system_trash};
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -268,9 +268,8 @@ impl Tokens {
                 if from.owner.as_deref() != Some(&folder.id) {
                     continue;
                 }
-                let Some(Some(stamp)) = from
-                    .path
-                    .strip_prefix(&folder.root)
+                let Some(Some(stamp)) = folder
+                    .relative_path(&from.path)
                     .ok()
                     .and_then(|p| g.observed(p))
                 else {
@@ -314,7 +313,7 @@ impl Tokens {
                 (Step::History(f, guard), OriginalEvidence::History(old))
                     if f.id == folder.id && f.root == folder.root =>
                 {
-                    if let Ok(p) = pin.path.strip_prefix(&f.root) {
+                    if let Ok(p) = f.relative_path(&pin.path) {
                         guard.replace_exact(p, old, stamp);
                     }
                 }
@@ -423,6 +422,20 @@ impl Server {
                 )
             }
             WindowAction::Trash { .. } => {
+                let mut recovery_roots = BTreeMap::<_, Vec<_>>::new();
+                for row in
+                    items(v, "recoveries").filter(|row| row["recovery"]["entryId"].is_string())
+                {
+                    let key = (
+                        text(row, "connectedFolderId")?,
+                        text(row, "safetyCheckpointId")?,
+                    );
+                    recovery_roots
+                        .entry(key)
+                        .or_default()
+                        .push(text(row, "path")?.to_owned());
+                }
+                let mut checkpoints = BTreeSet::new();
                 for row in items(v, "recoveries").rev() {
                     if let Some(id) = row["trashId"].as_str() {
                         steps.push(Step::PutBack {
@@ -437,11 +450,15 @@ impl Server {
                                 id: id.into(),
                             });
                         } else {
-                            steps.push(self.history_step(
-                                r,
-                                &f.id,
-                                text(row, "safetyCheckpointId")?,
-                            )?);
+                            let id = text(row, "safetyCheckpointId")?;
+                            let key = (f.id.as_str(), id);
+                            if checkpoints.insert(key) {
+                                let excluded = recovery_roots.remove(&key).unwrap_or_default();
+                                let guard = core::checkpoint_guard_except_recovery(
+                                    &self.root, f, id, excluded,
+                                )?;
+                                steps.push(Step::History(f.clone(), guard));
+                            }
                         }
                     }
                 }
@@ -642,14 +659,14 @@ impl Server {
                     .expect("The current step was borrowed from the front of this plan");
                 if let (Step::History(folder, before), Step::History(_, after)) = (&step, &next) {
                     withdrawn_entries.extend(carry.into_iter().filter(|pin| {
-                        pin.path
-                            .strip_prefix(&folder.root)
+                        folder
+                            .relative_path(&pin.path)
                             .ok()
                             .and_then(|p| after.observed(p))
                             == Some(None)
                     }));
                     for pin in &plan.withdrawn_entries {
-                        let Ok(rel) = pin.path.strip_prefix(&folder.root) else {
+                        let Ok(rel) = folder.relative_path(&pin.path) else {
                             continue;
                         };
                         if before.observed(rel) != Some(None) {
@@ -684,7 +701,7 @@ impl Server {
                         };
                         if let Some(p) = removed
                             && p.owner.as_deref() == Some(&folder.id)
-                            && let Ok(rel) = p.path.strip_prefix(&folder.root)
+                            && let Ok(rel) = folder.relative_path(&p.path)
                         {
                             guard.mark_removed(rel);
                         }
@@ -741,19 +758,38 @@ impl Server {
                 self.history_step(r, &f.id, &result.safety_checkpoint_id)
             }
             Step::Move { from, to, identity } => {
-                from.check(self, r)?;
-                let mut parents = to.parents(self, r, created_parents)?;
-                to.scope(self, r, &to.path)?;
-                let moved = core::move_back(&self.root, &from.path, &to.path, *identity)?;
-                if !moved.original_removed || moved.partly_removed {
-                    return Err(changed(&format!(
-                        "A copy was placed at {}. {}",
-                        moved.path.display(),
-                        moved.note.unwrap_or_default()
-                    )));
+                let owner = from.owner.as_ref().or(to.owner.as_ref());
+                let mut move_file = || -> io::Result<Value> {
+                    from.check(self, r)?;
+                    let mut parents = to.parents(self, r, created_parents)?;
+                    to.scope(self, r, &to.path)?;
+                    let moved = core::move_back(&self.root, &from.path, &to.path, *identity)?;
+                    if !moved.original_removed || moved.partly_removed {
+                        return Err(changed(&format!(
+                            "A copy was placed at {}. {}",
+                            moved.path.display(),
+                            moved.note.unwrap_or_default()
+                        )));
+                    }
+                    parents.keep();
+                    created_parents.extend(parents.created.iter().cloned());
+                    Ok(json!({
+                        "connectedFolderId": owner,
+                        "path": moved.path,
+                        "safetyCheckpointId": moved.safety_checkpoint_id,
+                    }))
+                };
+                if from.owner != to.owner {
+                    let act = if from.owner.is_some() {
+                        "files.delete"
+                    } else {
+                        "files.move"
+                    };
+                    self.perform(Uuid::new_v4(), act, Surface::MainWindow, move_file)
+                        .into_result::<Value>()?;
+                } else {
+                    move_file()?;
                 }
-                parents.keep();
-                created_parents.extend(parents.created.iter().cloned());
                 self.move_step(r, &to.path, &from.path)
             }
             Step::Remove { at, stamp } => {
@@ -770,7 +806,7 @@ impl Server {
                     let d = core::delete_entry(
                         &self.root,
                         f,
-                        at.path.strip_prefix(&f.root).map_err(io::Error::other)?,
+                        f.relative_path(&at.path)?,
                         &receipt.to_string(),
                     )?;
                     if let Some(id) = d.recovery["entryId"].as_str() {
@@ -786,7 +822,7 @@ impl Server {
                     {
                         Ok(Step::PutBack {
                             at: at.clone(),
-                            id: system_trash::put_with_id(&entry)?,
+                            id: system_trash::put_with_id(&self.root, &entry)?,
                         })
                     }
                     #[cfg(not(target_os = "linux"))]

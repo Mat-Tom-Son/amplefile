@@ -322,6 +322,8 @@ pub enum Command {
     },
     Register {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        container: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<String>,
         id: Uuid,
         folder: PathBuf,
@@ -386,6 +388,7 @@ impl Command {
                 | Self::Requests { .. }
                 | Self::Register {
                     surface: Surface::Cli,
+                    container: None,
                     ..
                 }
                 | Self::FolderAct {

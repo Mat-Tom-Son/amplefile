@@ -10,18 +10,15 @@ pub(super) struct Controls {
     revision: u64,
     pub(super) preset_revision: u64,
     pub presets: Vec<Preset>,
+    presets_error: Option<String>,
     pub notice: Option<String>,
 }
 impl Controls {
     pub fn new(state: &Path, w: &mut Window, cx: &mut Context<Settings>) -> Self {
         let name = cx.new(|cx| InputState::new(w, cx).placeholder("Name this look"));
         let accent = cx.new(|cx| InputState::new(w, cx).placeholder("#RRGGBB"));
-        let presets = app::store::presets(state);
-        let notice = presets
-            .as_ref()
-            .err()
-            .map(|e| e.to_string())
-            .or_else(app::issue);
+        let presets = app::store::saved_presets(state);
+        let presets_error = presets.as_ref().err().map(ToString::to_string);
         Self {
             name,
             accent,
@@ -29,7 +26,8 @@ impl Controls {
             revision: app::revision(),
             preset_revision: app::preset_revision(),
             presets: presets.unwrap_or_default(),
-            notice,
+            presets_error,
+            notice: None,
         }
     }
 }
@@ -121,9 +119,12 @@ impl Settings {
     }
     pub(super) fn reload_presets(&mut self) {
         self.style.preset_revision = app::preset_revision();
-        match app::store::presets(&self.state) {
-            Ok(v) => self.style.presets = v,
-            Err(e) => self.error = Some(e.to_string()),
+        match app::store::saved_presets(&self.state) {
+            Ok(v) => {
+                self.style.presets = v;
+                self.style.presets_error = None;
+            }
+            Err(e) => self.style.presets_error = Some(e.to_string()),
         }
     }
     pub(super) fn import_preset(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -281,6 +282,13 @@ impl Settings {
                 .child(settings_heading("Presets"))
                 .child(presets),
         );
+        if let Some(error) = app::issue() {
+            body = body.child(
+                Description::new("appearance-read-error", Role::Alert, error.clone())
+                    .properties(|node| node.set_live(accesskit::Live::Assertive))
+                    .wrap(note(error)),
+            );
+        }
         let mut last = "";
         let mut section = settings_card();
         for (index, choice) in app::CHOICES.iter().enumerate() {
@@ -414,6 +422,13 @@ impl Settings {
         body = body
             .child(section)
             .child(settings_heading("Saved Presets"))
+            .when_some(self.style.presets_error.as_ref(), |body, error| {
+                body.child(
+                    Description::new("appearance-presets-error", Role::Alert, error.clone())
+                        .properties(|node| node.set_live(accesskit::Live::Assertive))
+                        .wrap(note(error.clone())),
+                )
+            })
             .child(
                 row()
                     .flex_wrap()

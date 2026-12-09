@@ -23,6 +23,8 @@ pub fn read(state: &Path) -> io::Result<Value> {
             let mut row = json!({"id":folder.id,"name":folder.name});
             match smart_search_status(state, folder) {
                 Ok(status) => {
+                    row["summary"] =
+                        json!(crate::panel_search::Phase::for_status(Some(&status), false).label());
                     row["indexing"] = json!(status.indexing_now);
                     row["active"] = json!(
                         status.indexing_now
@@ -182,19 +184,6 @@ fn folders(data: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
         .filter(|f| f["error"].is_string() || f["status"]["enabled"] == true)
 }
-fn summary(folder: &Value, progress: Option<&IndexProgress>) -> &'static str {
-    let status = &folder["status"];
-    if status["mode"] == "paused" {
-        return "Paused";
-    }
-    match progress.map(|progress| progress.phase) {
-        Some(phase) => crate::panel_search::phase_label(phase),
-        None if status["lastSyncAt"].is_null() => "Waiting to Start",
-        None if status["pending"].as_u64().is_some_and(|n| n > 0) => "Some Files Are Waiting",
-        None => "Search Is Up to Date",
-    }
-}
-
 fn grouped_count(count: u64) -> String {
     let number = count.to_string();
     let mut grouped = String::with_capacity(number.len() + number.len() / 3);
@@ -526,7 +515,7 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
         Some(FolderRow {
             id: id.into(),
             name,
-            status: summary(f, progress.as_ref()).into(),
+            status: f["summary"].as_str()?.into(),
             progress: progress.filter(|work| work.phase != IndexPhase::Failed),
             details: expanded.then(|| detail(status)),
             notes,

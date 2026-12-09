@@ -1,7 +1,6 @@
 //! Resident product tools derive their owner from the admitted turn. The MCP
 //! subprocess transports arguments and has no independent view of local state.
 use crate::{Engine, TurnRecord, Uuid, invalid, lock, requests::missing};
-use amplefile_core::{Registry, read_identity};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -157,11 +156,7 @@ impl Engine {
             return Err(invalid("This picture task uses its own image tool."));
         }
         if let Some(id) = &record.connected_folder_id {
-            let registry = Registry::load(&self.inner.store.base)?;
-            let folder = registry.select(id)?;
-            if folder.root != record.request.cwd
-                || read_identity(&folder.root)?.is_none_or(|m| m.id != *id)
-            {
+            if self.inner.store.folder_id(&record.request.cwd)?.as_deref() != Some(id) {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     "The Connected Folder identity changed.",

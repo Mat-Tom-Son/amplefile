@@ -524,187 +524,358 @@ pub fn delete_entry(
     path: &Path,
     receipt_id: &str,
 ) -> io::Result<DeletedEntry> {
-    delete_pinned(state, folder, path, receipt_id, None, None, || Ok(()))
+    delete_pinned(
+        state,
+        folder,
+        path,
+        receipt_id,
+        DeletionVerification::default(),
+        || Ok(()),
+    )
 }
+type DeletePin = (u64, u64, i64, i64);
+
+#[derive(Default)]
+pub(super) struct DeletionVerification<'a> {
+    pub pin: Option<DeletePin>,
+    pub tree: Option<&'a [u8]>,
+    pub before_erasing: Option<&'a dyn Fn() -> io::Result<()>>,
+}
+
+struct PreparedDeletion<'a> {
+    path: &'a Path,
+    text: &'a str,
+    stat: fs::Stat,
+    kind: &'static str,
+    tree_pin: Option<Vec<u8>>,
+    file_hash: Option<String>,
+    uncovered: Vec<Value>,
+}
+
+impl<'a> PreparedDeletion<'a> {
+    fn prepare(
+        scope: &Scope,
+        history: &OwnedFd,
+        path: &'a Path,
+        expected: Option<DeletePin>,
+        expected_tree: Option<&[u8]>,
+        capture: &mut Capture,
+    ) -> io::Result<Self> {
+        let text = relative(path)?;
+        scope.check_nested(path, true)?;
+        let (parent, name) = scope.parent(path)?;
+        let stat = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+        if expected.is_some_and(|pin| {
+            pin != (
+                crate::portable::device(&stat),
+                stat.st_ino,
+                stat.st_ctime,
+                stat.st_ctime_nsec as i64,
+            )
+        }) {
+            return Err(invalid("The selected item changed before deletion."));
+        }
+        let disk_type = DiskType::from_raw_mode(stat.st_mode);
+        let kind = match disk_type {
+            DiskType::Directory => {
+                scope.assert_own_dir(&child_dir(&parent, &name)?)?;
+                "folder"
+            }
+            DiskType::RegularFile | DiskType::Symlink => "file",
+            _ => return Err(invalid("Choose a regular file, folder or symbolic link.")),
+        };
+        let leaf = CString::new(name.as_str())?;
+        let check_tree = || -> io::Result<()> {
+            if let Some(expected) = expected_tree
+                && fingerprint(&parent, &leaf)? != expected
+            {
+                return Err(invalid("The source changed before removal."));
+            }
+            Ok(())
+        };
+        check_tree()?;
+        let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
+        let skipped_begin = capture.skipped.len();
+        let file_begin = capture.files.len();
+        restore::capture_deletion(scope, history, text, capture)?;
+        check_tree()?;
+        let skipped = &mut capture.skipped[skipped_begin..];
+        skipped.sort_by(|a, b| a.path.cmp(&b.path));
+        let uncovered: Vec<_> = skipped
+            .iter()
+            .map(|entry| json!({"path":entry.path,"reason":entry.reason}))
+            .collect();
+        let tree_pin = if uncovered.is_empty() {
+            tree_before.transpose()?
+        } else {
+            None
+        };
+        let file_hash = capture
+            .files
+            .get(file_begin)
+            .filter(|record| record.path == text)
+            .map(|record| record.hash_sha256.clone());
+        Ok(Self {
+            path,
+            text,
+            stat,
+            kind,
+            tree_pin,
+            file_hash,
+            uncovered,
+        })
+    }
+
+    fn original_is_here(&self, scope: &Scope) -> bool {
+        scope
+            .parent(self.path)
+            .and_then(|(parent, leaf)| Ok(fs::statat(&parent, leaf, AtFlags::SYMLINK_NOFOLLOW)?))
+            .is_ok_and(|now| now.st_dev == self.stat.st_dev && now.st_ino == self.stat.st_ino)
+    }
+}
+
+struct DeleteSession<'a> {
+    state: &'a Path,
+    folder: &'a ConnectedFolder,
+    scope: Scope,
+    history: OwnedFd,
+}
+
+impl<'a> DeleteSession<'a> {
+    fn open(state: &'a Path, folder: &'a ConnectedFolder) -> io::Result<Self> {
+        let scope = Scope::new(state, folder, true)?;
+        let history = scope.write_history()?;
+        fs::flock(&history, FlockOperation::LockExclusive)?;
+        Ok(Self {
+            state,
+            folder,
+            scope,
+            history,
+        })
+    }
+
+    fn checkpoint(&self, rows: &[PreparedDeletion<'_>], capture: Capture) -> io::Result<String> {
+        let label = if let [row] = rows {
+            format!("Before deleting {}", row.text)
+        } else {
+            format!("Before deleting {} items", rows.len())
+        };
+        let saved = persist(
+            &self.scope,
+            &self.history,
+            capture,
+            Plan {
+                kind: "targeted",
+                reason: "pre_delete",
+                label: Some(&label),
+                roots: rows.iter().map(|row| row.text.into()).collect(),
+                delete: vec![],
+                moves: vec![],
+            },
+        )?;
+        Ok(saved.checkpoint.checkpoint_id)
+    }
+
+    fn apply(
+        &self,
+        row: &PreparedDeletion<'_>,
+        id: &str,
+        receipt_id: &str,
+        recheck: impl Fn() -> io::Result<()>,
+    ) -> io::Result<DeletedEntry> {
+        let Self {
+            state,
+            folder,
+            scope,
+            history,
+        } = self;
+        let PreparedDeletion {
+            path,
+            text,
+            stat,
+            kind,
+            tree_pin,
+            file_hash,
+            uncovered,
+        } = row;
+        scope.check_nested(path, true)?;
+        let (parent, name) = scope.parent(path)?;
+        let src = DeleteSource {
+            reason: DeleteReason::File,
+            check_parent: &|| {
+                check_parent(scope, &parent, path, &scope.id)?;
+                recheck()
+            },
+            parent: &parent,
+            path,
+            name: &name,
+            kind,
+            original: *stat,
+        };
+        let leaf = CString::new(name.as_str())?;
+        let recovery = if !uncovered.is_empty() {
+            keep_in_recently_deleted(state, (*folder).into(), &src, receipt_id, uncovered)?
+        } else {
+            let mut stage = Stage::new(&parent)?;
+            src.pin()?;
+            rename_exclusive(state, &parent, &leaf, &stage.dir, &leaf, || src.pin())?;
+            // A changed original is never erased. On a recovery collision the
+            // retained staging directory is left intact for human recovery.
+            stage.preserve = true;
+            let verify = || -> io::Result<()> {
+                if let Some(expected) = &tree_pin {
+                    let staged = File::from(child_dir(&stage.dir, &name)?);
+                    if fingerprint(&stage.dir, &leaf)? != *expected
+                        || !restore::deletion_metadata_is_plain(scope, &staged, 0o755)?
+                    {
+                        return Err(invalid("Content changed before deletion."));
+                    }
+                    return Ok(());
+                }
+                let mut original = file_at(&stage.dir, &name)?;
+                let meta = original.metadata()?;
+                let hash = file_hash
+                    .as_deref()
+                    .ok_or_else(|| invalid("History did not capture the selected file."))?;
+                let mut archived = object(history, hash)?;
+                if meta.dev() != crate::portable::device(stat)
+                    || meta.ino() != stat.st_ino
+                    || !restore::deletion_metadata_is_plain(scope, &original, 0o644)?
+                    || sha(&mut original)? != hash
+                    || sha(&mut archived)? != hash
+                {
+                    return Err(invalid("Content changed before deletion."));
+                }
+                Ok(())
+            };
+            if let Err(error) = verify() {
+                rename_exclusive(state, &stage.dir, &leaf, &parent, &leaf, || {
+                    (src.check_parent)()
+                })?;
+                stage.preserve = false;
+                return Err(error);
+            }
+            fs::fsync(&parent)?;
+            clear_stage(&stage.dir)?;
+            stage.preserve = false;
+            json!({"kind":"history"})
+        };
+        let deleted = recovery.get("sourceRemoval").is_none();
+        Ok(DeletedEntry {
+            deleted,
+            path: (*text).into(),
+            kind: (*kind).into(),
+            safety_checkpoint_id: id.into(),
+            recovery,
+        })
+    }
+
+    fn finish(&self, id: &str, first: &PreparedDeletion<'_>, touched: bool) -> io::Result<()> {
+        if !touched && first.original_is_here(&self.scope) {
+            discard_checkpoint(&self.history, id)?;
+        } else {
+            prune_history(&self.history, id);
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn delete_pinned(
     state: &Path,
     folder: &ConnectedFolder,
     path: &Path,
     receipt_id: &str,
-    expected: Option<(u64, u64, i64, i64)>,
-    expected_tree: Option<&[u8]>,
+    verification: DeletionVerification<'_>,
     recheck: impl Fn() -> io::Result<()>,
 ) -> io::Result<DeletedEntry> {
-    let scope = Scope::new(state, folder, true)?;
-    let text = relative(path)?;
-    scope.check_nested(path, true)?;
-    let (parent, name) = scope.parent(path)?;
-    let history = scope.write_history()?;
-    fs::flock(&history, FlockOperation::LockExclusive)?;
-    let stat = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-    if expected.is_some_and(|p| {
-        p != (
-            crate::portable::device(&stat),
-            stat.st_ino,
-            stat.st_ctime,
-            stat.st_ctime_nsec as i64,
-        )
-    }) {
-        return Err(invalid("The item being replaced changed."));
-    }
-    let disk_type = DiskType::from_raw_mode(stat.st_mode);
-    let kind = match disk_type {
-        DiskType::Directory => {
-            scope.assert_own_dir(&child_dir(&parent, &name)?)?;
-            "folder"
-        }
-        DiskType::RegularFile | DiskType::Symlink => "file",
-        _ => return Err(invalid("Choose a regular file, folder or symbolic link.")),
-    };
-    let src = DeleteSource {
-        reason: DeleteReason::File,
-        check_parent: &|| {
-            check_parent(&scope, &parent, path, &scope.id)?;
-            recheck()
-        },
-        parent: &parent,
-        path,
-        name: &name,
-        kind,
-        original: stat,
-    };
-    let leaf = CString::new(name.as_str()).map_err(io::Error::other)?;
-    let check_tree = || -> io::Result<()> {
-        if let Some(expected) = expected_tree
-            && fingerprint(&parent, &leaf)? != expected
-        {
-            return Err(invalid("The source changed before removal."));
-        }
-        Ok(())
-    };
-    check_tree()?;
-    let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
+    let session = DeleteSession::open(state, folder)?;
     let mut capture = Capture::default();
-    restore::capture_deletion(&scope, &history, text, &mut capture)?;
-    check_tree()?;
-    capture.skipped.sort_by(|a, b| a.path.cmp(&b.path));
-    let uncovered: Vec<_> = capture
-        .skipped
-        .iter()
-        .map(|entry| json!({"path":entry.path,"reason":entry.reason}))
-        .collect();
-    let tree_pin = if uncovered.is_empty() {
-        tree_before.transpose()?
-    } else {
-        None
-    };
-    let file_hash = capture
-        .files
-        .first()
-        .filter(|record| record.path == text)
-        .map(|record| record.hash_sha256.clone());
-    let saved = persist(
-        &scope,
-        &history,
-        capture,
-        Plan {
-            kind: "targeted",
-            reason: "pre_delete",
-            label: Some(&format!("Before deleting {text}")),
-            roots: vec![text.into()],
-            delete: vec![],
-            moves: vec![],
-        },
+    let row = PreparedDeletion::prepare(
+        &session.scope,
+        &session.history,
+        path,
+        verification.pin,
+        verification.tree,
+        &mut capture,
     )?;
-    let id = saved.checkpoint.checkpoint_id;
-    let recovery = if !uncovered.is_empty() {
-        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, &uncovered) {
-            Ok(r) => r,
-            Err(e) => {
-                if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
-                    .is_ok_and(|s| s.st_dev == stat.st_dev && s.st_ino == stat.st_ino)
-                {
-                    discard_checkpoint(&history, &id)?;
-                }
-                return Err(e);
-            }
+    let id = session.checkpoint(std::slice::from_ref(&row), capture)?;
+    // A content gap keeps the whole original in Recently Deleted. A
+    // metadata-only gap cannot authorize erasing an attributed original.
+    let result = (|| {
+        if let Some(check) = verification.before_erasing
+            && row
+                .uncovered
+                .iter()
+                .all(|skip| skip["reason"] == "excluded")
+        {
+            check()?;
         }
-    } else {
-        let mut stage = Stage::new(&parent).inspect_err(|_| {
-            let _ = discard_checkpoint(&history, &id);
-        })?;
-        src.pin().inspect_err(|_| {
-            let _ = discard_checkpoint(&history, &id);
-        })?;
-        fs::renameat_with(
-            &parent,
-            name.as_str(),
-            &stage.dir,
-            name.as_str(),
-            RenameFlags::NOREPLACE,
-        )
-        .inspect_err(|_| {
-            let _ = discard_checkpoint(&history, &id);
-        })?;
-        // A changed original is never erased. On a recovery collision the
-        // retained staging directory is left intact for human recovery.
-        stage.preserve = true;
-        let verify = || -> io::Result<()> {
-            if let Some(expected) = &tree_pin {
-                let staged = File::from(child_dir(&stage.dir, &name)?);
-                if fingerprint(&stage.dir, &leaf)? != *expected
-                    || !restore::deletion_metadata_is_plain(&scope, &staged, 0o755)?
-                {
-                    return Err(invalid("Content changed before deletion."));
-                }
-                return Ok(());
-            }
-            let mut original = file_at(&stage.dir, &name)?;
-            let meta = original.metadata()?;
-            let hash = file_hash
-                .as_deref()
-                .ok_or_else(|| invalid("History did not capture the selected file."))?;
-            let mut archived = object(&history, hash)?;
-            if meta.dev() != crate::portable::device(&stat)
-                || meta.ino() != stat.st_ino
-                || !restore::deletion_metadata_is_plain(&scope, &original, 0o644)?
-                || sha(&mut original)? != hash
-                || sha(&mut archived)? != hash
-            {
-                return Err(invalid("Content changed before deletion."));
-            }
-            Ok(())
-        };
-        if let Err(error) = verify() {
-            fs::renameat_with(
-                &stage.dir,
-                name.as_str(),
-                &parent,
-                name.as_str(),
-                RenameFlags::NOREPLACE,
-            )?;
-            stage.preserve = false;
-            discard_checkpoint(&history, &id)?;
-            return Err(error);
-        }
-        fs::fsync(&parent)?;
-        clear_stage(&stage.dir)?;
-        stage.preserve = false;
-        json!({"kind":"history"})
-    };
-    let deleted = recovery.get("sourceRemoval").is_none();
-    if deleted {
-        // The pre-delete checkpoint is durable before the effect, but it
-        // only consumes a retention slot once the original has been removed.
-        prune_history(&history, &id);
+        session.apply(&row, &id, receipt_id, recheck)
+    })();
+    session.finish(&id, &row, result.is_ok())?;
+    result
+}
+
+pub struct DeletedSelection<T> {
+    pub rows: Vec<T>,
+    pub failure: Option<(PathBuf, io::Error)>,
+}
+
+/// Holds one History lease from preflight to the last attempted row. The
+/// caller admits each row's receipt before invoking its pinned deletion.
+pub fn delete_selection<T>(
+    state: &Path,
+    folder: &ConnectedFolder,
+    paths: &[PathBuf],
+    mut receipt: impl FnMut(&Path, &mut dyn FnMut(&str) -> io::Result<DeletedEntry>) -> io::Result<T>,
+) -> io::Result<DeletedSelection<T>> {
+    if paths.is_empty() {
+        return Err(invalid("Select files or folders to delete."));
     }
-    Ok(DeletedEntry {
-        deleted,
-        path: text.into(),
-        kind: kind.into(),
-        safety_checkpoint_id: id,
-        recovery,
-    })
+    let mut sorted: Vec<_> = paths.iter().collect();
+    sorted.sort_unstable();
+    if sorted.windows(2).any(|pair| pair[1].starts_with(pair[0])) {
+        return Err(invalid(
+            "Select each item once, or select its containing folder.",
+        ));
+    }
+    let session = DeleteSession::open(state, folder)?;
+    let mut capture = Capture::default();
+    let prepared = paths
+        .iter()
+        .map(|path| {
+            PreparedDeletion::prepare(
+                &session.scope,
+                &session.history,
+                path,
+                None,
+                None,
+                &mut capture,
+            )
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let id = session.checkpoint(&prepared, capture)?;
+    let mut result = DeletedSelection {
+        rows: Vec::new(),
+        failure: None,
+    };
+    let mut touched = false;
+    for row in &prepared {
+        let attempt = receipt(row.path, &mut |receipt_id| {
+            let result = session.apply(row, &id, receipt_id, || Ok(()));
+            touched |= result.is_ok() || !row.original_is_here(&session.scope);
+            result
+        });
+        match attempt {
+            Ok(value) => result.rows.push(value),
+            Err(error) => {
+                result.failure = Some((row.path.to_owned(), error));
+                break;
+            }
+        }
+    }
+    session.finish(&id, &prepared[0], touched)?;
+    Ok(result)
 }
 
 pub fn restore_deleted_file_checkpoint(

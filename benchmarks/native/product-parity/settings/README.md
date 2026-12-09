@@ -169,9 +169,9 @@ same walk checks that the File Manager page offers the folder handler and picker
 Original Appearance uses the released white and light grey surfaces in Light
 mode and the released application and sidebar colours in Dark mode. The
 comparison still shows differences in card and control chrome, typography and
-the shaded backdrop. The shared dialog layer fades and rises on entry and
-removes the dialog immediately on close. An exit animation needs an inert
-rendering of the closing card. Backdrop blur needs access to the window
+the shaded backdrop. In Settings3 the shared dialog layer faded and rose on
+entry and removed the dialog immediately on close. Card exit motion needs an
+inert rendering of the closing card. Backdrop blur needs access to the window
 pixels behind the dialog. [Dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs)
 
 The 2026-12-08 owner decision removes the private service from this preview.
@@ -249,8 +249,8 @@ counted and a phase without a known total.
 The Settings4 device run verified solid `#0a64d6` and white filename text on
 the focused row, grey `#e8e8e8` when focus left the window, and blue after
 focus returned. It also sampled the window, sidebar, and Info panel in
-both modes. The release's blurred backdrop, dialog scale and exit fade
-still differ. See the [dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs).
+both modes. At Settings4 the release's blurred backdrop, dialog scale and
+exit fade still differed. See the [dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs).
 
 The full native journey completed on the Settings4 build after the driver
 waited for the interactive Engine, used the merged Linux bindings, and
@@ -274,3 +274,108 @@ their pending states. It also retries Search and Image Providers reads while
 their existing rows stay displayed. The keyboard run submits the naming
 dialogs with Return and compares the whole window across Ctrl+T while Settings
 is open.
+
+## Settings5
+
+The release and preview Settings drivers ran in private D-Bus and
+1280 × 800 X11 sessions. The preview also ran the Search index, device
+appearance and Connect Your AI journeys. The `native-failures` run injects
+failed reads for Appearance, saved presets, AI Models, Image Providers,
+Recently Deleted, File Manager and Search. It checks the released alert
+text, retained data, and recovery through the pane's retry or status check
+where available.
+
+The preview dims the backdrop on entry and fades it over 150 ms on exit.
+Reduced motion skips the fade. The card still disappears on close.
+GPUI's public element API lacks a transform for the entire card and a way
+to paint an inert snapshot of its contents. The release also blurs the
+backdrop. [Dialog motion](../../../../docs/visual-design.md#motion)
+
+Search and Info share the phase descriptions from the published index
+status. The private Search fixture reads 12 files, reports an embedding
+estimate and clears its live work. The Engine status still lacks separate
+signals for battery pause, queue and reservation waits, unavailable
+readers, and watcher failure.
+
+Computer Control's guidance tests cover idle, requesting, stopping and
+active sharing with restricted permissions. The existing GNOME fixture
+covers starting and canceling sharing. This lane's Xvfb run had no
+PipeWire connection. A new live Settings run with both ownership states
+remains open. [GNOME fixture and receipts](../../computer-control/README.md)
+
+The File Manager walk checks the released service description and the
+off and elsewhere notices. **Show Files from Other Apps** remains an
+observed setting in the preview. It can be changed in the released app.
+An unavailable preview folder handler disables its toggle.
+
+The Xvfb chooser walk observed both modal choices and the preview's two
+X11 class fields at first map. On private headless Mutter, the GPUI chooser
+sent `xdg_toplevel.set_app_id("com.amplefile.desktop.rust-development")`.
+Wayland modality needs GPUI to expose its `xdg_toplevel` for
+`xdg_dialog_v1`. Both GNOME switchers still need a rendered icon check.
+
+The tour walk injects a creation collision, a private portal failure, a
+missing created folder and a connection refusal. It asserts the four
+released sentences. In the Open step, only the highlighted, selected
+folder row is reachable inside the dialog. The walk activates that row
+through AT-SPI, then connects the folder and holds the tour through the
+suggestion debounce. The Pi fixture receives its first
+suggestion prompt after Skip. [AT-SPI runner](../../accessibility/run-parity.sh)
+
+The qualified desktop SHA-256 is
+`8add58ea4cee677ab50a4d7892ea9a880bed113c62f3565b03e7a9696bb50644`.
+The workspace all-target check passed. The Desktop suite passed 89 tests
+with its existing timing comparison ignored. The adapter passed seven
+tests. All 21 AT-SPI journeys passed across the aggregate run and focused
+reruns. The aggregate reported keyboard delivery failures in `dialogs`
+and `chooser-keys`. Both passed after restoring the registry's key and
+modifier delivery. The native Settings run also passed after waiting for
+the Delete backdrop fade to finish before looking for Rename.
+
+### Recheck after merging `29047475`
+
+The desktop SHA-256 was
+`6689f9cbf6cdf61580e0eba006a9368009abb4ae4bb7194ec2ac99a3acbd27a3`.
+The locked workspace check passed. Desktop passed 89 tests with its
+existing timing comparison ignored, and AccessKit passed seven tests.
+All 21 AT-SPI journeys passed across the aggregate run and the focused
+`dialogs` rerun. The aggregate received the Go to Folder active-descendant
+event but failed the selection assertion. The focused rerun verified both.
+
+The installed 0.4.1 tour highlighted the selected folder row and advanced
+to Connect when the row was double-clicked. The preview's AT-SPI walk
+opened that same step's folder through its action in the dialog.
+
+The release, native, Search index, device appearance, Connect Your AI,
+and failure-injection Settings runs passed. The native driver now waits
+for the final copy-conflict backdrop to clear and verifies that the New
+Connected Folder dialog appears before typing its 80-character fixture.
+
+### Independent release review
+
+The desktop SHA-256 was
+`2157e3d11a35e71461d85be3e47793161517eb1fd9e34836c5c799c97c880f70`.
+The locked workspace check passed. Desktop passed 90 tests, including the
+orphan-frame regression, with the existing timing test ignored. AccessKit
+passed seven tests. The vendoring check verified both source notices and
+the upstream licenses.
+
+All 21 AT-SPI journeys and all six Settings modes passed. The Settings
+walk checked the released read errors, the absence of a false empty
+model state, and File Manager recovery after its inline alert. The walk
+also checked the Context name and expansion, the default and waiting
+options, and the Turn Steps group after the reply settled. The tour walk
+made Documents unreadable before Make and read the released listing error.
+
+### Integration and domain5 merge
+
+Merge `26fca252` brings in `96c78601`. The qualified desktop SHA-256 was
+`5ebb7b42679d61df4cf09b62e65427b5b249092dd4500e7eb13f471814e9f474`.
+The locked workspace check passed. Desktop passed 90 tests with the
+existing timing test ignored, and AccessKit passed seven.
+
+One aggregate AT-SPI run passed all 21 journeys, including the caret
+samplers. All six Settings modes and the release and native Agent
+journeys passed. The native Agent rerun used the installed Tesseract
+library with the overlay capture enlarged for OCR. The driver's copy
+assertion passed. The isolated runs left no lane mounts.

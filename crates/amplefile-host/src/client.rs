@@ -711,8 +711,24 @@ impl HostClient {
             id,
             folder: folder.to_owned(),
             surface,
+            container: None,
         })
     }
+    pub fn register_nested(
+        &self,
+        id: Uuid,
+        container: String,
+        folder: &Path,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::Register {
+            parent: None,
+            id,
+            folder: folder.to_owned(),
+            surface: Surface::MainWindow,
+            container: Some(container),
+        })
+    }
+
     pub fn receipt(&self, id: Uuid, target: impl ToString) -> io::Result<serde_json::Value> {
         self.call(Command::Receipt {
             id,
@@ -824,6 +840,7 @@ mod transport_tests {
                             folder: folder.clone(),
                             surface: Surface::Cli,
                             parent: None,
+                            container: None,
                         },
                     },
                 )?;
