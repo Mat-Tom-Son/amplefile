@@ -85,6 +85,34 @@ change, including all light, dark and Reduce Motion combinations. See
 `focused-panel-after-pressure.log` and
 `focused-dialog-visible-entrance.log`.
 
+The final binaries passed five consecutive window sweeps without retries.
+Before the Chats Filter fixture change, the first three AT-SPI aggregates
+also passed without retries.
+
+| Run | UTC interval | Passed | Concurrent lane compilers |
+| --- | --- | --- | --- |
+| Window 1 | 08:57:48–09:14:55 | 37/37 | Live GNOME, Motion |
+| AT-SPI 1 | 09:14:55–09:23:15 | 27/27 | Identity, Live GNOME, Motion |
+| Window 2 | 09:23:15–09:40:16 | 37/37 | Identity, Live GNOME, Motion |
+| AT-SPI 2 | 09:40:16–09:49:38 | 27/27 | Live GNOME, Motion |
+| Window 3 | 09:49:38–10:04:57 | 37/37 | Live GNOME, Motion, readers2, takeover |
+| AT-SPI 3 | 10:04:57–10:12:51 | 27/27 | Motion, readers2, takeover |
+| Window 4 | 10:12:51–10:29:40 | 37/37 | Motion, readers2, takeover |
+| Window 5 | 10:43:06–10:56:43 | 37/37 | takeover |
+
+See `serial-window-{1..5}.log`, `serial-atspi-{1..3}.log`, `serial-timing.log`
+and `serial-build-load.log`.
+
+The fourth AT-SPI aggregate passed 26/27 and exposed a Chats Filter setup failure.
+The desktop reported that its Engine had not published a session by its
+startup deadline. The file window's tree contained the file listing but
+the Chats panel was absent. That walk now starts its fixture with the
+existing Engine supervisor and waits for the real session before opening
+the first window or relaunching it. The archive, filter and relaunch
+assertions are unchanged. The focused run passed with the readiness gate
+in place. See `serial-atspi-4.log`, `focused-chats-engine-ready.log` and
+commit `4694599d`.
+
 ## Final checks
 
 - `cargo fmt --all` and `git diff --check` passed.
