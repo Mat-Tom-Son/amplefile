@@ -9,6 +9,30 @@ use std::{
 };
 
 #[test]
+fn a_missing_broker_still_gets_a_private_response() -> io::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("profile");
+    let id = uuid::Uuid::new_v4().to_string();
+    let result = Command::new(env!("CARGO_BIN_EXE_amplefile-desktop"))
+        .env_clear()
+        .env("HOME", fixture.path())
+        .env("AMPLEFILE_DESKTOP_STATE_DIR", &state)
+        .args(["--amplefile-cli-request", &id])
+        .output()?;
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let broker = state.join("cli");
+    let response: Value = serde_json::from_slice(&fs::read(
+        broker.join("responses").join(format!("{id}.json")),
+    )?)?;
+    assert_eq!(response["id"], id);
+    assert_eq!(response["exitCode"], 6);
+    assert_eq!(response["result"]["error"]["code"], "unavailable");
+    assert!(!broker.join("requests").exists());
+    assert!(!state.join("native-host").exists());
+    Ok(())
+}
+
+#[test]
 fn old_shell_shim_gets_a_headless_refusal_without_dispatch() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
     let profile = fixture.path().join("profile");

@@ -60,40 +60,18 @@ fn private_directory(path: &Path) -> io::Result<()> {
 pub(super) fn refuse(state: &Path, id: Uuid) -> io::Result<()> {
     let broker = state.join("cli");
     let requests = broker.join("requests");
-    if !broker.exists() {
-        return Ok(());
-    }
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&broker)?;
     private_directory(&broker)?;
-    private_directory(&requests)?;
     let name = format!("{id}.json");
-    let mut file = match OpenOptions::new()
-        .read(true)
-        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
-        .open(requests.join(&name))
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    let info = file.metadata()?;
-    if !info.is_file() || info.uid() != nix::unistd::geteuid().as_raw() || info.mode() & 0o077 != 0
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "The CLI request is not private.",
-        ));
-    }
-    // Old requests can carry very large payloads. Read a short prefix solely
-    // to detect the JSON preference. The checked UUID names the response.
-    let mut prefix = Vec::new();
-    Read::by_ref(&mut file)
-        .take(128 * 1024)
-        .read_to_end(&mut prefix)?;
-    let json_output = serde_json::from_slice::<Value>(&prefix).is_ok_and(|request| {
-        request["argv"]
-            .as_array()
-            .is_some_and(|args| args.iter().any(|arg| arg == "--json"))
-    });
+    let json_output =
+        match private_directory(&requests).and_then(|()| request_wants_json(&requests, &name)) {
+            Ok(json) => json,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error),
+        };
     let message = format!(
         "AmpleFile was upgraded. Add the command again in Settings → Command Line, or run '{} help'.",
         amplefile_core::identity::CLI_COMMAND
@@ -124,4 +102,32 @@ pub(super) fn refuse(state: &Path, id: Uuid) -> io::Result<()> {
         Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error.error),
     }
+}
+
+fn request_wants_json(requests: &Path, name: &str) -> io::Result<bool> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
+        .open(requests.join(name))?;
+    let info = file.metadata()?;
+    if !info.is_file() || info.uid() != nix::unistd::geteuid().as_raw() || info.mode() & 0o077 != 0
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "The CLI request is not private.",
+        ));
+    }
+    // Old requests can carry very large payloads. Read a short prefix solely
+    // to detect the JSON preference. The checked UUID names the response.
+    let mut prefix = Vec::new();
+    Read::by_ref(&mut file)
+        .take(128 * 1024)
+        .read_to_end(&mut prefix)?;
+    Ok(
+        serde_json::from_slice::<Value>(&prefix).is_ok_and(|request| {
+            request["argv"]
+                .as_array()
+                .is_some_and(|args| args.iter().any(|arg| arg == "--json"))
+        }),
+    )
 }
