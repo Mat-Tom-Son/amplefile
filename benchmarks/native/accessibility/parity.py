@@ -750,8 +750,8 @@ def search_worker(exe, folder, scratch):
     def set_query(place, query, scope_all):
         activate(named("Search", "button"))
         search = named(f"Search {place}", "entry")
-        activate(named(f"“{place}”", "toggle button"))
         assert search.queryEditableText().setTextContents(query)
+        activate(named(f"“{place}”", "toggle button"))
         if scope_all:
             named(f"No names or text match “{query}”", "status bar")
             assert not any(n.name.startswith("Ask the") for n in tree())
