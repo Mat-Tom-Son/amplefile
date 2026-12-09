@@ -213,3 +213,64 @@ fn powerpoint_stops_at_the_output_limit() {
         text.len() * 3 - 3
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn picture_label_load_failure_stops_after_two_index_attempts() {
+    use amplefile_core::{
+        Registry, configure_smart_search, refresh_smart_search, set_smart_search_enabled,
+        smart_search_attention,
+    };
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+    const TEST: &str = "crafted::picture_label_load_failure_stops_after_two_index_attempts";
+    const SCRATCH: &str = "AMPLEFILE_LABEL_RETRY_TEST";
+    if std::env::var_os(SCRATCH).is_none() {
+        let temp = tempfile::tempdir().unwrap();
+        let worker = temp.path().join("reader");
+        std::os::unix::fs::symlink(super::WORKER, temp.path().join("real")).unwrap();
+        fs::write(
+            &worker,
+            r#"#!/bin/sh
+if [ "$1" = picture-labels ]; then
+    /bin/cat >/dev/null
+    printf 'attempt\n' >> "${0%/*}/attempts"
+    printf '{"outcome":"unavailable"}'
+    exit 0
+fi
+exec "${0%/*}/real" "$@"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&worker, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", TEST])
+                .env(SCRATCH, temp.path())
+                .env("AMPLEFILE_DOCUMENT_READER", worker)
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+    let temp = std::path::PathBuf::from(std::env::var_os(SCRATCH).unwrap());
+    let root = temp.join("folder");
+    let state = temp.join("state");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("sign.png"), super::PLACARD).unwrap();
+    let folder = Registry::connect(&state, &root).unwrap();
+    set_smart_search_enabled(&state, &folder, true).unwrap();
+    configure_smart_search(&state, &folder, None, Some(true)).unwrap();
+    refresh_smart_search(&state, &folder).unwrap();
+    assert_eq!(smart_search_attention(&state, &folder, 0).unwrap().total, 0);
+    refresh_smart_search(&state, &folder).unwrap();
+    let attention = smart_search_attention(&state, &folder, 0).unwrap();
+    assert_eq!(attention.total, 1);
+    assert_eq!(attention.entries[0].reason, "reader-ended");
+    refresh_smart_search(&state, &folder).unwrap();
+    assert_eq!(
+        fs::read_to_string(temp.join("attempts")).unwrap(),
+        "attempt\nattempt\n"
+    );
+}

@@ -3,7 +3,10 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_EXPORT: u64 = 128 * 1024 * 1024;
-const READER_VERSION: u32 = 11;
+const READER_VERSION: u32 = 12;
+// Version 12 changes failed-read handling. Existing successful snapshots
+// from version 11 can keep their Markdown and picture contents.
+const INDEXED_CONTENT_READER_VERSION: u32 = 11;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
 const COMPARE_SLICE: usize = 2_000;
@@ -498,7 +501,7 @@ impl Sync<'_, '_> {
             .map_err(sql)?;
         if previous.as_ref().is_some_and(|p| {
             (p.0 == "indexed"
-                && (p.1 == READER_VERSION
+                && ((INDEXED_CONTENT_READER_VERSION..=READER_VERSION).contains(&p.1)
                     || (kind(Path::new(path)) != Some("markdown")
                         && reader::format(Path::new(path)) != Some("picture"))))
                 || (p.1 == READER_VERSION
