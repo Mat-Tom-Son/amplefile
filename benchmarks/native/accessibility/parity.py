@@ -1323,8 +1323,10 @@ def listing_details(exe, folder, scratch):
                 # A single move can arrive before the window repaints the press.
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
                 named("2 Items Selected", "heading")
-                eventually("both marquee rows are selected", lambda:
-                           has_state(upper, at.STATE_SELECTED) and has_state(lower, at.STATE_SELECTED))
+                eventually("both marquee rows are selected", lambda: all(
+                    has_state(named(label, "list item", listing), at.STATE_SELECTED)
+                    for label in ("Sized", "Smaller.txt")
+                ))
             finally:
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "b1r")
             activate(named("Icons", "toggle button"))
