@@ -22,6 +22,8 @@ and marks its publication checkout as dirty.
 5. [Wayland dialog hints](patches/05-wayland-dialogs.patch) expose compositor
    modality for toplevels. The patch uses the workspace’s already-locked
    `wayland-protocols` 0.32.13 to access xdg-dialog-v1.
+6. [Prompt popup commit](patches/06-popup-initial-commit.patch) lets the
+   compositor validate the input serial before allocating the renderer.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

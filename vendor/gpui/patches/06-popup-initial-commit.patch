@@ -1,0 +1,33 @@
+diff --git a/src/platform/linux/wayland/window.rs b/src/platform/linux/wayland/window.rs
+index 55287616..0e57174a 100644
+--- a/src/platform/linux/wayland/window.rs
++++ b/src/platform/linux/wayland/window.rs
+@@ -372,6 +372,16 @@ impl WaylandWindow {
+             .as_ref()
+             .map(|viewporter| viewporter.get_viewport(&surface, &globals.qh, ()));
+ 
++        // A compositor may expire the input serial before renderer allocation
++        // returns. Put the initial empty commit on the wire while it is fresh.
++        let is_popup = popup.is_some();
++        if is_popup {
++            surface.commit();
++            if let Some(connection) = surface.backend().upgrade() {
++                connection.flush().ok();
++            }
++        }
++
+         let this = Self(WaylandWindowStatePtr {
+             state: Rc::new(RefCell::new(WaylandWindowState::new(
+                 handle,
+@@ -390,8 +400,9 @@ impl WaylandWindow {
+             callbacks: Rc::new(RefCell::new(Callbacks::default())),
+         });
+ 
+-        // Kick things off
+-        surface.commit();
++        if !is_popup {
++            surface.commit();
++        }
+ 
+         Ok((this, surface.id()))
+     }
