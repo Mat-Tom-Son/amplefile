@@ -1,0 +1,340 @@
+"""Drive and assert the same user-visible states in both real windows."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+from PIL import Image
+
+from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
+from fixture import PARENT, STANDARD, write_json
+from x11 import expose, maximize
+
+SETTINGS = ("Appearance", "AI Providers", "AI Models", "Computer Control", "Search",
+            "Automations", "Command Line", "File Manager", "Recently Deleted", "Shortcut Keys", "About")
+SETTINGS_STATES = tuple(f"settings-{label.lower().replace(' ', '-')}" for label in SETTINGS)
+STATES = (
+    "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs",
+    "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
+    "worker-chat", "message-suggestions", "model-picker", "context-control",
+    *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
+    "action-menu", "search", "agent-popover", "trash", "recents", "tour",
+)
+
+
+class Journey:
+    def __init__(self, pid, build, profile, output, only):
+        self.pid, self.build, self.profile, self.output, self.only = pid, build, profile, output, only
+        self.fixture = {}
+        if (profile / "fixture.json").is_file():
+            self.fixture = json.loads((profile / "fixture.json").read_text())
+
+    def xdo(self, *args):
+        return subprocess.check_output([os.environ["VISUAL_XDOTOOL"], *map(str, args)],
+                                       text=True, timeout=5).strip()
+
+    def key(self, *keys):
+        self.xdo("key", "--clearmodifiers", *keys)
+        time.sleep(0.17)
+
+    def click_at(self, x, y, button=1, repeat=1):
+        self.xdo("mousemove", x, y, "click", "--repeat", repeat, "--delay", 90, button)
+        time.sleep(0.18)
+
+    def mapped_sizes(self):
+        try:
+            windows = self.xdo("search", "--onlyvisible", "--pid", self.pid).split()
+        except subprocess.CalledProcessError:
+            return None
+        sizes = set()
+        for window in windows:
+            try:
+                geometry = dict(line.split("=") for line in self.xdo(
+                    "getwindowgeometry", "--shell", window).splitlines())
+            except subprocess.CalledProcessError:
+                continue
+            sizes.add((int(geometry["WIDTH"]), int(geometry["HEIGHT"])))
+        return sizes
+
+    def rows(self, detailed=False):
+        return elements(self.pid, detailed, self.mapped_sizes() if detailed else None)
+
+    def find(self, pattern, role=None, x=None, seconds=5):
+        return wait(pattern, lambda: get(self.rows(), pattern, role, x), seconds)[0]
+
+    def click(self, pattern, role=None, x=None, button=1, repeat=1):
+        node = self.find(pattern, role, x)
+        left, top, width, height = node.box
+        self.click_at(left + width // 2, top + height // 2, button, repeat)
+        return node
+
+    def type(self, content):
+        self.xdo("type", "--clearmodifiers", "--", content)
+        time.sleep(0.2)
+
+    def maximize(self):
+        window = self.xdo("getactivewindow")
+        def maximized():
+            wm = subprocess.check_output(["xprop", "-id", window, "_NET_WM_STATE"], text=True)
+            return "_NET_WM_STATE_MAXIMIZED_HORZ" in wm and "_NET_WM_STATE_MAXIMIZED_VERT" in wm
+        if not maximized():
+            maximize(int(window))
+            wait("maximized window", maximized, seconds=4)
+        expose(int(window))
+        self.xdo("mousemove", WIDTH // 2, HEIGHT - 40)
+        geometry = self.xdo("getwindowgeometry", "--shell", window)
+        if f"WIDTH={WIDTH}" not in geometry or f"HEIGHT={HEIGHT}" not in geometry:
+            raise RuntimeError(f"Expected a {WIDTH} × {HEIGHT} window. Got {geometry!r}")
+
+    def capture(self, state, *expected, focus=True):
+        if self.only and state not in self.only:
+            return
+        for pattern in expected:
+            self.find(pattern)
+        if focus:
+            self.xdo("mousemove", 0, HEIGHT - 1)
+        time.sleep(0.35)
+        rows = self.rows(detailed=True)
+        if sum(row.showing and row.mapped and on_screen(row.box) for row in rows) < 3:
+            raise RuntimeError("The capture has no populated on-screen AT-SPI tree")
+        path = self.output / f"{state}.png"
+        subprocess.run(["import", "-window", "root", path], check=True, timeout=10)
+        with Image.open(path) as img:
+            if img.size != (WIDTH, HEIGHT):
+                raise RuntimeError(f"Expected a {WIDTH} × {HEIGHT} capture for {state}")
+        write_json(path.with_suffix(".json"), [row.record() for row in rows])
+        print(f"captured {self.build}/{state}", flush=True)
+
+    def failure(self, state, error):
+        message = str(error)
+        print(f"{self.build}/{state}: {message}", flush=True)
+        write_json(self.output / f"{state}.error.json", {"error": message})
+        try:
+            write_json(self.output / f"{state}.diagnostic.json", [row.record() for row in self.rows()])
+            subprocess.run(["import", "-window", "root", self.output / f"{state}.diagnostic.png"],
+                           check=True, timeout=10)
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            pass
+
+    def stage(self, state, navigation, *expected):
+        if self.only and state not in self.only:
+            return
+        try:
+            navigation()
+            self.capture(state, *expected)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            self.failure(state, error)
+
+    def place(self, name):
+        self.click(name, "button|list item|tree item|toggle button", (0, 228))
+
+    def standard(self):
+        self.place("Project Notes")
+        self.find(r"Field Brief\.pdf", x=(220, 1120))
+
+    def connected(self):
+        self.place("Research Atlas(?: Working)?")
+        self.find(r"Field notes\.txt", x=(220, 1120))
+
+    def view(self, label):
+        self.click(label, "button|toggle button", (220, 1400))
+
+    def select(self, label):
+        self.click(label, r"table cell|table row|list item|button|icon|static", (220, 1100))
+        wait(f"{label} to be selected", lambda: any(
+            row.selected for row in get(self.rows(), label + r"(?: .*)?", x=(220, 1100))))
+
+    def enter_info(self):
+        self.key("ctrl+i")
+        self.find("Hide Panel|Show or hide the panel", "button|toggle button")
+
+    def info_item(self, label):
+        self.standard()
+        self.view("List")
+        self.select(label)
+        self.enter_info()
+
+    def open_action(self):
+        self.connected()
+        self.click("Action", "button|toggle button", (220, 1400))
+
+    def sidebar(self):
+        self.standard()
+        self.find("Field Studies", x=(0, 228))
+        self.find("Update Pi", "button", (0, 228), seconds=25)
+        self.find(r".*Review the Field Notes and Prepare a Long Summary.*", x=(0, 228))
+
+    def tabs(self):
+        self.standard()
+        self.key("ctrl+t")
+        self.connected()
+        self.find("Project Notes", "page tab")
+        self.find("Research Atlas", "page tab")
+
+    def rename(self):
+        self.standard()
+        self.view("List")
+        self.select(r"Meeting Notes\.txt")
+        self.key("Return")
+
+    def new_folder(self):
+        self.standard()
+        self.click_at(500, 650, button=3)
+        self.click(r"New Folder.*", "menu item|button")
+
+    def delete(self):
+        self.connected()
+        self.view("List")
+        self.select("Archives")
+        self.key("ctrl+BackSpace")
+
+    def context_menu(self):
+        self.standard()
+        self.view("List")
+        self.click(r"Meeting Notes\.txt", r"table row|table cell|list item|button|static",
+                   (220, 1100), button=3)
+
+    def search(self):
+        self.standard()
+        self.key("ctrl+f")
+        self.type("Field Budget")
+        self.find("Search results", "table|list box|panel")
+        self.find(r".*Field Budget\.xlsx.*", x=(220, 1120))
+
+    def customize(self):
+        self.open_action()
+        self.click(r"Customize Connected Folder.*", "menu item|button")
+
+    def suggestions(self):
+        self.connected()
+        self.find("Info", "page tab|button|toggle button|radio button", (1000, 1440))
+        self.find("Compare the north and south plots", seconds=12)
+
+    def sample_warm_suggestions(self):
+        if not (self.output / "message-suggestions.json").exists():
+            return
+        self.click("History", "page tab|button|toggle button", (1000, 1440))
+        self.find(".*Before the field visit.*")
+        info = self.find("Info", "page tab|button|toggle button", (1000, 1440))
+        x, y, width, height = info.box
+        started = time.monotonic()
+        self.xdo("mousemove", x + width // 2, y + height // 2, "click", 1)
+        samples = []
+        while time.monotonic() - started < 4:
+            rows = self.rows()
+            sample = {
+                "elapsed_ms": round((time.monotonic() - started) * 1000),
+                "generated_request": bool(get(rows, "Compare the north and south plots")),
+                "fallback_request": bool(get(rows, r"What.s in here\?")),
+                "fallback_automation": bool(get(rows, "Organize New Files")),
+                "weekly_tidy": bool(get(rows, "Weekly Tidy-Up")),
+            }
+            if sample["weekly_tidy"] or sample["fallback_request"]:
+                samples.append(sample)
+            if sample["generated_request"]:
+                break
+            time.sleep(0.035)
+        write_json(self.output / "warm-suggestions.json", samples)
+
+    def open_model(self):
+        self.click(r".*(Field Notes Model|visual-model).*", "button|toggle button", (1000, 1440))
+
+    def open_context(self):
+        self.click(r"Context\..*", "button|toggle button", (1000, 1440))
+
+    def worker(self):
+        self.connected()
+        self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
+                   "button|list item|tree item", (0, 228))
+        self.find(".*Both plots recorded the same oak species.*")
+        self.click(r"Message( Box| Worker| your Worker| the Worker)?|Message.*Research Atlas.*",
+                   "entry|text|paragraph", (1000, 1440))
+        self.type("Prepare the next field visit")
+        self.click("Send Message", "button", (1000, 1440))
+
+    def run(self):
+        self.stage("list-selection", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
+        self.stage("info-file", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
+        self.stage("info-folder", lambda: self.info_item("Drafts"), "Drafts")
+
+        def icons():
+            self.standard()
+            self.view("Icons")
+            self.select(r"Field Brief\.pdf")
+        self.stage("icons-selection", icons, r"Field Brief\.pdf")
+
+        def standard_info():
+            self.standard()
+            self.key("Escape")
+            self.enter_info()
+        self.stage("info-standard", standard_info, "Connect This Folder")
+        self.stage("sidebar", self.sidebar)
+
+        def connected_info():
+            self.connected()
+            self.key("Escape")
+            self.enter_info()
+        self.stage("info-connected", connected_info, "Research Atlas")
+        self.stage("message-suggestions", self.suggestions, "Compare the north and south plots", "Weekly Tidy-Up")
+        try:
+            self.sample_warm_suggestions()
+        except (RuntimeError, subprocess.SubprocessError) as error:
+            print(f"{self.build}/warm suggestions: {error}", flush=True)
+        self.stage("model-picker", lambda: (connected_info(), self.open_model()), "Model for Next Message")
+        self.key("Escape")
+
+        def history():
+            connected_info()
+            self.click("History", "page tab|button|toggle button|radio button", (1000, 1440))
+        self.stage("history", history, ".*Before the field visit.*")
+        self.stage("customize", self.customize, ".*Customize.*")
+        self.key("Escape")
+        self.stage("rename", self.rename, "Rename")
+        self.key("Escape")
+        self.stage("new-folder", self.new_folder, "New Folder")
+        self.key("Escape")
+        self.stage("delete", self.delete, r".*Delete.*Archives.*")
+        self.key("Escape")
+        self.stage("go-to-folder", lambda: self.key("ctrl+shift+g"), "Go to Folder")
+        self.key("Escape")
+        self.stage("context-menu", self.context_menu, "Rename.*")
+        self.key("Escape")
+        self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
+        self.key("Escape")
+
+        def context():
+            connected_info()
+            self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
+                       "button|list item|tree item", (0, 228))
+            self.open_context()
+        self.stage("context-control", context, "Context")
+        self.key("Escape")
+        self.stage("worker-chat", self.worker, "North Plot", "South Plot")
+        self.stage("search", self.search, r".*Field Budget\.xlsx.*")
+        self.key("Escape")
+        self.stage("trash", lambda: self.place("Trash"), r".*Old Sketch\.txt.*")
+        self.stage("recents", lambda: self.place("Recents"), r".*Field notes\.txt.*")
+        self.stage("folder-tabs", self.tabs)
+        def agent():
+            self.key("ctrl+j")
+            wait("the mapped Agent popover", lambda: "AmpleFile Agent" in self.xdo(
+                "getactivewindow", "getwindowname"))
+        self.stage("agent-popover", agent, "AmpleFile Agent")
+        self.key("Escape")
+
+        settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour"))
+        if settings_requested:
+            self.standard()
+            self.click("Settings", "button|list item", (0, 228))
+            def pane(label):
+                self.click(label, "page tab")
+                wait(f"{label} Settings to be selected", lambda: any(
+                    row.selected for row in get(self.rows(), label, "page tab")))
+            for label, state in zip(SETTINGS, SETTINGS_STATES):
+                self.stage(state, lambda label=label: pane(label), label)
+            def tour():
+                self.click("About", "page tab|button|list item|radio button|toggle button")
+                self.click("Take the Tour", "button")
+            self.stage("tour", tour, "Start Tour|Connect Any Folder")

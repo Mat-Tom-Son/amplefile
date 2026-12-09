@@ -1,0 +1,177 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	button	Update Pi	Sidebar	10, 832, 207, 28	11, 826, 75, 19	1	-6	-132	-9	132	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.8	0.0.4.6
+outside	button	Draft Follow-up Questions for the Field Research Interviews — Field Studies	Sidebar	10, 576, 207, 40	10, 663, 207, 42	0	87	0	2	87	8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.0	0.0.4.5.6
+outside	button	Compare the North and South Field Studies Before the Workshop — Field Studies	Sidebar	10, 536, 207, 40	10, 621, 207, 42	0	85	0	2	85	8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.0	0.0.4.5.5
+outside	button	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	Sidebar	10, 496, 207, 40	10, 579, 207, 42	0	83	0	2	83	8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0	0.0.4.5.4
+outside	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	Sidebar	10, 456, 207, 40	10, 537, 207, 42	0	81	0	2	81	8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0	0.0.4.5.3
+outside	panel	View		866, 52, 64, 32	944, 51, 60, 30	78	-1	-4	-2	78	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.0.3	0.0.7
+outside	toggle button	Icons		869, 55, 28, 26	944, 51, 30, 30	75	-4	2	4	75			0.0.0.0.0.0.0.0.1.0.0.1.2.0.3.0	0.0.7.0
+outside	toggle button	List		899, 55, 28, 26	974, 51, 30, 30	75	-4	2	4	75			0.0.0.0.0.0.0.0.1.0.0.1.2.0.3.1	0.0.7.1
+outside	button	New Chat	Sidebar	191, 432, 24, 24	178, 502, 30, 30	-13	70	6	6	70			0.0.0.0.0.0.0.0.1.0.0.1.0.7.1	0.0.4.5.2
+outside	button	Action		943, 55, 28, 26	1012, 51, 22, 30	69	-4	-6	4	69			0.0.0.0.0.0.0.0.1.0.0.1.2.0.4	0.0.8
+outside	button	Research Atlas	Sidebar	10, 340, 207, 28	30, 381, 145, 29	20	41	-62	1	62	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0.1	0.0.4.3.2
+outside	button	File System	Sidebar	10, 398, 207, 28	10, 453, 207, 29	0	55	0	1	55	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.6.0.0	0.0.4.4.0
+outside	landmark	Path	Path	264, 877, 842, 19	228, 872, 892, 28	-36	-5	50	9	50	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1	0.0.12
+outside	table cell	Field Studies		491, 113, 119, 122	444, 94, 104, 96	-47	-19	-15	-26	47	9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.2	0.0.11.0.2
+outside	button	Show Connected Folders inside Research Atlas	Sidebar	14, 340, 15, 28	13, 381, 17, 29	-1	41	2	1	41			0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0.0	0.0.4.3.1
+outside	button	Add a Connected Folder	Sidebar	195, 318, 20, 20	186, 350, 22, 26	-9	32	2	6	32			0.0.0.0.0.0.0.0.1.0.0.1.0.4.1	0.0.4.3.0
+outside	table cell	Field notes.txt		367, 113, 119, 122	340, 94, 104, 96	-27	-19	-15	-26	27	9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.1	0.0.11.0.1
+outside	table cell	Archives		244, 113, 118, 122	236, 94, 104, 96	-8	-19	-14	-26	26	9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.0	0.0.11.0.0
+outside	button	Customize		1284, 289, 140, 35	1284, 314, 140, 32	0	25	0	-3	25	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.4	0.0.17
+outside	button	Automations		1137, 343, 287, 25	1137, 366, 287, 22	0	23	0	-3	23	9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.0.0	0.0.18
+outside	toggle button	Weekly Tidy-Up		1138, 372, 285, 37	1137, 392, 287, 32	-1	20	2	-5	20	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0	0.0.19
+outside	button	Project Notes	Sidebar	10, 282, 207, 28	10, 301, 207, 29	0	19	0	1	19	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.5.0	0.0.4.2.6
+outside	button	home	Sidebar	10, 254, 207, 28	10, 272, 207, 29	0	18	0	1	18	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.4.0	0.0.4.2.5
+outside	button	Pictures	Sidebar	10, 226, 207, 28	10, 243, 207, 29	0	17	0	1	17	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.3.0	0.0.4.2.4
+outside	button	Turn On Smart Search		1137, 289, 140, 35	1137, 304, 141, 52	0	15	1	17	17	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.3	0.0.16
+outside	button	Downloads	Sidebar	10, 198, 207, 28	10, 214, 207, 29	0	16	0	1	16	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.2.0	0.0.4.2.3
+outside	button	Documents	Sidebar	10, 170, 207, 28	10, 185, 207, 29	0	15	0	1	15	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.1.0	0.0.4.2.2
+outside	button	Desktop	Sidebar	10, 142, 207, 28	10, 156, 207, 29	0	14	0	1	14	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.0.0	0.0.4.2.1
+outside	button	Add a Folder to the Sidebar	Sidebar	195, 120, 20, 20	190, 133, 18, 18	-5	13	-2	-2	13			0.0.0.0.0.0.0.0.1.0.0.1.0.2	0.0.4.2.0
+outside	button	Minimize		1334, 2, 34, 35	1347, 7, 24, 24	13	5	-10	-11	13			0.0.0.0.0.0.0.0.1.0.0.0.2.0	0.0.1
+outside	button	Close		1402, 2, 34, 35	1408, 7, 24, 24	6	5	-10	-11	11			0.0.0.0.0.0.0.0.1.0.0.0.2.2	0.0.3
+outside	button	Restore		1368, 2, 34, 35	1378, 7, 24, 24	10	5	-10	-11	11			0.0.0.0.0.0.0.0.1.0.0.0.2.1	0.0.2
+outside	button	Calculate Size		1270, 257, 82, 17	1266, 267, 87, 21	-4	10	5	4	10	9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.2	0.0.15
+outside	button	Hide Pi Update	Sidebar	193, 836, 20, 20	201, 828, 15, 16	8	-8	-5	-4	8			0.0.0.0.0.0.0.0.1.0.0.1.0.9	0.0.4.7
+outside	separator	Resize the panel		1120, 40, 0, 860	1116, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.3	0.0.27
+outside	separator	Resize the sidebar		228, 40, 0, 860	224, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.1	0.0.26
+outside	button	Outline the next field visit		1133, 788, 295, 32	1131, 781, 299, 31	-2	-7	4	-1	7	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.4	0.0.22
+outside	button	Review the Atlas field notes		1133, 750, 295, 32	1131, 744, 299, 31	-2	-6	4	-1	6	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.3	0.0.21
+outside	button	Back		243, 55, 28, 26	238, 51, 30, 30	-5	-4	2	4	5			0.0.0.0.0.0.0.0.1.0.0.1.2.0.0	0.0.5
+outside	button	Compare the north and south plots		1133, 712, 295, 32	1131, 707, 299, 31	-2	-5	4	-1	5	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.2	0.0.20
+outside	button	Forward		273, 55, 28, 26	268, 51, 30, 30	-5	-4	2	4	5			0.0.0.0.0.0.0.0.1.0.0.1.2.0.1	0.0.6
+outside	heading	Research Atlas		1137, 234, 287, 21	1137, 239, 287, 25	0	5	0	4	5	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	0.0.14
+within	button	Settings	Sidebar	10, 860, 207, 28	11, 860, 205, 29	1	0	-2	1	2	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.11	0.0.4.8
+within	table	Research Atlas contents		228, 96, 892, 776	228, 94, 892, 778	0	-2	0	2	2	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1	0.0.11
+within	button	Recents	Sidebar	10, 56, 207, 28	10, 55, 207, 29	0	-1	0	1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0	0.0.4.0
+within	button	Trash	Sidebar	10, 84, 207, 28	10, 84, 207, 29	0	0	0	1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0	0.0.4.1
+within	button	…	Path	341, 877, 19, 19	341, 877, 18, 19	0	0	-1	0	1	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.1	0.0.12.2
+within	landmark	Sidebar	Sidebar	0, 40, 228, 860	0, 39, 228, 861	0	-1	0	1	1	8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0	0.0.4
+within	page tab	History		1280, 56, 119, 24	1281, 55, 118, 25	1	-1	-1	1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1	0.0.13.1
+within	page tab	Info		1162, 56, 119, 24	1163, 55, 118, 25	1	-1	-1	1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	0.0.13.0
+within	page tab list	Panel		1160, 54, 241, 28	1161, 53, 240, 29	1	-1	-1	1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0	0.0.13
+within	frame	Research Atlas		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+rust only	button	Actions for Compare the North and South Field Studies Before the Workshop	Sidebar		181, 627, 26, 29								—	0.0.4.5.5.0
+reference only	button	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	Sidebar	191, 544, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.1	—
+rust only	button	Actions for Draft Follow-up Questions for the Field Research Interviews	Sidebar		181, 669, 26, 29								—	0.0.4.5.6.0
+reference only	button	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	Sidebar	191, 584, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.1	—
+rust only	button	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting	Sidebar		181, 543, 26, 29								—	0.0.4.5.3.0
+reference only	button	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	Sidebar	191, 464, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.1	—
+rust only	button	Actions for Sort the Quarterly Research Notes by Date and Topic	Sidebar		181, 585, 26, 29								—	0.0.4.5.4.0
+reference only	button	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas	Sidebar	191, 504, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.1	—
+reference only	button	Change the model saved for Research Atlas. Selected model: Field Notes Model		1141, 874, 122, 20							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.6.0	—
+reference only	button	Chats	Sidebar	14, 432, 173, 24							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.0	—
+reference only	button	Edit		164, 4, 44, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.1	—
+reference only	button	File		121, 4, 42, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
+reference only	button	File System	Path	264, 877, 68, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.0	—
+rust only	button	Filter Chats	Sidebar		137, 505, 38, 23								—	0.0.4.5.1
+reference only	button	Go to Folder		236, 875, 22, 23									0.0.0.0.0.0.0.0.1.0.0.1.2.2.0	—
+rust only	button	Go to Folder	Path		234, 876, 22, 22								—	0.0.12.0
+reference only	button	Help		261, 4, 50, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.3	—
+rust only	button	Hide Chats	Sidebar		19, 504, 62, 26								—	0.0.4.5.0
+rust only	button	Model, Field Notes Model			1131, 864, 137, 26								—	0.0.25
+reference only	button	Research Atlas	Path	555, 877, 86, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.5	—
+rust only	button	Search			1042, 51, 30, 30								—	0.0.9
+reference only	button	Send		1395, 835, 28, 28									0.0.0.0.0.0.0.0.1.0.0.1.4.5.1	—
+rust only	button	Send Message			1394, 823, 30, 30								—	0.0.24
+reference only	button	View		209, 4, 51, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.2	—
+reference only	button	home	Path	508, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.4	—
+reference only	button	profile	Path	457, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.3	—
+reference only	button	run-jm9ya85j	Path	369, 877, 79, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.2	—
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	entry	Message the Worker		1148, 836, 241, 26									0.0.0.0.0.0.0.0.1.0.0.1.4.5.0	—
+reference only	entry	Search Research Atlas		1028, 52, 34, 32									0.0.0.0.0.0.0.0.1.0.0.1.2.0.6.0	—
+rust only	entry	Work in Research Atlas			1142, 822, 252, 32								—	0.0.23
+reference only	footer			228, 872, 892, 28							8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2	—
+reference only	form			1133, 830, 295, 38							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.5	—
+reference only	header			228, 40, 892, 56							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0	—
+reference only	heading	Automations		1137, 343, 287, 25							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.0	—
+reference only	heading	Research Atlas		318, 57, 134, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.2	—
+reference only	landmark	Application menu		121, 0, 190, 39							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1	—
+reference only	landmark	Application title bar		0, 0, 1440, 40							10.5, 11.5		0.0.0.0.0.0.0.0.1.0.0.0	—
+reference only	landmark	Chats	Sidebar	10, 426, 207, 190							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7	—
+reference only	landmark	Info and History		1120, 40, 320, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4	—
+reference only	landmark	Research Atlas		228, 40, 892, 860							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.2	—
+rust only	link	File System	Path		258, 877, 68, 19								—	0.0.12.1
+rust only	link	Research Atlas	Path		577, 877, 86, 19								—	0.0.12.6
+rust only	link	home	Path		524, 877, 38, 19								—	0.0.12.5
+rust only	link	profile	Path		467, 877, 42, 19								—	0.0.12.4
+rust only	link	run-jm9ya85j	Path		374, 877, 78, 19								—	0.0.12.3
+reference only	list		Sidebar	10, 456, 207, 160							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2	—
+reference only	list	Connected Folders	Sidebar	10, 340, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2	—
+reference only	list	Drives	Sidebar	10, 398, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.6	—
+reference only	list	Places	Sidebar	10, 56, 207, 56							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0	—
+reference only	list	Standard Folders	Sidebar	10, 142, 207, 168							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3	—
+reference only	list item		Sidebar	10, 56, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0	—
+reference only	list item		Sidebar	10, 84, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.1	—
+reference only	list item		Sidebar	10, 142, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.0	—
+reference only	list item		Sidebar	10, 170, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.1	—
+reference only	list item		Sidebar	10, 198, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.2	—
+reference only	list item		Sidebar	10, 226, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.3	—
+reference only	list item		Sidebar	10, 254, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.4	—
+reference only	list item		Sidebar	10, 282, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.5	—
+reference only	list item		Sidebar	10, 340, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0	—
+reference only	list item		Sidebar	10, 398, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.6.0	—
+reference only	list item		Sidebar	10, 456, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0	—
+reference only	list item		Sidebar	10, 496, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1	—
+reference only	list item		Sidebar	10, 536, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2	—
+reference only	list item		Sidebar	10, 576, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3	—
+rust only	menu bar	Application Menu			45, 4, 171, 30								—	0.0.0
+rust only	menu item	Edit			84, 4, 38, 30								—	0.0.0.1
+rust only	menu item	File			45, 4, 36, 30								—	0.0.0.0
+rust only	menu item	Help			174, 4, 43, 30								—	0.0.0.3
+rust only	menu item	View			126, 4, 45, 30								—	0.0.0.2
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+rust only	panel	Chats	Sidebar		10, 482, 207, 223								—	0.0.4.5
+rust only	panel	Connected Folders	Sidebar		10, 330, 207, 80								—	0.0.4.3
+rust only	panel	Drives	Sidebar		10, 410, 207, 72								—	0.0.4.4
+rust only	panel	Standard Folders	Sidebar		10, 113, 207, 217								—	0.0.4.2
+reference only	panel	Window		1334, 0, 102, 39							11.5		0.0.0.0.0.0.0.0.1.0.0.0.2	—
+reference only	scroll pane	Info		1121, 96, 319, 566							9.0, 10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			0, 40, 1440, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	section			1028, 52, 34, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.0.6	—
+reference only	section			228, 96, 892, 167							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0	—
+reference only	section			274, 197, 58, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.0.0	—
+reference only	section			382, 197, 89, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.1.0	—
+reference only	section			509, 197, 82, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.2.0	—
+reference only	section			1137, 343, 287, 67							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5	—
+reference only	section			1137, 371, 287, 39							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1	—
+reference only	section			1141, 874, 122, 20							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.6	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.2	—
+reference only	section		Sidebar	18, 122, 173, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.1	—
+reference only	section		Sidebar	10, 310, 207, 58							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.4	—
+reference only	section		Sidebar	18, 320, 173, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.0	—
+reference only	section		Sidebar	18, 378, 197, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.5	—
+reference only	static	3 items		1209, 257, 43, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.1	—
+reference only	static	AmpleFile		42, 10, 68, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.0	—
+reference only	static	Archives		278, 198, 50, 15							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.0.0.0	—
+reference only	static	Compare the North and South Field Studies Before the Workshop	Sidebar	57, 539, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.0.0	—
+reference only	static	Connected Folders	Sidebar	18, 320, 101, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.0.0	—
+reference only	static	Draft Follow-up Questions for the Field Research Interviews	Sidebar	57, 579, 150, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.0.0	—
+reference only	static	Drives	Sidebar	18, 378, 35, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.5.0	—
+reference only	static	Field Studies		513, 198, 74, 15							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.2.0.0	—
+reference only	static	Field Studies	Sidebar	57, 557, 67, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.0.1	—
+reference only	static	Field Studies	Sidebar	57, 597, 67, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.0.1	—
+reference only	static	Field notes.txt		386, 198, 81, 15							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.1.0.0	—
+reference only	static	Research Atlas		345, 57, 107, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.2.0	—
+reference only	static	Research Atlas		1227, 234, 107, 19							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.0	—
+reference only	static	Research Atlas	Sidebar	57, 477, 78, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0.1	—
+reference only	static	Research Atlas	Sidebar	57, 517, 78, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0.1	—
+reference only	static	Review the Field Notes and Prepare a Long Summary for the Planning Meeting	Sidebar	57, 459, 152, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0.0	—
+reference only	static	Sort the Quarterly Research Notes by Date and Topic	Sidebar	57, 499, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0.0	—
+reference only	static	Standard Folders	Sidebar	18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.1.0	—
+reference only	status bar		Sidebar	9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.0.10	—
+rust only	status bar	3 items, 32.1 GB available	Path		982, 878, 132, 17								—	0.0.12.7
+reference only	table row	Archives Field notes.txt Field Studies		244, 113, 860, 122							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0	—
+rust only	table row	Row 1			236, 94, 876, 96								—	0.0.11.0
+reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.2.0.5	—
+rust only	toggle button	Hide Panel			1080, 51, 30, 30								—	0.0.10
+reference only	toggle button	Show or hide the panel		1075, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.2.0.7	—

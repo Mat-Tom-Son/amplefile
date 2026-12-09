@@ -1,0 +1,223 @@
+"""Drive isolated 0.4.1 and Rust windows and collect paired visual evidence."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+from fixture import HERE, STANDARD, prepare, seed_release, write_json
+
+ROOT = HERE.parents[2]
+TARGET = ROOT / "target" / "visual"
+SCREEN = "-noreset -screen 0 1440x900x24 -dpi 96"
+
+
+def environment(profile, tmp, settings):
+    env = {key: str(value) for key, value in settings.items()}
+    env.update(HOME=str(profile / "home"), XDG_CONFIG_HOME=str(profile / "config"),
+               XDG_DATA_HOME=str(profile / "data"), XDG_CACHE_HOME=str(profile / "cache"),
+               XDG_RUNTIME_DIR=str(profile / "runtime"), TMPDIR=str(tmp),
+               AMPLEFILE_DESKTOP_STATE_DIR=str(profile / "state"),
+               AMPLEFILE_STATE_DIR=str(profile / "state"), AMPLEFILE_CLI_STATE_DIR=str(profile / "state"),
+               AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1", XDG_SESSION_TYPE="x11",
+               GSETTINGS_BACKEND="memory", GVFS_DISABLE_FUSE="1", GIO_USE_VFS="local",
+               NO_AT_BRIDGE="0", ACCESSIBILITY_ENABLED="1", LC_ALL="C.UTF-8", TZ="UTC",
+               PYTHONDONTWRITEBYTECODE="1",
+               PATH=f"{profile / 'bin'}:/usr/bin:/bin",
+               GPUI_X11_SCALE_FACTOR="1", LIBGL_ALWAYS_SOFTWARE="1", NO_PROXY="127.0.0.1,localhost")
+    software_vulkan = Path("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
+    if software_vulkan.is_file():
+        env["VK_DRIVER_FILES"] = str(software_vulkan)
+    return env
+
+
+def export_reference(destination):
+    destination.mkdir()
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "archive", "linux-0.4.1", "src", "desktop/src", "package.json"],
+                       cwd=ROOT, stdout=archive, check=True)
+        archive.seek(0)
+        subprocess.run(["tar", "-xf", "-", "-C", destination], stdin=archive, check=True)
+
+
+def start_services(log):
+    from atspi import wait
+
+    subprocess.run(["dbus-update-activation-environment", "DISPLAY", "XAUTHORITY"], check=True)
+    subprocess.Popen([os.environ["VISUAL_OPENBOX"], "--sm-disable", "--config-file",
+                      HERE / "openbox.xml"], stdout=log, stderr=log)
+    wait("Openbox", lambda: "window id" in subprocess.check_output(
+        ["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"], text=True))
+    bus = subprocess.Popen(["dbus-daemon", "--session", "--address=unix:tmpdir=/tmp",
+                            "--nofork", "--print-address=1"], stdout=subprocess.PIPE, text=True)
+    with bus.stdout:
+        os.environ["AT_SPI_BUS_ADDRESS"] = bus.stdout.readline().strip()
+    if not os.environ["AT_SPI_BUS_ADDRESS"]:
+        raise RuntimeError("The private AT-SPI bus did not provide an address")
+    subprocess.Popen(["/usr/libexec/at-spi-bus-launcher", "--launch-immediately", "--a11y=1",
+                      "--screen-reader=1"], env=dict(os.environ, ATSPI_DBUS_IMPLEMENTATION="dbus-daemon"),
+                     stdout=log, stderr=log)
+    subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.Bus"], check=True)
+    subprocess.Popen(["/usr/libexec/at-spi2-registryd"], stdout=log, stderr=log)
+    subprocess.run(["gdbus", "wait", "--address", os.environ["AT_SPI_BUS_ADDRESS"], "--timeout",
+                    "5", "org.a11y.atspi.Registry"], check=True)
+
+
+def inner(theme, build, phase, profile, source, output, only):
+    from atspi import on_screen, wait
+    from journey import Journey
+
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / f"{phase}-session.log").open("w") as log:
+        start_services(log)
+        executable = Path(os.environ[f"VISUAL_{build.upper()}"])
+        args = [executable]
+        if build == "release":
+            args.extend(["--disable-gpu", "--force-renderer-accessibility", "--force-device-scale-factor=1",
+                         "--remote-debugging-port=0"])
+            (profile / "state/DevToolsActivePort").unlink(missing_ok=True)
+        args.append(profile / ("home" if phase == "cold" else STANDARD))
+        with (output / f"{phase}-app.log").open("w") as app_log:
+            app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
+            journey = Journey(app.pid, build, profile, output, only)
+            try:
+                wait("the AmpleFile accessibility application", journey.rows, seconds=16)
+                if build == "release" and phase in ("cold", "prepare"):
+                    subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
+                                    HERE / "renderer.mjs", source, profile, theme,
+                                    "seed" if phase == "prepare" else "cold"], check=True, timeout=23)
+                    time.sleep(1.2)
+                journey.maximize()
+                wait("a populated AmpleFile window", lambda: sum(
+                    row.showing and on_screen(row.box) for row in journey.rows()) >= 3, seconds=18)
+                if phase == "cold":
+                    journey.capture("first-launch", "Start Tour", focus=False)
+                elif phase == "states":
+                    journey.run()
+            except RuntimeError as error:
+                journey.failure("first-launch" if phase == "cold" else phase, error)
+                raise
+            finally:
+                # Leave time for Chromium's localStorage to flush before copying it.
+                if app.poll() is None:
+                    subprocess.run([os.environ["VISUAL_XDOTOOL"], "key", "ctrl+q"], check=False,
+                                   stdout=log, stderr=log, timeout=3)
+                    try:
+                        app.wait(timeout=4)
+                    except subprocess.TimeoutExpired:
+                        app.terminate()
+                        try:
+                            app.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            app.kill()
+                            app.wait()
+
+
+def session(profile, source, theme, build, phase, output, settings, only):
+    with tempfile.TemporaryDirectory(prefix="afvis.", dir="/tmp") as tmp:
+        env = environment(profile, tmp, settings)
+        command = ["/usr/bin/python3", HERE.parent / "journey-process.py", "dbus-run-session",
+                   f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-s", SCREEN,
+                   "/usr/bin/python3", __file__, "--inner", theme, build, phase, profile, source, output,
+                   ",".join(only)]
+        output.mkdir(parents=True, exist_ok=True)
+        with (output / f"{phase}-driver.log").open("w") as log:
+            child = subprocess.Popen(command, env=env, cwd=profile, stdout=log, stderr=log)
+            try:
+                status = child.wait()
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=12)
+        if status:
+            print(f"{theme}/{build}/{phase} exited {status}. See {output / (phase + '-driver.log')}",
+                  file=sys.stderr)
+        return status
+
+
+def main():
+    if sys.argv[1:2] == ["--inner"]:
+        theme, build, phase, profile, source, output, only = sys.argv[2:]
+        return inner(theme, build, phase, Path(profile), Path(source), Path(output),
+                     set(filter(None, only.split(","))))
+
+    from compare import compile_report, provenance
+    from journey import STATES
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--theme", choices=("dark", "light"), action="append")
+    parser.add_argument("--state", choices=STATES, action="append")
+    parser.add_argument("--tolerances", type=Path, default=HERE / "tolerances.json")
+    parser.add_argument("--replay", type=Path, help="Regenerate comparisons from an existing target/visual run")
+    parser.add_argument("--publish", action="store_true", help="Write compressed evidence to the source tree")
+    args = parser.parse_args()
+    if args.publish and (args.theme or args.state):
+        parser.error("--publish requires the full matrix")
+    themes, only = args.theme or ["dark", "light"], set(args.state or [])
+    settings = {f"VISUAL_{key}": Path(os.environ[f"VISUAL_{key}"]).resolve()
+                for key in ("RELEASE", "RUST", "NODE", "XDOTOOL", "OPENBOX")}
+    for key, value in settings.items():
+        if not os.access(value, os.X_OK):
+            parser.error(f"Set {key} to an executable. {value} is unavailable.")
+    if args.replay:
+        work = args.replay.resolve()
+        if not work.is_relative_to(TARGET) or not (work / "raw").is_dir():
+            parser.error("--replay requires a capture directory under target/visual")
+        return compile_report(work, themes, only, args.tolerances, args.publish, settings, False)
+    TARGET.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="run-", dir=TARGET))
+    print(f"Visual evidence: {work}", flush=True)
+    provenance(work, settings)
+    source, profile = work / "release-source", work / "profile"
+    export_reference(source)
+    failures = []
+    signal.signal(signal.SIGTERM, lambda sig, frame: sys.exit(128 + sig))
+    try:
+        for theme in themes:
+            capture_root = work / "raw" / theme
+            if not only or "first-launch" in only:
+                for build in ("release", "rust"):
+                    prepare(profile, theme, seeded=False)
+                    failures.append(session(profile, source, theme, build, "cold",
+                                            capture_root / build, settings, only))
+                    shutil.rmtree(profile)
+            if only == {"first-launch"}:
+                continue
+            prepare(profile, theme, seeded=True)
+            seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
+            failures.append(session(profile, source, theme, "release", "prepare",
+                                    capture_root / "release", settings, only))
+            snapshot = work / "seed"
+            shutil.copytree(profile, snapshot, symlinks=True, ignore=shutil.ignore_patterns(
+                "Singleton*", "DevToolsActivePort", "runtime", "Cache", "GPUCache", "Dawn*",
+                "Cookies*", "lock", "*.sock", "active.json", "act-token.json"))
+            for build in ("release", "rust"):
+                shutil.rmtree(profile)
+                shutil.copytree(snapshot, profile, symlinks=True)
+                (profile / "runtime").mkdir(mode=0o700)
+                failures.append(session(profile, source, theme, build, "states",
+                                        capture_root / build, settings, only))
+            shutil.rmtree(profile)
+            shutil.rmtree(snapshot)
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+        shutil.rmtree(work / "seed", ignore_errors=True)
+        shutil.rmtree(source, ignore_errors=True)
+
+    # The two capture trees are immutable inputs from this point on.
+    return compile_report(work, themes, only, args.tolerances, args.publish, settings, any(failures))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--inner"]:
+        sys.exit(main())
+    try:
+        sys.exit(main())
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"Visual harness: {error}", file=sys.stderr)
+        sys.exit(2)

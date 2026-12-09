@@ -1,0 +1,24 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	button	Cancel		733, 489, 84, 29	793, 483, 71, 26	60	-6	-13	-3	60	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.3	0.0.0.1
+outside	dialog	New Folder		510, 361, 420, 178	480, 370, 480, 160	-30	9	60	-18	60	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	0.0.0
+outside	entry	Name		531, 441, 378, 31	501, 443, 438, 26	-30	2	60	-5	60	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.1	0.0.0.0
+outside	button	Create		825, 489, 84, 29	870, 483, 69, 26	45	-6	-15	-3	45	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.4	0.0.0.2
+outside	button	Close New Folder		885, 380, 24, 25	912, 385, 33, 19	27	5	9	-6	27			0.0.0.0.0.0.0.0.1.0.0.0.0.0.1	0.0.0.3
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	form			531, 380, 378, 138							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	heading	New Folder		531, 384, 72, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—
+reference only	label	Name￼		531, 418, 378, 54							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			0, 40, 1440, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.0	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	static	Name		531, 418, 34, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.0	—
+reference only	static	New Folder		531, 384, 72, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0	—
