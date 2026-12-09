@@ -24,10 +24,11 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
     d.point_at(window, 1200, 470)?;
     sleep(Duration::from_millis(140));
     let neutral = d.cursor_image()?;
-    // Sample blank pixels inside the second file row, away from its glyphs.
-    let sample = || d.pixel(window, 470, 154);
+    let (x, y, width, height) = d.control_bounds(window, "list item", "Item-0002.txt")?;
+    let sample_x = x + width / 3;
+    let sample = || d.pixel(window, sample_x, y + height / 2);
     let rest = sample()?;
-    d.point_at(window, 370, 154)?;
+    d.point_at(window, sample_x, y + height - 2)?;
     wait(|| Ok(sample()? != rest), "file row hover")?;
     let hover = sample()?;
     if d.cursor_image()? != neutral {
@@ -39,8 +40,11 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
         "file row pressed feedback",
     )?;
     let pressed = sample()?;
-    d.point_at(window, 1200, 470)?;
+    // Release just beyond the row while staying below the four-pixel
+    // threshold for an intentional selection rectangle.
+    d.point_at(window, sample_x, y + height + 1)?;
     d.press(false)?;
+    d.point_at(window, 1200, 470)?;
     wait(
         || Ok(sample()? == rest),
         "row restored after cancelled click",

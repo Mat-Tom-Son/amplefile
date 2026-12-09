@@ -35,11 +35,13 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
         || Ok(thumb()?.is_some_and(|x| x < 60)),
         "Info thumb painted",
     )?;
+    d.point_at(id, history_x, history_y)?;
+    d.press(true)?;
+    control("--focused", "page tab", "History")?;
     let initial = thumb()?.ok_or("Info thumb disappeared")?;
     let mut trace = vec![(0, initial)];
     let start = Instant::now();
-    d.click(id, history_x, history_y)?;
-    d.point_at(id, 600, 650)?;
+    d.press(false)?;
     for tick in 1..=120 {
         sleep((start + Duration::from_millis(tick * 5)).saturating_duration_since(Instant::now()));
         if let Some(x) = thumb()?

@@ -9,6 +9,8 @@ const BOTTOM: Option<(u32, u32, u32, u32)> = Some((230, 650, 960, 798));
 const CONTENT: Option<(u32, u32, u32, u32)> = Some((230, 65, 925, 750));
 
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
+    let _manager = questions::private_manager(evidence)?;
+    let accessibility = atspi::Session::start()?;
     let home = evidence.join("home");
     let docs = home.join("Documents");
     let workspace = home.join("Workspace");
@@ -40,7 +42,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let folder = amplefile_core::Registry::connect(&profile, &nested)?;
     let driver = env::current_exe()?;
     let exe = driver.with_file_name("../amplefile-desktop");
-    let _app = WindowProcess(
+    let app = WindowProcess(
         Command::new(exe)
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", &config)
@@ -56,27 +58,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         profile.clone(),
     );
 
-    let mut id = String::new();
-    wait_until(
-        || {
-            id = xd(&["search", "--onlyvisible", "--name", "^Workspace"]).unwrap_or_default();
-            !id.is_empty()
-        },
-        "the file-window fixture",
-    )
-    .map_err(|error| {
-        let windows = xd(&[
-            "search",
-            "--onlyvisible",
-            "--name",
-            ".",
-            "getwindowname",
-            "%@",
-        ])
-        .unwrap_or_default();
-        format!("{error}. Native window names: {windows:?}")
-    })?;
+    let id = app.file_window("^AmpleFile$")?;
     xd(&["windowfocus", &id])?;
+    window_place(&id, evidence, "Workspace")?;
     let find = |label: &[&str], region| label_position(&id, evidence, label, region);
     let click = |label: &[&str], region| click_label_in(&id, evidence, label, None, region, "1");
     let search = |query| {
@@ -144,7 +128,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     click(&["Search", "All", "Connected", "Folders"], BOTTOM)?;
     find(&["NeedleWitness.txt"], RESULTS)?;
     find(&["Connected", "Folder"], RESULTS)?;
-    find(&["1", "item"], BOTTOM)?;
+    accessibility.find(atspi::Role::StatusBar, "1 item")?;
     capture(&id, evidence, "nested-search.png")?;
     xd(&["key", "Escape"])?;
     click(&["Nested", "Project"], SIDEBAR)?;
@@ -208,10 +192,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     // Search scope belongs to the tab. Switch back from All Connected Folders.
     // The current-folder scope is the pill immediately to the right of All Connected Folders.
     xd(&["mousemove", "--window", &id, "429", "151", "click", "1"])?;
-    find(&["10,000+"], BOTTOM)?;
+    accessibility.find(atspi::Role::StatusBar, "10,000+ items")?;
     capture(&id, evidence, "search-paused.png")?;
-    click(&["Keep", "Searching"], BOTTOM)?;
-    find(&["10,003", "items"], BOTTOM)?;
+    accessibility.activate(atspi::Role::Button, "Keep Searching")?;
+    accessibility.find(atspi::Role::StatusBar, "10,003 items")?;
     xd(&["key", "Escape", "ctrl+bracketleft"])?;
 
     click(&["Grouping"], RESULTS)?;
@@ -233,7 +217,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     };
     first_row("1")?;
     xd(&["key", "Delete", "F2", "alt+Left", "alt+Up"])?;
-    assert!(xd(&["getwindowname", &id])?.starts_with("Grouping"));
+    window_place(&id, evidence, "Grouping")?;
     assert!(grouping.join("First.txt").is_file());
     assert!(!window_words(&id, evidence)?.contains("Rename"));
     xd(&["key", "ctrl+a"])?;
@@ -298,7 +282,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         || tab_count(2, 0),
         "middle-click opened a background folder tab",
     )?;
-    assert!(xd(&["getwindowname", &id])?.starts_with("Grouping"));
+    window_place(&id, evidence, "Grouping")?;
     // Opening the second tab adds the 35-point strip above the same folder row.
     let front_y = file_y + 35;
     xd(&[
@@ -322,7 +306,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         || tab_count(3, 1),
         "Ctrl-double-click opened an adjacent foreground tab",
     )?;
-    assert!(xd(&["getwindowname", &id])?.starts_with("Collected"));
+    window_place(&id, evidence, "Collected")?;
     xd(&["mousemove", "--window", &id, "110", "56", "click", "3"])?;
     find(&["Close", "Tab"], Some((5, 60, 470, 277)))?;
     xd(&["key", "Escape"])?;

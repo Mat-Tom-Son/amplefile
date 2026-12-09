@@ -653,8 +653,13 @@ def chat_status_order(exe, folder, scratch):
     os.environ["AMPLEFILE_DISABLE_LOGIN_SHELL_ENV"] = "1"
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
-            focus_window("AmpleFile", (1280, 800))
+            window = focus_window("AmpleFile", (1280, 800))
             chats = named("Chats", "panel", named("Sidebar", "landmark"))
+            # The release holds the order while the pointer is in Chats.
+            subprocess.run(
+                ["xdotool", "mousemove", "--window", str(window), "600", "420"],
+                check=True, timeout=5,
+            )
 
             def send(where, message):
                 scope = ("--connected-folder", where.name)
@@ -667,18 +672,20 @@ def chat_status_order(exe, folder, scratch):
             send(child, "fixture waiting")
             send(grandchild, "fixture sidebar question")
 
-            def positions():
-                labels = [n.name for n in tree(chats) if n.getRoleName() == "button"]
-                states = ("Asked You a Question", "New Reply", "Working")
-                found = [i for i, label in enumerate(labels)
-                         if any(label.endswith(f" · {state}") for state in states)]
-                kinds = {labels[i].rsplit(" · ", 1)[1] for i in found}
-                return (found, labels) if kinds == set(states) else None
+            expected = ["Asked You a Question", "New Reply", "Working"]
+            actual = []
 
-            indices, labels = eventually("three sidebar attention groups", positions)
-            assert [labels[i].rsplit(" · ", 1)[1] for i in indices] == [
-                "Asked You a Question", "New Reply", "Working",
-            ], labels
+            def attention_is_sorted():
+                nonlocal actual
+                labels = [n.name for n in tree(chats) if n.getRoleName() == "button"]
+                actual = [label.rsplit(" · ", 1)[1] for label in labels
+                          if any(label.endswith(f" · {state}") for state in expected)]
+                return actual == expected
+
+            try:
+                eventually("three sorted sidebar attention groups", attention_is_sorted)
+            except AssertionError as error:
+                raise AssertionError(f"{error}. Last observed order: {actual}") from error
         finally:
             settle = scratch / "home/peer/settle"
             if settle.parent.exists():

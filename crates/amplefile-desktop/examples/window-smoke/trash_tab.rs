@@ -3,14 +3,12 @@ use super::*;
 use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::Listing;
 
-fn named(prefix: &str, evidence: &Path) -> Result<String> {
-    let ids = xd(&["search", "--sync", "--onlyvisible", "--name", "^AmpleFile$"])?;
-    for id in ids.lines().rev() {
-        if window_place(id, evidence, prefix).is_ok() {
-            return Ok(id.to_owned());
-        }
-    }
-    Err(format!("No file window shows {prefix}").into())
+fn activate_file_window(app: &WindowProcess, evidence: &Path, place: &str) -> Result<String> {
+    let id = app.file_window("^AmpleFile$")?;
+    xd(&["windowactivate", "--sync", &id])?;
+    xd(&["mousemove", "--window", &id, "520", "360"])?;
+    window_place(&id, evidence, place)?;
+    Ok(id)
 }
 fn listing(host: &HostClient) -> Result<Listing> {
     Ok(serde_json::from_value(
@@ -82,8 +80,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         start("amplefile-desktop")?.arg(&work).spawn()?,
         state.clone(),
     );
-    let id = named("Documents", ev)?;
-    xd(&["windowactivate", "--sync", &id])?;
+    let id = activate_file_window(&app, ev, "Documents")?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
         "private desktop host",
@@ -121,6 +118,23 @@ pub fn scenario(ev: &Path) -> Result<()> {
             &format!("the exact Trash rows {expected:?}, selected when requested"),
         )
     };
+    let next_tab = |window: &str, active: u64| -> Result<()> {
+        xd(&["windowactivate", "--sync", window])?;
+        wait_until(
+            || {
+                fs::read(state.join("native-window/tabs.json"))
+                    .ok()
+                    .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
+                    .is_some_and(|tabs| {
+                        tabs["active"] == active
+                            && tabs["tabs"].as_array().is_some_and(|rows| rows.len() == 2)
+                    })
+            },
+            "both Trash tabs saved with the current tab active",
+        )?;
+        xd(&["key", "--clearmodifiers", "ctrl+Tab"])?;
+        Ok(())
+    };
     accessibility.activate(atspi::Role::Button, "Trash")?;
     window_place(&id, ev, "Trash")?;
     rows(&both, false)?;
@@ -149,23 +163,36 @@ pub fn scenario(ev: &Path) -> Result<()> {
     accessibility
         .find(atspi::Role::ListItem, "Field notes.txt")?
         .grab_focus(&bus)?;
-    xd(&["key", "Delete"])?;
-    accessibility.find(atspi::Role::Button, "Cancel")?;
+    let list_focused = |tree: &[atspi::Item]| {
+        tree.iter().any(|item| {
+            matches!(item.name.as_str(), "Trash contents" | "Field notes.txt")
+                && item.is_focused(&bus).unwrap_or(false)
+        })
+    };
+    wait_until(
+        || atspi::flat(&bus).is_ok_and(|tree| list_focused(&tree)),
+        "Trash list focus before opening Delete Immediately",
+    )?;
+    xd(&["key", "--clearmodifiers", "Delete"])?;
+    let cancel = accessibility.find(atspi::Role::Button, "Cancel")?;
     accessibility.find(atspi::Role::Button, "Delete Immediately")?;
+    wait_until(
+        || cancel.is_focused(&bus).unwrap_or(false),
+        "Cancel has focus before pressing Escape",
+    )?;
     capture(&id, ev, "trash-confirm.png")?;
-    xd(&["key", "Escape"])?;
+    xd(&["key", "--clearmodifiers", "Escape"])?;
     wait_until(
         || {
             atspi::flat(&bus).is_ok_and(|tree| {
-                !tree.iter().any(|item| item.name == "Cancel")
-                    && tree.iter().any(|item| {
-                        matches!(item.name.as_str(), "Trash contents" | "Field notes.txt")
-                            && item.is_focused(&bus).unwrap_or(false)
-                    })
+                !tree.iter().any(|item| item.name == "Cancel") && list_focused(&tree)
             })
         },
         "Delete confirmation closed and keyboard focus returned to the Trash list",
-    )?;
+    )
+    .inspect_err(|_| {
+        let _ = capture(&id, ev, "trash-cancel-focus-failure.png");
+    })?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     xd(&["key", "ctrl+a"])?;
     rows(&both, true)?;
@@ -174,30 +201,29 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["type", "budget"])?;
     rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
+    rows(&filtered, true)?;
     xd(&["key", "ctrl+t"])?;
     window_place(&id, ev, "Trash")?;
     rows(&both, false)?;
-    xd(&["key", "ctrl+Tab"])?;
+    next_tab(&id, 1)?;
     rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
     capture(&id, ev, "trash-two-tabs.png")?;
+    let desktop_bus = accessibility.find(atspi::Role::Button, "Trash")?.bus;
     xd(&["key", "ctrl+q"])?;
     wait_until(
         || app.0.try_wait().is_ok_and(|s| s.is_some()),
         "Quit for Trash restoration",
     )?;
     wait_until(
-        || atspi::flat(&bus).is_ok_and(|tree| tree.len() == 1),
+        || atspi::flat(&bus).is_ok_and(|tree| tree.iter().all(|node| node.bus != desktop_bus)),
         "the closed window to leave the private accessibility tree",
     )?;
-    tour::set_accessibility_enabled(false)?;
     app.0 = start("amplefile-desktop")?.spawn()?;
-    let id = named("Trash", ev)?;
-    xd(&["windowactivate", "--sync", &id])?;
-    tour::set_accessibility_enabled(true)?;
+    let id = activate_file_window(&app, ev, "Trash")?;
     rows(&filtered, true)?;
     atspi::wait_for(&bus, "Put Back")?;
-    xd(&["key", "ctrl+Tab"])?;
+    next_tab(&id, 0)?;
     rows(&both, false)?;
     xd(&["key", "ctrl+w"])?;
     rows(&filtered, false)?;

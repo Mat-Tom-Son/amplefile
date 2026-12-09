@@ -1,10 +1,4 @@
 use super::*;
-pub(super) fn set_accessibility_enabled(enabled: bool) -> Result<()> {
-    let session = zbus::blocking::Connection::session()?;
-    zbus::blocking::Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?
-        .set_property("IsEnabled", enabled)?;
-    Ok(())
-}
 pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Result<()> {
     let item = atspi::wait_for(bus, label)?;
     press_item(bus, &item)
@@ -175,25 +169,14 @@ cat "$2" >"$HOME/reviewed-install-command"
             .spawn()?;
         Ok(WindowProcess(app, state.clone()))
     };
-    let visible = |pattern: &str| -> Result<String> {
-        let mut id = String::new();
-        wait_until(
-            || {
-                id = xd(&["search", "--onlyvisible", "--name", pattern])
-                    .unwrap_or_default()
-                    .lines()
-                    .last()
-                    .unwrap_or("")
-                    .to_owned();
-                !id.is_empty()
-            },
-            pattern,
-        )?;
+    let wake = |app: &WindowProcess| -> Result<String> {
+        let id = app.file_window("^AmpleFile$")?;
+        xd(&["windowactivate", "--sync", &id])?;
+        xd(&["mousemove", "--window", &id, "400", "280"])?;
         Ok(id)
     };
     let mut app = launch()?;
-    let first = visible("AmpleFile")?;
-    xd(&["windowactivate", "--sync", &first])?;
+    let first = wake(&app)?;
     expect("Start Tour")?;
     expect(
         "AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.",
@@ -212,9 +195,8 @@ cat "$2" >"$HOME/reviewed-install-command"
         "first process exits",
     )?;
     drop(app);
-    let _app = launch()?;
-    let win = visible("AmpleFile")?;
-    xd(&["windowactivate", "--sync", &win])?;
+    let app = launch()?;
+    let win = wake(&app)?;
     accessibility.find(atspi::Role::Button, "Connect This Folder")?;
     capture(&win, evidence, "tour-completed-restart.png")?;
     let replay = |id: &str| -> Result<()> {

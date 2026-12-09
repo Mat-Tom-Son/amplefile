@@ -173,6 +173,7 @@ cargo build --locked --offline -j 3 --manifest-path benchmarks/native/Cargo.toml
   --target-dir target --bin compare_contracts
 benchmarks/native/run-all-journeys.sh --list
 benchmarks/native/run-all-journeys.sh window-smoke
+benchmarks/native/run-all-journeys.sh 'window-*'
 benchmarks/native/run-all-journeys.sh 'accessibility-*'
 benchmarks/native/run-all-journeys.sh
 ```
@@ -182,7 +183,11 @@ xdotool, ImageMagick, Tesseract with English training data, GTK 3 Python
 bindings, and Mesa lavapipe. Managed X11 journeys use Openbox, or build their
 local fixture manager with a C compiler and the libX11 development files.
 `AMPLEFILE_PILOT_OPENBOX` can supply a different private window manager. The
-clipboard drivers also need Nautilus and the
+`window-file-window` journey needs a manager that implements X11 Full Screen.
+The window sweep also includes the transfer-jobs driver.
+The runner releases document portal mounts under each journey's fixture after
+its processes exit.
+The clipboard drivers also need Nautilus and the
 Wayland tools listed in the [window pilot instructions](../benchmarks/native/window/README.md).
 The paired runs use the installed 0.4.1 RPM. For the CLI reads, mutations and
 Chat checks and the profile-upgrade journey, set

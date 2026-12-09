@@ -278,7 +278,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     assert_eq!(host.list(Some(chat))?.len(), 1);
     xd(&["windowactivate", "--sync", &wins[0]])?;
     accessibility.find_when(
-        atspi::Role::Label,
+        atspi::Role::BlockQuote,
         &format!("Your saved answer, {answer}"),
         atspi::in_active_window,
     )?;
