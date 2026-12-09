@@ -427,7 +427,6 @@ impl FileManager {
                 let root = path.clone();
                 let (revision, sort, descending, truncated, folder_sizes) = snapshot;
                 let full = full || truncated && changes.membership_changed;
-                let executor = w.background_executor().clone();
                 let work = w
                     .background_executor()
                     .spawn(async move {
@@ -438,7 +437,7 @@ impl FileManager {
                         } else {
                             Rows::Patch(read_listing_updates(changes.paths, hidden)?)
                         };
-                        Ok::<_, io::Error>((rows, places::free_space(&root, &executor).await))
+                        Ok::<_, io::Error>(rows)
                     })
                     .await;
                 if view
@@ -458,7 +457,7 @@ impl FileManager {
                             v.folder_unavailable = work.is_err();
                         }
                         match work {
-                            Ok((rows, space)) => {
+                            Ok(rows) => {
                                 if let Rows::Patch(updates) = &rows
                                     && v.entries.needs_refill(
                                         updates,
@@ -470,7 +469,6 @@ impl FileManager {
                                     first = true;
                                     return;
                                 }
-                                v.drive_space = space;
                                 v.update_watched_rows(rows, changes.renames, cx);
                             }
                             Err(e) => {

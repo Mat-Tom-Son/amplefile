@@ -54,12 +54,7 @@ impl FileManager {
     }
 
     fn toolbar_panel(&self, cx: &Context<Self>) -> impl IntoElement {
-        let label = if self.panel {
-            "Hide Panel"
-        } else {
-            "Show Panel"
-        };
-        Description::new("toolbar-panel", Role::Button, label)
+        Description::new("toolbar-panel", Role::Button, "Show or hide the panel")
             .properties(|node| node.set_toggled(self.panel.into()))
             .press(
                 button("panel", "Show or Hide Panel", "panel", self.panel),
@@ -123,34 +118,36 @@ impl FileManager {
                     .text_size(px(15.))
                     .child(self.place_name()),
             )
-            .child(
-                Description::new("folder-view", Role::Group, "View").wrap(
-                    row().rounded_full().bg(rgb(CONTROL)).children(
-                        [
-                            ("Icons", "grid", ViewMode::Icons),
-                            ("List", "list", ViewMode::List),
-                        ]
-                        .into_iter()
-                        .map(|(label, glyph, mode)| {
-                            let selected = self.mode == mode;
-                            Description::new(label, Role::Button, label)
-                                .properties(|node| node.set_toggled(selected.into()))
-                                .press(
-                                    button(label, label, glyph, selected),
-                                    cx.listener(move |this, _, _, cx| {
-                                        if this.mode != mode {
-                                            this.settle_file_contents();
-                                        }
-                                        this.mode = mode;
-                                        this.save_view(cx);
-                                        this.scroll = Default::default();
-                                        cx.notify();
-                                    }),
-                                )
-                        }),
+            .when(!self.search.has_query, |toolbar| {
+                toolbar.child(
+                    Description::new("folder-view", Role::Group, "View").wrap(
+                        row().rounded_full().bg(rgb(CONTROL)).children(
+                            [
+                                ("Icons", "grid", ViewMode::Icons),
+                                ("List", "list", ViewMode::List),
+                            ]
+                            .into_iter()
+                            .map(|(label, glyph, mode)| {
+                                let selected = self.mode == mode;
+                                Description::new(label, Role::Button, label)
+                                    .properties(|node| node.set_toggled(selected.into()))
+                                    .press(
+                                        button(label, label, glyph, selected),
+                                        cx.listener(move |this, _, _, cx| {
+                                            if this.mode != mode {
+                                                this.settle_file_contents();
+                                            }
+                                            this.mode = mode;
+                                            this.save_view(cx);
+                                            this.scroll = Default::default();
+                                            cx.notify();
+                                        }),
+                                    )
+                            }),
+                        ),
                     ),
-                ),
-            )
+                )
+            })
             .when_some(self.folder.clone(), |toolbar, folder| {
                 toolbar.child(MenuButton::action(focus, move |menu, _, _| {
                     crate::folder_actions::menu(menu, view.clone(), folder.clone())

@@ -400,15 +400,16 @@ impl FileManager {
         let drop_feedback = dragging || self.file_drop_ended.is_some();
         let columns = self.columns(window);
         let grid = self.mode == ViewMode::Icons && self.special.is_none();
-        let mut area = column().flex_1().min_w_0().h_full().child(self.toolbar(cx));
+        let frame = column().flex_1().min_w_0().h_full().child(self.toolbar(cx));
         if self.is_trash() {
-            return self.trash_files(area, window, cx);
+            return self.trash_files(frame, window, cx);
         }
-        if self.search.open {
-            return area
-                .child(self.search_results(window, cx))
+        if self.search.has_query {
+            return frame
+                .child(self.search_contents(window, cx, None))
                 .child(self.path_bar(window, cx));
         }
+        let mut area = column().flex_1().min_w_0().min_h_0();
         if self.mode == ViewMode::List {
             area = area.child(self.header(window, cx))
         }
@@ -707,7 +708,12 @@ impl FileManager {
                     .wrap(caption(note).px(px(12.)).py(px(5.))),
             );
         }
-        area.child(self.path_bar(window, cx))
+        let content = if self.search.open {
+            self.search_contents(window, cx, Some(area))
+        } else {
+            area
+        };
+        frame.child(content).child(self.path_bar(window, cx))
     }
 }
 

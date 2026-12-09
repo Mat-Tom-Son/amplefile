@@ -463,7 +463,7 @@ pub struct FileSearch {
     pub open: bool,
     pub running: bool,
     pub stopped: bool,
-    has_query: bool,
+    pub(super) has_query: bool,
     focus_motion: crate::motion::Track,
     ordinary: OrdinaryResults,
     pub(super) scope: Scope,
@@ -869,6 +869,30 @@ impl FileManager {
                 }
             }
         }
+    }
+
+    fn clear_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.search.input.update(cx, |input, cx| {
+            input.set_value("", w, cx);
+            input.focus(w, cx);
+        });
+    }
+
+    pub(super) fn clear_search_control(
+        &self,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        (!self.search.input.read(cx).value().is_empty()).then(|| {
+            crate::semantics::Description::new(
+                "clear-search-control",
+                accesskit::Role::Button,
+                "Clear search",
+            )
+            .press(
+                crate::views::button("clear-search", "Clear Search", "close", false),
+                cx.listener(|view, _, w, cx| view.clear_search(w, cx)),
+            )
+        })
     }
 
     pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {

@@ -687,6 +687,17 @@ impl FileManager {
 }
 
 impl FileManager {
+    pub(crate) fn current_folder_has_item_details(&self, cx: &App) -> bool {
+        match &self.folder {
+            Some(folder) => folder.root != self.path,
+            None => {
+                self.can_connect_here(cx)
+                    && !self.standard.iter().any(|(path, ..)| path == &self.path)
+                    && !Self::added_places(cx).any(|path| path == &self.path)
+            }
+        }
+    }
+
     pub(crate) fn can_connect_here(&self, cx: &App) -> bool {
         self.path.parent().is_some()
             && !crate::drives::DriveInventory::rows(cx)
