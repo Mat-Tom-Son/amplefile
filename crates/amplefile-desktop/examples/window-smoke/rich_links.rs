@@ -45,7 +45,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         &folder,
         &scope.id,
         chat,
-        &amplefile_core::ChatMessage::turn("fixture".into(), "assistant".into(), reply.into(), 1),
+        &amplefile_core::ChatMessage::turn("fixture".into(), "assistant", reply.into(), 1),
     )?;
     let bin = env::current_exe()?
         .parent()
@@ -80,7 +80,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "--sync",
         w,
     ])?;
-    tour::press_control(&bus, title)?;
+    tour::press_control(&bus, &format!("{title} — Link Workshop"))?;
     let panel = Some((960, 120, 1277, 691));
     let locate = |word: &str| label_position(w, evidence, &[word], panel);
     let click = |label: &str| click_label_in(w, evidence, &[label], None, panel, "1");
@@ -162,7 +162,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let mut selection = String::new();
     wait_until(
         || {
-            selection = clipboard.text().unwrap_or_default();
+            selection = clipboard.read(b"UTF8_STRING").unwrap_or_default();
             selection == "Forecast\tbudget.csv"
         },
         "selected text across both table cells on the clipboard",
@@ -175,7 +175,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     wait_until(
         || {
             clipboard
-                .text()
+                .read(b"UTF8_STRING")
                 .is_ok_and(|text| text == "minutes.txt\n  retain  ")
         },
         "two lines of literal fenced source on the clipboard",
@@ -185,7 +185,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     wait_until(
         || {
             clipboard
-                .text()
+                .read(b"UTF8_STRING")
                 .is_ok_and(|text| text == "minutes.txt\n  retain  \n")
         },
         "full fenced source including its indentation, trailing spaces and final empty line",
@@ -207,7 +207,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "1",
     ])?;
     wait_until(
-        || clipboard.text().is_ok_and(|text| text == reply),
+        || {
+            clipboard
+                .read(b"UTF8_STRING")
+                .is_ok_and(|text| text == reply)
+        },
         "complete original Markdown on the clipboard",
     )?;
     xd(&[

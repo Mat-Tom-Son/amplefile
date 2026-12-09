@@ -54,12 +54,12 @@ fn close() -> Button {
 }
 impl Settings {
     pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
-        let i = Page::ALL
-            .iter()
-            .position(|p| *p == page)
-            .expect("Settings page");
-        self.navigation.tabs[i].focus(w);
-        self.navigation.scroll.scroll_to_item(i);
+        if let Some(i) = Page::ALL.iter().position(|p| *p == page)
+            && let Some(tab) = self.navigation.tabs.get(i)
+        {
+            tab.focus(w);
+            self.navigation.scroll.scroll_to_item(i);
+        }
         self.load(page, false, cx);
     }
     pub(super) fn update_navigation_layout(&mut self, w: &mut Window, cx: &Context<Self>) {

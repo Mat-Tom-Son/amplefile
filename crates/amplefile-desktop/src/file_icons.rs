@@ -157,6 +157,10 @@ impl EntryIcons {
         self.entries.remove(path);
     }
 
+    pub(super) fn contains_folder(&self, path: &Path) -> bool {
+        self.roots.contains_key(path)
+    }
+
     pub(super) fn get(&mut self, file: &FileEntry) -> &EntryIcon {
         if self
             .entries

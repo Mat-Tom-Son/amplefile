@@ -91,7 +91,12 @@ for f in [inbox,desk,archive]:f.mkdir()
 assertions=[]
 app=subprocess.Popen([build/"amplefile-desktop",inbox],stdout=open(out/"desktop.log","w"),stderr=subprocess.STDOUT)
 try:
-    main=xwindow("Intake");focus(main);press("Settings")
+    main = until(
+        lambda: call(xd, "search", "--onlyvisible", "--pid", app.pid).splitlines()[-1],
+        "the Automation Settings fixture window",
+    )
+    focus(main)
+    press("Settings")
     dialog = main
     on("Close Settings")
     press("Automations", role=Atspi.Role.PAGE_TAB)
@@ -106,21 +111,38 @@ try:
     copy={"kind":"files","id":"copy","fromConnectedFolder":ids[0],"from":{"kind":"paths","paths":["brief.txt"]},"toConnectedFolder":ids[1],"to":"Prepared"}
     wait={"kind":"chat","id":"review","connectedFolder":ids[1],"message":"Wait across closed windows","model":model}
     primary="Prepare dispatch";other="Review archive"
-    for key,title,steps in [("dispatch",primary,[copy,wait]),("archive",other,[dict(wait,connectedFolder=ids[2])])]:
-        (stages/(key+".amplefile-automation.json")).write_text(json.dumps(proposal(title,steps)))
-    focus(dialog);press("Automations",role=Atspi.Role.PAGE_TAB)
-    for title in [primary,other]:press("Turn On Proposal, "+title);on(title)
-    f="Filter by Connected Folder, "
+    drafts = [
+        ("dispatch", primary, [copy, wait]),
+        ("archive", other, [dict(wait, connectedFolder=ids[2])]),
+    ]
+    for key, title, steps in drafts:
+        (stages / (key + ".amplefile-automation.json")).write_text(
+            json.dumps(proposal(title, steps))
+        )
+        press("Automations", role=Atspi.Role.PAGE_TAB)
+        on("Ready to Turn On", role=Atspi.Role.HEADING)
+        press("Turn On", role=Atspi.Role.PUSH_BUTTON)
+        on(title, role=Atspi.Role.LIST_ITEM)
+        press("Appearance", role=Atspi.Role.PAGE_TAB)
+    press("Automations", role=Atspi.Role.PAGE_TAB)
+
+    def option(title):
+        return tree(title, role=Atspi.Role.LIST_ITEM)
+
     def filter_to(folder, included, excluded):
-        press(f+folder)
-        until(lambda:tree("Run "+included) and not tree(excluded),
+        press(folder, role=Atspi.Role.TOGGLE_BUTTON)
+        until(lambda: option(included) and not option(excluded),
               f"{folder} shows {included} and hides {excluded}")
+
     filter_to("Dispatch", primary, other)
     filter_to("Intake", primary, other)
     filter_to("Archive", other, primary)
-    press(f+"All");on("Run "+other);on(primary)
-    press(primary);on("Run "+primary)
-    frame(dialog,"folder-filter")
+    press("All", role=Atspi.Role.TOGGLE_BUTTON)
+    on(other, role=Atspi.Role.LIST_ITEM)
+    press(primary, role=Atspi.Role.LIST_ITEM)
+    run = "Run a Copy Now"
+    on(run)
+    frame(dialog, "folder-filter")
     attest("Three folder filters used portable ids, hid unrelated Automations, and preserved the selected Automation when returning to All.")
     press("Edit with AmpleFile Agent")
     agent=xwindow("^AmpleFile Agent");focus(agent)
@@ -128,8 +150,14 @@ try:
     gi.require_version("Gtk","3.0")
     from gi.repository import Gtk,Gdk
     clipboard=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    def focus_composer():
+        focus(agent)
+        composer = on("Message the AmpleFile Agent", role=Atspi.Role.ENTRY)
+        assert composer.get_component_iface().grab_focus()
+
     def draft():
-        focus(agent);call(xd,"key","ctrl+a","ctrl+c")
+        focus_composer()
+        call(xd, "key", "ctrl+a", "ctrl+c")
         time.sleep(.1)
         return clipboard.wait_for_text() or ""
     text=until(lambda:(v if primary in (v:=draft()) else None),"initial Agent draft")
@@ -145,26 +173,26 @@ try:
     assert not [p for p in (state/"requests").glob("*.json") if p.name!="settings.json"] and not list((stages/".amplefile/conversations").glob("*.jsonl"))
     frame(agent,"unsent-draft")
     attest("Edit opened the Agent composer with the selected id and Manual only trigger, appended to a person's draft, and submitted no turn.")
-    focus(dialog);press("Run "+primary)
+    focus(dialog);press(run)
     on("Running · Step 2 of 2 · Worker")
     assert (inbox/"brief.txt").read_bytes()==(desk/"Prepared/brief.txt").read_bytes()
     press("Started · ",prefix=True)
     on("1. Copy Files · Succeeded",prefix=True);on("Files copied · 1");on("2. Worker · Started",prefix=True)
     frame(dialog,"running")
-    press(f+"Archive");on("Run "+other);assert not tree("Stop "+primary)
-    press(f+"Dispatch");on("Running · Step 2 of 2 · Worker");on("Stop "+primary)
+    press("Archive", role=Atspi.Role.TOGGLE_BUTTON);on(run);assert not tree("Stop")
+    press("Dispatch", role=Atspi.Role.TOGGLE_BUTTON);on("Running · Step 2 of 2 · Worker");on("Stop")
     (base/"home/release-turn").touch()
-    on("Succeeded · ",prefix=True);on("Run "+primary)
+    on("Succeeded · ",prefix=True);on(run)
     if not tree("2. Worker · Succeeded",prefix=True):press("Succeeded · ",prefix=True)
     on("2. Worker · Succeeded",prefix=True);on("Files copied · 1")
     frame(dialog,"settled")
     attest("Run Now copied real bytes; Settings tracked the Worker as step 2, remained scoped during filter switching, and showed both successful step receipts without a manual refresh.")
     (base/"home/release-turn").unlink()
-    press("Run "+primary);on("Running · Step 2 of 2 · Worker")
-    press("Stop "+primary);on("Stopped · ",prefix=True);on("Run "+primary)
+    press(run);on("Running · Step 2 of 2 · Worker")
+    press("Stop");on("Stopped · ",prefix=True);on(run)
     press("Stopped · ",prefix=True);on("2. Worker · Stopped",prefix=True)
     attest("Stop settled the selected Automation and its Worker step, preserved the first run, and restored the Run Now action.")
-    press(f+"Archive");on("Run "+other)
+    press("Archive", role=Atspi.Role.TOGGLE_BUTTON);on(run)
     journal=state/"cli/receipts"
     journal_sizes=lambda:{p.name:p.stat().st_size for p in journal.glob("*.jsonl")}
     assert journal_sizes()
@@ -177,12 +205,13 @@ try:
     call(build/"amplefile","automations","run","--automation",archive_id,"--request-id",uuid.uuid4(),"--json")
     on("Running · Step 1 of 1 · Worker")
     (base/"home/release-turn").touch()
-    on("Succeeded · ",prefix=True);on("Run "+other)
+    on("Succeeded · ",prefix=True);on(run)
     attest("Settings discovered a run started by the external CLI after the page was already open, then observed its settlement.")
     call(build/"amplefile-desktop","--agent")
     agent=xwindow("^AmpleFile Agent")
     until(lambda:draft()==final,"the exact Agent draft after reopening")
-    focus(agent);call(xd,"key","Right","Return")
+    focus_composer()
+    call(xd, "key", "Right", "Return")
     def sent():
         for path in (stages/".amplefile/conversations").glob("*.jsonl"):
             rows=[json.loads(line) for line in path.read_text().splitlines()]

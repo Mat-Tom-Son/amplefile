@@ -3,7 +3,9 @@ use amplefile_host::HostClient;
 
 fn marker(pixels: &[u8], rgb: [u8; 3]) -> usize {
     pixels
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .filter(|p| p.iter().zip(rgb).all(|(a, b)| a.abs_diff(b) < 4))
         .count()
 }
@@ -160,7 +162,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .to_string();
         let expected = format!("{uri}\r\n");
         wait_until(
-            || clip.uri_list().ok().as_deref() == Some(expected.as_str()),
+            || clip.read(b"text/uri-list").ok().as_deref() == Some(expected.as_str()),
             "selected picture path on system clipboard",
         )?;
     }

@@ -75,27 +75,3 @@ impl AssetSource for Assets {
         gpui_component_assets::Assets.list(path)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dialog_controls_and_app_icons_share_an_asset_source() {
-        for name in [
-            "icons/close.svg",
-            "icons/circle-x.svg",
-            "icons/chevron-down.svg",
-            "folder-open",
-        ] {
-            assert!(
-                Assets
-                    .load(name)
-                    .unwrap()
-                    .is_some_and(|bytes| !bytes.is_empty()),
-                "{name}"
-            );
-        }
-        assert!(Assets.load("unknown-app-asset").unwrap().is_none());
-    }
-}

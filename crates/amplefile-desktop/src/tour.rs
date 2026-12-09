@@ -90,6 +90,8 @@ pub fn initialize(state: &Path, cx: &mut App) {
     ]);
     cx.set_global(Session { done, owner: None });
 }
+type MeasuredSpotlight = Rc<Cell<Option<(Step, Bounds<gpui::Pixels>)>>>;
+
 pub struct Guide {
     pub step: Option<Step>,
     first: bool,
@@ -101,13 +103,13 @@ pub struct Guide {
     error: Option<String>,
     pub(super) catalog: Option<Vec<HarnessModels>>,
     pub(super) choice: Option<ModelChoice>,
-    pub(super) setup: Option<harness_setup::Controls>,
+    pub(super) setup: harness_setup::Controls,
     pub(super) filter: Option<Entity<InputState>>,
     pub(super) picker: bool,
     checking: bool,
     choosing: bool,
     creating: bool,
-    measured: Rc<Cell<Option<(Step, Bounds<gpui::Pixels>)>>>,
+    measured: MeasuredSpotlight,
     container: Rc<Cell<Bounds<gpui::Pixels>>>,
     card: Rc<Cell<Option<(Step, gpui::Pixels)>>>,
     keyboard: bool,
@@ -115,7 +117,7 @@ pub struct Guide {
     prompts: Vec<String>,
 }
 impl Guide {
-    pub fn new(cx: &App) -> Self {
+    pub fn new(w: &Window, cx: &App) -> Self {
         Self {
             step: None,
             first: false,
@@ -127,7 +129,7 @@ impl Guide {
             error: None,
             catalog: None,
             choice: None,
-            setup: None,
+            setup: harness_setup::Controls::empty(w),
             filter: None,
             picker: false,
             checking: false,
@@ -223,7 +225,8 @@ impl Guide {
                 if self.has_ready() {
                     a.push((C::Models, "Worker Model"));
                 }
-                if let (Some(catalog), Some(setup)) = (&self.catalog, &self.setup) {
+                if let Some(catalog) = &self.catalog {
+                    let setup = &self.setup;
                     for h in catalog
                         .iter()
                         .filter(|h| !harness_setup::other(h) || setup.other_open)
@@ -347,8 +350,8 @@ impl FileManager {
             self.tour.prompts = self.tour_prompts();
         }
         if step == Model {
-            if self.tour.setup.is_none() {
-                self.tour.setup = Some(harness_setup::Controls::new(w, cx));
+            if self.tour.setup.codes.is_empty() {
+                self.tour.setup = harness_setup::Controls::new(w, cx);
             }
             if self.tour.filter.is_none() {
                 let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Models"));
@@ -614,13 +617,13 @@ impl FileManager {
                 }
             }
             C::SubmitCode(h, id) => self.submit_provider_code(h, id, w, cx),
-            C::Suggest(index) => {
-                if self.folder.is_some() && self.tour.has_ready() {
-                    if let Some(prompt) = self.tour.prompts.get(index).cloned() {
-                        self.send_suggestion(prompt, w, cx);
-                        self.tour_step(Chats, w, cx);
-                    }
-                }
+            C::Suggest(index)
+                if self.folder.is_some()
+                    && self.tour.has_ready()
+                    && let Some(prompt) = self.tour.prompts.get(index).cloned() =>
+            {
+                self.send_suggestion(prompt, w, cx);
+                self.tour_step(Chats, w, cx);
             }
             _ => {}
         }

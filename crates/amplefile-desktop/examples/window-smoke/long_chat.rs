@@ -35,7 +35,7 @@ fn find_text(
 ) -> Result<i32> {
     for y in ys {
         drag_first_word(w, x, y)?;
-        if clip.text()?.contains(token) {
+        if clip.read(b"UTF8_STRING")?.contains(token) {
             return Ok(y);
         }
     }

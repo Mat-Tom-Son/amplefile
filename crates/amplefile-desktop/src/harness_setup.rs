@@ -69,9 +69,16 @@ impl Controls {
             .detach();
         }
         Self {
+            codes,
+            ..Self::empty(w)
+        }
+    }
+
+    pub(crate) fn empty(w: &Window) -> Self {
+        Self {
             states: HashMap::new(),
             submitting: HashSet::new(),
-            codes,
+            codes: HashMap::new(),
             window: w.window_handle(),
             poll_generation: 0,
             updates: HashMap::new(),
@@ -525,9 +532,10 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                 }
             }
         }
-        if let Some(op) = active.filter(|op| op.phase == SetupPhase::Code) {
+        if let Some(op) = active.filter(|op| op.phase == SetupPhase::Code)
+            && let Some(code) = self.provider_controls().codes.get(&h)
+        {
             let id = op.id;
-            let code = &self.provider_controls().codes[&h];
             result = result.child(
                 col()
                     .gap(px(4.))
@@ -638,7 +646,9 @@ pub(crate) trait ProviderSurface: Sized + 'static {
         {
             return;
         }
-        let input = &self.provider_controls().codes[&h];
+        let Some(input) = self.provider_controls().codes.get(&h) else {
+            return;
+        };
         let code = input.read(cx).value().trim().to_string();
         if code.is_empty() {
             return;

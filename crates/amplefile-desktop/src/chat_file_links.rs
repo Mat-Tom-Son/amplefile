@@ -65,13 +65,9 @@ pub(super) fn candidate(value: &str, spaces: bool) -> Option<String> {
 
 pub(super) fn mentions(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
     let mut found = vec![];
-    let mut next = 0;
     for token in text.split_whitespace() {
-        let start = next
-            + text[next..]
-                .find(token)
-                .expect("token belongs to this string");
-        next = start + token.len();
+        // split_whitespace returns slices borrowed from this text.
+        let start = token.as_ptr() as usize - text.as_ptr() as usize;
         let trimmed = token.trim_start_matches(['(', '[', '{', '"', '\'', '`', '<']);
         let core = trimmed.trim_end_matches([
             ')', ']', '}', '.', ',', ';', ':', '!', '?', '"', '\'', '`', '>',

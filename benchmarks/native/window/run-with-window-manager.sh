@@ -16,9 +16,10 @@ if [[ ${1:-} != --inside-private-display ]]; then
     mkdir -m 700 "$profile"/{home,config,data,cache,runtime}
     export HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
     export XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime"
-    export XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory
+    export XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory GVFS_DISABLE_FUSE=1
     unset WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS
-    dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
+    /usr/bin/python3 "$(dirname "$0")/../journey-process.py" \
+        dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
         "$0" --inside-private-display "$pilot" "$@"
     exit
 fi

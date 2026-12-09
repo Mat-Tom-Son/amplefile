@@ -147,22 +147,23 @@ impl FileManager {
                     for id in running {
                         view.watch(id, cx);
                     }
-                    if let Some((prompt, refs, window)) = view.chat.deferred_send.take() {
-                        if !view.chat.unavailable && view.chat.error.is_none() {
-                            let owner = cx.weak_entity();
-                            cx.defer(move |cx| {
-                                let _ = window.update(cx, |_, w, cx| {
-                                    let _ = owner.update(cx, |v, cx| {
-                                        if v.chat.generation == generation
-                                            && v.chat.input.read(cx).value().trim() == prompt
-                                            && v.effective_references() == refs
-                                        {
-                                            v.send(w, cx);
-                                        }
-                                    });
+                    if let Some((prompt, refs, window)) = view.chat.deferred_send.take()
+                        && !view.chat.unavailable
+                        && view.chat.error.is_none()
+                    {
+                        let owner = cx.weak_entity();
+                        cx.defer(move |cx| {
+                            let _ = window.update(cx, |_, w, cx| {
+                                let _ = owner.update(cx, |v, cx| {
+                                    if v.chat.generation == generation
+                                        && v.chat.input.read(cx).value().trim() == prompt
+                                        && v.effective_references() == refs
+                                    {
+                                        v.send(w, cx);
+                                    }
                                 });
                             });
-                        }
+                        });
                     }
                     cx.notify();
                 }

@@ -55,8 +55,6 @@ def wait_closed(label):
 def capture(win,name):
     time.sleep(.3)
     call("/usr/bin/import","-window",win,out/(name+".png"))
-def xwin(pattern):
-    return eventually(lambda:call(xd,"search","--onlyvisible","--name",pattern).splitlines()[-1],pattern)
 private=tempfile.TemporaryDirectory(prefix="amplefile-settings-")
 base=pathlib.Path(private.name)
 for key,leaf in [('HOME','home'),('XDG_RUNTIME_DIR','runtime'),('XDG_CONFIG_HOME','config'),('XDG_DATA_HOME','data'),('XDG_CACHE_HOME','cache'),('AMPLEFILE_DESKTOP_STATE_DIR','state')]:
@@ -80,7 +78,10 @@ Atspi.set_timeout(1500,1500)
 log=open(out/'desktop.log','w')
 desktop=subprocess.Popen([build/'amplefile-desktop',folder],stdout=log,stderr=log)
 try:
-    win=xwin("Sketchbook")
+    win = eventually(
+        lambda: call(xd, "search", "--onlyvisible", "--pid", desktop.pid).splitlines()[-1],
+        "the Settings fixture window",
+    )
     call(xd,'windowfocus',win)
     press("Settings")
     dialog = win

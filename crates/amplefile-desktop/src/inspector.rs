@@ -265,7 +265,7 @@ impl FileManager {
         } else {
             kind_label(entry)
         };
-        let thumbnail = self.thumbnail(entry, cx);
+        let thumbnail = self.thumbs.get(&self.state, entry, cx);
         let preview = thumbnail.is_some();
         let image = thumbnail.map_or_else(
             || super::views::entry_glyph(&entry.path, is_folder, 38.).into_any_element(),

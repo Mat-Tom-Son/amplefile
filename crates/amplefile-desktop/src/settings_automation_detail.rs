@@ -76,97 +76,6 @@ pub(super) fn watched_folder_lines(detail: &Value, history: &Value) -> Option<Ve
     Some(lines)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn inspector_uses_durable_run_facts_and_names_the_handoff() {
-        let detail = json!({
-            "health":"suspended",
-            "suspension":{"missingConnectedFolderIds":["drafts"]},
-            "trigger":{"kind":"files-changed","ifMissed":"run","watch":{"path":"Inbox","extensions":[".md"]}},
-            "fileWatch":{"state":"watching","catchingUp":{"reason":"asleep","count":2}},
-            "nextScheduledAt":"2025-07-01T12:00:00Z",
-            "steps":[
-                {"kind":"chat","connectedFolderName":"Drafts","message":"Write a note","model":{"provider":"codex","id":"fast"}},
-                {"kind":"files","fromConnectedFolderName":"Drafts","toConnectedFolderName":"Final","source":{"kind":"step-created-files","step":"write","maxFiles":3,"maxTotalBytes":4096}}
-            ]
-        });
-        let history = json!({"runs":[
-            {"startedAt":"2025-06-02T12:00:00Z","outcome":"accepted"},
-            {"startedAt":"2025-06-01T12:00:00Z","outcome":"succeeded","partial":true,"cause":{"catchUp":{"count":1,"reason":"off"}}}
-        ]});
-        let sections = inspect(&detail, &history, &json!([{"id":"drafts","name":"Drafts"}]));
-        assert_eq!(
-            sections[0].lines[0],
-            "Drafts is no longer available. Review the automation before turning it on again."
-        );
-        assert!(sections[1].lines.iter().any(
-            |line| line == "Catching up on 2 files that changed while the computer was asleep."
-        ));
-        assert!(
-            sections[1]
-                .lines
-                .iter()
-                .any(|line| line.starts_with("Last catch-up:")
-                    && line.ends_with(
-                        "Caught up on 1 file that changed while this automation was off"
-                    ))
-        );
-        assert!(sections[2].lines[0].starts_with("Next · Jul 1"));
-        assert!(sections[2].lines[1].starts_with("Last Run · Partly Done"));
-        assert!(
-            sections[3]
-                .lines
-                .iter()
-                .any(|line| line == "Uses fast (codex) for this step")
-        );
-        assert!(
-            sections[3]
-                .lines
-                .iter()
-                .any(|line| line.starts_with("Files created by write · up to 3 files"))
-        );
-        assert!(sections[4].lines[0].ends_with("into Final on every run."));
-    }
-
-    #[test]
-    fn watched_folder_details_use_release_copy_for_each_watch_state() {
-        let mut detail = json!({
-            "trigger": {"kind":"files-changed","watch":{"path":"Inbox","recursive":true,"extensions":[".pdf",".md"]}},
-            "fileWatch": {"followingUp":{"count":1}}
-        });
-        for (state, expected) in [
-            (Value::Null, "Not watching"),
-            (json!("starting"), "Starting to watch"),
-            (json!("watching"), "Watching for changes"),
-            (json!("paused"), "Paused while an Automation runs"),
-            (json!("error"), "Can't watch this folder"),
-        ] {
-            detail["fileWatch"]["state"] = state;
-            let lines = watched_folder_lines(&detail, &Value::Null).unwrap();
-            assert_eq!(lines[0], "Inbox and subfolders · .pdf, .md");
-            assert_eq!(lines[1], expected);
-            assert_eq!(
-                lines[2],
-                "Following up on 1 new file that arrived while an Automation was running."
-            );
-            assert!(lines[3].ends_with("changes during sleep or restart."));
-        }
-        detail["trigger"]["watch"]["path"] = json!("");
-        detail["trigger"]["watch"]["recursive"] = json!(false);
-        detail["fileWatch"]["detail"] = json!("Access denied");
-        let lines = watched_folder_lines(&detail, &Value::Null).unwrap();
-        assert_eq!(lines[0], "Top level of the Connected Folder · .pdf, .md");
-        assert_eq!(lines[1], "Can't watch this folder · Access denied");
-        assert!(
-            watched_folder_lines(&json!({"trigger":{"kind":"manual"}}), &Value::Null).is_none()
-        );
-    }
-}
-
 pub(in crate::settings) struct Section {
     pub title: Option<&'static str>,
     pub lines: Vec<String>,
@@ -360,4 +269,95 @@ pub(in crate::settings) fn inspect(
         });
     }
     sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn inspector_uses_durable_run_facts_and_names_the_handoff() {
+        let detail = json!({
+            "health":"suspended",
+            "suspension":{"missingConnectedFolderIds":["drafts"]},
+            "trigger":{"kind":"files-changed","ifMissed":"run","watch":{"path":"Inbox","extensions":[".md"]}},
+            "fileWatch":{"state":"watching","catchingUp":{"reason":"asleep","count":2}},
+            "nextScheduledAt":"2025-07-01T12:00:00Z",
+            "steps":[
+                {"kind":"chat","connectedFolderName":"Drafts","message":"Write a note","model":{"provider":"codex","id":"fast"}},
+                {"kind":"files","fromConnectedFolderName":"Drafts","toConnectedFolderName":"Final","source":{"kind":"step-created-files","step":"write","maxFiles":3,"maxTotalBytes":4096}}
+            ]
+        });
+        let history = json!({"runs":[
+            {"startedAt":"2025-06-02T12:00:00Z","outcome":"accepted"},
+            {"startedAt":"2025-06-01T12:00:00Z","outcome":"succeeded","partial":true,"cause":{"catchUp":{"count":1,"reason":"off"}}}
+        ]});
+        let sections = inspect(&detail, &history, &json!([{"id":"drafts","name":"Drafts"}]));
+        assert_eq!(
+            sections[0].lines[0],
+            "Drafts is no longer available. Review the automation before turning it on again."
+        );
+        assert!(sections[1].lines.iter().any(
+            |line| line == "Catching up on 2 files that changed while the computer was asleep."
+        ));
+        assert!(
+            sections[1]
+                .lines
+                .iter()
+                .any(|line| line.starts_with("Last catch-up:")
+                    && line.ends_with(
+                        "Caught up on 1 file that changed while this automation was off"
+                    ))
+        );
+        assert!(sections[2].lines[0].starts_with("Next · Jul 1"));
+        assert!(sections[2].lines[1].starts_with("Last Run · Partly Done"));
+        assert!(
+            sections[3]
+                .lines
+                .iter()
+                .any(|line| line == "Uses fast (codex) for this step")
+        );
+        assert!(
+            sections[3]
+                .lines
+                .iter()
+                .any(|line| line.starts_with("Files created by write · up to 3 files"))
+        );
+        assert!(sections[4].lines[0].ends_with("into Final on every run."));
+    }
+
+    #[test]
+    fn watched_folder_details_use_release_copy_for_each_watch_state() {
+        let mut detail = json!({
+            "trigger": {"kind":"files-changed","watch":{"path":"Inbox","recursive":true,"extensions":[".pdf",".md"]}},
+            "fileWatch": {"followingUp":{"count":1}}
+        });
+        for (state, expected) in [
+            (Value::Null, "Not watching"),
+            (json!("starting"), "Starting to watch"),
+            (json!("watching"), "Watching for changes"),
+            (json!("paused"), "Paused while an Automation runs"),
+            (json!("error"), "Can't watch this folder"),
+        ] {
+            detail["fileWatch"]["state"] = state;
+            let lines = watched_folder_lines(&detail, &Value::Null).unwrap();
+            assert_eq!(lines[0], "Inbox and subfolders · .pdf, .md");
+            assert_eq!(lines[1], expected);
+            assert_eq!(
+                lines[2],
+                "Following up on 1 new file that arrived while an Automation was running."
+            );
+            assert!(lines[3].ends_with("changes during sleep or restart."));
+        }
+        detail["trigger"]["watch"]["path"] = json!("");
+        detail["trigger"]["watch"]["recursive"] = json!(false);
+        detail["fileWatch"]["detail"] = json!("Access denied");
+        let lines = watched_folder_lines(&detail, &Value::Null).unwrap();
+        assert_eq!(lines[0], "Top level of the Connected Folder · .pdf, .md");
+        assert_eq!(lines[1], "Can't watch this folder · Access denied");
+        assert!(
+            watched_folder_lines(&json!({"trigger":{"kind":"manual"}}), &Value::Null).is_none()
+        );
+    }
 }

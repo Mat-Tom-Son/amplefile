@@ -21,6 +21,7 @@ pub(crate) enum Role {
     ListItem = 32,
     MenuItem = 35,
     PageTab = 37,
+    ProgressBar = 42,
     Button = 43,
     RadioMenuItem = 45,
     ToggleButton = 62,
@@ -54,6 +55,8 @@ impl Session {
         } else {
             let launcher = Service(
                 Command::new("/usr/libexec/at-spi-bus-launcher")
+                    // The private session has no systemd user manager for the broker.
+                    .env("ATSPI_DBUS_IMPLEMENTATION", "dbus-daemon")
                     .args(["--launch-immediately", "--a11y=1", "--screen-reader=1"])
                     .spawn()?,
             );

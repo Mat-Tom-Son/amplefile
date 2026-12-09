@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            let [released, rust] = pairs[(u128::from(state) * pairs.len() as u128 >> 64) as usize];
+            let [released, rust] = pairs[((u128::from(state) * pairs.len() as u128) >> 64) as usize];
             *left = released;
             *right = rust;
         }

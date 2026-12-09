@@ -1,8 +1,8 @@
 //! Rows, cells and code share the same shaped text used for selection and clicks.
-use crate::appearance::theme::Color;
 use super::document::Column;
 use super::*;
 use crate::appearance as style;
+use crate::appearance::theme::Color;
 use gpui::{Div, ObjectFit};
 use markdown::mdast::AlignKind;
 
@@ -45,7 +45,7 @@ pub(super) fn flow(
                         .when(b.heading > 0, |d| {
                             d.text_size(px(size * if b.heading == 1 { 1.5 } else { 1.16 }))
                         })
-                        .child(text.next().unwrap()),
+                        .children(text.next()),
                 )
             }
             Section::Code {
@@ -89,7 +89,7 @@ pub(super) fn flow(
                                 .py(px(9.))
                                 .when(!*wraps, |d| d.whitespace_nowrap())
                                 .font_family(style::code_family())
-                                .child(text.next().unwrap()),
+                                .children(text.next()),
                         ),
                 )
             }
@@ -159,7 +159,7 @@ fn table(
                     AlignKind::Center => d.justify_center(),
                     _ => d,
                 })
-                .child(text.next().unwrap());
+                .children(text.next());
             line = line.child(cell);
         }
         body = body.child(line);

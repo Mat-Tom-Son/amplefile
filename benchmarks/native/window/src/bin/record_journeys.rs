@@ -103,7 +103,10 @@ fn main() -> Result<()> {
         // Files let us read the result as soon as the journey itself exits.
         let stdout = tempfile::NamedTempFile::new_in(&out)?;
         let stderr = tempfile::NamedTempFile::new_in(&out)?;
-        let status = Command::new(root.join("examples/window-smoke"))
+        let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../journey-process.py");
+        let status = Command::new("/usr/bin/python3")
+            .arg(supervisor)
+            .arg(root.join("examples/window-smoke"))
             .args(mode)
             .stdout(stdout.reopen()?)
             .stderr(stderr.reopen()?)

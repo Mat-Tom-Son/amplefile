@@ -32,7 +32,9 @@ fn dom_string(raw: &[u8]) -> io::Result<String> {
         1 => value.iter().map(|&b| char::from(b)).collect(),
         0 if value.len() % 2 == 0 => String::from_utf16(
             &value
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|v| u16::from_le_bytes([v[0], v[1]]))
                 .collect::<Vec<_>>(),
         )

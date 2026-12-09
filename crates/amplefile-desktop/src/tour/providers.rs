@@ -263,10 +263,10 @@ impl FileManager {
 }
 impl ProviderSurface for FileManager {
     fn provider_controls(&self) -> &harness_setup::Controls {
-        self.tour.setup.as_ref().expect("AI apps step initialized")
+        &self.tour.setup
     }
     fn provider_controls_mut(&mut self) -> &mut harness_setup::Controls {
-        self.tour.setup.as_mut().expect("AI apps step initialized")
+        &mut self.tour.setup
     }
     fn provider_state(&self) -> &Path {
         &self.state

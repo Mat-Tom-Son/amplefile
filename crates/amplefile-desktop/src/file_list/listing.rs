@@ -330,10 +330,10 @@ mod tests {
                 start.elapsed().as_secs_f64() * 1_000.
             }
             for _ in 0..8 {
-                before.push(sample(&scan));
-                after.push(sample(&lookup));
-                after.push(sample(&lookup));
-                before.push(sample(&scan));
+                before.push(sample(scan));
+                after.push(sample(lookup));
+                after.push(sample(lookup));
+                before.push(sample(scan));
             }
             println!("files=100000 selected={count} scan_ms={before:?} lookup_ms={after:?}");
         }

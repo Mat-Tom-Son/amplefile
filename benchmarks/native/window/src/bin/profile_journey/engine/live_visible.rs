@@ -113,16 +113,14 @@ pub(crate) fn run(app: &mut App, seed: &Value, out: &Path) -> Result<()> {
         frames.push((t, shot.ink()));
         if saved.is_none()
             && let Ok(text) = fs::read_to_string(&log)
-        {
-            if text
+            && text
                 .lines()
                 .rev()
                 .take(8)
                 .filter_map(|l| serde_json::from_str::<Value>(l).ok())
                 .any(|r| r["role"] == "assistant" && r["content"] == expected)
-            {
-                saved = Some(t);
-            }
+        {
+            saved = Some(t);
         }
         if saved.is_some_and(|ms| t - ms > 700.) {
             break;

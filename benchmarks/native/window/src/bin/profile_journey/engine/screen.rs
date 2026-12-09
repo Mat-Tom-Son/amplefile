@@ -150,7 +150,7 @@ impl Screen {
         )?;
         let gray = r
             .data
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|b| {
                 ((u32::from(b[0]) * 29 + u32::from(b[1]) * 150 + u32::from(b[2]) * 77) >> 8) as u8
             })

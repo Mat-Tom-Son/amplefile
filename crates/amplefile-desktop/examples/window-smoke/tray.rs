@@ -114,7 +114,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let mut id = String::new();
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "^Tray Folder"]).unwrap_or_default();
+            id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !id.is_empty()
         },
         "file manager",
@@ -125,11 +125,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "/StatusNotifierItem",
         "org.freedesktop.DBus.Properties",
     )?;
+    type StatusNotifierTooltip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
     let tooltip = || -> Result<String> {
         let value: OwnedValue =
             properties.call("Get", &("org.kde.StatusNotifierItem", "ToolTip"))?;
-        let (_, _, title, _): (String, Vec<(i32, i32, Vec<u8>)>, String, String) =
-            value.try_into()?;
+        let (_, _, title, _): StatusNotifierTooltip = value.try_into()?;
         Ok(title)
     };
     let host = amplefile_host::HostClient::connect(&app.1)?;
@@ -183,7 +183,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &id, "key", "ctrl+w"])?;
     wait_until(
-        || xd(&["search", "--onlyvisible", "--name", "^Tray Folder"]).is_err(),
+        || xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).is_err(),
         "closed file manager",
     )?;
     wait_until(
@@ -194,7 +194,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     item.call::<_, _, ()>("Activate", &(810_i32, 31_i32))?;
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "^Tray Folder"]).unwrap_or_default();
+            id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !id.is_empty()
         },
         "tray click restored the file manager",

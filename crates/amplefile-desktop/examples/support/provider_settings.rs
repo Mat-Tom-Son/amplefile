@@ -180,7 +180,7 @@ pub(super) fn verify(
     super::atspi::wait_for(bus, "OpenAI API Key")?;
     activate(bus, "Save OpenAI API Key")?;
     until(
-        &configured,
+        configured,
         "The Settings window did not save the provider key.",
     )?;
     activate(bus, "AI Models")?;

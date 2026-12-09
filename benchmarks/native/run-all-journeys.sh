@@ -24,6 +24,7 @@ export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
 export CARGO_TARGET_DIR="$root/target"
 export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.x86_64.json}
 export PYTHONDONTWRITEBYTECODE=1
+export GVFS_DISABLE_FUSE=1
 ulimit -c 0
 
 output=
@@ -159,7 +160,7 @@ request_work() {
 controls() (
     local driver=$1 launcher
     mkdir "$evidence"
-    /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 &
+    ATSPI_DBUS_IMPLEMENTATION=dbus-daemon /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 &
     launcher=$!
     trap 'kill "$launcher" 2>/dev/null || :; wait "$launcher" 2>/dev/null || :' EXIT
     gdbus wait --session --timeout 5 org.a11y.Bus

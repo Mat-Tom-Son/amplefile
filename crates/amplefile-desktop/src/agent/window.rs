@@ -13,7 +13,7 @@ pub(super) fn options(
             return Some(point(px(x as f32), px(y as f32)));
         }
         #[cfg(target_os = "linux")]
-        return x11.and_then(|(cursor, _)| cursor);
+        return x11.and_then(|desktop| desktop.pointer);
         #[cfg(not(target_os = "linux"))]
         None
     });
@@ -41,7 +41,7 @@ pub(super) fn options(
         let screen = display.bounds();
         #[cfg(target_os = "linux")]
         let area = x11
-            .and_then(|(_, work)| work)
+            .and_then(|desktop| desktop.work_area)
             .and_then(|work| {
                 let x = screen.origin.x.max(work.origin.x);
                 let y = screen.origin.y.max(work.origin.y);
@@ -158,7 +158,14 @@ fn place(
 }
 
 #[cfg(target_os = "linux")]
-fn x11_desktop(read_pointer: bool) -> Option<(Option<Point<Pixels>>, Option<Bounds<Pixels>>)> {
+#[derive(Clone, Copy)]
+struct X11Desktop {
+    pointer: Option<Point<Pixels>>,
+    work_area: Option<Bounds<Pixels>>,
+}
+
+#[cfg(target_os = "linux")]
+fn x11_desktop(read_pointer: bool) -> Option<X11Desktop> {
     use x11rb::{
         connection::Connection,
         protocol::xproto::{AtomEnum, ConnectionExt},
@@ -228,7 +235,7 @@ fn x11_desktop(read_pointer: bool) -> Option<(Option<Point<Pixels>>, Option<Boun
         );
         Some(Bounds { origin, size })
     })();
-    Some((pointer, work_area))
+    Some(X11Desktop { pointer, work_area })
 }
 
 #[cfg(target_os = "linux")]

@@ -68,7 +68,9 @@ fn option_ink((x, y, width, height): (i32, i32, i32, i32)) -> usize {
         .filter(|o| o.status.success())
         .map_or(0, |o| {
             o.stdout
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .filter(|p| p.iter().map(|v| u16::from(*v)).sum::<u16>() > 550)
                 .count()
         })
@@ -181,11 +183,15 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         host.person_questions(Some(&folder.id), "other-chat")?
             .is_empty()
     );
-    let option = |name| accessibility.find(atspi::Role::Button, name);
-    let amber = option("Choose Amber")?.screen_bounds(&accessibility.bus)?;
-    let indigo = option("Choose Indigo")?.screen_bounds(&accessibility.bus)?;
+    let bounds = |name| {
+        accessibility
+            .find_when(atspi::Role::Button, name, atspi::in_active_window)?
+            .screen_bounds(&accessibility.bus)
+    };
     for (i, window) in wins.iter().enumerate() {
         xd(&["windowactivate", "--sync", window])?;
+        let amber = bounds("Choose Amber")?;
+        let indigo = bounds("Choose Indigo")?;
         wait_until(
             || option_ink(amber) > 160 && option_ink(indigo) > 160,
             "the same durable answer options visible in both windows",
@@ -235,7 +241,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         })?;
         xd(&["key", "Return"])?;
     } else {
-        let (x, y, width, height) = amber;
+        let (x, y, width, height) = bounds("Choose Amber")?;
         xd(&[
             "mousemove",
             &(x + width / 2).to_string(),
@@ -264,8 +270,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     };
     let answered = history()?
         .into_iter()
-        .filter(|q| q["questionId"] == qid)
-        .last()
+        .rfind(|q| q["questionId"] == qid)
         .ok_or("Missing answer")?;
     assert_eq!(answered["answer"], answer);
     assert!(answered["continuationTaskId"].is_null());
@@ -307,8 +312,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     )?;
     let answered = history()?
         .into_iter()
-        .filter(|q| q["questionId"] == qid)
-        .last()
+        .rfind(|q| q["questionId"] == qid)
         .ok_or("Missing continuation")?;
     let continuation: Uuid = serde_json::from_value(answered["continuationTaskId"].clone())?;
     assert_ne!(continuation, fresh);

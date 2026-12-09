@@ -20,7 +20,10 @@ struct Notifications(Arc<Mutex<Vec<Notice>>>);
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "The D-Bus Notify method has a fixed signature"
+    )]
     fn notify(
         &self,
         app_name: &str,
@@ -96,8 +99,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .ok()
             .filter(|v| !v.is_empty())
     };
-    wait_until(|| visible("^AmpleFile$").is_some(), "first window")?;
-    let id = visible("^AmpleFile$").unwrap();
+    wait_until(|| visible("^Notice Fixture$").is_some(), "first window")?;
+    let id = visible("^Notice Fixture$").unwrap();
     let mut host = None;
     wait_until(
         || {
@@ -124,7 +127,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let mut second = None;
     wait_until(
         || {
-            second = visible("^AmpleFile$")
+            second = visible("^Notice Fixture$")
                 .and_then(|windows| windows.lines().find(|win| *win != id).map(str::to_owned));
             second.is_some()
         },
@@ -150,11 +153,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "Settings dismissed while the file window remains open",
     )?;
-    assert_eq!(visible("^AmpleFile$").as_deref(), Some(id.as_str()));
+    assert_eq!(visible("^Notice Fixture$").as_deref(), Some(id.as_str()));
     assert!(notices.lock().unwrap().is_empty());
     xd(&["windowfocus", &id, "key", "ctrl+w"])?;
     wait_until(
-        || visible("^AmpleFile$").is_none(),
+        || visible("^Notice Fixture$").is_none(),
         "last file window closed",
     )?;
     wait_until(
@@ -199,8 +202,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .contains("The native window received this reply.")
     );
     let mut reopened = WindowProcess(command(&profile)?.arg(&folder).spawn()?, profile.clone());
-    wait_until(|| visible("^AmpleFile$").is_some(), "reopened file window")?;
-    let id = visible("^AmpleFile$").unwrap();
+    wait_until(
+        || visible("^Notice Fixture$").is_some(),
+        "reopened file window",
+    )?;
+    let id = visible("^Notice Fixture$").unwrap();
     xd(&["windowfocus", &id, "key", "ctrl+w"])?;
     wait_until(
         || reopened.0.try_wait().is_ok_and(|status| status.is_some()),

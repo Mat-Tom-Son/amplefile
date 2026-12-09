@@ -488,7 +488,11 @@ impl FileTabs {
             );
             tab.view = Some(view);
         }
-        let view = tab.view.as_ref().expect("active tab has a view").read(cx);
+        let Some(view) = &tab.view else {
+            eprintln!("Could not activate folder tab {index}");
+            return;
+        };
+        let view = view.read(cx);
         view.remember_connected_folder();
         #[cfg(target_os = "linux")]
         if view.special.is_none()
@@ -523,12 +527,11 @@ impl FileTabs {
         let keep = |place: &Location| !matches!(place, Location::Folder(p) if belongs(p));
         for (i, tab) in self.tabs.iter_mut().enumerate() {
             if i != self.active
-                && tab.view.as_ref().is_some_and(|v| {
-                    let v = v.read(cx);
-                    v.special.is_none() && belongs(&v.path)
-                })
+                && let Some(view) = tab.view.as_ref().map(|view| view.read(cx))
+                && view.special.is_none()
+                && belongs(&view.path)
             {
-                let saved = SavedTab::from_view(tab.view.as_ref().unwrap().read(cx), cx);
+                let saved = SavedTab::from_view(view, cx);
                 *tab = Tab::from(saved);
             }
             if let Some(manager) = &tab.view {
@@ -1199,15 +1202,7 @@ impl Render for FileTabs {
                     .wrap(strip.child(add)),
             );
         }
-        let body = body.child(
-            div().flex_1().min_h_0().child(
-                self.tabs[self.active]
-                    .view
-                    .as_ref()
-                    .expect("active tab")
-                    .clone(),
-            ),
-        );
+        let body = body.child(div().flex_1().min_h_0().children(self.front_view()));
         crate::accessibility::file_window(
             div()
                 .relative()

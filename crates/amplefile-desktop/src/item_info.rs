@@ -120,7 +120,7 @@ fn read(
         rows.push(("Where", where_text));
     }
     let mut kind = None;
-    let mut file_bytes = md.is_file().then(|| md.len());
+    let mut file_bytes = md.is_file().then_some(md.len());
     if md.is_symlink()
         && let Ok(target) = std::fs::read_link(path)
     {
@@ -153,7 +153,7 @@ fn read(
                 modified: None,
             };
             kind = Some(format!("Link to {}", places::kind_label(&entry)));
-            file_bytes = target_md.is_file().then(|| target_md.len());
+            file_bytes = target_md.is_file().then_some(target_md.len());
         } else if missing {
             kind = Some("Broken Link".into());
         }

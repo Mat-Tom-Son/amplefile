@@ -13,7 +13,6 @@ pub(crate) struct Clipboard {
     conn: RustConnection,
     window: u32,
     clipboard: Atom,
-    utf8: Atom,
     prop: Atom,
 }
 impl Clipboard {
@@ -39,28 +38,16 @@ impl Clipboard {
             Ok::<_, Box<dyn std::error::Error>>(conn.intern_atom(false, s)?.reply()?.atom)
         };
         let clipboard = atom(b"CLIPBOARD")?;
-        let utf8 = atom(b"UTF8_STRING")?;
         let prop = atom(b"AMPLEFILE_TEST_CLIPBOARD")?;
         Ok(Self {
             conn,
             window,
             clipboard,
-            utf8,
             prop,
         })
     }
-    pub(crate) fn text(&self) -> Result<String> {
-        self.read(self.utf8)
-    }
-    pub(crate) fn uri_list(&self) -> Result<String> {
-        let target = self
-            .conn
-            .intern_atom(false, b"text/uri-list")?
-            .reply()?
-            .atom;
-        self.read(target)
-    }
-    fn read(&self, target: Atom) -> Result<String> {
+    pub(crate) fn read(&self, target: &[u8]) -> Result<String> {
+        let target = self.conn.intern_atom(false, target)?.reply()?.atom;
         self.conn
             .convert_selection(
                 self.window,

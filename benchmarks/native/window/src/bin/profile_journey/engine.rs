@@ -178,23 +178,23 @@ pub(super) fn run(app: &mut App, seed: &Value, output: &Path) -> Result<()> {
                 let snap = screen.right().map_err(|e| e.to_string())?;
                 let t = clock.elapsed().as_secs_f64() * 1000.;
                 frames.push((t, snap.ink()));
-                if user.is_none() || reply.is_none() {
-                    if let Ok(s) = fs::read_to_string(&portable) {
-                        for row in s
-                            .lines()
-                            .rev()
-                            .take(15)
-                            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                if (user.is_none() || reply.is_none())
+                    && let Ok(s) = fs::read_to_string(&portable)
+                {
+                    for row in s
+                        .lines()
+                        .rev()
+                        .take(15)
+                        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                    {
+                        if user.is_none() && row["role"] == "user" && row["content"] == label {
+                            user = Some(t);
+                        }
+                        if reply.is_none()
+                            && row["role"] == "assistant"
+                            && row["content"] == expected
                         {
-                            if user.is_none() && row["role"] == "user" && row["content"] == label {
-                                user = Some(t);
-                            }
-                            if reply.is_none()
-                                && row["role"] == "assistant"
-                                && row["content"] == expected
-                            {
-                                reply = Some(t);
-                            }
+                            reply = Some(t);
                         }
                     }
                 }

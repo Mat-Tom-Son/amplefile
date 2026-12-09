@@ -57,7 +57,7 @@ impl FileJobs {
             return;
         }
         while let Some((redo, reply)) = self.queue.pop_front() {
-            let change = match self.undo.take(redo) {
+            let (token, label) = match self.undo.take(redo) {
                 Ok(change) => change,
                 Err(reason) => {
                     let _ = reply.try_send(Err(io::Error::other(reason)));
@@ -65,14 +65,13 @@ impl FileJobs {
                 }
             };
             let state = self.state.clone();
-            let token = change.token.expect("take returns a valid inverse");
             let work = cx.background_executor().spawn(async move {
                 HostClient::launch(&state)?.window_action(WindowAction::ReverseFileChange { token })
             });
             cx.spawn(async move |jobs, cx| {
                 let mut outcome = work.await;
                 if let Ok(result) = &mut outcome {
-                    result["performedLabel"] = Value::String(change.label);
+                    result["performedLabel"] = Value::String(label);
                 }
                 let _ = jobs.update(cx, |jobs, cx| {
                     jobs.undo.reversed(redo, outcome.as_ref().ok());

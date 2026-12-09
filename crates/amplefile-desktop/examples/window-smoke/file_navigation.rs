@@ -311,7 +311,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let mut new_id = String::new();
     wait_until(
         || {
-            new_id = xd(&["search", "--onlyvisible", "--name", "^Downloads"])
+            new_id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"])
                 .unwrap_or_default()
                 .split_whitespace()
                 .find(|window| *window != id)
@@ -412,7 +412,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         command.args(["3s", "wl-paste", "--type", "text", "--no-newline"]);
         String::from_utf8(run(command)?.stdout)?
     } else {
-        clipboard::Clipboard::open()?.text()?
+        clipboard::Clipboard::open()?.read(b"UTF8_STRING")?
     };
     let expected: BTreeSet<_> = ["Broken shortcut", "File shortcut", "Plain.txt"]
         .into_iter()
@@ -560,7 +560,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let unreadable = nested.join("Unreadable");
     fs::create_dir(&unreadable)?;
     fs::write(unreadable.join("Recovered.txt"), b"recovered")?;
-    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0))?;
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000))?;
     // Restore the fixture even if locating or opening the inaccessible folder fails.
     let permission_check = (|| -> Result<_> {
         click_row(&["Unreadable"], list, "1")?;
@@ -589,8 +589,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     }
     assert!(!accessibility.visible(atspi::Role::MenuItem, "Reopen Closed Tab")?);
     xd(&["key", "Escape"])?;
-    let file = center(atspi::Role::ListItem, "Recovered.txt")?;
-    drag_between(None, file, downloads_tab)?;
+    let file = accessibility.find(atspi::Role::ListItem, "Recovered.txt")?;
+    let (x, y, _, height) = file.screen_bounds(&accessibility.bus)?;
+    drag_between(None, (x + 36, y + height / 2), downloads_tab)?;
     wait_until(
         || {
             !unreadable.join("Recovered.txt").exists()

@@ -393,7 +393,7 @@ History records filenames it cannot safely restore in the checkpoint's skipped l
 | `amplefile-computer` | Native accessibility, screen sharing and per-turn input on supported OS backends |
 | `amplefile-platform` | OS Trash, Linux file-manager associations and the native file chooser portal |
 
-The file window composes the [file list](../crates/amplefile-desktop/src/file_list.rs), [sidebar](../crates/amplefile-desktop/src/sidebar.rs), and [toolbar](../crates/amplefile-desktop/src/toolbar.rs). The file list owns row selection and keyboard movement, and the sidebar owns folder disclosure and drive controls.
+The file window composes the [file list](../crates/amplefile-desktop/src/file_list.rs), [sidebar](../crates/amplefile-desktop/src/sidebar.rs), and [toolbar](../crates/amplefile-desktop/src/toolbar.rs). The file list owns selection and keyboard movement. Its [row renderer](../crates/amplefile-desktop/src/file_list/row.rs) borrows visible entries and owns their pointer and accessibility actions. The sidebar owns folder disclosure and drive controls.
 
 ### Shared window controls
 
@@ -404,6 +404,8 @@ The [motion module](../crates/amplefile-desktop/src/motion.rs) owns the timing a
 ## Qualification
 
 Use the [native scorecard](../benchmarks/native/scorecard.json) for the fixed workloads, required outcomes, statistical thresholds and release identities. The [measurement guide](../benchmarks/native/README.md) and retained release receipts describe what was actually measured. An adapter's deterministic protocol test and its connection probe answer separate questions. A live turn with a specific vendor needs its own evidence.
+
+The [desktop quality pass](../benchmarks/native/window/quality-desktop/README.md) compares file-row paint, selection and wheel response in 10,000- and 100,000-entry folders. It records the shared glyph oracle and hashes for both desktop builds and their Engine.
 
 The parity target includes ordinary and Connected Folder file operations, system Trash and Recently Deleted, tabs and windows, accessibility, search and previews, Chat and AmpleFile Agent turns, questions and delegation, Automations, History, packaging, and upgrading existing data. The embedded browser and its actions are the explicit scope cut. A passing slice is evidence for the behaviors exercised by that slice. The release switch requires the remaining cases in the scorecard to pass on the supported operating systems.
 

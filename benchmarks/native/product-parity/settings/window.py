@@ -106,6 +106,17 @@ def accessible_control(operation, role, name):
         check=True,
     )
 
+def saved_tabs():
+    return json.loads((STATE / "native-window" / "tabs.json").read_text())
+
+
+def showing(folder):
+    try:
+        saved = saved_tabs()
+    except FileNotFoundError:
+        return False
+    return bytes(saved["tabs"][saved["active"]]["location"]) == os.fsencode(folder)
+
 
 def prepare_standard_window():
     preferences = STATE / "native-window"
@@ -125,7 +136,7 @@ def launch(path, wait_for_engine=False):
             stdout=log, stderr=subprocess.STDOUT,
         )
     try:
-        win = wait_window("AmpleFile")
+        win = wait_window(pid=app.pid)
         front(win, resize=True)
         if wait_for_engine:
             endpoints = WORK / "runtime" / "amplefile-native"
@@ -244,20 +255,20 @@ def transfer_journey(win, scratch):
     print("Stop, sequential Keep Both and Apply to all preserved originals", flush=True)
 
 
-def tab_journey(win):
+def tab_journey(folder):
     keys("Control_L+t")
     enter_path("Inbox/")
     keys("Return")
-    settle(lambda: "Inbox" in title(win), "Could not open the second tab at Inbox")
+    settle(lambda: showing(folder / "Inbox"), "Could not open the second tab at Inbox")
     keys("Control_L+Page_Up")
-    settle(lambda: "Files" in title(win), "Ctrl+Page Up did not show the previous tab")
+    settle(lambda: showing(folder), "Ctrl+Page Up did not show the previous tab")
     keys("Control_L+Page_Down")
-    settle(lambda: "Inbox" in title(win), "Ctrl+Page Down did not show the next tab")
+    settle(lambda: showing(folder / "Inbox"), "Ctrl+Page Down did not show the next tab")
     keys("Control_L+w")
-    settle(lambda: "Files" in title(win), "Closing Inbox did not return to Files")
+    settle(lambda: showing(folder), "Closing Inbox did not return to Files")
 
 
-def agent_journey(app, win):
+def agent_journey(app, win, folder):
     keys("Control_L+j")
     agent = wait_window("AmpleFile Agent")
     front(agent)
@@ -300,7 +311,9 @@ def agent_journey(app, win):
         front(agent)
         settle(lambda: dict(windows()).keys() == {agent}, "The Agent-only launch opened a file window")
         keys("Control_L+comma")
-        restored = wait_window("z-destination")
+        settle(lambda: len(windows()) == 1 and agent not in dict(windows()) and showing(folder),
+               "Settings did not restore the saved folder")
+        restored = wait_window("AmpleFile")
         settle(lambda: focused_window() == restored and len(windows()) == 1,
                "Settings did not restore and raise the file window from the Agent")
         time.sleep(0.5)
@@ -339,7 +352,7 @@ def exercise_native():
         enter_path("z-standard/")
         capture(win, "native-standard-path-entry")
         keys("Return")
-        settle(lambda: "z-standard" in title(win), "Could not open an ordinary folder")
+        settle(lambda: showing(standard), "Could not open an ordinary folder")
         open_empty_folder_form()
         time.sleep(0.4)
         capture(win, "native-standard-new-folder")
@@ -415,7 +428,7 @@ def exercise_native():
         capture(win, "native-modal-first")
 
         def tab_state():
-            saved = json.loads((prefs / "tabs.json").read_text())
+            saved = saved_tabs()
             return saved["active"], saved["show_bar"], [tab["location"] for tab in saved["tabs"]]
 
         before = tab_state()
@@ -465,7 +478,7 @@ def exercise_native():
         time.sleep(2.5)
         capture(win, "native-watch-recovered")
         keys("Escape")
-        tab_journey(win)
+        tab_journey(scratch)
         keys("Escape", "Control_L+Shift_L+g")
         time.sleep(0.5)
         capture(win, "native-go-to-folder")
@@ -475,7 +488,7 @@ def exercise_native():
         capture(win, "native-go-to-folder-resolved")
         click(897, 98)
         keys("Return")
-        assert "Files" in title(win), "Clear opened a destination"
+        assert showing(scratch), "Clear opened a destination"
         capture(win, "native-go-to-folder-cleared")
         keys("Shift_L+i", "n", "b", "o", "x", "slash")
         keys("Return")
@@ -503,9 +516,10 @@ def exercise_native():
         folders = command("connected-folders", "list")["data"]["connectedFolders"]
         assert any(item["name"] == "x" * 80 for item in folders), folders
         keys("Control_L+bracketleft")
-        settle(lambda: "z-destination" in title(win), "Could not return to the transfer folder")
+        destination = scratch / "z-destination"
+        settle(lambda: showing(destination), "Could not return to the transfer folder")
         print("New Connected Folder capped typing at 80 characters", flush=True)
-        agent_journey(app, win)
+        agent_journey(app, win, destination)
     finally:
         terminate(app, win)
 
@@ -713,7 +727,7 @@ def exercise_device():
         keys("Down", "Down")
         capture(win, "native-search-keyboard")
         keys("Return")
-        settle(lambda: "Match B" in title(win),
+        settle(lambda: showing(folder / "Match B"),
                "Down twice and Return did not open the second search result")
         print("Down and Return opened the second Search result", flush=True)
     finally:

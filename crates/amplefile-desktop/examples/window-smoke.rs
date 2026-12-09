@@ -914,7 +914,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     let completed = long_chat::Clipboard::open()?;
     #[cfg(not(target_os = "linux"))]
     wait_until(
-        || completed.text().is_ok_and(|text| text == appearance_path),
+        || {
+            completed
+                .read(b"UTF8_STRING")
+                .is_ok_and(|text| text == appearance_path)
+        },
         "Tab filled in the absolute folder path",
     )?;
     xd(&["key", "Return"])?;
@@ -946,7 +950,11 @@ fn scenario(evidence: &Path) -> Result<()> {
         let selection = long_chat::Clipboard::open()?;
         xd(&["key", "ctrl+a", "ctrl+c"])?;
         wait_until(
-            || selection.text().is_ok_and(|s| s == "build_inventory.py"),
+            || {
+                selection
+                    .read(b"UTF8_STRING")
+                    .is_ok_and(|s| s == "build_inventory.py")
+            },
             "Go to Folder selected the named file",
         )?;
     }
@@ -1057,7 +1065,9 @@ fn scenario(evidence: &Path) -> Result<()> {
             let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
             Ok((x + width / 2, y + height / 2))
         };
-        drag_between(None, center(&file)?, center(&composer)?)?;
+        let (x, y, _, height) = file.screen_bounds(&accessibility.bus)?;
+        // The icon and name start the file drag. The rest of the row can start a selection rectangle.
+        drag_between(None, (x + 36, y + height / 2), center(&composer)?)?;
         accessibility.find(atspi::Role::Button, "Remove DESIGN.md")?;
         capture(&id, evidence, "attached-file.png")?;
         let composer = accessibility.find_when(
@@ -1403,18 +1413,27 @@ fn scenario(evidence: &Path) -> Result<()> {
     let appearance = sample.join("appearance");
     let concepts = sample.join("concepts");
     process.0 = launch(&[&sample])?;
-    let named = |title: &str| -> Result<String> {
-        let mut found = String::new();
+    let file_windows = |pid: u32| -> Result<Vec<String>> {
+        let pid = pid.to_string();
+        let mut windows = Vec::new();
         wait_until(
             || {
-                found = xd(&["search", "--onlyvisible", "--name", title]).unwrap_or_default();
-                !found.is_empty()
+                windows = xd(&["search", "--onlyvisible", "--pid", &pid])
+                    .unwrap_or_default()
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
+                windows.len() == 2
             },
-            title,
+            "both forwarded file windows",
         )?;
-        Ok(found)
+        Ok(windows)
     };
-    let first_id = named("^ThinkPad-Desktop")?;
+    let first_id = process.file_window("^ThinkPad-Desktop$")?;
+    let show_folder = |window: &str, name| {
+        xd(&["windowraise", window, "windowfocus", window])?;
+        window_place(window, evidence, name)
+    };
     xd(&[
         "windowfocus",
         &first_id,
@@ -1429,11 +1448,14 @@ fn scenario(evidence: &Path) -> Result<()> {
         || handed.try_wait().ok().flatten().is_some(),
         "forwarding to the active instance",
     )?;
-    let a = named("^appearance")?;
-    let b = named("^concepts")?;
-    assert_eq!(a, first_id);
-    assert_ne!(a, b);
-    xd(&["windowfocus", &b, "mousemove", "--window", &b, "400", "200"])?;
+    let windows = file_windows(process.0.id())?;
+    let b = windows
+        .iter()
+        .find(|id| **id != first_id)
+        .ok_or("Missing forwarded window")?;
+    show_folder(&first_id, "appearance")?;
+    show_folder(b, "concepts")?;
+    xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
     xd(&["key", "ctrl+t"])?;
     thread::sleep(Duration::from_millis(200));
     xd(&["key", "ctrl+q"])?;
@@ -1442,18 +1464,22 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Quit with two windows",
     )?;
     process.0 = launch(&[])?;
-    let a = named("^appearance")?;
-    let b = named("^concepts")?;
-    assert_ne!(a, b);
-    xd(&["windowfocus", &b, "mousemove", "--window", &b, "400", "200"])?;
+    let windows = file_windows(process.0.id())?;
+    let (a, b) = if show_folder(&windows[0], "appearance").is_ok() {
+        (&windows[0], &windows[1])
+    } else {
+        show_folder(&windows[1], "appearance")?;
+        (&windows[1], &windows[0])
+    };
+    xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
     // X11 assigns the title before GPUI paints the restored folder tab.
-    label_position(&b, evidence, &["concepts"], Some((240, 36, 730, 160)))?;
-    capture(&b, evidence, "restored-tabs.png")?;
+    label_position(b, evidence, &["concepts"], Some((240, 36, 730, 160)))?;
+    capture(b, evidence, "restored-tabs.png")?;
     xd(&["key", "ctrl+w"])?;
     thread::sleep(Duration::from_millis(120));
-    assert!(xd(&["getwindowname", &b]).is_ok_and(|title| title.starts_with("concepts")));
+    window_place(b, evidence, "concepts")?;
     xd(&["key", "ctrl+w"])?;
-    xd(&["windowfocus", &a, "key", "ctrl+q"])?;
+    xd(&["windowfocus", a, "key", "ctrl+q"])?;
     wait_until(
         || process.0.try_wait().ok().flatten().is_some(),
         "Quit after restoring windows",

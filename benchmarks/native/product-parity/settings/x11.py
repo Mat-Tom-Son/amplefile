@@ -81,11 +81,17 @@ def windows():
     if children:
         free(children)
     return [(win, title(win)) for win in ids if viewable(win)]
-def wait_window(title):
+def wait_window(name=None, pid=None):
     for _ in range(120):
         for win, prop in reversed(windows()):
-            if title in prop:
-                return win
+            if name is not None and name not in prop:
+                continue
+            if pid is not None:
+                owner = subprocess.check_output(["xprop", "-id", str(win), "_NET_WM_PID"],
+                                                text=True)
+                if owner.strip().rsplit(" = ", 1)[-1] != str(pid):
+                    continue
+            return win
         time.sleep(.15)
     raise RuntimeError(windows())
 def front(win, resize=False):

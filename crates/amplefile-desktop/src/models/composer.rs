@@ -374,10 +374,11 @@ impl FileManager {
                         None
                     }
                     "enter" | "space" if !search || key == "enter" => {
-                        if let Some(ix) = p.cursor.or((search && !query.is_empty()).then_some(0)) {
-                            if !(search && ix >= scroll_rows.len()) {
-                                v.pick_composer_option(actions[ix].clone(), w, cx);
-                            }
+                        if let Some(ix) = p.cursor.or((search && !query.is_empty()).then_some(0))
+                            && (!search || ix < scroll_rows.len())
+                            && let Some(action) = actions.get(ix)
+                        {
+                            v.pick_composer_option(action.clone(), w, cx);
                         }
                         None
                     }
@@ -387,11 +388,11 @@ impl FileManager {
                         (_, None) => 0,
                         (_, Some(i)) => (i + 1) % actions.len(),
                     }),
-                    "left" | "right"
-                        if !search
-                            && p.cursor.is_some_and(|i| i >= scroll_rows.len() && i < last) =>
-                    {
-                        let i = p.cursor.unwrap();
+                    "left" | "right" if !search => {
+                        let Some(i) = p.cursor.filter(|&i| i >= scroll_rows.len() && i < last)
+                        else {
+                            return;
+                        };
                         let start = scroll_rows.len();
                         Some(if key == "right" {
                             if i + 1 == last { start } else { i + 1 }

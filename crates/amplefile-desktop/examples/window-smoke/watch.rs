@@ -51,7 +51,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let _app = WindowProcess(child, profile.clone());
     let mut windows = vec![];
     let find = || {
-        xd(&["search", "--onlyvisible", "--name", "^Watch Fixture"])
+        xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"])
             .unwrap_or_default()
             .lines()
             .map(str::to_owned)
@@ -201,10 +201,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "other window sees the new folder",
     )?;
     xd(&["key", "Home", "ctrl+Down"])?;
-    wait_until(
-        || xd(&["getwindowname", &first]).is_ok_and(|n| n.starts_with("A cross-window folder")),
-        "open added folder from the other window",
-    )?;
+    window_place(&first, evidence, "A cross-window folder")?;
     capture(&first, evidence, "cross-window.png")?;
     println!(
         "{}",
