@@ -195,9 +195,11 @@ def exposed_point(driver, trace, points):
     raise AssertionError(f"No exposed content from {trace.name} at {points}")
 
 
-def floating_link_drop(desktop, evidence, driver, mode, link):
+def floating_reference_drop(desktop, evidence, driver, mode, reference):
     case = evidence / f"incoming-{mode}"
     case.mkdir()
+    if mode == "file":
+        (case.parent / reference).touch()
     peer_trace = case / "gtk-peer.log"
     agent_trace = case / "agent.log"
     with agent_trace.open("w") as log, at.process(desktop, "--agent", stderr=log):
@@ -217,9 +219,11 @@ def floating_link_drop(desktop, evidence, driver, mode, link):
                     peer_id = driver.focus("External Drag Fixture")
                     agent_id = next(w["id"] for w in driver.windows()
                                     if (w["app_id"] or "").startswith("com.amplefile.desktop"))
-                    driver.action("set-window-width", "--id", str(peer_id), "38%")
-                    driver.action("set-window-width", "--id", str(agent_id), "44%")
-                    driver.action("center-visible-columns")
+                    driver.action("move-window-to-floating", "--id", str(peer_id))
+                    driver.action("move-window-to-floating", "--id", str(agent_id))
+                    driver.action("set-window-width", "--id", str(peer_id), "300")
+                    driver.action("move-floating-window", "--id", str(peer_id), "--x", "50", "--y", "120")
+                    driver.action("move-floating-window", "--id", str(agent_id), "--x", "700", "--y", "80")
                     left, top = driver.outer.x, driver.outer.y
                 else:
                     left, top = 0, 0
@@ -259,10 +263,10 @@ def floating_link_drop(desktop, evidence, driver, mode, link):
                     at.named("Drop to Add. Files, folders, or links", "status bar", agent)
                 finally:
                     driver.button(False)
-                at.eventually("the dropped link appears as an Agent reference", lambda: any(
-                    link in node.name or link in (node.description or "") for node in at.tree(agent)
+                at.eventually("the drop appears as an Agent reference", lambda: any(
+                    reference in node.name or reference in (node.description or "") for node in at.tree(agent)
                 ))
-                print(f"The floating Agent kept its drop overlay and staged the Wayland {mode} link.")
+                print(f"The floating Agent kept its drop overlay and staged the Wayland {mode} reference.")
         finally:
             subprocess.run([desktop, "--quit"], check=True, timeout=20)
 
@@ -459,17 +463,17 @@ def local_drag_leave(desktop, row, trace, driver):
     agent_id = at.eventually("Niri mapped the separate Agent window", lambda: next(
         (win["id"] for win in driver.windows() if win["id"] != file_id
          and (win["app_id"] or "").startswith("com.amplefile.desktop")), None))
-    driver.action("move-window-to-tiling", "--id", str(agent_id))
+    driver.action("move-window-to-floating", "--id", str(agent_id))
     driver.action("set-window-width", "--id", str(file_id), "45%")
-    driver.action("set-window-width", "--id", str(agent_id), "40%")
+    driver.action("move-floating-window", "--id", str(agent_id), "--x", "800", "--y", "100")
     driver.action("center-visible-columns")
     driver.action("focus-window", "--id", str(file_id))
-    probe = driver.outer.x + 280, driver.outer.y + 430
+    probe = driver.outer.x + 350, driver.outer.y + 430
     x, y = surface_origin(trace, driver, probe)
     row.clearCache()
     rx, ry = journey.left_side(row)
     source = x + rx, y + ry
-    agent_point = driver.outer.x + driver.outer.width - 200, driver.outer.y + 400
+    agent_point = driver.outer.x + 1060, driver.outer.y + 400
     before = text_count(trace, ".start_drag(")
 
     def overlay():
@@ -527,6 +531,9 @@ def drive_popup_and_zoom(desktop, folder, evidence, driver, trace, faults):
             None), timeout=50)
         before = journey.extents(row)[3]
         assert before > 0, before
+        # GNOME can direct drops to the newest wl_data_device on the seat.
+        # The real file window installs file clipboard support during startup.
+        assert text_count(trace, ".get_data_device(") == 1, "Clipboard and drag must share the data device"
 
         if isinstance(driver, MutterInput):
             # Mutter creates the virtual keyboard on its first input request.
@@ -642,9 +649,12 @@ def main():
                 at.eventually("Mutter maximizes the GTK peer on the virtual output", lambda:
                               ".configure(1440, 900" in trace.read_text(errors="replace"))
             popup_and_zoom(args.desktop.resolve(), folder, args.evidence, driver)
-        for mode, link in [("text", "https://example.org/plain"),
-                           ("uris", "https://example.org/uri?id=1")]:
-            floating_link_drop(args.desktop.resolve(), args.evidence, driver, mode, link)
+        for mode, reference in [
+            ("file", "Dropped Reference #1.txt"),
+            ("text", "https://example.org/plain"),
+            ("uris", "https://example.org/uri?id=1"),
+        ]:
+            floating_reference_drop(args.desktop.resolve(), args.evidence, driver, mode, reference)
 
 
 if __name__ == "__main__":

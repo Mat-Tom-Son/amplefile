@@ -45,7 +45,9 @@ signal follows that thread. After the fix, the real grant survived the
 request and accepted a Worker and an AmpleFile Agent turn in sequence.
 Settings showed **Worker is using your screen.** and **AmpleFile Agent is
 using your screen.** during the respective turns and cleared each
-sentence on settlement. Stop sharing restored the idle guidance.
+sentence on settlement. A temporary pause of the fixture's own helper
+made **Stopping sharing…** visible while the portal closed. Stop sharing
+then restored the idle guidance.
 
 The test `grant_survives_the_end_of_the_start_sharing_request` exercises
 the real Linux parent-death signal. The Settings suite covers the
@@ -97,3 +99,36 @@ on focus loss. GNOME placed the native frame at (440, 101), and native
 keeps it open across external focus loss so a drag can reach its drop
 target. A Shell-hosted popup protocol supplying the tray anchor and
 external drag lifecycle would be needed for both behaviors.
+
+## FE-PANEL-015
+
+With a normal file window open, Mutter initially sent incoming Wayland
+offers to the most recently registered `wl_data_device`. The file
+clipboard had registered that device and destroyed each drag offer.
+AmpleFile now publishes and reads file clipboard MIME types through GPUI's
+existing seat data device.
+
+With the Agent opened from AppIndicator, an independent GTK client
+dragged a local file, a plain-text HTTPS link and a URI-list HTTPS link.
+The Agent showed **Drop to Add** before each release and then kept the
+three references in the draft. The source took keyboard focus before the
+offer reached the Agent. The final protocol trace contained one
+`get_data_device` and three delivered drops. The independent Wayland
+window journey now asserts one device on the real file window and
+checks the three formats.
+
+A native Copy pasted the expected bytes into GNOME Files and retained the
+original. A Cut in Files pasted into AmpleFile and moved the original bytes.
+The native source advertised the GNOME copied-files format, the URI list
+and the KDE cut marker over the same seat device. A native Cut and Paste
+between two disposable folders retained the selected file identity.
+
+## Fixture downloads
+
+The packages were extracted into the lane scratch directory.
+
+| Source | License | SHA-256 |
+| --- | --- | --- |
+| [python-dbusmock 0.38.0](https://files.pythonhosted.org/packages/6e/ed/b5675c28dfd250c907fdeb16ae80d98214c7ca47de1a7ea54fb451d8848d/python_dbusmock-0.38.0.tar.gz) | LGPL-3.0-or-later | `ac25017dc67df1eb9b954c733484552f1bde0c13d456d380d14c277caee2cf2e` |
+| [Fedora xdotool 3.20211022.1-10](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/x/xdotool-3.20211022.1-10.fc44.x86_64.rpm) | BSD-3-Clause | `3929732cd97c4ee487fba43b8b9b1a3d0a7c5a7d873db5d6eedfc60b6811fe07` |
+| [Fedora libxdo 3.20211022.1-10](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/l/libxdo-3.20211022.1-10.fc44.x86_64.rpm) | BSD-3-Clause | `9b29cf648aee5ec31350fb416d1df37d2af55ef63bf77a72097befaa542ca324` |

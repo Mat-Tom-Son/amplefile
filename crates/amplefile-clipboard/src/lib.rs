@@ -4,9 +4,7 @@
 use std::{collections::HashSet, io, path::PathBuf, sync::Arc};
 use url::Url;
 
-mod wayland;
 mod x11;
-pub use wayland::Wayland;
 pub use x11::X11;
 
 const GNOME: &str = "x-special/gnome-copied-files";
@@ -15,8 +13,8 @@ const KDE: &str = "application/x-kde-cutselection";
 const TEXT: &str = "text/plain;charset=utf-8";
 const TOKEN: &str = "application/x-amplefile-file-selection";
 const MAX_PATHS: usize = 5000;
-const MAX_BYTES: usize = 24 << 20;
-const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+pub const MAX_BYTES: usize = 24 << 20;
+pub const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Files {
@@ -28,7 +26,8 @@ pub struct Files {
 type EncodedFormat = (&'static str, Arc<[u8]>);
 
 impl Files {
-    fn formats(&self) -> io::Result<Vec<EncodedFormat>> {
+    /// Encode the native formats shared by the X11 and Wayland clipboards.
+    pub fn formats(&self) -> io::Result<Vec<EncodedFormat>> {
         if self.paths.is_empty() || self.paths.len() > MAX_PATHS {
             return Err(io::Error::other(
                 "Choose between one and 5,000 files or folders.",
@@ -130,7 +129,8 @@ fn gnome(data: &[u8]) -> io::Result<Option<(bool, Vec<PathBuf>)>> {
     let paths = paths(body)?;
     Ok((!paths.is_empty()).then_some((cut, paths)))
 }
-fn read_files(mut get: impl FnMut(&str) -> io::Result<Option<Vec<u8>>>) -> io::Result<Files> {
+/// Read a local file selection using each desktop's advertised formats.
+pub fn read_files(mut get: impl FnMut(&str) -> io::Result<Option<Vec<u8>>>) -> io::Result<Files> {
     let token = get(TOKEN)?.and_then(|bytes| {
         let s = String::from_utf8(bytes).ok()?;
         (s.len() <= 128 && s.is_ascii()).then_some(s)

@@ -1,19 +1,27 @@
 // Modified by AmpleFile. See PATCHES.md.
 use std::{
     fs::File,
-    io::{ErrorKind, Write},
+    io::{self, ErrorKind, Write},
     os::fd::{AsRawFd, BorrowedFd, OwnedFd},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use calloop::{LoopHandle, PostAction};
 use filedescriptor::Pipe;
 use strum::IntoEnumIterator;
-use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
+use wayland_client::{
+    Connection,
+    protocol::{wl_data_offer::WlDataOffer, wl_data_source::WlDataSource},
+};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
 use crate::{
-    ClipboardEntry, ClipboardItem, Image, ImageFormat, WaylandClientStatePtr, hash,
-    platform::linux::platform::read_fd,
+    ClipboardEntry, ClipboardFormat, ClipboardFormatReader, ClipboardItem, ClipboardSelection,
+    Image, ImageFormat, WaylandClientStatePtr, hash, platform::linux::platform::read_fd,
 };
 
 /// Text mime types that we'll offer to other programs.
@@ -31,13 +39,22 @@ pub(crate) struct Clipboard {
 
     // Internal clipboard
     contents: Option<ClipboardItem>,
+    formats: Option<FormatSelection>,
+    format_writes: Arc<smol::lock::Semaphore>,
     primary_contents: Option<ClipboardItem>,
 
     // External clipboard
     cached_read: Option<ClipboardItem>,
     current_offer: Option<DataOffer<WlDataOffer>>,
+    generation: Arc<AtomicU64>,
     cached_primary_read: Option<ClipboardItem>,
     current_primary_offer: Option<DataOffer<ZwpPrimarySelectionOfferV1>>,
+}
+
+pub(super) struct FormatSelection {
+    pub source: WlDataSource,
+    pub formats: Arc<Vec<ClipboardFormat>>,
+    pub owner: Option<String>,
 }
 
 pub(crate) trait ReceiveData {
@@ -149,10 +166,13 @@ impl Clipboard {
             self_mime: format!("pid/{}", std::process::id()),
 
             contents: None,
+            formats: None,
+            format_writes: Arc::new(smol::lock::Semaphore::new(16)),
             primary_contents: None,
 
             cached_read: None,
             current_offer: None,
+            generation: Arc::new(AtomicU64::new(0)),
             cached_primary_read: None,
             current_primary_offer: None,
         }
@@ -160,6 +180,102 @@ impl Clipboard {
 
     pub fn set(&mut self, item: ClipboardItem) {
         self.contents = Some(item);
+        self.formats = None;
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn set_formats(&mut self, selection: FormatSelection) {
+        self.contents = None;
+        self.formats = Some(selection);
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn cancel_formats(&mut self, source: &WlDataSource) {
+        if self
+            .formats
+            .as_ref()
+            .is_some_and(|item| &item.source == source)
+        {
+            self.formats = None;
+            self.generation.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub fn matches(&self, selection: ClipboardSelection<'_>) -> bool {
+        match selection {
+            ClipboardSelection::Owner(token) => {
+                self.formats.as_ref().and_then(|item| item.owner.as_deref()) == Some(token)
+                    && self
+                        .current_offer
+                        .as_ref()
+                        .is_some_and(|offer| offer.has_mime_type(&self.self_mime))
+            }
+            ClipboardSelection::Generation(generation) => {
+                self.generation.load(Ordering::Acquire) == generation
+            }
+        }
+    }
+
+    pub fn clear_formats(&mut self) {
+        self.formats = None;
+        self.contents = None;
+        self.set_offer(None);
+    }
+
+    pub fn format_write_slot(&self) -> Option<smol::lock::SemaphoreGuardArc> {
+        self.format_writes.try_acquire_arc()
+    }
+
+    pub fn reader(&self, byte_limit: usize, timeout: Duration) -> ClipboardFormatReader {
+        let current = self.generation.clone();
+        let generation = current.load(Ordering::Acquire);
+        let connection = self.connection.clone();
+        let offer = self.current_offer.clone();
+        let local = offer
+            .as_ref()
+            .filter(|offer| offer.has_mime_type(&self.self_mime))
+            .and_then(|_| self.formats.as_ref().map(|item| item.formats.clone()));
+        let deadline = Instant::now() + timeout;
+        let unchanged = move || {
+            if current.load(Ordering::Acquire) != generation {
+                return Err(io::Error::other(
+                    "The clipboard changed while reading files.",
+                ));
+            }
+            Ok(())
+        };
+        ClipboardFormatReader {
+            generation,
+            read: Box::new(move |mime| {
+                unchanged()?;
+                if let Some(formats) = &local {
+                    return formats
+                        .iter()
+                        .find(|(name, _)| *name == mime)
+                        .map(|(_, bytes)| {
+                            check_offer_size(bytes.len(), byte_limit)?;
+                            Ok(bytes.to_vec())
+                        })
+                        .transpose();
+                }
+                let Some(offer) = offer.as_ref().filter(|offer| offer.has_mime_type(mime)) else {
+                    return Ok(None);
+                };
+                let (pipe, writer) = io::pipe()?;
+                offer
+                    .inner
+                    .receive(mime.into(), std::os::fd::AsFd::as_fd(&writer));
+                drop(writer);
+                connection.flush().map_err(io::Error::other)?;
+                let bytes = smol::block_on(read_offer(
+                    pipe.into(),
+                    byte_limit,
+                    deadline.saturating_duration_since(Instant::now()),
+                ))?;
+                unchanged()?;
+                Ok(Some(bytes))
+            }),
+        }
     }
 
     pub fn set_primary(&mut self, item: ClipboardItem) {
@@ -169,6 +285,7 @@ impl Clipboard {
     pub fn set_offer(&mut self, data_offer: Option<DataOffer<WlDataOffer>>) {
         self.cached_read = None;
         self.current_offer = data_offer;
+        self.generation.fetch_add(1, Ordering::Release);
     }
 
     pub fn set_primary_offer(&mut self, data_offer: Option<DataOffer<ZwpPrimarySelectionOfferV1>>) {
@@ -203,7 +320,30 @@ impl Clipboard {
         }
 
         if offer.has_mime_type(&self.self_mime) {
-            return self.contents.clone();
+            return if let Some(selection) = &self.formats {
+                let bytes_for = |mime| {
+                    selection
+                        .formats
+                        .iter()
+                        .find(|(name, _)| *name == mime)
+                        .map(|(_, bytes)| bytes.as_ref())
+                };
+                TEXT_MIME_TYPES
+                    .iter()
+                    .find_map(|mime| std::str::from_utf8(bytes_for(*mime)?).ok())
+                    .map(|text| ClipboardItem::new_string(text.to_owned()))
+                    .or_else(|| {
+                        ImageFormat::iter().find_map(|format| {
+                            let bytes = bytes_for(format.mime_type())?;
+                            Some(ClipboardItem::new_image(&Image::from_bytes(
+                                format,
+                                bytes.to_vec(),
+                            )))
+                        })
+                    })
+            } else {
+                self.contents.clone()
+            };
         }
 
         let item = offer
@@ -260,4 +400,39 @@ impl Clipboard {
             )
             .unwrap();
     }
+}
+
+fn check_offer_size(size: usize, limit: usize) -> io::Result<()> {
+    if size > limit {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "Wayland data exceeded its size limit.",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) async fn read_offer(
+    fd: OwnedFd,
+    limit: usize,
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    use futures::{AsyncReadExt as _, future, pin_mut};
+
+    let stream = smol::Async::new(File::from(fd))?;
+    let mut bytes = Vec::new();
+    let mut reader = stream.take((limit as u64).saturating_add(1));
+    let read = reader.read_to_end(&mut bytes);
+    let timeout = smol::Timer::after(timeout);
+    pin_mut!(read, timeout);
+    match future::select(read, timeout).await {
+        future::Either::Left((result, _)) => check_offer_size(result?, limit)?,
+        future::Either::Right(_) => {
+            return Err(io::Error::new(
+                ErrorKind::TimedOut,
+                "Wayland data read timed out.",
+            ));
+        }
+    }
+    Ok(bytes)
 }

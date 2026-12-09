@@ -266,6 +266,9 @@ pub(crate) trait Platform: 'static {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn read_from_primary(&self) -> Option<ClipboardItem>;
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
+    fn mime_clipboard(&self) -> Option<&dyn MimeClipboard> {
+        None
+    }
 
     fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>>;
     fn read_credentials(&self, url: &str) -> Task<Result<Option<(String, Vec<u8>)>>>;
@@ -274,6 +277,51 @@ pub(crate) trait Platform: 'static {
     fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout>;
     fn keyboard_mapper(&self) -> Rc<dyn PlatformKeyboardMapper>;
     fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>);
+}
+
+/// An advertised clipboard MIME type and its bytes.
+pub type ClipboardFormat = (&'static str, Arc<[u8]>);
+
+/// The identity checked before clearing a clipboard selection.
+pub enum ClipboardSelection<'a> {
+    /// A token supplied by this client when publishing the selection.
+    Owner(&'a str),
+    /// The generation obtained when reading the selection.
+    Generation(u64),
+}
+
+type ReadClipboardFormat = dyn Fn(&str) -> std::io::Result<Option<Vec<u8>>> + Send;
+
+/// A selection snapshot for bounded reads on a background thread.
+pub struct ClipboardFormatReader {
+    pub(crate) generation: u64,
+    pub(crate) read: Box<ReadClipboardFormat>,
+}
+
+impl ClipboardFormatReader {
+    /// The generation used to compare or clear this selection.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Read one advertised format, failing if the selection changed.
+    pub fn read(&self, mime_type: &str) -> std::io::Result<Option<Vec<u8>>> {
+        (self.read)(mime_type)
+    }
+}
+
+/// Clipboard format negotiation using the application's existing data device.
+pub trait MimeClipboard {
+    /// Publish the formats and optional owner token from a focused window.
+    fn write(&self, formats: Vec<ClipboardFormat>, owner: Option<String>) -> std::io::Result<()>;
+    /// Capture the focused selection for reading off the UI thread.
+    fn reader(
+        &self,
+        byte_limit: usize,
+        timeout: Duration,
+    ) -> std::io::Result<ClipboardFormatReader>;
+    /// Clear the selection if its identity still matches.
+    fn clear(&self, selection: ClipboardSelection<'_>) -> std::io::Result<()>;
 }
 
 /// A handle to a platform's display, e.g. a monitor or laptop screen.

@@ -41,6 +41,10 @@ and marks its publication checkout as dirty.
 10. [Fixed Wayland window geometry](patches/10-wayland-fixed-window-geometry.patch)
     keeps client-drawn shadow padding outside the requested size and sets
     equal minimum and maximum dimensions on fixed toplevels.
+11. [Wayland clipboard formats](patches/11-wayland-clipboard-data-device.patch)
+    use GPUI's existing seat data device for file selections, images and
+    drops. The API bounds selection reads and writes and checks the clipboard
+    identity before clearing it.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

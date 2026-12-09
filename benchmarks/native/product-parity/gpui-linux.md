@@ -3,6 +3,10 @@
 The GPUI patches carry the archive pin, upstream license and reproducible
 diffs. [GPUI patch record](../../../vendor/gpui/PATCHES.md)
 
+The later [live GNOME qualification](live-gnome/README.md) covers tray
+activation, actual chooser icons, external Agent drops and file transfers
+with GNOME Files.
+
 | Register | Observed behavior | Remaining coverage |
 | --- | --- | --- |
 | FE-WIN-110 | Xvfb verified Copy and Link, XDND position coalescing, and recovery from refusal, Escape and a second button press. A Shift-drag into Nautilus copied the file and left the Connected Folder original intact. Chrome accepted a file in a local upload field. The Wayland source offers Copy and the two file MIME types. Foot received the escaped path in its PTY under nested Niri. | Core Wayland cannot negotiate Link. The tagged release's Electron backend maps Link to Copy on native Wayland. [Outbound drag contract](outbound-drag/README.md) |

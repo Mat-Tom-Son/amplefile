@@ -8,6 +8,4 @@ publish.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 url = "2"
 x11rb = { version = "0.13", features = ["xfixes"] }
-rustix = { version = "1", features = ["event","fs","pipe"] }
-wayland-client = "0.31"
-wayland-backend = { version = "0.3", features = ["client_system"] }
+rustix = { version = "1", features = ["event"] }

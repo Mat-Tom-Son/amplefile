@@ -550,7 +550,7 @@ The Linux CLI comparison checks released read, refusal and mutation responses, i
 
 ### Reversing file-window changes
 
-On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. [Wayland qualification](../benchmarks/native/window/qualify-wayland-clipboard.sh) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
+On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. On Wayland, file selections and drops share the window toolkit's seat data device. [GNOME qualification](../benchmarks/native/product-parity/live-gnome/README.md) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
 
 On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → Undo File Change and Redo File Change use the corresponding Command shortcuts. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
 
