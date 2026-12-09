@@ -183,11 +183,15 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         host.person_questions(Some(&folder.id), "other-chat")?
             .is_empty()
     );
-    let option = |name| accessibility.find(atspi::Role::Button, name);
-    let amber = option("Choose Amber")?.screen_bounds(&accessibility.bus)?;
-    let indigo = option("Choose Indigo")?.screen_bounds(&accessibility.bus)?;
     for (i, window) in wins.iter().enumerate() {
         xd(&["windowactivate", "--sync", window])?;
+        let bounds = |name| {
+            accessibility
+                .find_when(atspi::Role::Button, name, atspi::in_active_window)?
+                .screen_bounds(&accessibility.bus)
+        };
+        let amber = bounds("Choose Amber")?;
+        let indigo = bounds("Choose Indigo")?;
         wait_until(
             || option_ink(amber) > 160 && option_ink(indigo) > 160,
             "the same durable answer options visible in both windows",
