@@ -50,7 +50,7 @@ and marks its publication checkout as dirty.
     while its payload is being read, and exposes whether a window has
     an anchored popup role.
 
-16. [Subtree paint transforms](patches/13-paint-transform.patch) scale and
+13. [Subtree paint transforms](patches/13-paint-transform.patch) scale and
     translate drawing around a chosen origin. Layout, input, and accessibility
     coordinates stay stable. Cached paint replays inside the current transform.
 
@@ -62,7 +62,7 @@ and marks its publication checkout as dirty.
     stateful controls into interpolated foreground, background, border,
     opacity, and paint-only press scale after hover and press resolution.
 
-13. [Blade backdrop blur](patches/16-backdrop-blur.patch) filters the
+16. [Blade backdrop blur](patches/16-backdrop-blur.patch) filters the
     previously painted scene in two Gaussian passes. The normal render
     target remains direct when a frame has no backdrop filter.
 
