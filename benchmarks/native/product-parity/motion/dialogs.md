@@ -147,8 +147,11 @@ its trigger at y=614. The Context panel ended at y=610, 7 px above its
 trigger, and the right edges were within 1 px. The popover uses the
 trigger's top edge when placed above. Model entrance opacity fit the
 150 ms Smooth curve. Replaying the same frames against a 150 ms linear
-curve crossed the probe's error threshold. The Context captures still
-need a curve fit across rendered position and scale.
+curve crossed the probe's error threshold. In the 920×680 replay the
+Model popover's moving side and top edges measured (302, 14), against
+(303.14, 12.21) predicted from opacity. The Context exit opacity fit the
+110 ms ease-out curve with 0.0349 RMS error, compared with 0.0552 for
+linear. Context position and scale still need a complete curve fit.
 
 Picture actions now overlay the bottom right of the image and reveal
 on hover and keyboard focus. The 760×560 pointer capture fit the 120 ms
@@ -158,7 +161,9 @@ sources showed only the resting and revealed endpoints.
 
 The grouped probes also sample the color on a Customize swatch and
 the angle of the Settings Icon Credits caret. Both reduced runs showed
-their expected endpoints. The normal-motion samples remain incomplete.
+their expected endpoints. The caret angle fit 180 ms Smooth with 0.0035
+RMS error and rejected linear interpolation. The caret's hover opacity
+and the swatch background still need qualified normal-motion samples.
 [Specialty frames](dialog-specialty-frames.json)
 
 ## Fixture tools
