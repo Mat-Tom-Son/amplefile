@@ -233,7 +233,7 @@ pub(super) fn x11_bounds(w: &Window) -> Option<accesskit::Rect> {
         return None;
     }
     let b = w.bounds();
-    let scale = f64::from(w.scale_factor());
+    let scale = f64::from(w.display_scale_factor());
     let x = f64::from(f32::from(b.origin.x)) * scale;
     let y = f64::from(f32::from(b.origin.y)) * scale;
     Some(accesskit::Rect::new(

@@ -13,6 +13,9 @@ and marks its publication checkout as dirty.
 2. [External text drops](patches/02-text-drops.patch) preserve URI lists and
    plain text that contain no local file paths. Both Linux backends feed
    the payload into the normal drop event lifecycle.
+3. [Window content scale](patches/03-content-scale.patch) combines zoom
+   with display scale for layout and painting. Pointer coordinates and IME
+   geometry convert at the platform boundary.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

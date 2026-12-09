@@ -6,13 +6,34 @@ use accesskit::Role;
 use gpui::{Div, WeakEntity, div};
 use std::sync::{Arc, Mutex};
 
-actions!(application_menu, [CloseWindow, ToggleFullscreen]);
+actions!(
+    application_menu,
+    [CloseWindow, ToggleFullscreen, ActualSize, ZoomIn, ZoomOut]
+);
+
+// Electron's menu roles take half a Chromium zoom level per invocation.
+const ZOOM_STEP: f32 = 1.095_445_2;
+const MIN_ZOOM: f32 = 0.25;
+const MAX_ZOOM: f32 = 5.0;
+
+fn zoom(window: &mut Window, factor: f32) {
+    let scale = (window.content_scale() * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+    window.set_content_scale(if (scale - 1.).abs() < 0.000_01 {
+        1.
+    } else {
+        scale
+    });
+}
 
 pub(super) fn bind(state: &Path, cx: &mut App) {
     RecentFolders::install(state, cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-w", CloseWindow, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
+        KeyBinding::new("ctrl-0", ActualSize, None),
+        KeyBinding::new("ctrl-+", ZoomIn, None),
+        KeyBinding::new("ctrl-=", ZoomIn, None),
+        KeyBinding::new("ctrl--", ZoomOut, None),
         KeyBinding::new("ctrl-shift-v", gpui_component::input::Paste, Some("Input")),
     ]);
 }
@@ -37,6 +58,10 @@ pub(super) fn bar(
             .toggle("Show Tab Bar", Box::new(tabs::ToggleTabBar), show_tab_bar)
             .command("Show Previous Tab", Box::new(tabs::PriorTab))
             .command("Show Next Tab", Box::new(tabs::NextTab))
+            .separator()
+            .command("Actual Size", Box::new(ActualSize))
+            .command("Zoom In", Box::new(ZoomIn))
+            .command("Zoom Out", Box::new(ZoomOut))
             .separator()
             .command("Toggle Full Screen", Box::new(ToggleFullscreen))
     });
@@ -340,6 +365,9 @@ fn recent_entries(ids: &[String], registry: &[ConnectedFolder]) -> Vec<(String, 
 pub(super) fn window_actions(body: Div) -> Div {
     body.on_action(|_: &CloseWindow, w, _| w.remove_window())
         .on_action(|_: &ToggleFullscreen, w, _| w.toggle_fullscreen())
+        .on_action(|_: &ActualSize, w, _| w.set_content_scale(1.))
+        .on_action(|_: &ZoomIn, w, _| zoom(w, ZOOM_STEP))
+        .on_action(|_: &ZoomOut, w, _| zoom(w, ZOOM_STEP.recip()))
 }
 
 #[cfg(test)]
