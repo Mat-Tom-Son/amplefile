@@ -1,6 +1,8 @@
 mod pdf;
 mod thumbnail_cache;
 
+pub(crate) use pdf::{RENDER_ARGUMENT, run_render_worker};
+
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
@@ -177,7 +179,7 @@ fn load(key: &Fingerprint) -> io::Result<Body> {
     ))
 }
 enum Loaded {
-    Pdf(pdf::Document),
+    Pdf(pdf::Document, pdf::Layout),
     Other(Body),
 }
 
@@ -213,25 +215,26 @@ impl FileManager {
         }
         if regular {
             if different {
-                self.read_preview(cx);
+                self.read_preview(window, cx);
             }
         } else if let Some(p) = &mut self.preview {
             p.body = Body::Unsupported;
             cx.notify()
         }
     }
-    pub fn read_preview(&mut self, cx: &mut Context<Self>) {
+    pub fn read_preview(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(p) = &mut self.preview else { return };
         p.version += 1;
         p.body = Body::Loading;
         let key = p.key.clone();
         let version = p.version;
         let target = key.clone();
+        let layout = pdf::Layout::for_window(window);
         let read = cx.background_executor().spawn(async move {
             if ext(&target.path) == "pdf" {
                 return open_file(&target)
                     .and_then(pdf::Document::open)
-                    .map(Loaded::Pdf);
+                    .map(|document| Loaded::Pdf(document, layout));
             }
             load(&target).map(Loaded::Other)
         });
@@ -244,8 +247,8 @@ impl FileManager {
                     .filter(|p| p.key == key && p.version == version)
                 {
                     p.body = match result {
-                        Ok(Loaded::Pdf(document)) => {
-                            Body::Pdf(cx.new(|cx| pdf::PdfPreview::new(document, cx)))
+                        Ok(Loaded::Pdf(document, layout)) => {
+                            Body::Pdf(cx.new(|cx| pdf::PdfPreview::new(document, layout, cx)))
                         }
                         Ok(Loaded::Other(body)) => body,
                         Err(error) => Body::Message(error.to_string()),
@@ -399,7 +402,7 @@ impl FileManager {
                     Button::new("retry-preview")
                         .accessible()
                         .label("Try Again")
-                        .on_click(cx.listener(|this, _, _, cx| this.read_preview(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.read_preview(window, cx))),
                 )
             }
             Body::Text(lines, truncated) => {

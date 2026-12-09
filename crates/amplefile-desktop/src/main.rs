@@ -791,6 +791,9 @@ fn main() {
 
     let mut argv = env::args_os().skip(1);
     let first = argv.next();
+    if first.as_deref() == Some(std::ffi::OsStr::new(preview::RENDER_ARGUMENT)) {
+        return preview::run_render_worker();
+    }
     let intent = match first.as_deref().and_then(|s| s.to_str()) {
         Some("--agent") => {
             let coords = argv
