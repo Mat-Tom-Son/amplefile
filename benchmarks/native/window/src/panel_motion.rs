@@ -41,16 +41,24 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     control("--focused", "page tab", "History")?;
     let initial = thumb()?.ok_or("Info thumb disappeared")?;
     let mut trace = vec![(0, initial)];
+    let mut longest_gap = Duration::ZERO;
     std::thread::scope(|scope| -> Result<()> {
         let start = Instant::now();
+        let mut next = start;
+        let mut last_sample = start;
         let release = scope.spawn(|| d.press(false).map_err(|error| error.to_string()));
         while start.elapsed() < Duration::from_millis(600) {
-            if let Some(x) = thumb()?
+            let position = thumb()?;
+            let now = Instant::now();
+            longest_gap = longest_gap.max(now - last_sample);
+            last_sample = now;
+            if let Some(x) = position
                 && trace.last().is_none_or(|&(_, previous)| previous != x)
             {
-                trace.push((start.elapsed().as_millis(), x));
+                trace.push(((now - start).as_millis(), x));
             }
-            sleep(Duration::from_millis(5));
+            next = (next + Duration::from_millis(5)).max(now);
+            sleep(next.saturating_duration_since(Instant::now()));
         }
         release
             .join()
@@ -63,14 +71,23 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let progressed = trace.windows(2).all(|pair| pair[0].1 < pair[1].1);
     if !reached || !progressed || (reduced && trace.len() != 2) || (!reduced && trace.len() < 4) {
         return Err(
-            format!("Unexpected segmented-control pixels, reduced={reduced}, expected travel {distance}: {trace:?}").into(),
+            format!("Unexpected segmented-control pixels, reduced={reduced}, expected travel {distance}: {trace:?}. Longest sampling gap: {} ms", longest_gap.as_millis()).into(),
         );
     }
-    // GPUI intentionally presents its current scene for one second after input.
-    // Return to Info, park over the empty file area and wait out that interval.
+    control("--wait", "heading", "Changes")?;
     let (info_center, info_y) = d.control_center(id, "page tab", "Info")?;
-    d.click(id, info_center, info_y)?;
+    d.point_at(id, info_center, info_y)?;
+    d.press(true)?;
+    control("--focused", "page tab", "Info")?;
+    d.press(false)?;
+    control("--selected", "page tab", "Info")?;
     d.prepare(id)?;
+    control("--wait", "push button", "Turn On Smart Search")?;
+    wait(
+        || Ok(thumb()?.is_some_and(|x| x < 16)),
+        "Info thumb painted at the left edge",
+    )?;
+    // GPUI intentionally presents its current scene for one second after input.
     sleep(Duration::from_millis(1600));
     let idle = d.idle_frames(id, Duration::from_millis(1600))?;
     if idle > 0 {

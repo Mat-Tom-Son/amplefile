@@ -185,9 +185,21 @@ impl Travel {
 struct Track {
     target: Option<bool>,
     travel: Option<Travel>,
+    last_thumb_frame: Option<Instant>,
 }
 
 impl Track {
+    fn sample_thumb(&mut self, target: bool, now: Instant, animate: bool) -> f32 {
+        if let Some(previous) = self.last_thumb_frame.replace(now)
+            && let Some(travel) = &mut self.travel
+        {
+            // A delayed draw must leave room for intermediate thumb positions.
+            let maximum_step = travel.duration / 3 + Duration::from_nanos(1);
+            travel.start += (now - previous).saturating_sub(maximum_step);
+        }
+        self.sample(target, SLOW, now, animate)
+    }
+
     fn sample(&mut self, target: bool, duration: Duration, now: Instant, animate: bool) -> f32 {
         let end = u8::from(target) as f32;
         if !animate {
@@ -281,12 +293,9 @@ impl PanelMotion {
         }
         let between_tabs = matches!(self.page, Some(PanelTab::Info | PanelTab::History))
             && matches!(tab, Some(PanelTab::Info | PanelTab::History));
-        let thumb = self.thumb.sample(
-            tab == Some(PanelTab::History),
-            SLOW,
-            now,
-            animate && between_tabs,
-        );
+        let thumb =
+            self.thumb
+                .sample_thumb(tab == Some(PanelTab::History), now, animate && between_tabs);
         let disclosure = self.disclosure.sample(
             expanded,
             BASE,
@@ -586,5 +595,21 @@ mod tests {
         assert!(track.travel.is_none());
         assert_eq!(track.sample(false, SLOW, start + SLOW, true), 0.);
         assert!(track.travel.is_none());
+    }
+
+    #[test]
+    fn panel_thumb_retains_intermediate_positions_after_a_delayed_frame() {
+        let mut thumb = Track::default();
+        let start = Instant::now();
+        assert_eq!(thumb.sample_thumb(false, start, true), 0.);
+        assert_eq!(thumb.sample_thumb(true, start, true), 0.);
+
+        let delayed = start + SLOW * 2;
+        let first = thumb.sample_thumb(true, delayed, true);
+        let second = thumb.sample_thumb(true, delayed + SLOW / 3, true);
+        assert!(0. < first && first < second && second < 1.);
+        assert_eq!(thumb.sample_thumb(true, delayed + SLOW, true), 1.);
+        assert!(thumb.travel.is_none());
+        assert_eq!(thumb.sample_thumb(false, delayed + SLOW, false), 0.);
     }
 }
