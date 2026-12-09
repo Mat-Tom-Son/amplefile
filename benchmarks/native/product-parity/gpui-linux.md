@@ -26,6 +26,7 @@ All eight GPUI journeys passed. The `window-wayland-*` repeat passed after
 adding the Mutter outbound gesture. The full sweep also reported an X11
 window-manager prerequisite, inotify exhaustion, missing executables and
 assertion failures in existing window journeys.
+[Paired rerun of the 35 supplementary journeys](gpui-window-sweep.md)
 
 Two aggregate AT-SPI runs each passed 26 of 27 walks. Chat Status Order
 passed after adding the private `xdotool` build to `PATH`. Listing Details
