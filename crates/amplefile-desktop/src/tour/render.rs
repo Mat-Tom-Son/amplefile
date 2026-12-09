@@ -403,7 +403,7 @@ impl FileManager {
                                             2.,
                                             gpui::rgb(amplefile_core::mix_color(
                                                 accent.solid,
-                                                0xffffff,
+                                                appearance::theme::TOUR_OUTLINE_TINT,
                                                 0.78,
                                             )),
                                         ),

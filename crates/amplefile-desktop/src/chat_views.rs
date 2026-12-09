@@ -670,7 +670,7 @@ impl FileManager {
             .folder
             .as_ref()
             .and_then(|folder| self.extras.styles.get(&folder.id).map(|style| style.color))
-            .unwrap_or(0x7aa7c7);
+            .unwrap_or(crate::appearance::theme::SUGGESTED_PROMPT_ACCENT);
         let text = rgb(Color::AccentText);
         let outline = gpui::rgb(accent);
         let tint = |a| gpui::Rgba { a, ..outline };

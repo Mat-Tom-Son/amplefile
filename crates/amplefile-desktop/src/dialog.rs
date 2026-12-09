@@ -489,11 +489,7 @@ impl DialogLayer {
 fn backdrop_paint(opacity: f32, motion: DialogMotion) -> gpui::Div {
     let review = motion == DialogMotion::Review;
     let shade = if review {
-        if crate::appearance::is_light() {
-            gpui::rgba(0x17202f57)
-        } else {
-            gpui::rgba(0x020617ad)
-        }
+        crate::appearance::theme::review_backdrop(crate::appearance::is_light())
     } else {
         crate::appearance::modal_backdrop()
     };
