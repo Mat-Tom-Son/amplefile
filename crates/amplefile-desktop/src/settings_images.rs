@@ -293,10 +293,7 @@ impl Settings {
                 provider_row = provider_row
                     .when(provider["previousReleaseKeyRetained"] == true, |row| {
                         let message = "If you go back to AmpleFile 0.4.1, it will still use the API key saved there.";
-                        row.child(
-                            Description::new(("image-key-downgrade", i), Role::Label, message)
-                                .wrap(note(message)),
-                        )
+                        row.child(semantics::text(("image-key-downgrade", i), message, note(message)))
                     })
                     .child(
                         note(if saved { "New API Key" } else { "API Key" })

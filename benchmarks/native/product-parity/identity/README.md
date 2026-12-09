@@ -34,6 +34,8 @@ See the [qualification report](qualification.md) for observed results.
    released desktop entry and `fixture-files.desktop` as the recorded
    previous handler. The probe checks the painted window, original
    placements, the chooser's D-Bus initial folder and on-disk shared data.
+   It changes and removes a synthetic Google key, checks the downgrade
+   notice in Settings and verifies the original ciphertext checksum.
    It prints neither the session token nor the decrypted key.
 6. Reopen the same record with standalone Electron after Rust, this time
    with `IDENTITY_KEY_STEP=read`. Run the release's
@@ -57,6 +59,12 @@ See the [qualification report](qualification.md) for observed results.
     bus and X11 display with Openbox and `xprop`. It replaces the marker and
     executables in the disposable tree, confirms **Restart to Update** and
     observes the new executable, a fresh Engine session and the saved tab.
+11. Run `check-safety.py RUST_BIN_DIR ELECTRON_EXE SCRATCH RECEIPT.json`
+    on a private bus and display. Use the released-identity Rust binaries
+    under `target/` and the standalone Electron executable from step 4.
+    Set HOME and the XDG directories inside `SCRATCH`. The probe verifies
+    both profile lock directions with Chromium and checks that a loose
+    binary requires an explicit profile.
 
 ## Downloaded qualification inputs
 

@@ -136,7 +136,7 @@ with (walk["private_accessibility"](portal),
     print("Rust read the released registration, Chat, History, request and image key.", flush=True)
 
     primary = next(item for item, area in zip(ids, geometry) if "Geometry: 1100x760" in area)
-    subprocess.run(["xdotool", "windowraise", primary, "windowfocus", primary], check=True, timeout=5)
+    subprocess.run(["xdotool", "windowactivate", "--sync", primary], check=True, timeout=5)
     name = folder.name
     target = eventually("the restored folder tab",
                         lambda: present(name, "frame") or present("AmpleFile", "frame"), timeout=20)
@@ -144,19 +144,8 @@ with (walk["private_accessibility"](portal),
     assert eventually("released Show Hidden Files is active",
                       lambda: present(".qualification-hidden.txt", scope=target))
 
-    bar = named("Application Menu", "menu bar", target)
-    activate(named("File", "menu item", bar))
-    entry = eventually("Open Recent item", lambda: present("Open Recent", "menu item", target))
-    activate(entry)
-    eventually("prior Connected Folder in Open Recent", lambda: present(name, "menu item", target))
-    subprocess.run(["xdotool", "key", "Escape", "Escape"], check=True)
-    activate(named("File", "menu item", bar))
-    activate(named("Connect Folder...", "menu item", named("File", "menu", target)))
-    eventually("folder chooser invoked with the saved starting path", chooser_requests)
-    assert requests[-1] == ("Connect Folder", os.fsencode(fixture / "Picker Start") + b"\0"), requests
-
     sidebar = named("Sidebar", "landmark", target)
-    activate(named("Settings", "button", sidebar))
+    walk["pointer"](named("Settings", "button", sidebar), "b1c")
     activate(named("File Manager", "page tab", target))
     page = named("File Manager", "scroll pane", target)
     toggle = named("Open Folders with AmpleFile", "toggle button", page)
@@ -169,19 +158,31 @@ with (walk["private_accessibility"](portal),
     assert "inode/directory=amplefile-desktop.desktop;" not in mime.read_text()
 
     activate(named("AI Providers", "page tab", target))
-    activate(named("Change Google API Key", "button", target))
-    eventually("the Google key editor explains what 0.4.1 will use",
-               lambda: present("If you go back to AmpleFile 0.4.1, it will still use the API key saved there."))
+    providers = named("AI Providers", "scroll pane", target)
+    activate(named("Change Google API Key", "button", providers))
+    named("If you go back to AmpleFile 0.4.1, it will still use the API key saved there.",
+          "label", providers)
     subprocess.run(["xdotool", "type", "fixture-only-google-provider-key"], check=True, timeout=5)
-    activate(named("Save Google API Key", "button", target))
+    activate(named("Save Google API Key", "button", providers))
     eventually("the saved provider item uses the released label",
                lambda: "AmpleFile image provider" in image_provider_labels())
     assert hashlib.sha256(record.read_bytes()).digest() == original
-    activate(named("Change Google API Key", "button", target))
-    activate(named("Remove Google API Key", "button", target))
+    activate(named("Change Google API Key", "button", providers))
+    activate(named("Remove Google API Key", "button", providers))
     eventually("Rust stopped using the removed key", lambda: any(
         row["id"] == "google" and not row["configured"] and row["previousReleaseKeyRetained"]
         for row in engine("image_settings")["providers"]))
+
+    activate(named("Close Settings", "button", target))
+    eventually("Settings closed", lambda: present("Close Settings", "button", target) is None)
+    bar = named("Application Menu", "menu bar", target)
+    activate(named("File", "menu item", bar))
+    entry = eventually("Open Recent item", lambda: present("Open Recent", "menu item", target))
+    activate(entry)
+    eventually("prior Connected Folder in Open Recent", lambda: present(name, "menu item", target))
+    activate(named("Connect Folder...", "menu item", named("File", "menu", target)))
+    eventually("folder chooser invoked with the saved starting path", chooser_requests)
+    assert requests[-1] == ("Connect Folder", os.fsencode(fixture / "Picker Start") + b"\0"), requests
 
     # The visible folder and native process are views of the same profile.
     subprocess.run([desktop, "--quit"], check=True, timeout=15)
