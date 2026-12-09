@@ -146,13 +146,13 @@ try:
     attest("Three folder filters used portable ids, hid unrelated Automations, and preserved the selected Automation when returning to All.")
     press("Edit with AmpleFile Agent")
     agent=xwindow("^AmpleFile Agent");focus(agent)
-    on("Message the AmpleFile Agent")
+    on("Message AmpleFile Agent")
     gi.require_version("Gtk","3.0")
     from gi.repository import Gtk,Gdk
     clipboard=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
     def focus_composer():
         focus(agent)
-        composer = on("Message the AmpleFile Agent", role=Atspi.Role.ENTRY)
+        composer = on("Message AmpleFile Agent", role=Atspi.Role.ENTRY)
         assert composer.get_component_iface().grab_focus()
 
     def draft():
@@ -167,7 +167,7 @@ try:
     call(xd,"key","Right","shift+Return");call(xd,"type","A second paragraph.")
     until(lambda:"my note\nA second paragraph." in draft(),"Shift+Enter inserted a paragraph")
     focus(dialog);press("Edit with AmpleFile Agent")
-    agent=xwindow("^AmpleFile Agent");on("Message the AmpleFile Agent")
+    agent=xwindow("^AmpleFile Agent");on("Message AmpleFile Agent")
     final=until(lambda:(v if (v:=draft()).count("Review the automation")==2 else None),"appended Agent draft")
     assert final==text+" -- my note\nA second paragraph.\n"+text,repr(final)
     assert not [p for p in (state/"requests").glob("*.json") if p.name!="settings.json"] and not list((stages/".amplefile/conversations").glob("*.jsonl"))

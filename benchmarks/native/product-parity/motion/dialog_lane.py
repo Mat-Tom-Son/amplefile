@@ -367,7 +367,7 @@ def menu_geometry(samples, opacity, width, height, content_edge, content_top, co
 
 def composer_model(window, at, reduced):
     at.activate(at.named("Planning — Fixture", "button"))
-    trigger = at.named("Model, Fixture Model", "button")
+    trigger = at.named("Change the model saved for Fixture. Selected model: Fixture Model", "button")
     click = press(at, trigger)
     _, trigger_y, _, _ = extents(at, trigger)
     click()

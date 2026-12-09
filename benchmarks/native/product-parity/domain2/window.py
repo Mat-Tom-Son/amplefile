@@ -121,7 +121,7 @@ def role_editor(cli, work, profile, folder, scope):
     role = wait_for(lambda: (row if "produces" not in (row := json.loads(path.read_text())) else None),
                     "Produces to clear")
     assert role["purpose"] == "review notes"
-    name = accessible("Name", "entry")
+    name = accessible(f"Connected Folder name for {folder.name}", "entry")
     assert name.queryComponent().grabFocus()
     assert name.queryEditableText().setTextContents("project notes")
     import pyatspi as at

@@ -132,15 +132,24 @@ impl Settings {
                 .flex_wrap()
                 .child("Keep Deleted Items")
                 .child(
-                    div().w(px(52.)).child(
+                    div().w(px(112.)).child(
                         semantics::input(
                             "deleted-retention",
                             "Keep Deleted Items",
                             &self.retention_field,
                             cx,
-                            Input::new(&self.retention_field).disabled(self.busy),
+                            gpui_component::input::NumberInput::new(&self.retention_field)
+                                .disabled(self.busy),
                         )
                         .properties(|node| {
+                            node.set_role(Role::SpinButton);
+                            node.set_min_numeric_value(1.);
+                            node.set_max_numeric_value(365.);
+                            node.set_numeric_value_step(1.);
+                            if let Ok(value) = self.retention_field.read(cx).value().parse::<u32>()
+                            {
+                                node.set_numeric_value(f64::from(value));
+                            }
                             if self.busy {
                                 node.set_disabled();
                                 node.set_read_only();
@@ -152,7 +161,7 @@ impl Settings {
                 .child("days")
                 .child(
                     settings_action("save-retention", "Save")
-                        .accessible_as(Role::Button, "Save Retention")
+                        .accessible()
                         .min_w(px(44.))
                         .disabled(self.busy || !changed)
                         .on_click(cx.listener(|s, _, _, cx| s.save_retention(cx))),

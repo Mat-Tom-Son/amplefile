@@ -484,7 +484,7 @@ def child_chats(window, folder, reduced, in_agent):
         x11.front(window)
         a11y.activate(a11y.named("Chats", "button"))
         a11y.activate(a11y.named("Agenda", "button"))
-        title, original, entry = "Agenda", "Review Agenda.", "Message the AmpleFile Agent"
+        title, original, entry = "Agenda", "Review Agenda.", "Message AmpleFile Agent"
     else:
         a11y.activate(a11y.named(f"Planning — {folder.name}", "button"))
         title, original, entry = "Planning", "The oak plan is ready.", "Message Worker"
