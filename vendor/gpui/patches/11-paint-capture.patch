@@ -1,0 +1,278 @@
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+index 3cfe784a..dff53baf 100644
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -1226,7 +1226,7 @@ pub fn div() -> Div {
+         children: SmallVec::default(),
+         prepaint_listener: None,
+         image_cache: None,
+-        paint_transform: None,
++        paint_effects: None,
+     }
+ }
+ 
+@@ -1236,18 +1236,34 @@ pub struct Div {
+     children: SmallVec<[StackSafe<AnyElement>; 2]>,
+     prepaint_listener: Option<Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>>,
+     image_cache: Option<Box<dyn ImageCacheProvider>>,
+-    paint_transform: Option<Box<crate::PaintTransform>>,
++    paint_effects: Option<Box<DivPaintEffects>>,
++}
++
++#[derive(Default)]
++struct DivPaintEffects {
++    transform: Option<crate::PaintTransform>,
++    capture: Option<crate::PaintCapture>,
+ }
+ 
+ impl Div {
+     /// Apply a paint-only transform to this div and its children.
+     pub fn paint_transform(mut self, transform: crate::PaintTransform) -> Self {
+-        if !transform.is_identity() {
+-            self.paint_transform = Some(Box::new(transform));
++        if !transform.is_identity() || self.paint_effects.is_some() {
++            self.paint_effects
++                .get_or_insert_with(Default::default)
++                .transform = (!transform.is_identity()).then_some(transform);
+         }
+         self
+     }
+ 
++    /// Capture this div and its painted children for later inert replay.
++    pub fn capture_paint(mut self, capture: crate::PaintCapture) -> Self {
++        self.paint_effects
++            .get_or_insert_with(Default::default)
++            .capture = Some(capture);
++        self
++    }
++
+     /// Add a listener to be called when the children of this `Div` are prepainted.
+     /// This allows you to store the [`Bounds`] of the children for later use.
+     pub fn on_children_prepainted(
+@@ -1451,7 +1467,7 @@ impl Element for Div {
+             .as_mut()
+             .map(|provider| provider.provide(window, cx));
+ 
+-        let transform = self.paint_transform.as_deref().copied();
++        let effects = self.paint_effects.as_deref();
+         let paint = |window: &mut Window| {
+             window.with_image_cache(image_cache, |window| {
+                 self.interactivity.paint(
+@@ -1474,10 +1490,17 @@ impl Element for Div {
+                 )
+             })
+         };
+-        if let Some(transform) = transform {
+-            window.with_paint_transform(bounds, transform, paint);
++        let paint_transformed = |window: &mut Window| {
++            if let Some(transform) = effects.and_then(|effects| effects.transform) {
++                window.with_paint_transform(bounds, transform, paint);
++            } else {
++                paint(window);
++            }
++        };
++        if let Some(capture) = effects.and_then(|effects| effects.capture.as_ref()) {
++            window.capture_paint(bounds, capture, paint_transformed);
+         } else {
+-            paint(window);
++            paint_transformed(window);
+         }
+     }
+ }
+@@ -2928,6 +2951,12 @@ impl Stateful<Div> {
+         self.element = self.element.paint_transform(transform);
+         self
+     }
++
++    /// Capture this div and its painted children for later inert replay.
++    pub fn capture_paint(mut self, capture: crate::PaintCapture) -> Self {
++        self.element = self.element.capture_paint(capture);
++        self
++    }
+ }
+ 
+ impl<E> Styled for Stateful<E>
+diff --git a/src/scene.rs b/src/scene.rs
+index 79f45e63..ab718e0a 100644
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -161,9 +161,19 @@ impl Scene {
+     }
+ 
+     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
+-        for operation in &prev_scene.paint_operations[range] {
++        self.replay_operations(&prev_scene.paint_operations[range], 1.);
++    }
++
++    pub(crate) fn replay_operations(&mut self, operations: &[PaintOperation], opacity: f32) {
++        for operation in operations {
+             match operation {
+-                PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
++                PaintOperation::Primitive(primitive) => {
++                    let mut primitive = primitive.clone();
++                    if opacity != 1. {
++                        primitive.fade(opacity);
++                    }
++                    self.insert_primitive(primitive);
++                }
+                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
+                 PaintOperation::EndLayer => self.pop_layer(),
+                 PaintOperation::StartTransform(transform) => self.push_transform(*transform),
+@@ -237,6 +247,70 @@ pub(crate) enum PrimitiveKind {
+     Surface,
+ }
+ 
++/// The most recent paint of a subtree. A snapshot contains drawing commands only.
++#[derive(Clone, Default)]
++pub struct PaintCapture(std::rc::Rc<std::cell::RefCell<Option<PaintSnapshot>>>);
++
++struct PaintSnapshot {
++    window: crate::WindowId,
++    scale: f32,
++    atlas_revision: u64,
++    bounds: Bounds<Pixels>,
++    operations: Vec<PaintOperation>,
++}
++
++impl PaintCapture {
++    pub(crate) fn set(
++        &self,
++        window: crate::WindowId,
++        scale: f32,
++        atlas_revision: u64,
++        bounds: Bounds<Pixels>,
++        operations: &[PaintOperation],
++    ) {
++        // Platform video surfaces have independent lifetimes and blend modes.
++        *self.0.borrow_mut() = (!operations.is_empty()
++            && !operations
++                .iter()
++                .any(|op| matches!(op, PaintOperation::Primitive(Primitive::Surface(_)))))
++        .then(|| PaintSnapshot {
++            window,
++            scale,
++            atlas_revision,
++            bounds,
++            operations: operations.to_vec(),
++        });
++    }
++
++    /// Replay in the window's paint phase. Returns false when the snapshot is
++    /// absent or cannot safely use this window's current sprite atlas.
++    pub fn replay(
++        &self,
++        window: &mut crate::Window,
++        transform: PaintTransform,
++        opacity: f32,
++    ) -> bool {
++        let snapshot = self.0.borrow();
++        let Some(snapshot) = snapshot.as_ref() else {
++            return false;
++        };
++        if snapshot.window != window.window_handle().window_id()
++            || snapshot.scale != window.scale_factor()
++            || snapshot.atlas_revision != window.atlas_revision()
++        {
++            return false;
++        }
++        let alpha = opacity * window.element_opacity();
++        window.with_paint_transform(snapshot.bounds, transform, |window| {
++            window
++                .next_frame
++                .scene
++                .replay_operations(&snapshot.operations, alpha);
++        });
++        true
++    }
++}
++
+ /// Position a painted subtree without changing its layout or input coordinates.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub struct PaintTransform {
+@@ -298,6 +372,7 @@ impl SceneTransform {
+     }
+ }
+ 
++#[derive(Clone)]
+ pub(crate) enum PaintOperation {
+     Primitive(Primitive),
+     StartLayer(Bounds<ScaledPixels>),
+@@ -318,6 +393,21 @@ pub(crate) enum Primitive {
+ }
+ 
+ impl Primitive {
++    fn fade(&mut self, opacity: f32) {
++        match self {
++            Self::Shadow(p) => p.color = p.color.opacity(opacity),
++            Self::Quad(p) => {
++                p.background = p.background.opacity(opacity);
++                p.border_color = p.border_color.opacity(opacity);
++            }
++            Self::Path(p) => p.color = p.color.opacity(opacity),
++            Self::Underline(p) => p.color = p.color.opacity(opacity),
++            Self::MonochromeSprite(p) => p.color = p.color.opacity(opacity),
++            Self::PolychromeSprite(p) => p.opacity *= opacity,
++            Self::Surface(_) => {}
++        }
++    }
++
+     fn transform(&mut self, transform: SceneTransform) {
+         let scale = transform.scale;
+         let (bounds, mask) = match self {
+diff --git a/src/window.rs b/src/window.rs
+index 1b157ee3..0e318804 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -839,6 +839,7 @@ pub struct Window {
+     pub(crate) rendered_entity_stack: Vec<EntityId>,
+     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
+     pub(crate) element_opacity: f32,
++    atlas_revision: u64,
+     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
+     pub(crate) image_cache_stack: Vec<AnyImageCache>,
+@@ -1232,6 +1233,7 @@ impl Window {
+             element_offset_stack: Vec::new(),
+             content_mask_stack: Vec::new(),
+             element_opacity: 1.0,
++            atlas_revision: 0,
+             requested_autoscroll: None,
+             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+@@ -2815,6 +2817,28 @@ impl Window {
+         });
+     }
+ 
++    pub(crate) fn capture_paint<R>(
++        &mut self,
++        bounds: Bounds<Pixels>,
++        capture: &crate::PaintCapture,
++        paint: impl FnOnce(&mut Self) -> R,
++    ) -> R {
++        let start = self.next_frame.scene.len();
++        let result = paint(self);
++        capture.set(
++            self.handle.window_id(),
++            self.scale_factor(),
++            self.atlas_revision,
++            bounds,
++            &self.next_frame.scene.paint_operations[start..],
++        );
++        result
++    }
++
++    pub(crate) fn atlas_revision(&self) -> u64 {
++        self.atlas_revision
++    }
++
+     /// Paint a subtree under a uniform scale and translation. Hitboxes and layout
+     /// remain at their original coordinates. A deferred draw paints in its own scope.
+     pub fn with_paint_transform<R>(
+@@ -3256,6 +3280,7 @@ impl Window {
+ 
+     /// Removes an image from the sprite atlas.
+     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
++        self.atlas_revision = self.atlas_revision.wrapping_add(1);
+         for frame_index in 0..data.frame_count() {
+             let params = RenderImageParams {
+                 image_id: data.id,

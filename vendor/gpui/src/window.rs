@@ -839,6 +839,7 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    atlas_revision: u64,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
@@ -1232,6 +1233,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            atlas_revision: 0,
             requested_autoscroll: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -2815,6 +2817,28 @@ impl Window {
         });
     }
 
+    pub(crate) fn capture_paint<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        capture: &crate::PaintCapture,
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let start = self.next_frame.scene.len();
+        let result = paint(self);
+        capture.set(
+            self.handle.window_id(),
+            self.scale_factor(),
+            self.atlas_revision,
+            bounds,
+            &self.next_frame.scene.paint_operations[start..],
+        );
+        result
+    }
+
+    pub(crate) fn atlas_revision(&self) -> u64 {
+        self.atlas_revision
+    }
+
     /// Paint a subtree under a uniform scale and translation. Hitboxes and layout
     /// remain at their original coordinates. A deferred draw paints in its own scope.
     pub fn with_paint_transform<R>(
@@ -3256,6 +3280,7 @@ impl Window {
 
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+        self.atlas_revision = self.atlas_revision.wrapping_add(1);
         for frame_index in 0..data.frame_count() {
             let params = RenderImageParams {
                 image_id: data.id,

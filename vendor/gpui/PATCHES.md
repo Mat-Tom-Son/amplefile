@@ -43,6 +43,10 @@ and marks its publication checkout as dirty.
     translate drawing around a chosen origin. Layout, input, and accessibility
     coordinates stay stable. Cached paint replays inside the current transform.
 
+11. [Inert paint capture](patches/11-paint-capture.patch) records scene
+    commands for short-lived transitions. Replay has no input or focus hooks
+    and is limited to the originating window, device scale, and atlas revision.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

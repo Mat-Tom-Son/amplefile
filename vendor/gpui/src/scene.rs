@@ -161,9 +161,19 @@ impl Scene {
     }
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
-        for operation in &prev_scene.paint_operations[range] {
+        self.replay_operations(&prev_scene.paint_operations[range], 1.);
+    }
+
+    pub(crate) fn replay_operations(&mut self, operations: &[PaintOperation], opacity: f32) {
+        for operation in operations {
             match operation {
-                PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
+                PaintOperation::Primitive(primitive) => {
+                    let mut primitive = primitive.clone();
+                    if opacity != 1. {
+                        primitive.fade(opacity);
+                    }
+                    self.insert_primitive(primitive);
+                }
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
                 PaintOperation::StartTransform(transform) => self.push_transform(*transform),
@@ -237,6 +247,70 @@ pub(crate) enum PrimitiveKind {
     Surface,
 }
 
+/// The most recent paint of a subtree. A snapshot contains drawing commands only.
+#[derive(Clone, Default)]
+pub struct PaintCapture(std::rc::Rc<std::cell::RefCell<Option<PaintSnapshot>>>);
+
+struct PaintSnapshot {
+    window: crate::WindowId,
+    scale: f32,
+    atlas_revision: u64,
+    bounds: Bounds<Pixels>,
+    operations: Vec<PaintOperation>,
+}
+
+impl PaintCapture {
+    pub(crate) fn set(
+        &self,
+        window: crate::WindowId,
+        scale: f32,
+        atlas_revision: u64,
+        bounds: Bounds<Pixels>,
+        operations: &[PaintOperation],
+    ) {
+        // Platform video surfaces have independent lifetimes and blend modes.
+        *self.0.borrow_mut() = (!operations.is_empty()
+            && !operations
+                .iter()
+                .any(|op| matches!(op, PaintOperation::Primitive(Primitive::Surface(_)))))
+        .then(|| PaintSnapshot {
+            window,
+            scale,
+            atlas_revision,
+            bounds,
+            operations: operations.to_vec(),
+        });
+    }
+
+    /// Replay in the window's paint phase. Returns false when the snapshot is
+    /// absent or cannot safely use this window's current sprite atlas.
+    pub fn replay(
+        &self,
+        window: &mut crate::Window,
+        transform: PaintTransform,
+        opacity: f32,
+    ) -> bool {
+        let snapshot = self.0.borrow();
+        let Some(snapshot) = snapshot.as_ref() else {
+            return false;
+        };
+        if snapshot.window != window.window_handle().window_id()
+            || snapshot.scale != window.scale_factor()
+            || snapshot.atlas_revision != window.atlas_revision()
+        {
+            return false;
+        }
+        let alpha = opacity * window.element_opacity();
+        window.with_paint_transform(snapshot.bounds, transform, |window| {
+            window
+                .next_frame
+                .scene
+                .replay_operations(&snapshot.operations, alpha);
+        });
+        true
+    }
+}
+
 /// Position a painted subtree without changing its layout or input coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaintTransform {
@@ -298,6 +372,7 @@ impl SceneTransform {
     }
 }
 
+#[derive(Clone)]
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
@@ -318,6 +393,21 @@ pub(crate) enum Primitive {
 }
 
 impl Primitive {
+    fn fade(&mut self, opacity: f32) {
+        match self {
+            Self::Shadow(p) => p.color = p.color.opacity(opacity),
+            Self::Quad(p) => {
+                p.background = p.background.opacity(opacity);
+                p.border_color = p.border_color.opacity(opacity);
+            }
+            Self::Path(p) => p.color = p.color.opacity(opacity),
+            Self::Underline(p) => p.color = p.color.opacity(opacity),
+            Self::MonochromeSprite(p) => p.color = p.color.opacity(opacity),
+            Self::PolychromeSprite(p) => p.opacity *= opacity,
+            Self::Surface(_) => {}
+        }
+    }
+
     fn transform(&mut self, transform: SceneTransform) {
         let scale = transform.scale;
         let (bounds, mask) = match self {

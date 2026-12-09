@@ -28,6 +28,7 @@ PATCHES = (
     "patches/08-wayland-drag-and-popup-review.patch",
     "patches/09-external-drop-and-popup-hooks.patch",
     "patches/10-paint-transform.patch",
+    "patches/11-paint-capture.patch",
 )
 
 

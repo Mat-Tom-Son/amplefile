@@ -1226,7 +1226,7 @@ pub fn div() -> Div {
         children: SmallVec::default(),
         prepaint_listener: None,
         image_cache: None,
-        paint_transform: None,
+        paint_effects: None,
     }
 }
 
@@ -1236,15 +1236,31 @@ pub struct Div {
     children: SmallVec<[StackSafe<AnyElement>; 2]>,
     prepaint_listener: Option<Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>>,
     image_cache: Option<Box<dyn ImageCacheProvider>>,
-    paint_transform: Option<Box<crate::PaintTransform>>,
+    paint_effects: Option<Box<DivPaintEffects>>,
+}
+
+#[derive(Default)]
+struct DivPaintEffects {
+    transform: Option<crate::PaintTransform>,
+    capture: Option<crate::PaintCapture>,
 }
 
 impl Div {
     /// Apply a paint-only transform to this div and its children.
     pub fn paint_transform(mut self, transform: crate::PaintTransform) -> Self {
-        if !transform.is_identity() {
-            self.paint_transform = Some(Box::new(transform));
+        if !transform.is_identity() || self.paint_effects.is_some() {
+            self.paint_effects
+                .get_or_insert_with(Default::default)
+                .transform = (!transform.is_identity()).then_some(transform);
         }
+        self
+    }
+
+    /// Capture this div and its painted children for later inert replay.
+    pub fn capture_paint(mut self, capture: crate::PaintCapture) -> Self {
+        self.paint_effects
+            .get_or_insert_with(Default::default)
+            .capture = Some(capture);
         self
     }
 
@@ -1451,7 +1467,7 @@ impl Element for Div {
             .as_mut()
             .map(|provider| provider.provide(window, cx));
 
-        let transform = self.paint_transform.as_deref().copied();
+        let effects = self.paint_effects.as_deref();
         let paint = |window: &mut Window| {
             window.with_image_cache(image_cache, |window| {
                 self.interactivity.paint(
@@ -1474,10 +1490,17 @@ impl Element for Div {
                 )
             })
         };
-        if let Some(transform) = transform {
-            window.with_paint_transform(bounds, transform, paint);
+        let paint_transformed = |window: &mut Window| {
+            if let Some(transform) = effects.and_then(|effects| effects.transform) {
+                window.with_paint_transform(bounds, transform, paint);
+            } else {
+                paint(window);
+            }
+        };
+        if let Some(capture) = effects.and_then(|effects| effects.capture.as_ref()) {
+            window.capture_paint(bounds, capture, paint_transformed);
         } else {
-            paint(window);
+            paint_transformed(window);
         }
     }
 }
@@ -2926,6 +2949,12 @@ impl Stateful<Div> {
     /// Apply a paint-only transform to this div and its children.
     pub fn paint_transform(mut self, transform: crate::PaintTransform) -> Self {
         self.element = self.element.paint_transform(transform);
+        self
+    }
+
+    /// Capture this div and its painted children for later inert replay.
+    pub fn capture_paint(mut self, capture: crate::PaintCapture) -> Self {
+        self.element = self.element.capture_paint(capture);
         self
     }
 }
