@@ -330,3 +330,22 @@ reruns. The aggregate reported keyboard delivery failures in `dialogs`
 and `chooser-keys`. Both passed after restoring the registry's key and
 modifier delivery. The native Settings run also passed after waiting for
 the Delete backdrop fade to finish before looking for Rename.
+
+### Recheck after merging `29047475`
+
+The desktop SHA-256 was
+`6689f9cbf6cdf61580e0eba006a9368009abb4ae4bb7194ec2ac99a3acbd27a3`.
+The locked workspace check passed. Desktop passed 89 tests with its
+existing timing comparison ignored, and AccessKit passed seven tests.
+All 21 AT-SPI journeys passed across the aggregate run and the focused
+`dialogs` rerun. The aggregate received the Go to Folder active-descendant
+event but failed the selection assertion. The focused rerun verified both.
+
+The installed 0.4.1 tour highlighted the selected folder row and advanced
+to Connect when the row was double-clicked. The preview's AT-SPI walk
+opened that same step's folder through its action in the dialog.
+
+The release, native, Search index, device appearance, Connect Your AI,
+and failure-injection Settings runs passed. The native driver now waits
+for the final copy-conflict backdrop to clear and verifies that the New
+Connected Folder dialog appears before typing its 80-character fixture.

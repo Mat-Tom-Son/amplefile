@@ -30,6 +30,12 @@ def settle(check, context, timeout=8):
     raise AssertionError(context)
 
 
+def center_pixels():
+    return subprocess.check_output([
+        "magick", "import", "-window", "root", "-crop", "80x48+600+374", "rgb:-",
+    ])
+
+
 def pages(window, prefix):
     for index, page in enumerate(PAGES):
         click(284, 132 + 29 * index)
@@ -188,6 +194,7 @@ def transfer_journey(win, scratch):
     click(310, 135)
     keys("Control_L+a", "Control_L+c")
     go("../z-destination/")
+    file_view = center_pixels()
     keys("Control_L+v")
     time.sleep(0.7)
     capture(win, "native-conflict-first")
@@ -214,6 +221,7 @@ def transfer_journey(win, scratch):
     click(724, 479)
     capture(win, "native-conflict-batch-answer")
     settle(lambda: published(9), "Apply to all did not copy all three files")
+    settle(lambda: center_pixels() == file_view, "The copy conflict backdrop did not finish closing")
     assert [(destination / f"{index}.txt").read_text() for index in range(3)] == [
         "existing 0", "existing 1", "existing 2",
     ]
@@ -287,11 +295,6 @@ def agent_journey(app, win):
 
 
 def exercise_native():
-    def center_pixels():
-        return subprocess.check_output([
-            "magick", "import", "-window", "root", "-crop", "80x48+600+374", "rgb:-",
-        ])
-
     def open_empty_folder_form():
         file_view = center_pixels()
 
@@ -464,8 +467,9 @@ def exercise_native():
         click(63, 242)
         time.sleep(0.5)
         transfer_journey(win, scratch)
+        file_view = center_pixels()
         keys("Control_L+Alt_L+n")
-        time.sleep(.35)
+        settle(lambda: center_pixels() != file_view, "New Connected Folder did not open")
         keys(*(["x"] * 81), delay=.012)
         capture(win, "native-new-connected-folder-limit")
         keys("Return")
