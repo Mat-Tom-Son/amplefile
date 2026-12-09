@@ -1,6 +1,23 @@
 //! The running step's light or dark text gradient.
 use crate::appearance;
-use gpui::{ElementId, Window, canvas, point, prelude::*, px};
+use gpui::{ElementId, Task, Window, canvas, point, prelude::*, px};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+const CYCLE: f32 = 1.7;
+const TRAVEL: f32 = 4.16;
+const OFFSET: f32 = 0.78;
+const RADIUS: f32 = 0.312;
+const ENTER: f32 = (OFFSET - RADIUS) / TRAVEL;
+const LEAVE: f32 = (1. + OFFSET + RADIUS) / TRAVEL;
+
+struct Clock {
+    start: Instant,
+    wake: RefCell<Option<(Instant, Task<()>)>>,
+}
 
 #[derive(IntoElement)]
 pub struct Shimmer {
@@ -22,9 +39,15 @@ impl RenderOnce for Shimmer {
         if appearance::reduce_motion() {
             return caption;
         }
-        let start = *window
-            .use_keyed_state(self.id, cx, |_, _| std::time::Instant::now())
-            .read(cx);
+        let clock = window
+            .use_keyed_state(self.id, cx, |_, _| {
+                Rc::new(Clock {
+                    start: Instant::now(),
+                    wake: RefCell::new(None),
+                })
+            })
+            .read(cx)
+            .clone();
         let label = self.label;
         caption
             .relative()
@@ -47,7 +70,6 @@ impl RenderOnce for Shimmer {
                         let Some((font_size, mut run, text)) = shaped else {
                             return;
                         };
-                        window.request_animation_frame();
                         let glint = if light {
                             gpui::Rgba { a: 0.3, ..base }
                         } else {
@@ -60,18 +82,38 @@ impl RenderOnce for Shimmer {
                             std::slice::from_ref(&run),
                             None,
                         );
-                        let phase = (start.elapsed().as_secs_f32() % 1.7) / 1.7;
+                        let now = Instant::now();
+                        let phase = (now.duration_since(clock.start).as_secs_f32() % CYCLE) / CYCLE;
                         let width = f32::from(line.width);
-                        let center = width * (-0.78 + 4.16 * phase);
-                        let radius = 0.312 * width;
+                        let center = width * (TRAVEL * phase - OFFSET);
+                        let radius = RADIUS * width;
                         let scale = window.scale_factor();
                         let left = ((center - radius).max(0.) * scale).floor() / scale;
                         let right = ((center + radius).min(width) * scale).ceil() / scale;
                         let height = bounds.size.height;
-                        if right <= left || radius <= 0. {
+                        if phase < ENTER || phase >= LEAVE || radius <= 0. {
+                            // The CSS gradient spends part of each cycle outside the text.
+                            // Wake on its next entry instead of redrawing identical paint.
+                            let mut wake = clock.wake.borrow_mut();
+                            if radius > 0. && wake.as_ref().is_none_or(|(at, _)| now >= *at) {
+                                let wait = if phase < ENTER {
+                                    ENTER - phase
+                                } else {
+                                    1. + ENTER - phase
+                                };
+                                let wait = Duration::from_secs_f32(wait * CYCLE);
+                                let timer = cx.background_executor().timer(wait);
+                                let task = window.spawn(cx, async move |cx| {
+                                    timer.await;
+                                    let _ = cx.update(|window, _| window.refresh());
+                                });
+                                *wake = Some((now + wait, task));
+                            }
                             let _ = line.paint(bounds.origin, height, window, cx);
                             return;
                         }
+                        clock.wake.borrow_mut().take();
+                        window.request_animation_frame();
                         // Text uses the glyph atlas as its mask. Paint the constant
                         // color in two spans and sample the moving glint once per
                         // device pixel. The spans never composite over each other.
