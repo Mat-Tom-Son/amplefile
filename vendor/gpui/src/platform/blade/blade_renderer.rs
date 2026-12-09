@@ -59,7 +59,6 @@ struct ShaderBlurData {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct BlurParams {
-    bounds: PodBounds,
     axis: [f32; 2],
     center_weight: f32,
     opacity: f32,
@@ -69,7 +68,7 @@ struct BlurParams {
 }
 
 impl BlurParams {
-    fn new(radius: f32) -> Self {
+    fn new(radius: f32) -> (Self, u32) {
         let extent = (radius * 3.).ceil().clamp(1., 96.) as usize;
         let falloff = -0.5 / (radius * radius);
         let mut taps = [[0.; 4]; 24];
@@ -93,16 +92,33 @@ impl BlurParams {
             tap[1] /= total;
             tap[3] /= total;
         }
-        Self {
-            bounds: PodBounds::zeroed(),
-            axis: [0., 0.],
-            center_weight: total.recip(),
-            opacity: 1.,
-            taps,
-            tap_count: extent.div_ceil(2) as u32,
-            pad: [0; 3],
-        }
+        (
+            Self {
+                axis: [0., 0.],
+                center_weight: total.recip(),
+                opacity: 1.,
+                taps,
+                tap_count: extent.div_ceil(2) as u32,
+                pad: [0; 3],
+            },
+            extent as u32,
+        )
     }
+}
+
+fn backdrop_region(bounds: Bounds<ScaledPixels>, size: gpu::Extent) -> Option<gpu::ScissorRect> {
+    // Fragment positions lie at pixel centers. Match the exact clipped rectangle.
+    let edge = |value: ScaledPixels, limit| (value.0 - 0.5).ceil().clamp(0., limit as f32) as u32;
+    let x = edge(bounds.origin.x, size.width);
+    let y = edge(bounds.origin.y, size.height);
+    let right = edge(bounds.bottom_right().x, size.width);
+    let bottom = edge(bounds.bottom_right().y, size.height);
+    (right > x && bottom > y).then(|| gpu::ScissorRect {
+        x: x as i32,
+        y: y as i32,
+        w: right - x,
+        h: bottom - y,
+    })
 }
 
 #[derive(blade_macros::ShaderData)]
@@ -738,18 +754,23 @@ impl BladeRenderer {
         source: gpu::TextureView,
         original: gpu::TextureView,
         blur: BlurParams,
+        region: Option<&gpu::ScissorRect>,
+        init_op: gpu::InitOp,
     ) {
         let mut pass = self.command_encoder.render(
             "backdrop",
             gpu::RenderTargetSet {
                 colors: &[gpu::RenderTarget {
                     view: target,
-                    init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+                    init_op,
                     finish_op: gpu::FinishOp::Store,
                 }],
                 depth_stencil: None,
             },
         );
+        if let Some(region) = region {
+            pass.set_scissor_rect(region);
+        }
         let mut encoder = pass.with(&self.pipelines.blur);
         encoder.bind(
             0,
@@ -761,6 +782,17 @@ impl BladeRenderer {
             },
         );
         encoder.draw(0, 4, 0, 1);
+    }
+
+    fn copy_backdrop(&mut self, target: gpu::TextureView, source: gpu::TextureView) {
+        self.backdrop_pass(
+            target,
+            source,
+            source,
+            BlurParams::zeroed(),
+            None,
+            gpu::InitOp::DontCare,
+        );
     }
 
     pub fn draw(&mut self, scene: &Scene) {
@@ -789,13 +821,12 @@ impl BladeRenderer {
         };
         self.command_encoder.init_texture(frame.texture());
         let mut target = frame.texture_view();
-        let mut alternate = target;
+        let mut drawing_offscreen = textures.is_some();
         if let Some([first, intermediate, last]) = textures {
             self.command_encoder.init_texture(first.0);
             self.command_encoder.init_texture(intermediate.0);
             self.command_encoder.init_texture(last.0);
             target = first.1;
-            alternate = last.1;
         }
 
         let globals = GlobalParams {
@@ -826,43 +857,89 @@ impl BladeRenderer {
         for batch in scene.batches() {
             match batch {
                 PrimitiveBatch::BackdropBlur(blur) => {
-                    let Some([_, (_, scratch), _]) = textures else {
+                    remaining_blurs -= 1;
+                    let Some(
+                        [
+                            (scene_texture, _),
+                            (_, scratch),
+                            (original_texture, original),
+                        ],
+                    ) = textures
+                    else {
+                        continue;
+                    };
+                    let viewport = self.surface_config.size;
+                    let Some(region) =
+                        backdrop_region(blur.bounds.intersect(&blur.content_mask.bounds), viewport)
+                    else {
                         continue;
                     };
                     drop(pass);
-                    let whole_view = PodBounds {
-                        origin: [0., 0.],
-                        size: globals.viewport_size,
+                    let (kernel, margin) = BlurParams::new(blur.radius.0);
+                    let first_y = (region.y as u32).saturating_sub(margin);
+                    let last_y = (region.y as u32 + region.h + margin).min(viewport.height);
+                    // Only rows read by the vertical kernel need horizontal filtering.
+                    let horizontal = gpu::ScissorRect {
+                        y: first_y as i32,
+                        h: last_y - first_y,
+                        ..region
                     };
-                    let kernel = BlurParams::new(blur.radius.0);
                     self.backdrop_pass(
                         scratch,
                         target,
                         target,
                         BlurParams {
-                            bounds: whole_view,
                             axis: [1., 0.],
                             ..kernel
                         },
+                        Some(&horizontal),
+                        gpu::InitOp::DontCare,
                     );
-                    remaining_blurs -= 1;
-                    let output = if remaining_blurs == 0 {
-                        frame.texture_view()
+                    let (output, original, init_op) = if remaining_blurs == 0 {
+                        drawing_offscreen = false;
+                        let output = frame.texture_view();
+                        let covers_view = region.w == viewport.width && region.h == viewport.height;
+                        let init_op = if covers_view {
+                            gpu::InitOp::DontCare
+                        } else {
+                            self.copy_backdrop(output, target);
+                            gpu::InitOp::Load
+                        };
+                        (output, target, init_op)
                     } else {
-                        alternate
+                        // Preserve the original pixels for blending while updating the scene in place.
+                        let origin = [region.x as u32, region.y as u32, 0];
+                        self.command_encoder
+                            .transfer("copy backdrop region")
+                            .copy_texture_to_texture(
+                                gpu::TexturePiece {
+                                    origin,
+                                    ..scene_texture.into()
+                                },
+                                gpu::TexturePiece {
+                                    origin,
+                                    ..original_texture.into()
+                                },
+                                gpu::Extent {
+                                    width: region.w,
+                                    height: region.h,
+                                    depth: 1,
+                                },
+                            );
+                        (target, original, gpu::InitOp::Load)
                     };
                     self.backdrop_pass(
                         output,
                         scratch,
-                        target,
+                        original,
                         BlurParams {
-                            bounds: blur.bounds.intersect(&blur.content_mask.bounds).into(),
                             axis: [0., 1.],
                             opacity: blur.opacity,
                             ..kernel
                         },
+                        Some(&region),
+                        init_op,
                     );
-                    alternate = target;
                     target = output;
                     pass = self.command_encoder.render(
                         "main",
@@ -1104,6 +1181,9 @@ impl BladeRenderer {
             }
         }
         drop(pass);
+        if drawing_offscreen {
+            self.copy_backdrop(frame.texture_view(), target);
+        }
 
         self.command_encoder.present(frame);
         let sync_point = self.gpu.submit(&mut self.command_encoder);
@@ -1113,6 +1193,9 @@ impl BladeRenderer {
         self.atlas.after_frame(&sync_point);
 
         self.wait_for_gpu();
+        if textures.is_none() {
+            self.release_backdrop_textures();
+        }
         self.last_sync_point = Some(sync_point);
     }
 }

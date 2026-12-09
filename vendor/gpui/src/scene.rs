@@ -654,7 +654,7 @@ impl<'a> Iterator for BatchIterator<'a> {
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
 
-        let first = orders_and_kinds[0];
+        let mut first = orders_and_kinds[0];
         let mut second = orders_and_kinds[1];
         if let Some(blur) = self.backdrop_blurs.peek() {
             let boundary = (Some(blur.order), PrimitiveKind::BackdropBlur);
@@ -662,9 +662,9 @@ impl<'a> Iterator for BatchIterator<'a> {
                 .0
                 .is_none_or(|order| (order, first.1) >= (blur.order, boundary.1))
             {
-                return self.backdrop_blurs.next().map(PrimitiveBatch::BackdropBlur);
-            }
-            if second
+                second = first;
+                first = boundary;
+            } else if second
                 .0
                 .is_none_or(|order| (order, second.1) > (blur.order, boundary.1))
             {
@@ -679,7 +679,7 @@ impl<'a> Iterator for BatchIterator<'a> {
 
         match batch_kind {
             PrimitiveKind::BackdropBlur => {
-                unreachable!("backdrop batches are emitted individually")
+                self.backdrop_blurs.next().map(PrimitiveBatch::BackdropBlur)
             }
             PrimitiveKind::Shadow => {
                 let shadows_start = self.shadows_start;

@@ -71,6 +71,10 @@ and marks its publication checkout as dirty.
     reused. An exit copies those commands once. Transforms preserve ancestor
     clips in their own coordinates, and replay also respects its destination clip.
 
+18. [Local backdrop blur](patches/18-local-backdrop-blur.patch) filters the
+    clipped rectangle and the intermediate rows needed by the Gaussian kernel.
+    The first frame without a backdrop filter retires its temporary textures.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
