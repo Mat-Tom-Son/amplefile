@@ -94,6 +94,11 @@ and marks its publication checkout as dirty.
     to the Linux swapchain and copies the changed rectangles onto it, keeping
     full-window rasterization out of the animation frames.
 
+23. [Software X11 glyph upload](patches/23-x11-glyph-damage.patch) transfers
+    a single small retained run directly to a compatible X11 window. It
+    bypasses the software swapchain's full-window upload on animation-only
+    samples. Normal frames and other renderer configurations use the swapchain.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

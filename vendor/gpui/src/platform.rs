@@ -561,6 +561,9 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_external_drag_target_changed(&self, _callback: Box<dyn FnMut(bool)>) {}
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn draw(&self, scene: &Scene);
+    fn draw_retained_glyphs(&self, _scene: &Scene) -> bool {
+        false
+    }
     fn completed_frame(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
 

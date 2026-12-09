@@ -1051,11 +1051,11 @@ impl Window {
 
                 // Keep presenting the current scene for 1 extra second since the
                 // last input to prevent the display from underclocking the refresh rate.
-                let needs_present = request_frame_options.require_presentation
+                let full_presentation = request_frame_options.require_presentation
                     || needs_present.get()
-                    || next_glyph_sample.get().is_some_and(|at| at <= Instant::now())
                     || (active.get()
                         && last_input_timestamp.get().elapsed() < Duration::from_secs(1));
+                let glyph_sample = next_glyph_sample.get().is_some_and(|at| at <= Instant::now());
 
                 if invalidator.is_dirty() || request_frame_options.force_render {
                     measure("frame duration", || {
@@ -1068,9 +1068,13 @@ impl Window {
                             })
                             .log_err();
                     })
-                } else if needs_present {
+                } else if full_presentation || glyph_sample {
                     handle
-                        .update(&mut cx, |_, window, _| window.present())
+                        .update(&mut cx, |_, window, _| {
+                            if full_presentation || !window.present_retained_glyphs() {
+                                window.present();
+                            }
+                        })
                         .log_err();
                 }
 
@@ -2070,14 +2074,28 @@ impl Window {
 
     #[profiling::function]
     fn present(&self) {
-        if self.rendered_frame.scene.glyph_ramp_scene.is_some() {
-            self.next_glyph_sample.set(self.rendered_frame.scene.next_glyph_sample(Instant::now()));
-        } else {
-            self.next_glyph_sample.set(None);
-        }
+        self.schedule_glyph_sample(Instant::now());
         self.platform_window.draw(&self.rendered_frame.scene);
         self.needs_present.set(false);
         profiling::finish_frame!();
+    }
+
+    fn present_retained_glyphs(&self) -> bool {
+        let now = Instant::now();
+        if !self.platform_window.draw_retained_glyphs(&self.rendered_frame.scene) {
+            return false;
+        }
+        self.schedule_glyph_sample(now);
+        profiling::finish_frame!();
+        true
+    }
+
+    fn schedule_glyph_sample(&self, now: Instant) {
+        if self.rendered_frame.scene.glyph_ramp_scene.is_some() {
+            self.next_glyph_sample.set(self.rendered_frame.scene.next_glyph_sample(now));
+        } else {
+            self.next_glyph_sample.set(None);
+        }
     }
 
     fn draw_roots(&mut self, cx: &mut App) {

@@ -428,6 +428,12 @@ pub struct BladeSurfaceConfig {
 // so that they are shared between windows. E.g. `pipelines`.
 // But that is complicated by the fact that pipelines depend on
 // the format and alpha mode.
+#[cfg(feature = "x11")]
+pub(crate) struct GlyphDamage {
+    pub rect: gpu::ScissorRect,
+    pub pixels: Vec<u8>,
+}
+
 pub struct BladeRenderer {
     gpu: Arc<gpu::Context>,
     surface: gpu::Surface,
@@ -449,6 +455,8 @@ pub struct BladeRenderer {
     glyph_background: Option<(gpu::Texture, gpu::TextureView)>,
     glyph_background_scene: Option<u64>,
     glyph_patch: Option<(gpu::Texture, gpu::TextureView, gpu::Extent)>,
+    #[cfg(feature = "x11")]
+    glyph_readback: Option<gpu::Buffer>,
 }
 
 impl BladeRenderer {
@@ -543,6 +551,8 @@ impl BladeRenderer {
             glyph_background: None,
             glyph_background_scene: None,
             glyph_patch: None,
+            #[cfg(feature = "x11")]
+            glyph_readback: None,
         })
     }
 
@@ -827,6 +837,10 @@ impl BladeRenderer {
             self.gpu.destroy_texture_view(view);
             self.gpu.destroy_texture(texture);
         }
+        #[cfg(feature = "x11")]
+        if let Some(buffer) = self.glyph_readback.take() {
+            self.gpu.destroy_buffer(buffer);
+        }
         self.glyph_background_scene = None;
     }
 
@@ -848,74 +862,117 @@ impl BladeRenderer {
             let Some(rect) = backdrop_region(ramp.bounds.dilate(ScaledPixels(3.)), viewport) else {
                 continue;
             };
-            let copied = gpu::Extent {
-                width: rect.w,
-                height: rect.h,
-                depth: 1,
-            };
-            let (patch, patch_view, patch_size) = self.glyph_patch(copied);
-            self.command_encoder.init_texture(patch);
             let target_region = gpu::TexturePiece {
                 origin: [rect.x as u32, rect.y as u32, 0],
                 ..target.into()
             };
-            self.command_encoder
-                .transfer("glyph background")
-                .copy_texture_to_texture(target_region, patch.into(), copied);
-            let mut pass = self.command_encoder.render(
-                "animated glyphs",
-                gpu::RenderTargetSet {
-                    colors: &[gpu::RenderTarget {
-                        view: patch_view,
-                        init_op: gpu::InitOp::Load,
-                        finish_op: gpu::FinishOp::Store,
-                    }],
-                    depth_stencil: None,
-                },
-            );
-            pass.set_scissor_rect(&gpu::ScissorRect {
-                x: 0,
-                y: 0,
-                w: rect.w,
-                h: rect.h,
-            });
-            let origin = [rect.x as f32, rect.y as f32];
-            let width = ramp.bounds.size.width.0;
-            let peak = ramp.peak;
-            let globals = GlobalParams {
-                viewport_size: [patch_size.width as f32, patch_size.height as f32],
-                ..globals
-            };
-            for sprites in group.chunk_by(|a, b| a.tile.texture_id == b.tile.texture_id) {
-                let instance_buf = unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
-                let tex_info = self.atlas.get_texture_info(sprites[0].tile.texture_id);
-                let mut encoder = pass.with(&self.pipelines.mono_sprites);
-                encoder.bind(
-                    0,
-                    &ShaderMonoSpritesData {
-                        globals,
-                        gamma_ratios: self.rendering_parameters.gamma_ratios,
-                        grayscale_enhanced_contrast: self
-                            .rendering_parameters
-                            .grayscale_enhanced_contrast,
-                        t_sprite: tex_info.raw_view,
-                        s_sprite: self.atlas_sampler,
-                        b_mono_sprites: instance_buf,
-                        glyph_ramp: GlyphRampParams {
-                            peak: [peak.r, peak.g, peak.b, peak.a],
-                            center: ramp.bounds.origin.x.0 + width * ramp.center(now) - origin[0],
-                            reciprocal_radius: (width * ramp.radius).recip(),
-                            origin,
-                        },
-                    },
-                );
-                encoder.draw(0, 4, 0, sprites.len() as u32);
-            }
-            drop(pass);
+            let (patch, copied) = self.paint_glyph_patch(group, ramp, target_region, &rect, globals, now);
             self.command_encoder
                 .transfer("glyph damage")
                 .copy_texture_to_texture(patch.into(), target_region, copied);
         }
+    }
+
+    fn paint_glyph_patch(
+        &mut self,
+        group: &[MonochromeSprite],
+        ramp: crate::glyph_ramp::SceneGlyphRamp,
+        source: gpu::TexturePiece,
+        rect: &gpu::ScissorRect,
+        globals: GlobalParams,
+        now: Instant,
+    ) -> (gpu::Texture, gpu::Extent) {
+        let copied = gpu::Extent { width: rect.w, height: rect.h, depth: 1 };
+        let (patch, patch_view, patch_size) = self.glyph_patch(copied);
+        self.command_encoder.init_texture(patch);
+        self.command_encoder.transfer("glyph background").copy_texture_to_texture(
+            source, patch.into(), copied,
+        );
+        let mut pass = self.command_encoder.render("animated glyphs", gpu::RenderTargetSet {
+            colors: &[gpu::RenderTarget { view: patch_view, init_op: gpu::InitOp::Load, finish_op: gpu::FinishOp::Store }],
+            depth_stencil: None,
+        });
+        pass.set_scissor_rect(&gpu::ScissorRect { x: 0, y: 0, w: rect.w, h: rect.h });
+        let origin = [rect.x as f32, rect.y as f32];
+        let width = ramp.bounds.size.width.0;
+        let peak = ramp.peak;
+        let globals = GlobalParams {
+            viewport_size: [patch_size.width as f32, patch_size.height as f32],
+            ..globals
+        };
+        for sprites in group.chunk_by(|a, b| a.tile.texture_id == b.tile.texture_id) {
+            let instance_buf = unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
+            let tex_info = self.atlas.get_texture_info(sprites[0].tile.texture_id);
+            let mut encoder = pass.with(&self.pipelines.mono_sprites);
+            encoder.bind(0, &ShaderMonoSpritesData {
+                globals,
+                gamma_ratios: self.rendering_parameters.gamma_ratios,
+                grayscale_enhanced_contrast: self.rendering_parameters.grayscale_enhanced_contrast,
+                t_sprite: tex_info.raw_view,
+                s_sprite: self.atlas_sampler,
+                b_mono_sprites: instance_buf,
+                glyph_ramp: GlyphRampParams {
+                    peak: [peak.r, peak.g, peak.b, peak.a],
+                    center: ramp.bounds.origin.x.0 + width * ramp.center(now) - origin[0],
+                    reciprocal_radius: (width * ramp.radius).recip(),
+                    origin,
+                },
+            });
+            encoder.draw(0, 4, 0, sprites.len() as u32);
+        }
+        (patch, copied)
+    }
+
+    #[cfg(feature = "x11")]
+    pub(crate) fn read_glyph_damage(&mut self, scene: &Scene) -> Option<GlyphDamage> {
+        // Software X11 swapchains upload a full image to the server on present.
+        // If only a single glyph run changed, upload its rectangle directly.
+        let (background, _) = self.glyph_background?;
+        let format = self.surface.info().format;
+        if self.glyph_background_scene != scene.glyph_ramp_scene
+            || !self.gpu.device_information().is_software_emulated
+            || !matches!(format, gpu::TextureFormat::Bgra8Unorm | gpu::TextureFormat::Bgra8UnormSrgb)
+        {
+            return None;
+        }
+        let group = &scene.glyph_overlays;
+        let first = group.first()?.pad;
+        if group.last()?.pad != first {
+            return None;
+        }
+        let ramp = scene.glyph_ramps[first as usize - 1];
+        let rect = backdrop_region(ramp.bounds.dilate(ScaledPixels(3.)), self.surface_config.size)?;
+        let bytes_per_row = rect.w * 4;
+        let len = u64::from(bytes_per_row) * u64::from(rect.h);
+        if len > 16 * 1024 {
+            return None;
+        }
+        self.wait_for_gpu();
+        let buffer = *self.glyph_readback.get_or_insert_with(|| {
+            self.gpu.create_buffer(gpu::BufferDesc {
+                name: "X11 glyph damage", size: 16 * 1024, memory: gpu::Memory::Shared,
+            })
+        });
+        self.command_encoder.start();
+        self.atlas.before_frame(&mut self.command_encoder);
+        let source = gpu::TexturePiece {
+            origin: [rect.x as u32, rect.y as u32, 0],
+            ..background.into()
+        };
+        let (patch, copied) = self.paint_glyph_patch(group, ramp, source, &rect, self.global_params(), Instant::now());
+        self.command_encoder.transfer("read glyph damage").copy_texture_to_buffer(
+            patch.into(), buffer.into(), bytes_per_row, copied,
+        );
+        let sync = self.gpu.submit(&mut self.command_encoder);
+        self.instance_belt.flush(&sync);
+        self.atlas.after_frame(&sync);
+        if !self.gpu.wait_for(&sync, MAX_FRAME_TIME_MS) {
+            self.last_sync_point = Some(sync);
+            return None;
+        }
+        // Shared memory stays mapped, and the copy is complete before reading it.
+        let pixels = unsafe { std::slice::from_raw_parts(buffer.data(), len as usize) }.to_vec();
+        Some(GlyphDamage { rect, pixels })
     }
 
     fn glyph_patch(&mut self, size: gpu::Extent) -> (gpu::Texture, gpu::TextureView, gpu::Extent) {
@@ -941,6 +998,20 @@ impl BladeRenderer {
         let patch = (texture, view, extent);
         self.glyph_patch = Some(patch);
         patch
+    }
+
+    fn global_params(&self) -> GlobalParams {
+        GlobalParams {
+            viewport_size: [
+                self.surface_config.size.width as f32,
+                self.surface_config.size.height as f32,
+            ],
+            premultiplied_alpha: match self.surface.info().alpha {
+                gpu::AlphaMode::Ignored | gpu::AlphaMode::PostMultiplied => 0,
+                gpu::AlphaMode::PreMultiplied => 1,
+            },
+            pad: 0,
+        }
     }
 
     pub fn draw(&mut self, scene: &Scene) {
@@ -988,17 +1059,7 @@ impl BladeRenderer {
             target = first.1;
         }
 
-        let globals = GlobalParams {
-            viewport_size: [
-                self.surface_config.size.width as f32,
-                self.surface_config.size.height as f32,
-            ],
-            premultiplied_alpha: match self.surface.info().alpha {
-                gpu::AlphaMode::Ignored | gpu::AlphaMode::PostMultiplied => 0,
-                gpu::AlphaMode::PreMultiplied => 1,
-            },
-            pad: 0,
-        };
+        let globals = self.global_params();
 
         if let Some((texture, background)) = glyph_background {
             if self.glyph_background_scene == scene.glyph_ramp_scene {
