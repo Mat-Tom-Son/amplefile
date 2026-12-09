@@ -79,13 +79,14 @@ The binary Word reader keeps body text, field results, and referenced
 footnotes and endnotes. PowerPoint keeps slide text and speaker notes.
 Typography and styling can differ from the reference Markdown. The iWork
 reader covers text, modern table values, the measured v4 Numbers cell
-layouts, slide notes, chart labels and values, and the text of earlier XML archives and
-package folders. Revision rendering and unrecognized legacy cell layouts
+layouts, slide notes, chart labels and values, and text from earlier XML
+archives and package folders. Revision rendering and unrecognized legacy cell layouts
 still need coverage. The
 AVIF reader uses the primary AV1 image and its optional alpha item for
 both still-image and sequence brands, as the reference does.
-AVIF grids still need coverage. OCRS and Tesseract can recognize different
-characters.
+For AVIF grids it decodes the ordered AV1 tiles, crops them to the grid
+dimensions, and applies the optional alpha image before OCR. OCRS and
+Tesseract can recognize different characters.
 
 The two fixture donors come from the MIT-declared `reichenbach/iwork_mcp`
 sample documents for Pages and Keynote and the MIT `masaccio/numbers-parser`
@@ -109,6 +110,27 @@ sheet. Tables and charts share the document's tabular cell limit. The
 [paired output](readers2-iwork.json) compares the linux-0.4.1 converter with
 the Rust worker. The package folder uses the same XML member bytes as the
 corresponding ZIP comparison.
+
+### AVIF grids
+
+The crafted 2 × 2 grids use AV1 tiles encoded with FFmpeg 8.1.3 from
+`invoice.png`. The 660 × 106 picture crops the right and bottom tile edges.
+The alpha fixture carries a second grid that masks the right half. Its
+descriptors are stored in `idat`, and one tile spans two extents. The
+[pair](readers2-avif.json) records the OCR from the same bytes on both builds.
+The crafted damage cases exercise repeated, cyclic and missing tile IDs,
+a truncated reference list, oversized dimensions and an out-of-range extent.
+
+The [window runs](readers2-window.json) used independent 1280 × 800 Xvfb
+displays, disposable profiles, and private D-Bus sessions. The release
+indexed all seven targeted archives and pictures. The native Best Matches
+list returned all nineteen fixture queries, including the package folder.
+
+The [first-index controls](readers2-first-index.json) compared
+`424e4256` with the reader changes using dev builds, fresh folders and
+alternating order. Seven cache-warm pairs measured a 0.97% lower median
+for 1,000 Markdown files and a 0.29% higher median when the same folder
+also held the existing PNG and XLS fixtures.
 
 
 ## First index
@@ -182,11 +204,10 @@ index in the window.
 
 ## Qualification
 
-The full workspace suite includes 34 harness protocol scenarios and ten
-document-reader tests with the default features. It covers the malformed
-fixture sweep, picture-reading preferences, and recall of the fallback
-label. The tests used a disposable HOME, XDG folders, and session bus with
-GVFS FUSE disabled.
+The original workspace qualification covered the harness protocol scenarios,
+malformed reader fixtures, picture-reading preferences and fallback label
+recall. The current core suite includes 23 document-reader process tests.
+Use a disposable HOME, XDG folders and session bus with GVFS FUSE disabled.
 
 ```sh
 python3 scripts/fetch-reader-models.py
@@ -200,8 +221,10 @@ python3 vendor/rav1d/check.py PATH_TO_RAV1D_1.1.0_CRATE
 Run the [window driver](window.py) in a disposable X11 and D-Bus session
 at 1280 × 800 with the fresh scratch folder and candidate binary folder
 as its arguments. Set `GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`, as for
-the workspace tests. The native window's results list found each fixture by
-a term from its contents. [Window result](window.json)
+the workspace tests. On Fedora select Mesa lavapipe with
+`VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`. The native
+window's results list found each fixture by a term from its contents.
+[Window result](window.json)
 
 The Linux package verifier extracted the local RPM to disposable storage,
 validated the installed file set and matched every payload digest to the

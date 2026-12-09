@@ -1,6 +1,8 @@
 //! A one-request helper. No filesystem path or account data is part of its protocol.
 #[path = "../reader/avif.rs"]
 mod avif;
+#[path = "../reader/avif_grid.rs"]
+mod avif_grid;
 #[path = "../reader/binary_office.rs"]
 mod binary_office;
 #[path = "../reader/contract.rs"]

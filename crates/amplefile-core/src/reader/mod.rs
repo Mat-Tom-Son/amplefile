@@ -53,7 +53,7 @@ pub(crate) fn package_member(dir: &std::os::fd::OwnedFd) -> std::io::Result<std:
 }
 
 pub(crate) fn revision(path: &Path) -> Option<u32> {
-    package_format(path).map(|_| 13)
+    (package_format(path).is_some() || path.extension()?.eq_ignore_ascii_case("avif")).then_some(13)
 }
 
 fn worker() -> Option<PathBuf> {
