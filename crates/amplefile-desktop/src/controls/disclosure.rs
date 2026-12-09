@@ -145,6 +145,8 @@ impl RenderOnce for Disclosure {
             .h(px(26.))
             .px(px(8.))
             .rounded(px(6.))
+            .border_1()
+            .border_color(gpui::transparent_black())
             .cursor_default()
             .hover(|s| s.bg(appearance::rgb(Color::ButtonHover)))
             .transition_feedback(120, None)
