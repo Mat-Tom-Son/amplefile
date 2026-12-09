@@ -949,8 +949,13 @@ fn scenario(evidence: &Path) -> Result<()> {
             "New Folder" => focused(atspi::Role::Entry, "Folder Name")?,
             _ => focused(atspi::Role::Entry, "Name")?,
         };
-        xd(&["key", "ctrl+a"])?;
-        xd(&["type", "--", path])?;
+        #[cfg(target_os = "linux")]
+        input.set_text(&accessibility.bus, path)?;
+        #[cfg(not(target_os = "linux"))]
+        {
+            xd(&["key", "ctrl+a"])?;
+            xd(&["type", "--", path])?;
+        }
         #[cfg(target_os = "linux")]
         wait_until(
             || {
@@ -1035,18 +1040,17 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Go to a file in another folder",
     )?;
     #[cfg(target_os = "linux")]
-    {
-        let file = accessibility.find(atspi::Role::ListItem, "build_inventory.py")?;
-        wait_until(
-            || file.is_selected(&accessibility.bus).unwrap_or(false),
-            "Go to Folder selected the exact file",
-        )?;
-    }
+    accessibility.find_when(atspi::Role::ListItem, "build_inventory.py", |row| {
+        Ok(atspi::is_selected(row)?
+            && atspi::inside(row, "ThinkPad-Desktop contents")?
+            && atspi::in_active_window(row)?)
+    })?;
     capture(&id, evidence, "goto-selected.png")?;
     xd(&["key", "Return"])?;
-    thread::sleep(Duration::from_millis(150));
     #[cfg(target_os = "linux")]
     {
+        accessibility.find(atspi::Role::Dialog, "Rename")?;
+        focused(atspi::Role::Entry, "Name")?;
         capture(&id, evidence, "goto-rename.png")?;
         let selection = long_chat::Clipboard::open()?;
         xd(&["key", "ctrl+a", "ctrl+c"])?;

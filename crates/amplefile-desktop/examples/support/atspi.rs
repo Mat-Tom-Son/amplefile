@@ -243,6 +243,15 @@ impl Item {
             .call("GetText", &(0_i32, -1_i32))?)
     }
 
+    pub(crate) fn set_text(&self, bus: &Connection, text: &str) -> Result<()> {
+        let editable = self.proxy(bus, "org.a11y.atspi.EditableText")?;
+        let accepted: bool = editable.call("SetTextContents", &(text,))?;
+        if !accepted {
+            return Err(format!("AT-SPI rejected text entry for {:?}", self.name).into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn grab_focus(&self, bus: &Connection) -> Result<()> {
         if !self
             .proxy(bus, "org.a11y.atspi.Component")?
