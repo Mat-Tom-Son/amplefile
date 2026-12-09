@@ -44,34 +44,67 @@ pub fn write(objects: &Objects<'_>, id: u64, text: &mut TextReport) -> Result<()
         let start = entry.number(1).unwrap_or(0).saturating_mul(tile_size);
         for row in tile.payload.parts(5) {
             let row = Message::new(row)?;
-            let (Some(buffer), Some(offsets)) = (row.bytes(6), row.bytes(7)) else {
-                continue;
+            let (buffer, offsets, legacy) = match (row.bytes(6), row.bytes(7)) {
+                (Some(buffer), Some(offsets)) if !buffer.is_empty() => (buffer, offsets, false),
+                _ => match (row.bytes(3), row.bytes(4)) {
+                    (Some(buffer), Some(offsets)) => (buffer, offsets, true),
+                    _ => continue,
+                },
             };
-            let scale = if row.number(8) == Some(1) { 4 } else { 1 };
+            if buffer.is_empty() {
+                continue;
+            }
+            let scale = if !legacy && row.number(8) == Some(1) {
+                4
+            } else {
+                1
+            };
             let mut ranges = offsets
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .enumerate()
                 .filter_map(|(column, x)| {
-                    let n = i16::from_le_bytes([x[0], x[1]]);
-                    Some((column, usize::try_from(n).ok()? * scale))
+                    let offset = u16::from_le_bytes(*x);
+                    let valid = if legacy {
+                        offset != u16::MAX
+                    } else {
+                        offset <= i16::MAX as u16
+                    };
+                    valid.then_some((column, usize::from(offset) * scale))
                 })
-                .peekable();
+                .collect::<Vec<_>>();
+            if legacy {
+                ranges.sort_unstable_by_key(|&(_, offset)| offset);
+            }
             let number = start.saturating_add(row.number(1).unwrap_or(0));
-            while let Some((column, from)) = ranges.next() {
+            let mut values = Vec::new();
+            for (i, &(column, from)) in ranges.iter().enumerate() {
                 if column >= columns {
-                    break;
+                    continue;
                 }
                 cells += 1;
                 if cells > MAX_CELLS {
                     return Err(Outcome::TooLarge);
                 }
-                let to = ranges.peek().map_or(buffer.len(), |entry| entry.1);
+                let to = ranges.get(i + 1).map_or(buffer.len(), |entry| entry.1);
                 let cell = buffer.get(from..to).ok_or(Outcome::Damaged)?;
-                if let Some(value) = cell_text(cell, &strings, &rich)? {
-                    rows.entry(number).or_insert_with(Vec::new).push(value);
+                let value = if legacy {
+                    legacy_cell_text(cell, &strings)
+                } else {
+                    cell_text(cell, &strings, &rich)?
+                };
+                if let Some(value) = value {
+                    values.push((column, value));
                 }
+            }
+            if legacy {
+                values.sort_unstable_by_key(|&(column, _)| column);
+            }
+            if !values.is_empty() {
+                rows.entry(number)
+                    .or_insert_with(Vec::new)
+                    .extend(values.into_iter().map(|(_, value)| value));
             }
         }
     }
@@ -88,6 +121,44 @@ pub fn write(objects: &Objects<'_>, id: u64, text: &mut TextReport) -> Result<()
         }
     }
     Ok(())
+}
+
+fn legacy_cell_text<'a>(
+    cell: &[u8],
+    strings: &'a HashMap<u64, std::borrow::Cow<'_, str>>,
+) -> Option<std::borrow::Cow<'a, str>> {
+    // iWork '13/'15 v4 records have a 12-byte header. The text key is the
+    // final word. In measured numeric and date records a double precedes it.
+    let [4, kind, ..] = cell else {
+        return None;
+    };
+    match (*kind, cell.len()) {
+        (3, 20 | 24) => {
+            let key = u32::from_le_bytes(cell.last_chunk().copied()?);
+            strings
+                .get(&u64::from(key))
+                .map(|value| value.as_ref().into())
+        }
+        (2, 28 | 32) | (5, 32) => {
+            let number = f64::from_le_bytes(cell[cell.len() - 12..cell.len() - 4].try_into().ok()?);
+            number.is_finite().then_some(())?;
+            if *kind == 5 {
+                date_text(number).map(Into::into)
+            } else {
+                Some(number.to_string().into())
+            }
+        }
+        _ => None,
+    }
+}
+
+fn date_text(seconds: f64) -> Option<String> {
+    if !seconds.is_finite() {
+        return None;
+    }
+    let epoch = (seconds as i64).checked_add(978_307_200)?;
+    let date = chrono::DateTime::from_timestamp(epoch, 0)?;
+    Some(date.format("%Y-%m-%d").to_string())
 }
 
 fn strings<'a>(
@@ -187,11 +258,7 @@ fn cell_text<'a>(
         3 => string_id
             .and_then(|id| strings.get(&id))
             .map(|s| Cow::Borrowed(s.as_ref())),
-        5 => date
-            .filter(|n| n.is_finite())
-            .and_then(|seconds| (seconds as i64).checked_add(978_307_200))
-            .and_then(|epoch| chrono::DateTime::from_timestamp(epoch, 0))
-            .map(|date| date.format("%Y-%m-%d").to_string().into()),
+        5 => date.and_then(date_text).map(Into::into),
         6 => Some(
             if double.unwrap_or(0.) > 0. {
                 "TRUE"

@@ -7,6 +7,7 @@ use super::{
 use std::{
     collections::HashMap,
     io::{Cursor, Read},
+    ops::Range,
 };
 
 type Compound<'a> = cfb::CompoundFile<Cursor<&'a [u8]>>;
@@ -138,10 +139,8 @@ fn word_pieces(
     if count == 0 || len != 12 * count + 4 || dword(plc, 0)? != 0 {
         return None;
     }
-    let main = dword(body, 76)?;
-    if dword(plc, count * 4)? < main {
-        return None;
-    }
+    let last = dword(plc, count * 4)?;
+    let mut stories = word_stories(body, table, last)?.into_iter().peekable();
     for i in 0..count {
         let from = dword(plc, i * 4)?;
         let to = dword(plc, (i + 1) * 4)?;
@@ -155,22 +154,78 @@ fn word_pieces(
             (offset, 2)
         };
         let data = body.get(offset..)?.get(..length.checked_mul(stride)?)?;
-        let keep = (to.min(main).saturating_sub(from) as usize) * stride;
-        if keep == 0 || out.truncated() {
-            continue;
-        }
-        let data = &data[..keep];
-        if compressed {
-            append_word(
-                encoding.decode_without_bom_handling(data).0.chars(),
-                fields,
-                out,
-            );
-        } else {
-            append_word(utf16(data), fields, out);
+        while let Some(story) = stories.peek().filter(|story| story.start < to) {
+            let first = story.start.max(from);
+            let end = story.end.min(to);
+            if first < end && !out.truncated() {
+                if first == story.start {
+                    *fields = Fields::default();
+                    out.paragraph();
+                }
+                let text =
+                    data.get((first - from) as usize * stride..(end - from) as usize * stride)?;
+                if compressed {
+                    append_word(
+                        encoding.decode_without_bom_handling(text).0.chars(),
+                        fields,
+                        out,
+                    );
+                } else {
+                    append_word(utf16(text), fields, out);
+                }
+            }
+            if story.end > to {
+                break;
+            }
+            stories.next();
         }
     }
     Some(())
+}
+
+fn word_stories(body: &[u8], table: &[u8], last: u32) -> Option<Vec<Range<u32>>> {
+    let main = dword(body, 76)?;
+    if main > last {
+        return None;
+    }
+    let mut stories = Vec::new();
+    stories.push(0..main);
+    // FibRgLw stores the story lengths in CP order. The note PLCs provide
+    // ranges relative to the start of the footnote or endnote story.
+    let endnote_base = (80..=92)
+        .step_by(4)
+        .try_fold(main, |cp, offset| cp.checked_add(dword(body, offset)?))?;
+    for (base, length, refs, texts) in [
+        (main, dword(body, 80)?, 170, 178),
+        (endnote_base, dword(body, 96)?, 522, 530),
+    ] {
+        if length == 0 {
+            continue;
+        }
+        let get_plc = |offset| {
+            let start = dword(body, offset)? as usize;
+            let length = dword(body, offset + 4)? as usize;
+            table.get(start..)?.get(..length)
+        };
+        let Some(refs) = get_plc(refs).filter(|refs| refs.len() >= 10) else {
+            continue;
+        };
+        let Some(texts) = get_plc(texts) else {
+            continue;
+        };
+        let count = ((refs.len() - 4) / 6).min(texts.len().saturating_sub(4) / 4);
+        let mut previous = 0;
+        for i in 0..count {
+            let from = dword(texts, i * 4)?;
+            let to = dword(texts, (i + 1) * 4)?;
+            if from < previous || to < from || to > length || base.checked_add(to)? > last {
+                return None;
+            }
+            stories.push(base + from..base + to);
+            previous = to;
+        }
+    }
+    Some(stories)
 }
 
 fn utf16(bytes: &[u8]) -> impl Iterator<Item = char> + '_ {

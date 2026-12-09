@@ -368,6 +368,43 @@ const BINARY_AND_IWORK: &[DocumentFixture] = &[
 ];
 const PLACARD: &[u8] = include_bytes!("fixtures/reader/placard.png");
 const AVIF: &[u8] = include_bytes!("fixtures/reader/invoice.avif");
+const AVIF_SEQUENCE: &[u8] = include_bytes!("fixtures/reader/sequence.avif");
+const NOTES: &[u8] = include_bytes!("fixtures/reader/notes.doc");
+const OLD_NUMBERS: &[u8] = include_bytes!("fixtures/reader/legacy-ledger.numbers");
+
+#[test]
+fn word_note_stories_and_legacy_numbers_cells_are_searchable() {
+    let notes = read("doc", NOTES, false);
+    assert_eq!(notes["outcome"], "read");
+    let notes = notes["passages"][0]["text"].as_str().unwrap();
+    let phrases = [
+        "Body on the granite survey.",
+        "Field material reviewed.",
+        "Footnote chrysoberyl identification.",
+        "Endnote chalcopyrite specimen.",
+    ];
+    let mut remaining = notes;
+    for phrase in phrases {
+        remaining = remaining.split_once(phrase).expect(notes).1;
+    }
+    let legacy = read("numbers", OLD_NUMBERS, false);
+    let modern = read(
+        "numbers",
+        include_bytes!("fixtures/reader/ledger.numbers"),
+        false,
+    );
+    assert_eq!(legacy["outcome"], "read");
+    assert_eq!(legacy["passages"], modern["passages"]);
+}
+
+#[test]
+fn animated_avif_indexes_only_the_first_frame() {
+    let report = read("picture", AVIF_SEQUENCE, true);
+    assert_eq!(report["outcome"], "read", "{report}");
+    let text = report["passages"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Quarterly invoice 4812"), "{text}");
+    assert!(!text.contains("9073"), "{text}");
+}
 
 #[test]
 fn legacy_word_powerpoint_and_iwork_retain_searchable_text_order() {
@@ -391,7 +428,13 @@ fn damaged_and_truncated_inputs_stay_inside_the_reader_contract() {
     let formats = BINARY_AND_IWORK
         .iter()
         .map(|&(format, _, bytes, _)| (format, bytes, false))
-        .chain([("picture", AVIF, true), ("picture-labels", PLACARD, false)]);
+        .chain([
+            ("doc", NOTES, false),
+            ("numbers", OLD_NUMBERS, false),
+            ("picture", AVIF, true),
+            ("picture", AVIF_SEQUENCE, true),
+            ("picture-labels", PLACARD, false),
+        ]);
     for (format, bytes, pictures) in formats {
         for cut in [0, 1, 7, bytes.len() / 3] {
             let report = read(format, &bytes[..cut], pictures);

@@ -121,34 +121,65 @@ fn luma(frame: &Picture, alpha: bool) -> Result<GrayImage, Outcome> {
     GrayImage::from_raw(width, height, gray).ok_or(Outcome::Damaged)
 }
 
-fn complete_boxes(mut bytes: &[u8]) -> Option<()> {
-    while !bytes.is_empty() {
-        let length = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?);
-        bytes.get(..8)?;
-        let (length, header) = match length {
-            0 => (bytes.len(), 8),
-            1 => {
-                let wide = u64::from_be_bytes(bytes.get(8..16)?.try_into().ok()?);
-                (usize::try_from(wide).ok()?, 16)
-            }
-            n => (n as usize, 8),
-        };
-        if length < header {
-            return None;
-        }
-        bytes = bytes.get(length..)?;
-    }
-    Some(())
+fn word(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(
+        bytes.get(offset..)?.first_chunk().copied()?,
+    ))
 }
 
-pub fn read(mut bytes: &[u8]) -> Result<GrayImage, Outcome> {
-    complete_boxes(bytes).ok_or(Outcome::Damaged)?;
+fn take_box<'a>(bytes: &mut &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+    let kind = bytes.get(4..8)?;
+    let (length, header) = match word(bytes, 0)? {
+        0 => (bytes.len(), 8),
+        1 => {
+            let wide = u64::from_be_bytes(bytes.get(8..16)?.try_into().ok()?);
+            (usize::try_from(wide).ok()?, 16)
+        }
+        n => (n as usize, 8),
+    };
+    let (payload, next) = bytes.split_at_checked(length)?;
+    *bytes = next;
+    Some((kind, payload.get(header..)?))
+}
+
+fn primary(mut stream: impl std::io::Read) -> Option<avif_parse::AvifData> {
     // avif-parse 2.1.0 asserts on some inconsistent nested box lengths.
     // A broken container gets the same reader outcome as a parse error.
-    let data = std::panic::catch_unwind(move || avif_parse::read_avif(&mut bytes))
-        .ok()
-        .and_then(Result::ok)
-        .ok_or(Outcome::Damaged)?;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        avif_parse::read_avif(&mut stream)
+    }))
+    .ok()?
+    .ok()
+}
+
+pub fn read(bytes: &[u8]) -> Result<GrayImage, Outcome> {
+    use std::io::Read;
+    let mut boxes = bytes;
+    let (b"ftyp", brands) = take_box(&mut boxes).ok_or(Outcome::Damaged)? else {
+        return Err(Outcome::Damaged);
+    };
+    let brand_offset = bytes.len() - boxes.len() - brands.len();
+    while !boxes.is_empty() {
+        take_box(&mut boxes).ok_or(Outcome::Damaged)?;
+    }
+    let data = match brands.get(..4) {
+        Some(b"avif") => primary(bytes),
+        Some(b"avis")
+            if brands
+                .get(8..)
+                .is_some_and(|compatible| compatible.as_chunks::<4>().0.contains(b"avif")) =>
+        {
+            // The reference image loader uses the primary item in dual AVIF
+            // files. Present the compatible brand to the still-image demuxer.
+            primary(
+                bytes[..brand_offset]
+                    .chain(b"avif".as_slice())
+                    .chain(&bytes[brand_offset + 4..]),
+            )
+        }
+        _ => None,
+    }
+    .ok_or(Outcome::Damaged)?;
     let mut gray = luma(&frame(&data.primary_item)?, false)?;
     if let Some(alpha) = data.alpha_item {
         let alpha = luma(&frame(&alpha)?, true)?;
