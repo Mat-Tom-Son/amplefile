@@ -3019,14 +3019,18 @@ def chooser(exe, folder, scratch):
         named(".hidden.txt", "table row", items)
         assert hidden.getState().contains(at.STATE_CHECKED)
         activate(hidden)
-        eventually("hidden files removed again", lambda: not any(n.name == ".hidden.txt" for n in walk(items)))
-        names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
-        assert names.index("part2.md") < names.index("Part10.py"), names
-        activate(named("Name", "column header", items))
-        def descending():
+
+        def natural_order(before, after):
             names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
-            return {"Part10.py", "part2.md"}.issubset(names) and names.index("Part10.py") < names.index("part2.md")
-        eventually("descending natural order", descending)
+            if (".hidden.txt" in names or before not in names or after not in names
+                    or names.index(before) >= names.index(after)):
+                raise RuntimeError(f"Folder contents: {names}")
+            return True
+
+        eventually("hidden files removed and ascending natural order restored", lambda:
+                   natural_order("part2.md", "Part10.py"))
+        activate(named("Name", "column header", items))
+        eventually("descending natural order", lambda: natural_order("Part10.py", "part2.md"))
         activate(filter_control)
         menu = named("File type", "menu")
         key("Escape")
