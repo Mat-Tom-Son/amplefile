@@ -682,7 +682,10 @@ impl Sync<'_, '_> {
                             content = Some((pieces, cut));
                         }
                         TooLarge => status = "too-large",
-                        Unavailable => status = "pending",
+                        Unavailable => {
+                            status = "pending";
+                            reason = Some("reader-unavailable");
+                        }
                         outcome => {
                             tries += 1;
                             key = Some(sha.clone());

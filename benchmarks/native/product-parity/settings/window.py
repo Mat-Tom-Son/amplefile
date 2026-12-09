@@ -587,15 +587,15 @@ for line in sys.stdin:
         click(284, 132 + 29 * PAGES.index("search"))
         settle(lambda: work("readingFiles", lambda s: 0 < s["done"] < s["total"] == 12),
                "The file reader did not report intermediate progress")
-        time.sleep(1.3)
+        accessible_control("--wait", "progress bar", "Reading Files")
         capture(win, "native-search-progress")
         settle(lambda: work("meaning", lambda s: s["secondsLeft"] is not None),
                "The embedder did not produce an estimate", timeout=20)
-        time.sleep(1.2)
+        accessible_control("--wait", "progress bar", "Getting Ready for Smart Search")
         capture(win, "native-search-eta")
         settle(lambda: not list(STATE.glob("state/connected-folders/*/index-progress.json")),
                "The finished pass left a progress record")
-        time.sleep(1.2)
+        accessible_control("--wait", "status", "Search Is Up to Date")
         capture(win, "native-search-finished")
         print("Search read 12 files, reported an embedding estimate, and cleared live work", flush=True)
     finally:

@@ -1,14 +1,18 @@
 //! One phase description serves the Info tile and Customize status.
 use crate::appearance::theme::Color;
-use amplefile_core::{IndexPhase, SmartSearchStatus};
+use amplefile_core::{IndexActivity, IndexPhase, IndexWork, SmartSearchStatus};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub(super) enum Phase {
     Off,
     Waiting,
+    Queued,
+    Reserved,
+    Battery,
     Running(IndexPhase),
     Pending,
-    Attention,
+    ReaderUnavailable,
+    WatchUnavailable,
     Paused,
     Unavailable,
     Ready,
@@ -16,29 +20,58 @@ pub(super) enum Phase {
 
 impl Phase {
     pub(super) fn for_status(status: Option<&SmartSearchStatus>, error: bool) -> Self {
+        Self::with_activity(status, error, &IndexActivity::default())
+    }
+
+    pub(super) fn with_activity(
+        status: Option<&SmartSearchStatus>,
+        error: bool,
+        activity: &IndexActivity,
+    ) -> Self {
         if error {
             return Self::Unavailable;
         }
-        match status {
-            Some(s) if !s.enabled => Self::Off,
-            Some(s) if s.mode == "paused" => Self::Paused,
-            Some(s)
-                if s.progress
-                    .as_ref()
-                    .is_some_and(|p| p.phase == IndexPhase::Failed) =>
-            {
-                Self::Unavailable
-            }
-            Some(s) if s.indexing_now => Self::Running(
+        let Some(s) = status else {
+            return Self::Waiting;
+        };
+        if !s.enabled {
+            return Self::Off;
+        }
+        if s.mode == "paused" {
+            return Self::Paused;
+        }
+        if activity.work == Some(IndexWork::Battery) {
+            return Self::Battery;
+        }
+        if s.indexing_now {
+            return Self::Running(
                 s.progress
                     .as_ref()
                     .map_or(IndexPhase::Checking, |p| p.phase),
-            ),
-            Some(s) if s.files.is_none() => Self::Waiting,
-            Some(s) if s.unread_files > 0 => Self::Pending,
-            Some(s) if s.attention > 0 => Self::Attention,
-            Some(_) => Self::Ready,
-            None => Self::Waiting,
+            );
+        }
+        match activity.work {
+            Some(IndexWork::Reserved) => return Self::Reserved,
+            Some(IndexWork::Queued) => return Self::Queued,
+            _ => {}
+        }
+        if s.progress
+            .as_ref()
+            .is_some_and(|p| p.phase == IndexPhase::Failed)
+        {
+            Self::Unavailable
+        } else if activity.work == Some(IndexWork::Scheduled) || s.files.is_none() {
+            Self::Waiting
+        } else if s.unread_files > 0 {
+            if s.reader_unavailable {
+                Self::ReaderUnavailable
+            } else {
+                Self::Pending
+            }
+        } else if activity.watch_unavailable {
+            Self::WatchUnavailable
+        } else {
+            Self::Ready
         }
     }
 
@@ -46,9 +79,13 @@ impl Phase {
         match self {
             Self::Off => "Smart Search Is Off for This Folder",
             Self::Waiting => "Waiting to Start",
+            Self::Queued => "Waiting for Another Folder to Finish",
+            Self::Reserved => "Waiting for This Folder to Finish Another Task",
+            Self::Battery => "Paused to Save Battery",
             Self::Running(phase) => phase_label(phase),
             Self::Pending => "Some Files Are Waiting",
-            Self::Attention => "Some Files Need Attention",
+            Self::ReaderUnavailable => "Reopen AmpleFile to Read the Remaining Files",
+            Self::WatchUnavailable => "Folder Changes Couldn’t Be Watched",
             Self::Paused => "Paused",
             Self::Unavailable => "Search Couldn’t Open",
             Self::Ready => "Search Is Up to Date",
@@ -62,13 +99,22 @@ impl Phase {
         }
     }
 
+    pub(super) fn color(self) -> Color {
+        match self {
+            Self::Off => Color::TextSubtle,
+            Self::Ready => Color::IndexReady,
+            Self::Unavailable => Color::IndexProblem,
+            _ => Color::IndexBusy,
+        }
+    }
+
     pub(super) fn mark(self) -> gpui::Div {
         use gpui::{ParentElement, Styled, div, px};
-        let (text, color) = match self {
-            Self::Off => ("⊖", Color::TextSubtle),
-            Self::Waiting | Self::Pending => ("◷", Color::IndexBusy),
-            Self::Running(_) => ("◌", Color::IndexBusy),
-            Self::Paused => {
+        let text = match self {
+            Self::Off => "⊖",
+            Self::Waiting | Self::Queued | Self::Reserved | Self::Pending => "◷",
+            Self::Running(_) => "◌",
+            Self::Paused | Self::Battery => {
                 return div()
                     .size(px(16.))
                     .flex()
@@ -83,12 +129,12 @@ impl Phase {
                             .bg(crate::appearance::rgb(Color::IndexBusy))
                     }));
             }
-            Self::Unavailable => ("⊗", Color::IndexProblem),
-            Self::Attention => ("⚠", Color::IndexProblem),
-            Self::Ready => ("✓", Color::IndexReady),
+            Self::Unavailable => "⊗",
+            Self::ReaderUnavailable | Self::WatchUnavailable => "⚠",
+            Self::Ready => "✓",
         };
         div()
-            .text_color(crate::appearance::rgb(color))
+            .text_color(crate::appearance::rgb(self.color()))
             .text_size(px(16.))
             .child(text)
     }
@@ -130,6 +176,7 @@ mod tests {
             last_sync_at: None,
             attention: 0,
             unread_files: 4,
+            reader_unavailable: false,
         };
         assert_eq!(Phase::for_status(Some(&status), false).label(), "Paused");
         assert_eq!(
@@ -141,16 +188,47 @@ mod tests {
             Phase::for_status(Some(&status), false).label(),
             "Reading Files"
         );
+        for (work, expected) in [
+            (IndexWork::Battery, "Paused to Save Battery"),
+            (IndexWork::Queued, "Waiting for Another Folder to Finish"),
+            (
+                IndexWork::Reserved,
+                "Waiting for This Folder to Finish Another Task",
+            ),
+            (IndexWork::Scheduled, "Waiting to Start"),
+        ] {
+            let activity = IndexActivity {
+                work: Some(work),
+                watch_unavailable: false,
+            };
+            status.indexing_now = false;
+            assert_eq!(
+                Phase::with_activity(Some(&status), false, &activity).label(),
+                expected
+            );
+        }
         status.indexing_now = false;
         assert_eq!(
             Phase::for_status(Some(&status), false).label(),
             "Some Files Are Waiting"
         );
-        status.unread_files = 0;
-        status.attention = 4;
+        status.reader_unavailable = true;
         assert_eq!(
             Phase::for_status(Some(&status), false).label(),
-            "Some Files Need Attention"
+            "Reopen AmpleFile to Read the Remaining Files"
+        );
+        status.unread_files = 0;
+        assert_eq!(
+            Phase::with_activity(
+                Some(&status),
+                false,
+                &IndexActivity {
+                    work: None,
+                    watch_unavailable: true
+                },
+            )
+            .label(),
+            "Folder Changes Couldn’t Be Watched"
         );
         status.attention = 0;
         assert_eq!(

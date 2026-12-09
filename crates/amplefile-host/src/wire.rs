@@ -164,6 +164,9 @@ pub enum Command {
         arguments: serde_json::Value,
     },
     ContinuationSettings,
+    SmartSearchActivity {
+        folders: Vec<String>,
+    },
     AutomationSettings {
         selected: Option<String>,
         folder: Option<String>,

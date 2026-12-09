@@ -18,6 +18,7 @@ ROLES = {
     "notification": Atspi.Role.NOTIFICATION,
     "page tab": Atspi.Role.PAGE_TAB,
     "page tab list": Atspi.Role.PAGE_TAB_LIST,
+    "progress bar": Atspi.Role.PROGRESS_BAR,
     "push button": Atspi.Role.PUSH_BUTTON,
     "radio button": Atspi.Role.RADIO_BUTTON,
     "radio menu item": Atspi.Role.RADIO_MENU_ITEM,

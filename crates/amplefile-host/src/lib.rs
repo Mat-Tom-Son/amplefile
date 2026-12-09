@@ -299,6 +299,7 @@ impl Server {
                 _=>Response::from_result(self.computer_control(action))
             },
             Command::AutomationSettings{selected,folder,proposals}=>Response::from_result(self.automation_settings(selected.as_deref(),folder.as_deref(),proposals)),
+            Command::SmartSearchActivity{folders}=>Response::from_result(Ok(self.index.activity(folders))),
             Command::ContinuationSettings=>Response::from_result(self.engine.continuation_settings()),
             Command::ImageSettings=>Response::from_result(self.engine.image_settings()),
             Command::SetImageProviderKey{provider,key}=>Response::from_result(self.engine.set_image_provider_key(&provider,key.as_deref())),

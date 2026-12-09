@@ -1,11 +1,11 @@
 //! Search settings are machine-local. Each row pins its Connected Folder id.
 use super::*;
-use crate::controls::Button;
+use crate::{controls::Button, panel_search::Phase};
 use amplefile_core::{
     INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress, Registry,
     SmartSearchMode, smart_search_attention, smart_search_master_enabled, smart_search_status,
 };
-use amplefile_host::WindowAction;
+use amplefile_host::{HostClient, WindowAction};
 use gpui::SharedString;
 use gpui_component::Disableable;
 use serde_json::{Value, json};
@@ -19,18 +19,26 @@ pub fn read(state: &Path) -> io::Result<Value> {
             Ok(registry) => registry,
             Err(error) => return Ok(json!({"enabled":enabled, "foldersError":error.to_string()})),
         };
+        let ids = registry
+            .folders()
+            .iter()
+            .map(|folder| folder.id.clone())
+            .collect();
+        let mut activity = HostClient::connect(state)
+            .and_then(|host| host.smart_search_activity(ids))
+            .unwrap_or_default();
         for folder in registry.folders() {
             let mut row = json!({"id":folder.id,"name":folder.name});
             match smart_search_status(state, folder) {
                 Ok(status) => {
-                    row["summary"] =
-                        json!(crate::panel_search::Phase::for_status(Some(&status), false).label());
-                    row["indexing"] = json!(status.indexing_now);
+                    let activity = activity.remove(&folder.id).unwrap_or_default();
+                    let phase = Phase::with_activity(Some(&status), false, &activity);
+                    row["phase"] = json!(phase);
                     row["active"] = json!(
-                        status.indexing_now
-                            || (status.mode == "on"
-                                && status.last_sync_at.is_none()
-                                && status.progress.is_none())
+                        status.mode == "on"
+                            && (status.indexing_now
+                                || activity.work.is_some()
+                                || phase == Phase::Waiting)
                     );
                     row["progress"] = json!(status.progress);
                     row["status"] = json!(status);
@@ -215,8 +223,6 @@ pub(crate) fn progress_text(progress: &IndexProgress) -> Option<String> {
 }
 
 pub(crate) fn progress_bar(id: String, label: String, progress: IndexProgress) -> impl IntoElement {
-    use gpui::AnimationExt;
-
     let fraction = progress
         .total
         .filter(|&total| total > progress.done)
@@ -240,21 +246,7 @@ pub(crate) fn progress_bar(id: String, label: String, progress: IndexProgress) -
         .h_full()
         .rounded_full()
         .bg(rgb(crate::appearance::theme::Color::ActiveSelection));
-    let fill = match fraction {
-        Some(fraction) => fill.w(gpui::relative(fraction)).into_any_element(),
-        None if crate::appearance::reduce_motion() => {
-            fill.w(gpui::relative(0.3)).into_any_element()
-        }
-        None => fill
-            .w(gpui::relative(0.3))
-            .relative()
-            .with_animation(
-                SharedString::from(format!("search-progress-motion-{id}")),
-                gpui::Animation::new(std::time::Duration::from_millis(1600)).repeat(),
-                |fill, time| fill.left(gpui::relative(0.7 * (1. - (2. * time - 1.).abs()))),
-            )
-            .into_any_element(),
-    };
+    let fill = fill.w(gpui::relative(fraction.unwrap_or(0.3)));
     description.wrap(
         div()
             .w_full()
@@ -386,7 +378,7 @@ pub(super) fn page_actions(settings: &Settings) -> Vec<(&'static str, Action)> {
 pub(super) struct FolderRow {
     pub id: String,
     pub name: String,
-    pub status: String,
+    pub phase: Phase,
     pub details: Option<String>,
     progress: Option<IndexProgress>,
     pub notes: Vec<String>,
@@ -402,7 +394,7 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
             return Some(FolderRow {
                 id: id.into(),
                 name,
-                status: "Search Couldn’t Open".into(),
+                phase: Phase::Unavailable,
                 details: Some(error.to_owned()),
                 progress: None,
                 notes: Vec::new(),
@@ -412,14 +404,12 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
         }
         let status = &f["status"];
         let progress: Option<IndexProgress> = serde_json::from_value(f["progress"].clone()).ok();
+        let phase = serde_json::from_value(f["phase"].clone()).ok()?;
         let expanded = settings.search_details.contains(id);
         let mut actions = Vec::new();
         if status["mode"] == "paused" {
             actions.push(("Resume", Action::Resume(vec![id.into()])));
-        } else if progress
-            .as_ref()
-            .is_some_and(|work| work.phase == IndexPhase::Failed)
-        {
+        } else if matches!(phase, Phase::Unavailable | Phase::WatchUnavailable) {
             actions.push(("Try Again", Action::Resume(vec![id.into()])));
         } else if has_work(f) {
             actions.push(("Pause", Action::Pause(vec![id.into()])));
@@ -515,8 +505,8 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
         Some(FolderRow {
             id: id.into(),
             name,
-            status: f["summary"].as_str()?.into(),
-            progress: progress.filter(|work| work.phase != IndexPhase::Failed),
+            phase,
+            progress: progress.filter(|_| matches!(phase, Phase::Running(_))),
             details: expanded.then(|| detail(status)),
             notes,
             files,
@@ -627,18 +617,19 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
         }
         for (index, folder) in folder_rows(settings).enumerate() {
             let name = folder.name.clone();
+            let label = folder.phase.label();
             let mut card = settings_card()
                 .p(px(14.))
                 .gap(px(6.))
                 .child(settings_heading(folder.name))
                 .child(
-                    Description::new("search-folder-status", Role::Status, folder.status.clone())
+                    Description::new("search-folder-status", Role::Status, label)
                         .properties(|node| node.set_live(accesskit::Live::Polite))
-                        .wrap(note(folder.status.clone())),
+                        .wrap(row().child(folder.phase.mark()).child(note(label))),
                 );
             if let Some(progress) = folder.progress {
                 let text = progress_text(&progress);
-                card = card.child(progress_bar(folder.id.clone(), folder.status, progress));
+                card = card.child(progress_bar(folder.id.clone(), label.into(), progress));
                 if let Some(text) = text {
                     card = card.child(note(text));
                 }
