@@ -82,7 +82,8 @@ try:
         lambda: call(xd, "search", "--onlyvisible", "--pid", desktop.pid).splitlines()[-1],
         "the Settings fixture window",
     )
-    call(xd,'windowfocus',win)
+    call("gdbus", "wait", "--address", busaddr, "--timeout", "5", "org.a11y.atspi.Registry")
+    call(xd, "windowfocus", win, "mousemove", "--window", win, "20", "20")
     press("Settings")
     dialog = win
     on("Close Settings")
