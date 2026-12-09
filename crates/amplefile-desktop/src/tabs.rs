@@ -1054,6 +1054,7 @@ impl Render for FileTabs {
             let owner = cx.entity_id();
             let mut item_index = 0;
             let mut active_item = 0;
+            let mut tab_slots = Vec::with_capacity(self.tabs.len());
             // An auto-sized scrolling flexbox can shrink the remaining tabs
             // during collapse and overshoot the Add tool's final position.
             let mut preferred_width = 6. - TAB_GAP
@@ -1079,15 +1080,17 @@ impl Render for FileTabs {
                 if selected {
                     active_item = item_index;
                 }
+                tab_slots.push((tab_id, item_index));
                 item_index += 1;
                 let minimum = if selected { 132. } else { 38. };
+                let compact = self.tab_chrome.borrow().compact(tab_id);
                 let hover_group = gpui::SharedString::from(format!("folder-tab-{tab_id}"));
                 let drag_source = cx.weak_entity();
                 let marker = self
                     .drop_mark
                     .filter(|(id, _)| *id == tab_id)
                     .map(|(_, side)| side);
-                let close =
+                let close = (!compact).then(|| {
                     Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
                         .press(
                             div()
@@ -1124,7 +1127,8 @@ impl Render for FileTabs {
                                     this.close(index, w, cx);
                                 }
                             }),
-                        );
+                        )
+                });
                 let tab = div()
                     .id(("folder-tab", tab_id))
                     .group(hover_group)
@@ -1204,10 +1208,11 @@ impl Render for FileTabs {
                             .flex_1()
                             .min_w_0()
                             .pl(px(9.))
+                            .pr(px(if compact { 9. } else { 4. }))
                             .truncate()
                             .child(name.clone()),
                     )
-                    .child(close)
+                    .children(close)
                     .when_some(marker, |tab, side| {
                         let line = div()
                             .absolute()
@@ -1321,11 +1326,19 @@ impl Render for FileTabs {
             }
             let frame = gpui::canvas(
                 |_, _, _| (),
-                move |viewport, (), window, _| {
+                move |viewport, (), window, cx| {
+                    let mut chrome = chrome.borrow_mut();
+                    let compact = tab_slots.iter().filter_map(|&(id, slot)| {
+                        let bounds = scroll.bounds_for_item(slot)?;
+                        (bounds.size.width <= px(72.)).then_some(id)
+                    });
+                    if chrome.sync_compact(compact) {
+                        cx.notify(owner);
+                    }
                     let Some(bounds) = scroll.bounds_for_item(active_item) else {
                         return;
                     };
-                    let mut frame = chrome.borrow_mut().sample(selected, bounds, window);
+                    let mut frame = chrome.sample(selected, bounds, window);
                     frame.origin += scroll.offset();
                     let frame = frame.intersect(&viewport.intersect(&scroll.bounds()));
                     if !frame.is_empty() {

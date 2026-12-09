@@ -61,9 +61,23 @@ impl ClosingTab {
 pub(crate) struct TabChrome {
     current: Option<(u64, Bounds<Pixels>)>,
     flight: Option<(Instant, Bounds<Pixels>)>,
+    compact_tabs: Vec<u64>,
 }
 
 impl TabChrome {
+    pub fn compact(&self, id: u64) -> bool {
+        self.compact_tabs.contains(&id)
+    }
+
+    pub fn sync_compact(&mut self, compact: impl Iterator<Item = u64> + Clone) -> bool {
+        if self.compact_tabs.iter().copied().eq(compact.clone()) {
+            return false;
+        }
+        self.compact_tabs.clear();
+        self.compact_tabs.extend(compact);
+        true
+    }
+
     pub fn sample(&mut self, id: u64, bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
         let now = Instant::now();
         let visible = self.current.map(|(_, target)| self.visible(now, target));
