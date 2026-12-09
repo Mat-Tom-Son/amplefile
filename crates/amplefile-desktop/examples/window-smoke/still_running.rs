@@ -199,10 +199,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .contains("The native window received this reply.")
     );
     let mut reopened = WindowProcess(command(&profile)?.arg(&folder).spawn()?, profile.clone());
-    wait_until(
-        || visible("^AmpleFile$").is_some(),
-        "reopened file window",
-    )?;
+    wait_until(|| visible("^AmpleFile$").is_some(), "reopened file window")?;
     let id = visible("^AmpleFile$").unwrap();
     xd(&["windowfocus", &id, "key", "ctrl+w"])?;
     wait_until(
