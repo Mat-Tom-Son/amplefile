@@ -254,7 +254,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     click_row(&["Plain.txt"], list, "1")?;
     let titlebar = Some((25, 0, 350, 38));
-    let popup = Some((32, 39, 415, 510));
+    let popup = Some((32, 24, 415, 510));
     click_row(&["View"], titlebar, "1")?;
     let (_, previous) = label_position(&id, evidence, &["Show", "Previous", "Tab"], popup)?;
     let (_, next) = label_position(&id, evidence, &["Show", "Next", "Tab"], popup)?;
