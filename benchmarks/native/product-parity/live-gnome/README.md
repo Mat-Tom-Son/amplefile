@@ -50,3 +50,16 @@ sentence on settlement. Stop sharing restored the idle guidance.
 The test `grant_survives_the_end_of_the_start_sharing_request` exercises
 the real Linux parent-death signal. The Settings suite covers the
 requesting, stopping and niri copy.
+
+## FE-SET-072
+
+GNOME's application tracker resolved the released chooser to
+`amplefile-desktop.desktop` and the `amplefile-desktop` icon. The native
+chooser resolved to `com.amplefile.desktop.rust-development.desktop` and
+its packaged AmpleFile graphic in both a Wayland and an XWayland request.
+The latter used GNOME's private Xwayland display, with the chooser backend
+started under X11 and Files running as a second application. The chooser
+was the sole AmpleFile window in the paired native switcher captures.
+Both the app switcher and the overview showed the AmpleFile folder mark.
+The development desktop entry and icon were staged under the disposable
+XDG data directory. `accessibility-chooser` also passed under Xvfb.
