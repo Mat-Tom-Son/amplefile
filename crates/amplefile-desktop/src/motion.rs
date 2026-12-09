@@ -62,12 +62,14 @@ pub fn activity_pop(t: f32) -> f32 {
 }
 
 pub fn reply_pop(t: f32) -> (f32, f32, f32) {
-    let pop = if t <= 0.35 {
-        1. + 0.6 * smooth(t / 0.35)
+    // Web Animations applies effect easing before interpolating its keyframes.
+    let eased = smooth(t);
+    let pop = if eased <= 0.35 {
+        1. + 0.6 * eased / 0.35
     } else {
-        1. + 0.6 * (1. - smooth((t - 0.35) / 0.65))
+        1. + 0.6 * (1. - eased) / 0.65
     };
-    (pop, 1. + 2. * smooth(t), 0.8 * (1. - smooth(t)))
+    (pop, 1. + 2. * eased, 0.8 * (1. - eased))
 }
 
 pub fn copied_check(since: Instant, window: &Window) -> gpui::Svg {
@@ -467,7 +469,10 @@ mod tests {
         assert!(activity_pop(0.65) > 1.);
         assert_eq!(activity_pop(1.), 1.);
         assert_eq!(reply_pop(0.), (1., 1., 0.8));
-        assert_eq!(reply_pop(0.35).0, 1.6);
+        let peak = (0..=100)
+            .map(|frame| reply_pop(frame as f32 / 100.).0)
+            .fold(1., f32::max);
+        assert!(peak > 1.59 && peak <= 1.6);
         assert_eq!(reply_pop(1.), (1., 3., 0.));
     }
 
