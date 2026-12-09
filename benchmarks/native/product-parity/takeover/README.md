@@ -171,7 +171,7 @@ the container's DNS became unavailable. Its SHA-256 is
 
 ## Final checks
 
-The full crate runs use a disposable HOME, XDG directories, Xvfb and a
+The workspace suite uses a disposable HOME, XDG directories, Xvfb and a
 private session bus. The existing lane `LIBRARY_PATH` supplies the
 xkbcommon-x11 link. The test command includes the Engine's custom
 `harness_protocols` executable.
@@ -180,18 +180,17 @@ xkbcommon-x11 link. The test command includes the Engine's custom
 cargo fmt --all
 cargo fmt --all --check
 cargo check --workspace --all-targets --locked --offline -j 3
-cargo clippy --locked --offline -j 2 --all-targets \
-  -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-platform -- -D warnings
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
 GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local \
   /usr/bin/python3 benchmarks/native/journey-process.py dbus-run-session -- \
   xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
-  cargo test --locked --offline -j 1 --no-fail-fast \
-    -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-platform -p amplefile-desktop
+  cargo test --workspace --locked --offline -j 1 --no-fail-fast
 rg -F 'amplefile-rust-lanes/takeover' /proc/mounts
 ```
 
-Formatting, workspace checking, strict backend Clippy and all five complete
-crate suites passed. The custom Engine harness passed 34 scenarios. The
-separate release-key probe passed once per real keyring backend. The
-package verifier passed the RPM, DEB and AppImage checks. The container
-exited after the upgrades and the lane mount audit was empty.
+Formatting, workspace checking and strict workspace Clippy passed. The
+workspace suite reported 590 passed, zero failures and 21 tests marked
+ignored. The custom Engine harness passed all 34 scenarios. The separate
+release-key probe passed once per real keyring backend. The verifier
+passed the rollback RPM and DEB and the earlier RPM, DEB and AppImage
+candidates.
