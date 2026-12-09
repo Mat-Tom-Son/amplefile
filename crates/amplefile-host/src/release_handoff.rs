@@ -237,7 +237,20 @@ fn same_name_process_without_the_released_inode_is_stale() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
     let executable = fixture.path().join("amplefile-desktop");
     fs::copy("/usr/bin/sleep", &executable)?;
-    let mut process = std::process::Command::new(&executable).arg("20").spawn()?;
+    // Another test thread may fork while the copy is still open for writing;
+    // exec then fails with "text file busy" until that child execs.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut process = loop {
+        match std::process::Command::new(&executable).arg("20").spawn() {
+            Err(error)
+                if error.kind() == io::ErrorKind::ExecutableFileBusy
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            result => break result?,
+        }
+    };
     let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
     symlink(
         format!("{}-{}", hostname.trim(), process.id()),
