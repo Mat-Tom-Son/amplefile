@@ -1,4 +1,7 @@
 #![cfg(feature = "document-reader")]
+#[path = "document_reader/crafted.rs"]
+mod crafted;
+
 use amplefile_core::{
     Registry, configure_smart_search, refresh_smart_search, set_smart_search_enabled, smart_search,
     smart_search_attention,
