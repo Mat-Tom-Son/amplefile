@@ -11,7 +11,7 @@ assert os.environ["GVFS_DISABLE_FUSE"] == "1"
 scratch = Path(os.environ["HOME"]).parent
 for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
     assert Path(os.environ[variable]).is_relative_to(scratch)
-mode, candidate = sys.argv[1:]
+mode, candidate, window_manager = sys.argv[1:]
 candidate = Path(candidate).resolve()
 profile = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
 assert profile.is_relative_to(scratch)
@@ -26,7 +26,8 @@ if mode == "deb":
         "--ro-bind", candidate / "opt/AmpleFile", "/opt/AmpleFile", "--",
     ]
 elif mode == "appimage":
-    prefix = ["unshare", "-Ur", "-m", "--"]
+    # Use the type 2 runtime under the same UID as the private session bus.
+    prefix = []
     launcher = [str(candidate)]
 else:
     assert mode == "development"
@@ -36,10 +37,17 @@ else:
 driver = Path(__file__).resolve().parents[2] / "accessibility/parity.py"
 walk = runpy.run_path(str(driver))
 process = walk["process"]
-with walk["private_accessibility"](walk["portal_frontend"]()), process(
+with walk["private_accessibility"](walk["portal_frontend"]()), process(window_manager), process(
     *prefix, *launcher, str(scratch), fresh_tree=True
 ) as app:
-    walk["activate"](walk["named"]("Settings", "button"))
+    window_class = ("^com[.]amplefile[.]desktop[.]rust-development$" if mode == "development"
+                    else "^amplefile-desktop$")
+    windows = subprocess.check_output(
+        ["xdotool", "search", "--sync", "--onlyvisible", "--class", window_class],
+        timeout=20, text=True,
+    )
+    subprocess.run(["xdotool", "windowactivate", "--sync", windows.splitlines()[0],
+                    "key", "ctrl+comma"], timeout=5, check=True)
     walk["activate"](walk["named"]("About", "page tab"))
     walk["named"]("Updates are not available in this build.", "label")
     assert not any("Restart to Update" in node.name for node in walk["tree"]())

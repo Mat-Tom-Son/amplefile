@@ -31,7 +31,7 @@ RPMs. [Package and signature digests](packages.json)
 | BE-PLAT-087 | The inherited Show Files and Open Folders settings survived. Moving the release-written service to a former-copy path exposed **Turn On**. One click restored the stable launcher, and a real FileManager1 `ShowItems` call selected the test file. `9ef7bb50`, `471e8aad`. |
 | BE-PLAT-100 | The sidebar exposed the installed version and live announcement, then opened the same confirmation dialog as About. `6064a647`. |
 | BE-PLAT-102 | A Worker command submitted after the DNF transaction received the restart refusal while the old Engine session stayed open. Relaunch selected the new release directory and a new session. `afe117b5`, `ae66272f`. |
-| BE-PLAT-103 | The RPM window showed the released wording with the repository enabled and disabled, followed by the installed-version message and restart button. `6064a647`, `2bfff58e`. |
+| BE-PLAT-103 | The RPM window showed the released wording with the repository enabled and disabled, followed by the installed-version message and restart button. The extracted DEB, mounted AppImage and development windows reported that updates were unavailable. `6064a647`, `2bfff58e`. |
 
 ## Replay
 
@@ -103,6 +103,13 @@ installs from a signed `file://` repository with both DNF signature
 checks enabled, preserves an existing opt-out, and exercises the live
 replacement and restart.
 
+The [About probe](about-window.py) also accepts an extracted DEB root, a
+type 2 AppImage or a development executable, plus the Openbox executable.
+Run it with a separate profile, Xvfb and private D-Bus session for each
+format. Its keyboard action focuses the window and opens Settings before
+it reads About through AT-SPI. The AppImage runs mounted under the same
+UID mapping as its private session bus.
+
 ## Downloaded inputs
 
 | Input | Version and license | SHA-256 |
@@ -119,3 +126,37 @@ The DNF proof used a copy of Fedora's `DBus-1.0.typelib` from
 `gobject-introspection-1.86.0-3.fc44` in the private input mount when
 the container's DNS became unavailable. Its SHA-256 is
 `0843f4d6a549703df7c07f8e96d3c47752123ecf910c7571d786f5347fa02234`.
+
+## Final checks
+
+The full crate runs use a disposable HOME, XDG directories, Xvfb and a
+private session bus. The existing lane `LIBRARY_PATH` supplies the
+xkbcommon-x11 link. The test command includes the Engine's custom
+`harness_protocols` executable.
+
+```sh
+cargo fmt --all
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --locked --offline -j 2 --all-targets \
+  -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-platform -- -D warnings
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local \
+  /usr/bin/python3 benchmarks/native/journey-process.py dbus-run-session -- \
+  xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
+  cargo test --locked --offline -j 1 --no-fail-fast \
+    -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-platform -p amplefile-desktop
+rg -F 'amplefile-rust-lanes/takeover' /proc/mounts
+```
+
+The replay's downgrade back to 0.4.1 needed the legacy CLI link restored
+inside the container. The published package's
+`linux-0.4.1:desktop/linux/after-install.sh:5` saw Rust's RPM-owned link
+during the old package's post-install script. RPM then removed the Rust
+link. The signed upgrade checks use 0.4.1's normal link as their starting
+point.
+
+Formatting, workspace checking, strict backend Clippy and all five complete
+crate suites passed. The custom Engine harness passed 34 scenarios. The
+separate release-key probe passed once per real keyring backend. The
+package verifier passed the RPM, DEB and AppImage checks. The container
+exited after the upgrades and the lane mount audit was empty.

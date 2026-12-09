@@ -9,7 +9,32 @@
     "imageDigest": "sha256:7011f51bd8089d345be42d41f0aa3190d258823528852a5e7ec976fe2fd20f53",
     "dnf": "5.4.6.0-1.fc44",
     "rpm": "6.0.2-1.fc44",
-    "memoryLimitBytes": 1572864000
+    "memoryLimitBytes": 1572864000,
+    "transactions": [
+      {
+        "from": "0.4.1-1",
+        "to": "0.4.2-1",
+        "result": "upgraded",
+        "source": "local signed repository"
+      },
+      {
+        "from": "0.4.2-1",
+        "to": "0.4.3-1",
+        "result": "upgraded",
+        "source": "local signed repository",
+        "whileDesktopRunning": true
+      }
+    ],
+    "observed": [
+      "DNF refused the unrelated CLI symlink and preserved it",
+      "One released package and launcher after each upgrade",
+      "Repository opt-out and the committed public key remained byte-identical",
+      "Default XDG profile opened the 0.4.1 folder and Chat",
+      "Show Files repointed the released registration and selected the requested file",
+      "New turn in the old Engine was refused with the restart message",
+      "About and sidebar reached the same confirmation",
+      "Confirmed restart opened the new executable, Engine session, and saved folder"
+    ]
   },
   "packageVerifier": [
     {
@@ -55,6 +80,28 @@
       },
       "payloadFiles": 1951,
       "verified": true
+    },
+    {
+      "name": "AmpleFile-0.4.3-linux-amd64.deb",
+      "sha256": "9bc4a29d94820688bdc1fcc236245c3d2a32b68c90c42b8c238126d2c6fe63d9",
+      "bundleManifestSha256": "6a0edcb6e450c74b3d6ec19d19df60bac5efa24f59876381d597871315b08efd",
+      "source": {
+        "commit": "1eecf5c1f72261e8d4c1ce13108e3700c7f2056a",
+        "dirty": false
+      },
+      "payloadFiles": 1951,
+      "verified": true
+    },
+    {
+      "name": "AmpleFile-0.4.3-linux-x86_64.AppImage",
+      "sha256": "08dfc06e6bf4216edc6f31153fa21c91cd438459a5c8df8442ea67a49f3cc115",
+      "bundleManifestSha256": "6a0edcb6e450c74b3d6ec19d19df60bac5efa24f59876381d597871315b08efd",
+      "source": {
+        "commit": "1eecf5c1f72261e8d4c1ce13108e3700c7f2056a",
+        "dirty": false
+      },
+      "payloadFiles": 1951,
+      "verified": true
     }
   ],
   "localRepository": {
@@ -86,5 +133,12 @@
         "sha256": "04b469ea055b53c286c040d11546de31d72ecf19e532984c148955da7c7a23ae"
       }
     ]
+  },
+  "about": {
+    "rpmEnabled": "AmpleFile updates arrive with your system's software updates.",
+    "rpmDisabled": "Updates are not available in this build.",
+    "extractedDeb": "Updates are not available in this build.",
+    "mountedAppImage": "Updates are not available in this build.",
+    "development": "Updates are not available in this build."
   }
 }
