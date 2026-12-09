@@ -28,10 +28,14 @@ fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
             else {
                 return false;
             };
-            // Peek through the dimmed tour backdrop for the default accent's
-            // focus ring. The short progress dots don't make a horizontal edge.
+            // The settled inner outline is the default accent mixed with 22% white.
+            let is_outline = |pixel: &image::Rgb<u8>| {
+                pixel.0[0].abs_diff(64) <= 1
+                    && pixel.0[1].abs_diff(134) <= 1
+                    && pixel.0[2].abs_diff(223) <= 1
+            };
             let mut edges = frame.enumerate_rows().filter_map(|(y, row)| {
-                let mut matches = row.filter(|(_, _, pixel)| pixel.0 == [30, 160, 255]);
+                let mut matches = row.filter(|(_, _, pixel)| is_outline(pixel));
                 let left = matches.next()?.0;
                 let right = matches.last()?.0;
                 (right - left >= 80).then_some((y, left, right))
@@ -41,6 +45,9 @@ fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
                 && bottom.0 - top.0 >= 12
             {
                 let position = ((top.1 + top.2) / 2, (top.0 + bottom.0) / 2);
+                if is_outline(frame.get_pixel(position.0, position.1)) {
+                    return false;
+                }
                 // The Info summary can move Connect as the folder loads.
                 match previous {
                     Some((prior, since)) if prior == position => {

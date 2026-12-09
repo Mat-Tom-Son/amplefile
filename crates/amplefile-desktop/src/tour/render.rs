@@ -360,6 +360,40 @@ impl FileManager {
         };
         let outline_opacity = self.tour.motion.outline(w, anchor.is_some());
         if let Some((x, y, sw, sh)) = anchor {
+            let accent = match appearance::settings().accent {
+                appearance::Accent::System => appearance::theme::ACCENT,
+                appearance::Accent::Hex(color) => color,
+            };
+            let outline = gpui::canvas(
+                |bounds, _, _| bounds,
+                move |_, bounds, window, _| {
+                    let soft = gpui::Rgba {
+                        a: 0.14 * outline_opacity,
+                        ..gpui::rgb(accent)
+                    };
+                    let inner = gpui::Rgba {
+                        a: outline_opacity,
+                        ..gpui::rgb(amplefile_core::mix_color(
+                            accent,
+                            appearance::theme::TOUR_OUTLINE_TINT,
+                            0.78,
+                        ))
+                    };
+                    for (spread, color) in [(5., soft), (2., inner)] {
+                        window.paint_quad(
+                            gpui::outline(
+                                bounds.dilate(px(spread)),
+                                color,
+                                gpui::BorderStyle::Solid,
+                            )
+                            .corner_radii(px(8. + spread))
+                            .border_widths(px(spread)),
+                        );
+                    }
+                },
+            )
+            .absolute()
+            .inset_0();
             shell = shell
                 .child(shade().top_0().left_0().right_0().h(px(y.max(0.))))
                 .child(shade().top(px(y + sh)).bottom_0().left_0().right_0())
@@ -378,39 +412,7 @@ impl FileManager {
                                 && !(step == Message && self.tour.has_ready()),
                             |ring| ring.occlude(),
                         )
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .rounded(px(8.))
-                                .opacity(outline_opacity)
-                                .map(|mut outline| {
-                                    let shadow = |spread, color: gpui::Rgba| gpui::BoxShadow {
-                                        color: color.into(),
-                                        offset: gpui::point(px(0.), px(0.)),
-                                        blur_radius: px(0.),
-                                        spread_radius: px(spread),
-                                    };
-                                    outline.style().box_shadow = Some(vec![
-                                        shadow(
-                                            5.,
-                                            gpui::Rgba {
-                                                a: 0.14,
-                                                ..gpui::rgb(accent.solid)
-                                            },
-                                        ),
-                                        shadow(
-                                            2.,
-                                            gpui::rgb(amplefile_core::mix_color(
-                                                accent.solid,
-                                                appearance::theme::TOUR_OUTLINE_TINT,
-                                                0.78,
-                                            )),
-                                        ),
-                                    ]);
-                                    outline
-                                }),
-                        ),
+                        .child(outline),
                 );
         } else {
             shell = shell.child(shade().inset_0());
