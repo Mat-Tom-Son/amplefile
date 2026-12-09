@@ -3977,5 +3977,3620 @@
       "window-file-window": 0
     },
     "workspaceThemeSourceTest": "The two tab hover color constants were moved into the theme in 6d937c2c."
+  },
+  "preMergeIcons": {
+    "baseline": "f3ec11c9",
+    "candidate": "6d937c2c",
+    "host": {
+      "quietThresholdReached": false,
+      "logicalCpus": 12,
+      "sampleSeconds": 8,
+      "quietIdleThreshold": 85,
+      "samples": [
+        {
+          "idlePercent": 58.53,
+          "loadAverages": [
+            8.720703125,
+            9.99658203125,
+            13.48046875
+          ]
+        },
+        {
+          "idlePercent": 60.31,
+          "loadAverages": [
+            8.00048828125,
+            9.79931640625,
+            13.37841796875
+          ]
+        },
+        {
+          "idlePercent": 59.43,
+          "loadAverages": [
+            7.3046875,
+            9.59130859375,
+            13.27197265625
+          ]
+        },
+        {
+          "idlePercent": 55.39,
+          "loadAverages": [
+            7.1201171875,
+            9.5146484375,
+            13.2275390625
+          ]
+        },
+        {
+          "idlePercent": 57.37,
+          "loadAverages": [
+            6.86767578125,
+            9.3818359375,
+            13.14404296875
+          ]
+        },
+        {
+          "idlePercent": 57.35,
+          "loadAverages": [
+            6.7177734375,
+            9.30908203125,
+            13.10009765625
+          ]
+        },
+        {
+          "idlePercent": 43.45,
+          "loadAverages": [
+            6.921875,
+            9.265625,
+            13.044921875
+          ]
+        },
+        {
+          "idlePercent": 29.57,
+          "loadAverages": [
+            7.44921875,
+            9.30517578125,
+            13.017578125
+          ]
+        },
+        {
+          "idlePercent": 31.48,
+          "loadAverages": [
+            7.4130859375,
+            9.2666015625,
+            12.98486328125
+          ]
+        },
+        {
+          "idlePercent": 25.78,
+          "loadAverages": [
+            8.2119140625,
+            9.3740234375,
+            12.97998046875
+          ]
+        },
+        {
+          "idlePercent": 35.49,
+          "loadAverages": [
+            8.11474609375,
+            9.33447265625,
+            12.94775390625
+          ]
+        },
+        {
+          "idlePercent": 35.43,
+          "loadAverages": [
+            8.75048828125,
+            9.423828125,
+            12.9375
+          ]
+        },
+        {
+          "idlePercent": 54.52,
+          "loadAverages": [
+            8.099609375,
+            9.26123046875,
+            12.8466796875
+          ]
+        },
+        {
+          "idlePercent": 63.13,
+          "loadAverages": [
+            7.69091796875,
+            9.1572265625,
+            12.79345703125
+          ]
+        },
+        {
+          "idlePercent": 56.92,
+          "loadAverages": [
+            7.44384765625,
+            9.05322265625,
+            12.72021484375
+          ]
+        },
+        {
+          "idlePercent": 58.4,
+          "loadAverages": [
+            7.248046875,
+            8.98583984375,
+            12.6787109375
+          ]
+        },
+        {
+          "idlePercent": 59.29,
+          "loadAverages": [
+            6.91552734375,
+            8.8544921875,
+            12.59619140625
+          ]
+        },
+        {
+          "idlePercent": 52.77,
+          "loadAverages": [
+            6.70068359375,
+            8.74365234375,
+            12.51953125
+          ]
+        },
+        {
+          "idlePercent": 46.3,
+          "loadAverages": [
+            7.12548828125,
+            8.7978515625,
+            12.5166015625
+          ]
+        },
+        {
+          "idlePercent": 39.95,
+          "loadAverages": [
+            7.02587890625,
+            8.72119140625,
+            12.45166015625
+          ]
+        },
+        {
+          "idlePercent": 27.15,
+          "loadAverages": [
+            7.42431640625,
+            8.77587890625,
+            12.44921875
+          ]
+        },
+        {
+          "idlePercent": 17.5,
+          "loadAverages": [
+            7.7275390625,
+            8.798828125,
+            12.41748046875
+          ]
+        },
+        {
+          "idlePercent": 15.82,
+          "loadAverages": [
+            8.68603515625,
+            8.97021484375,
+            12.43505859375
+          ]
+        },
+        {
+          "idlePercent": 17.23,
+          "loadAverages": [
+            9.27197265625,
+            9.08740234375,
+            12.45458984375
+          ]
+        },
+        {
+          "idlePercent": 14.31,
+          "loadAverages": [
+            9.87744140625,
+            9.2177734375,
+            12.46044921875
+          ]
+        },
+        {
+          "idlePercent": 19.38,
+          "loadAverages": [
+            9.8876953125,
+            9.23095703125,
+            12.44677734375
+          ]
+        },
+        {
+          "idlePercent": 23.16,
+          "loadAverages": [
+            10.02001953125,
+            9.28759765625,
+            12.43115234375
+          ]
+        },
+        {
+          "idlePercent": 23.7,
+          "loadAverages": [
+            10.7314453125,
+            9.4609375,
+            12.45361328125
+          ]
+        },
+        {
+          "idlePercent": 19.55,
+          "loadAverages": [
+            10.6728515625,
+            9.47021484375,
+            12.4404296875
+          ]
+        },
+        {
+          "idlePercent": 17.83,
+          "loadAverages": [
+            11.533203125,
+            9.70068359375,
+            12.48388671875
+          ]
+        },
+        {
+          "idlePercent": 15.73,
+          "loadAverages": [
+            11.65087890625,
+            9.755859375,
+            12.48681640625
+          ]
+        },
+        {
+          "idlePercent": 19.74,
+          "loadAverages": [
+            11.64404296875,
+            9.81396484375,
+            12.47607421875
+          ]
+        },
+        {
+          "idlePercent": 30.05,
+          "loadAverages": [
+            11.13818359375,
+            9.77001953125,
+            12.4326171875
+          ]
+        },
+        {
+          "idlePercent": 24.7,
+          "loadAverages": [
+            11.52783203125,
+            9.87353515625,
+            12.4521484375
+          ]
+        },
+        {
+          "idlePercent": 34.01,
+          "loadAverages": [
+            10.98486328125,
+            9.8115234375,
+            12.404296875
+          ]
+        },
+        {
+          "idlePercent": 41.48,
+          "loadAverages": [
+            10.42529296875,
+            9.71484375,
+            12.35888671875
+          ]
+        },
+        {
+          "idlePercent": 35.25,
+          "loadAverages": [
+            10.26708984375,
+            9.70703125,
+            12.328125
+          ]
+        },
+        {
+          "idlePercent": 30.54,
+          "loadAverages": [
+            10.9697265625,
+            9.88037109375,
+            12.3564453125
+          ]
+        },
+        {
+          "idlePercent": 18.19,
+          "loadAverages": [
+            12.41357421875,
+            10.1982421875,
+            12.4462890625
+          ]
+        },
+        {
+          "idlePercent": 30.9,
+          "loadAverages": [
+            11.9013671875,
+            10.15966796875,
+            12.4091796875
+          ]
+        }
+      ]
+    },
+    "performance": {
+      "binaries": {
+        "base": {
+          "amplefile-desktop": "6c2ae1cefdfc0ab240afb33ba6bbaba6e86dc2af52ee0c3bf3a0d0a4841c863e",
+          "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+        },
+        "tip": {
+          "amplefile-desktop": "7358a0a8ef42f3d1e11100073cbac55463e218479ac0a3af5bd2be38a81856b7",
+          "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+        }
+      },
+      "vulkanDriver": "lvp_icd.x86_64.json",
+      "lavapipeThreads": "4",
+      "pairs": [
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 35.311,
+                "wheelMs": [
+                  25.963,
+                  34.72,
+                  44.705,
+                  35.235,
+                  26.914,
+                  45.163,
+                  44.31,
+                  33.482
+                ],
+                "load": 11.87548828125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 52.535,
+                "wheelMs": [
+                  67.54,
+                  55.398,
+                  44.211,
+                  64.331,
+                  27.835,
+                  36.69,
+                  55.902,
+                  36.547
+                ],
+                "load": 12.1259765625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 42.415,
+                "wheelMs": [
+                  54.208,
+                  45.212,
+                  41.726,
+                  35.488,
+                  53.026,
+                  60.36,
+                  69.93,
+                  45.055
+                ],
+                "load": 13.13916015625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 54.957,
+                "wheelMs": [
+                  66.089,
+                  74.906,
+                  50.561,
+                  45.337,
+                  68.878,
+                  42.974,
+                  37.274,
+                  46.319
+                ],
+                "load": 12.7158203125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.547,
+                "wheelMs": [
+                  25.388,
+                  28.556,
+                  35.245,
+                  28.819,
+                  42.878,
+                  67.031,
+                  39.394,
+                  50.871
+                ],
+                "load": 13.451171875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 44.878,
+                "wheelMs": [
+                  45.156,
+                  48.185,
+                  54.631,
+                  43.152,
+                  66.919,
+                  63.718,
+                  72.462,
+                  45.151
+                ],
+                "load": 13.2548828125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 28.041,
+                "wheelMs": [
+                  57.775,
+                  43.192,
+                  25.16,
+                  30.002,
+                  51.715,
+                  36.073,
+                  53.901,
+                  34.802
+                ],
+                "load": 12.45361328125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 55.065,
+                "wheelMs": [
+                  48.53,
+                  47.846,
+                  52.78,
+                  59.244,
+                  80.425,
+                  37.126,
+                  56.72,
+                  70.597
+                ],
+                "load": 12.66748046875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 62.906,
+                "wheelMs": [
+                  65.223,
+                  25.414,
+                  28.477,
+                  34.01,
+                  29.267,
+                  59.807,
+                  52.814,
+                  43.695
+                ],
+                "load": 12.3232421875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 51.69,
+                "wheelMs": [
+                  57.914,
+                  43.45,
+                  52.02,
+                  62.865,
+                  38.523,
+                  34.49,
+                  44.559,
+                  45.654
+                ],
+                "load": 12.85791015625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 34.937,
+                "wheelMs": [
+                  26.779,
+                  55.565,
+                  42.855,
+                  25.749,
+                  26.009,
+                  43.703,
+                  66.593,
+                  53.783
+                ],
+                "load": 12.47509765625,
+                "initialTreeReflow": true,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 34.637,
+                "wheelMs": [
+                  25.802,
+                  25.345,
+                  26.294,
+                  25.414,
+                  25.765,
+                  26.019,
+                  44.688,
+                  43.476
+                ],
+                "load": 12.7451171875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 62.448,
+                "wheelMs": [
+                  62.388,
+                  63.071,
+                  73.935,
+                  37.396,
+                  60.042,
+                  37.204,
+                  52.44,
+                  37.003
+                ],
+                "load": 11.462890625,
+                "initialTreeReflow": true,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 49.959,
+                "wheelMs": [
+                  44.425,
+                  43.656,
+                  35.981,
+                  46.243,
+                  36.882,
+                  36.081,
+                  43.806,
+                  71.05
+                ],
+                "load": 12.55517578125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 28.071,
+                "wheelMs": [
+                  68.124,
+                  35.756,
+                  35.355,
+                  64.25,
+                  34.776,
+                  88.028,
+                  70.951,
+                  54.758
+                ],
+                "load": 13.126953125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 100.498,
+                "wheelMs": [
+                  36.455,
+                  51.722,
+                  51.603,
+                  51.589,
+                  71.841,
+                  63.632,
+                  62.106,
+                  36.419
+                ],
+                "load": 12.43017578125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 80.444,
+                "wheelMs": [
+                  45.892,
+                  84.611,
+                  88.025,
+                  96.827,
+                  126.334,
+                  102.397,
+                  60.136,
+                  84.249
+                ],
+                "load": 15.99658203125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 29.06,
+                "wheelMs": [
+                  53.47,
+                  81.712,
+                  78.759,
+                  64.297,
+                  51.557,
+                  37.362,
+                  79.494,
+                  75.702
+                ],
+                "load": 15.9970703125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        }
+      ],
+      "summary": {
+        "iconsWheelMs": {
+          "base": 43.279,
+          "tip": 49.805,
+          "medianPairedChange": -0.679,
+          "pairedChanges": [
+            14.827,
+            -0.679,
+            14.089,
+            15.117,
+            6.254,
+            -17.368,
+            -12.51,
+            -7.842,
+            -16.319
+          ]
+        }
+      }
+    }
+  },
+  "integratedMerge": {
+    "commit": "3497c52f",
+    "integrationParent": "b801c6eb",
+    "binarySha256": {
+      "integrated-bin/amplefile": "50475d4c64966227bef92a0ce20d940b982deda483aacd39fd4b82d91dc06e7e",
+      "integrated-bin/amplefile-desktop": "0c837c1fe40d36a2661e88ddc6bd1864da5778c3f9d979614debbb2d18781c3c",
+      "integrated-bin/amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014",
+      "integration-base-bin/amplefile": "50475d4c64966227bef92a0ce20d940b982deda483aacd39fd4b82d91dc06e7e",
+      "integration-base-bin/amplefile-desktop": "bfa24ad26e8cd083bad5fc9ae71523cc097ee3dfe2322bb04252bdecc2b79602",
+      "integration-base-bin/amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+    },
+    "host": {
+      "logicalCpus": 12,
+      "quietIdleThreshold": 85,
+      "waitSamples": [
+        {
+          "idlePercent": 71.78,
+          "loadAverages": [
+            6.72119140625,
+            8.52197265625,
+            10.8173828125
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 63.33,
+          "loadAverages": [
+            6.82373046875,
+            8.51318359375,
+            10.80224609375
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 69.6,
+          "loadAverages": [
+            6.16162109375,
+            8.31494140625,
+            10.712890625
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 60.06,
+          "loadAverages": [
+            5.748046875,
+            8.193359375,
+            10.66064453125
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 76.25,
+          "loadAverages": [
+            5.09130859375,
+            7.97216796875,
+            10.56201171875
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 69.7,
+          "loadAverages": [
+            5.6064453125,
+            7.98876953125,
+            10.5390625
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 71.89,
+          "loadAverages": [
+            5.3974609375,
+            7.90576171875,
+            10.49853515625
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 81.07,
+          "loadAverages": [
+            4.880859375,
+            7.71142578125,
+            10.4072265625
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 83.88,
+          "loadAverages": [
+            4.64990234375,
+            7.6162109375,
+            10.36181640625
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 77.56,
+          "loadAverages": [
+            4.31591796875,
+            7.447265625,
+            10.27734375
+          ],
+          "sampleSeconds": 8
+        },
+        {
+          "idlePercent": 85.45,
+          "loadAverages": [
+            3.87939453125,
+            7.25048828125,
+            10.1826171875
+          ],
+          "sampleSeconds": 8
+        }
+      ],
+      "trialSamples": [
+        {
+          "idlePercent": 58.85,
+          "loadAverages": [
+            3.728515625,
+            7.1630859375,
+            10.13818359375
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 56.44,
+          "loadAverages": [
+            3.669921875,
+            7.09375,
+            10.099609375
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 71.4,
+          "loadAverages": [
+            3.77685546875,
+            7.05859375,
+            10.07177734375
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 53.28,
+          "loadAverages": [
+            3.955078125,
+            7.041015625,
+            10.0498046875
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 50.77,
+          "loadAverages": [
+            4.18310546875,
+            6.9892578125,
+            10.00048828125
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 68.02,
+          "loadAverages": [
+            4.0078125,
+            6.90625,
+            9.95703125
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 56.92,
+          "loadAverages": [
+            4.64794921875,
+            6.9912109375,
+            9.96826171875
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 66.6,
+          "loadAverages": [
+            4.35546875,
+            6.8916015625,
+            9.919921875
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 47.07,
+          "loadAverages": [
+            4.4072265625,
+            6.85986328125,
+            9.89306640625
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 53.63,
+          "loadAverages": [
+            4.5048828125,
+            6.79833984375,
+            9.84033203125
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 43.69,
+          "loadAverages": [
+            4.705078125,
+            6.8017578125,
+            9.82470703125
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 49.78,
+          "loadAverages": [
+            4.72900390625,
+            6.771484375,
+            9.79833984375
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 63.44,
+          "loadAverages": [
+            4.9912109375,
+            6.7919921875,
+            9.78857421875
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 78.67,
+          "loadAverages": [
+            4.67138671875,
+            6.69580078125,
+            9.7412109375
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 69.19,
+          "loadAverages": [
+            5.17724609375,
+            6.7392578125,
+            9.7216796875
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 64.73,
+          "loadAverages": [
+            5.3232421875,
+            6.74365234375,
+            9.70703125
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 71.78,
+          "loadAverages": [
+            5.13671875,
+            6.68115234375,
+            9.6708984375
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 78.72,
+          "loadAverages": [
+            4.96533203125,
+            6.61962890625,
+            9.634765625
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 78.29,
+          "loadAverages": [
+            4.8876953125,
+            6.57568359375,
+            9.6044921875
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 82.44,
+          "loadAverages": [
+            4.658203125,
+            6.47314453125,
+            9.53857421875
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 81.75,
+          "loadAverages": [
+            4.365234375,
+            6.3818359375,
+            9.49267578125
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 81.9,
+          "loadAverages": [
+            4.095703125,
+            6.29248046875,
+            9.44677734375
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 81.58,
+          "loadAverages": [
+            4.16845703125,
+            6.27099609375,
+            9.4228515625
+          ],
+          "sampleSeconds": 6.0
+        },
+        {
+          "idlePercent": 77.79,
+          "loadAverages": [
+            4.07470703125,
+            6.21630859375,
+            9.38818359375
+          ],
+          "sampleSeconds": 3.974
+        }
+      ],
+      "quietThresholdReached": true
+    },
+    "performance": {
+      "binaries": {
+        "base": {
+          "amplefile-desktop": "bfa24ad26e8cd083bad5fc9ae71523cc097ee3dfe2322bb04252bdecc2b79602",
+          "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+        },
+        "tip": {
+          "amplefile-desktop": "0c837c1fe40d36a2661e88ddc6bd1864da5778c3f9d979614debbb2d18781c3c",
+          "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+        }
+      },
+      "vulkanDriver": "lvp_icd.x86_64.json",
+      "lavapipeThreads": "4",
+      "pairs": [
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 34.002,
+                "wheelMs": [
+                  25.045,
+                  24.848,
+                  25.009,
+                  24.785,
+                  25.006,
+                  24.951,
+                  24.974,
+                  24.853
+                ],
+                "load": 3.669921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 37.906,
+                "wheelMs": [
+                  33.491,
+                  25.175,
+                  24.952,
+                  24.933,
+                  24.95,
+                  24.893,
+                  24.931,
+                  25.534
+                ],
+                "load": 3.77685546875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.812,
+                "wheelMs": [
+                  25.111,
+                  26.05,
+                  24.867,
+                  24.971,
+                  25.248,
+                  24.833,
+                  24.813,
+                  25.997
+                ],
+                "load": 4.19921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.117,
+                "wheelMs": [
+                  17.146,
+                  25.282,
+                  33.347,
+                  25.041,
+                  25.333,
+                  25.259,
+                  25.406,
+                  26.234
+                ],
+                "load": 3.955078125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.733,
+                "wheelMs": [
+                  25.182,
+                  24.95,
+                  26.502,
+                  25.126,
+                  25.046,
+                  33.397,
+                  25.035,
+                  25.041
+                ],
+                "load": 4.0078125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 41.732,
+                "wheelMs": [
+                  33.396,
+                  24.959,
+                  25.198,
+                  25.365,
+                  24.981,
+                  25.561,
+                  25.031,
+                  25.659
+                ],
+                "load": 4.64794921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 25.958,
+                "wheelMs": [
+                  35.987,
+                  25.045,
+                  25.127,
+                  26.26,
+                  24.985,
+                  25.035,
+                  25.007,
+                  25.414
+                ],
+                "load": 4.705078125,
+                "initialTreeReflow": true,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 25.033,
+                "wheelMs": [
+                  34.017,
+                  25.027,
+                  26.412,
+                  24.923,
+                  24.929,
+                  42.068,
+                  25.15,
+                  25.166
+                ],
+                "load": 4.35546875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.065,
+                "wheelMs": [
+                  34.164,
+                  25.057,
+                  17.108,
+                  33.74,
+                  24.984,
+                  25.065,
+                  25.998,
+                  24.908
+                ],
+                "load": 5.01806640625,
+                "initialTreeReflow": true,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.88,
+                "wheelMs": [
+                  25.479,
+                  25.19,
+                  24.899,
+                  34.153,
+                  24.892,
+                  24.862,
+                  24.99,
+                  24.747
+                ],
+                "load": 5.17724609375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.922,
+                "wheelMs": [
+                  33.737,
+                  24.912,
+                  24.784,
+                  24.893,
+                  24.944,
+                  25.05,
+                  24.894,
+                  24.924
+                ],
+                "load": 5.13671875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.96,
+                "wheelMs": [
+                  24.951,
+                  33.234,
+                  18.16,
+                  26.111,
+                  25.37,
+                  33.439,
+                  25.177,
+                  24.882
+                ],
+                "load": 5.3232421875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 16.645,
+                "wheelMs": [
+                  18.092,
+                  33.611,
+                  24.816,
+                  24.883,
+                  24.819,
+                  24.857,
+                  24.792,
+                  26.516
+                ],
+                "load": 4.8876953125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 16.642,
+                "wheelMs": [
+                  24.998,
+                  25.064,
+                  25.021,
+                  24.939,
+                  24.686,
+                  24.938,
+                  26.111,
+                  25.326
+                ],
+                "load": 4.97705078125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.879,
+                "wheelMs": [
+                  24.98,
+                  24.847,
+                  24.844,
+                  25.018,
+                  25.146,
+                  24.931,
+                  24.795,
+                  25.196
+                ],
+                "load": 4.365234375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.885,
+                "wheelMs": [
+                  25.207,
+                  25.106,
+                  24.797,
+                  25.263,
+                  24.829,
+                  26.07,
+                  24.926,
+                  25.507
+                ],
+                "load": 4.658203125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 17.856,
+                "wheelMs": [
+                  25.277,
+                  33.325,
+                  24.748,
+                  24.949,
+                  24.824,
+                  25.224,
+                  24.859,
+                  26.154
+                ],
+                "load": 4.16845703125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.062,
+                "wheelMs": [
+                  24.938,
+                  26.773,
+                  24.935,
+                  25.46,
+                  25.595,
+                  25.034,
+                  33.248,
+                  25.517
+                ],
+                "load": 4.07470703125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        }
+      ],
+      "summary": {
+        "iconsWheelMs": {
+          "base": 25.041,
+          "tip": 25.158,
+          "medianPairedChange": 0.196,
+          "pairedChanges": [
+            -0.011,
+            0.266,
+            0.196,
+            0.072,
+            -0.117,
+            0.355,
+            0.172,
+            0.201,
+            0.402
+          ]
+        }
+      }
+    },
+    "frames": {
+      "tabs": {
+        "normal": {
+          "open": {
+            "samples": [
+              [
+                0.0,
+                430
+              ],
+              [
+                41.55,
+                439
+              ],
+              [
+                72.35,
+                547
+              ],
+              [
+                109.8,
+                594
+              ],
+              [
+                141.07,
+                616
+              ],
+              [
+                172.47,
+                627
+              ],
+              [
+                200.29,
+                631
+              ],
+              [
+                235.1,
+                631
+              ],
+              [
+                635.76,
+                631
+              ]
+            ],
+            "durationMs": 180,
+            "presentationDelayMs": 31,
+            "maxError": 3.706,
+            "linearMaxError": 41.39
+          },
+          "close": {
+            "samples": [
+              [
+                0.0,
+                631
+              ],
+              [
+                49.82,
+                622
+              ],
+              [
+                80.78,
+                508
+              ],
+              [
+                112.62,
+                462
+              ],
+              [
+                144.41,
+                441
+              ],
+              [
+                175.72,
+                432
+              ],
+              [
+                211.95,
+                430
+              ],
+              [
+                243.58,
+                430
+              ],
+              [
+                624.9,
+                430
+              ]
+            ],
+            "durationMs": 170,
+            "presentationDelayMs": 39,
+            "maxError": 2.536,
+            "linearMaxError": 42.938
+          },
+          "selection": {
+            "samples": [
+              [
+                0.0,
+                210
+              ],
+              [
+                29.91,
+                210
+              ],
+              [
+                62.16,
+                110
+              ],
+              [
+                90.56,
+                52
+              ],
+              [
+                123.57,
+                27
+              ],
+              [
+                160.35,
+                14
+              ],
+              [
+                189.11,
+                9
+              ],
+              [
+                219.97,
+                8
+              ],
+              [
+                635.28,
+                8
+              ]
+            ],
+            "durationMs": 180,
+            "presentationDelayMs": 25,
+            "maxError": 4.186,
+            "linearMaxError": 56.372
+          },
+          "closeReveal": {
+            "samples": [
+              [
+                0.0,
+                0
+              ],
+              [
+                26.64,
+                81
+              ],
+              [
+                560.51,
+                81
+              ]
+            ],
+            "stableEndpoints": true
+          },
+          "closeHover": {
+            "failure": "('closeHover', 'probe accepted linear easing', 2.738972881818185, [(0.0, 52.0), (31.51, 52.0), (57.57, 64.0), (94.02, 73.6667), (125.11, 80.0), (153.82, 80.6667), (190.4, 80.6667), (218.89, 80.6667), (246.56, 80.6667), (283.18, 80.6667), (313.52, 80.6667), (341.53, 80.6667), (373.34, 80.6667), (407.07, 80.6667), (438.44, 80.6667), (470.47, 80.6667), (503.43, 80.6667), (534.19, 80.6667), (560.24, 80.6667)])"
+          },
+          "closeHoverInk": {
+            "failure": "('closeHoverInk', 'probe accepted linear easing', 5.206799690909094, [(0.0, 131.0), (31.51, 131.0), (57.57, 153.6667), (94.02, 176.6667), (125.11, 192.0), (153.82, 193.6667), (190.4, 193.6667), (218.89, 193.6667), (246.56, 193.6667), (283.18, 193.6667), (313.52, 193.6667), (341.53, 193.6667), (373.34, 193.6667), (407.07, 193.6667), (438.44, 193.6667), (470.47, 193.6667), (503.43, 193.6667), (534.19, 193.6667), (560.24, 193.6667)])"
+          },
+          "roundToolHover": {
+            "failure": "('roundToolHover', 'probe accepted linear easing', 2.874677399999996, [(0.0, 39.0), (32.46, 39.0), (73.48, 52.6667), (97.58, 62.6667), (128.89, 68.6667), (159.12, 69.6667), (188.91, 69.6667), (209.46, 69.6667), (242.13, 69.6667), (269.24, 69.6667), (285.87, 69.6667), (316.06, 69.6667), (334.36, 69.6667), (363.8, 69.6667), (381.85, 69.6667), (413.28, 69.6667), (445.45, 69.6667), (461.19, 69.6667), (480.24, 69.6667), (518.99, 69.6667), (543.48, 69.6667), (560.25, 69.6667)])"
+          },
+          "roundToolHoverInk": {
+            "failure": "('roundToolHoverInk', 'probe accepted linear easing', 5.675999999999988, [(0.0, 134.0), (32.46, 134.0), (73.48, 159.0), (97.58, 184.0), (128.89, 197.6667), (159.12, 200.0), (188.91, 200.0), (209.46, 200.0), (242.13, 200.0), (269.24, 200.0), (285.87, 200.0), (316.06, 200.0), (334.36, 200.0), (363.8, 200.0), (381.85, 200.0), (413.28, 200.0), (445.45, 200.0), (461.19, 200.0), (480.24, 200.0), (518.99, 200.0), (543.48, 200.0), (560.25, 200.0)])"
+          },
+          "roundToolPress": {
+            "samples": [
+              [
+                0.0,
+                25.0769
+              ],
+              [
+                45.9,
+                23.5385
+              ],
+              [
+                77.73,
+                23.5385
+              ],
+              [
+                107.93,
+                23.5385
+              ],
+              [
+                143.13,
+                23.5385
+              ],
+              [
+                185.86,
+                23.5385
+              ],
+              [
+                610.24,
+                23.5385
+              ]
+            ],
+            "spanRatio": 0.9387
+          },
+          "reorder": {
+            "samples": [
+              [
+                0.0,
+                8
+              ],
+              [
+                36.76,
+                212
+              ],
+              [
+                204.36,
+                212
+              ],
+              [
+                630.28,
+                212
+              ]
+            ],
+            "stableEndpoints": true
+          },
+          "compactCloseControls": {
+            "wideWidths": [
+              119,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              132
+            ],
+            "narrowWidths": [
+              59,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              132
+            ],
+            "justBelowCutoff": [
+              71,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              132
+            ],
+            "justAboveCutoff": [
+              74,
+              74,
+              74,
+              74,
+              74,
+              74,
+              75,
+              75,
+              75,
+              132
+            ],
+            "restoredWidths": [
+              119,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              132
+            ]
+          }
+        },
+        "app": {
+          "open": {
+            "samples": [
+              [
+                0.0,
+                430
+              ],
+              [
+                40.53,
+                631
+              ],
+              [
+                633.89,
+                631
+              ]
+            ],
+            "reduced": true
+          },
+          "close": {
+            "samples": [
+              [
+                0.0,
+                631
+              ],
+              [
+                27.4,
+                430
+              ],
+              [
+                626.11,
+                430
+              ]
+            ],
+            "reduced": true
+          },
+          "selection": {
+            "samples": [
+              [
+                0.0,
+                210
+              ],
+              [
+                35.87,
+                8
+              ],
+              [
+                634.41,
+                8
+              ]
+            ],
+            "reduced": true
+          },
+          "closeReveal": {
+            "samples": [
+              [
+                0.0,
+                0
+              ],
+              [
+                24.63,
+                81
+              ],
+              [
+                560.44,
+                81
+              ]
+            ],
+            "stableEndpoints": true
+          },
+          "closeHover": {
+            "samples": [
+              [
+                0.0,
+                52.0
+              ],
+              [
+                17.44,
+                52.0
+              ],
+              [
+                50.89,
+                80.6667
+              ],
+              [
+                80.99,
+                80.6667
+              ],
+              [
+                97.09,
+                80.6667
+              ],
+              [
+                113.44,
+                80.6667
+              ],
+              [
+                145.12,
+                80.6667
+              ],
+              [
+                161.29,
+                80.6667
+              ],
+              [
+                177.35,
+                80.6667
+              ],
+              [
+                209.15,
+                80.6667
+              ],
+              [
+                241.12,
+                80.6667
+              ],
+              [
+                257.8,
+                80.6667
+              ],
+              [
+                289.26,
+                80.6667
+              ],
+              [
+                305.87,
+                80.6667
+              ],
+              [
+                337.94,
+                80.6667
+              ],
+              [
+                354.79,
+                80.6667
+              ],
+              [
+                386.71,
+                80.6667
+              ],
+              [
+                418.53,
+                80.6667
+              ],
+              [
+                450.73,
+                80.6667
+              ],
+              [
+                482.54,
+                80.6667
+              ],
+              [
+                513.81,
+                80.6667
+              ],
+              [
+                544.9,
+                80.6667
+              ],
+              [
+                560.27,
+                80.6667
+              ]
+            ],
+            "reduced": true
+          },
+          "closeHoverInk": {
+            "samples": [
+              [
+                0.0,
+                131.0
+              ],
+              [
+                17.44,
+                131.0
+              ],
+              [
+                50.89,
+                193.6667
+              ],
+              [
+                80.99,
+                193.6667
+              ],
+              [
+                97.09,
+                193.6667
+              ],
+              [
+                113.44,
+                193.6667
+              ],
+              [
+                145.12,
+                193.6667
+              ],
+              [
+                161.29,
+                193.6667
+              ],
+              [
+                177.35,
+                193.6667
+              ],
+              [
+                209.15,
+                193.6667
+              ],
+              [
+                241.12,
+                193.6667
+              ],
+              [
+                257.8,
+                193.6667
+              ],
+              [
+                289.26,
+                193.6667
+              ],
+              [
+                305.87,
+                193.6667
+              ],
+              [
+                337.94,
+                193.6667
+              ],
+              [
+                354.79,
+                193.6667
+              ],
+              [
+                386.71,
+                193.6667
+              ],
+              [
+                418.53,
+                193.6667
+              ],
+              [
+                450.73,
+                193.6667
+              ],
+              [
+                482.54,
+                193.6667
+              ],
+              [
+                513.81,
+                193.6667
+              ],
+              [
+                544.9,
+                193.6667
+              ],
+              [
+                560.27,
+                193.6667
+              ]
+            ],
+            "reduced": true
+          },
+          "roundToolHover": {
+            "samples": [
+              [
+                0.0,
+                39.0
+              ],
+              [
+                22.5,
+                69.6667
+              ],
+              [
+                52.32,
+                69.6667
+              ],
+              [
+                84.04,
+                69.6667
+              ],
+              [
+                101.39,
+                69.6667
+              ],
+              [
+                131.74,
+                69.6667
+              ],
+              [
+                150.03,
+                69.6667
+              ],
+              [
+                180.9,
+                69.6667
+              ],
+              [
+                212.18,
+                69.6667
+              ],
+              [
+                229.78,
+                69.6667
+              ],
+              [
+                258.72,
+                69.6667
+              ],
+              [
+                275.54,
+                69.6667
+              ],
+              [
+                291.65,
+                69.6667
+              ],
+              [
+                307.68,
+                69.6667
+              ],
+              [
+                323.68,
+                69.6667
+              ],
+              [
+                339.64,
+                69.6667
+              ],
+              [
+                357.5,
+                69.6667
+              ],
+              [
+                388.62,
+                69.6667
+              ],
+              [
+                420.46,
+                69.6667
+              ],
+              [
+                452.57,
+                69.6667
+              ],
+              [
+                483.45,
+                69.6667
+              ],
+              [
+                500.05,
+                69.6667
+              ],
+              [
+                517.75,
+                69.6667
+              ],
+              [
+                548.61,
+                69.6667
+              ],
+              [
+                560.26,
+                69.6667
+              ]
+            ],
+            "reduced": true
+          },
+          "roundToolHoverInk": {
+            "samples": [
+              [
+                0.0,
+                134.0
+              ],
+              [
+                22.5,
+                200.0
+              ],
+              [
+                52.32,
+                200.0
+              ],
+              [
+                84.04,
+                200.0
+              ],
+              [
+                101.39,
+                200.0
+              ],
+              [
+                131.74,
+                200.0
+              ],
+              [
+                150.03,
+                200.0
+              ],
+              [
+                180.9,
+                200.0
+              ],
+              [
+                212.18,
+                200.0
+              ],
+              [
+                229.78,
+                200.0
+              ],
+              [
+                258.72,
+                200.0
+              ],
+              [
+                275.54,
+                200.0
+              ],
+              [
+                291.65,
+                200.0
+              ],
+              [
+                307.68,
+                200.0
+              ],
+              [
+                323.68,
+                200.0
+              ],
+              [
+                339.64,
+                200.0
+              ],
+              [
+                357.5,
+                200.0
+              ],
+              [
+                388.62,
+                200.0
+              ],
+              [
+                420.46,
+                200.0
+              ],
+              [
+                452.57,
+                200.0
+              ],
+              [
+                483.45,
+                200.0
+              ],
+              [
+                500.05,
+                200.0
+              ],
+              [
+                517.75,
+                200.0
+              ],
+              [
+                548.61,
+                200.0
+              ],
+              [
+                560.26,
+                200.0
+              ]
+            ],
+            "reduced": true
+          },
+          "roundToolPress": {
+            "samples": [
+              [
+                0.0,
+                25.0769
+              ],
+              [
+                22.5,
+                23.5385
+              ],
+              [
+                610.51,
+                23.5385
+              ]
+            ],
+            "spanRatio": 0.9387
+          },
+          "reorder": {
+            "samples": [
+              [
+                0.0,
+                8
+              ],
+              [
+                29.21,
+                212
+              ],
+              [
+                174.5,
+                212
+              ],
+              [
+                630.43,
+                212
+              ]
+            ],
+            "stableEndpoints": true
+          },
+          "compactCloseControls": {
+            "wideWidths": [
+              119,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              132
+            ],
+            "narrowWidths": [
+              59,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              132
+            ],
+            "justBelowCutoff": [
+              71,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              132
+            ],
+            "justAboveCutoff": [
+              74,
+              74,
+              74,
+              74,
+              74,
+              74,
+              75,
+              75,
+              75,
+              132
+            ],
+            "restoredWidths": [
+              119,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              132
+            ]
+          }
+        },
+        "system": {
+          "open": {
+            "samples": [
+              [
+                0.0,
+                430
+              ],
+              [
+                23.65,
+                631
+              ],
+              [
+                633.6,
+                631
+              ]
+            ],
+            "reduced": true
+          },
+          "close": {
+            "samples": [
+              [
+                0.0,
+                631
+              ],
+              [
+                38.81,
+                430
+              ],
+              [
+                624.87,
+                430
+              ]
+            ],
+            "reduced": true
+          },
+          "selection": {
+            "samples": [
+              [
+                0.0,
+                210
+              ],
+              [
+                34.86,
+                8
+              ],
+              [
+                633.92,
+                8
+              ]
+            ],
+            "reduced": true
+          },
+          "closeReveal": {
+            "samples": [
+              [
+                0.0,
+                0
+              ],
+              [
+                41.63,
+                81
+              ],
+              [
+                560.3,
+                81
+              ]
+            ],
+            "stableEndpoints": true
+          },
+          "closeHover": {
+            "samples": [
+              [
+                0.0,
+                52.0
+              ],
+              [
+                27.2,
+                52.0
+              ],
+              [
+                57.5,
+                80.6667
+              ],
+              [
+                85.99,
+                80.6667
+              ],
+              [
+                117.95,
+                80.6667
+              ],
+              [
+                149.79,
+                80.6667
+              ],
+              [
+                167.52,
+                80.6667
+              ],
+              [
+                198.37,
+                80.6667
+              ],
+              [
+                214.55,
+                80.6667
+              ],
+              [
+                246.55,
+                80.6667
+              ],
+              [
+                279.5,
+                80.6667
+              ],
+              [
+                310.68,
+                80.6667
+              ],
+              [
+                342.76,
+                80.6667
+              ],
+              [
+                374.2,
+                80.6667
+              ],
+              [
+                406.08,
+                80.6667
+              ],
+              [
+                438.72,
+                80.6667
+              ],
+              [
+                457.19,
+                80.6667
+              ],
+              [
+                488.45,
+                80.6667
+              ],
+              [
+                520.2,
+                80.6667
+              ],
+              [
+                552.33,
+                80.6667
+              ],
+              [
+                560.25,
+                80.6667
+              ]
+            ],
+            "reduced": true
+          },
+          "closeHoverInk": {
+            "samples": [
+              [
+                0.0,
+                131.0
+              ],
+              [
+                27.2,
+                131.0
+              ],
+              [
+                57.5,
+                193.6667
+              ],
+              [
+                85.99,
+                193.6667
+              ],
+              [
+                117.95,
+                193.6667
+              ],
+              [
+                149.79,
+                193.6667
+              ],
+              [
+                167.52,
+                193.6667
+              ],
+              [
+                198.37,
+                193.6667
+              ],
+              [
+                214.55,
+                193.6667
+              ],
+              [
+                246.55,
+                193.6667
+              ],
+              [
+                279.5,
+                193.6667
+              ],
+              [
+                310.68,
+                193.6667
+              ],
+              [
+                342.76,
+                193.6667
+              ],
+              [
+                374.2,
+                193.6667
+              ],
+              [
+                406.08,
+                193.6667
+              ],
+              [
+                438.72,
+                193.6667
+              ],
+              [
+                457.19,
+                193.6667
+              ],
+              [
+                488.45,
+                193.6667
+              ],
+              [
+                520.2,
+                193.6667
+              ],
+              [
+                552.33,
+                193.6667
+              ],
+              [
+                560.25,
+                193.6667
+              ]
+            ],
+            "reduced": true
+          },
+          "roundToolHover": {
+            "samples": [
+              [
+                0.0,
+                39.0
+              ],
+              [
+                27.78,
+                69.6667
+              ],
+              [
+                56.38,
+                69.6667
+              ],
+              [
+                72.95,
+                69.6667
+              ],
+              [
+                90.3,
+                69.6667
+              ],
+              [
+                120.96,
+                69.6667
+              ],
+              [
+                138.49,
+                69.6667
+              ],
+              [
+                172.21,
+                69.6667
+              ],
+              [
+                200.48,
+                69.6667
+              ],
+              [
+                218.78,
+                69.6667
+              ],
+              [
+                249.66,
+                69.6667
+              ],
+              [
+                282.0,
+                69.6667
+              ],
+              [
+                311.8,
+                69.6667
+              ],
+              [
+                330.72,
+                69.6667
+              ],
+              [
+                361.47,
+                69.6667
+              ],
+              [
+                395.78,
+                69.6667
+              ],
+              [
+                426.11,
+                69.6667
+              ],
+              [
+                456.73,
+                69.6667
+              ],
+              [
+                473.13,
+                69.6667
+              ],
+              [
+                506.81,
+                69.6667
+              ],
+              [
+                534.69,
+                69.6667
+              ],
+              [
+                553.26,
+                69.6667
+              ],
+              [
+                560.31,
+                69.6667
+              ]
+            ],
+            "reduced": true
+          },
+          "roundToolHoverInk": {
+            "samples": [
+              [
+                0.0,
+                134.0
+              ],
+              [
+                27.78,
+                200.0
+              ],
+              [
+                56.38,
+                200.0
+              ],
+              [
+                72.95,
+                200.0
+              ],
+              [
+                90.3,
+                200.0
+              ],
+              [
+                120.96,
+                200.0
+              ],
+              [
+                138.49,
+                200.0
+              ],
+              [
+                172.21,
+                200.0
+              ],
+              [
+                200.48,
+                200.0
+              ],
+              [
+                218.78,
+                200.0
+              ],
+              [
+                249.66,
+                200.0
+              ],
+              [
+                282.0,
+                200.0
+              ],
+              [
+                311.8,
+                200.0
+              ],
+              [
+                330.72,
+                200.0
+              ],
+              [
+                361.47,
+                200.0
+              ],
+              [
+                395.78,
+                200.0
+              ],
+              [
+                426.11,
+                200.0
+              ],
+              [
+                456.73,
+                200.0
+              ],
+              [
+                473.13,
+                200.0
+              ],
+              [
+                506.81,
+                200.0
+              ],
+              [
+                534.69,
+                200.0
+              ],
+              [
+                553.26,
+                200.0
+              ],
+              [
+                560.31,
+                200.0
+              ]
+            ],
+            "reduced": true
+          },
+          "roundToolPress": {
+            "samples": [
+              [
+                0.0,
+                25.0769
+              ],
+              [
+                41.91,
+                23.5385
+              ],
+              [
+                610.31,
+                23.5385
+              ]
+            ],
+            "spanRatio": 0.9387
+          },
+          "reorder": {
+            "samples": [
+              [
+                0.0,
+                8
+              ],
+              [
+                30.42,
+                212
+              ],
+              [
+                192.12,
+                212
+              ],
+              [
+                630.47,
+                212
+              ]
+            ],
+            "stableEndpoints": true
+          },
+          "compactCloseControls": {
+            "wideWidths": [
+              119,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              132
+            ],
+            "narrowWidths": [
+              59,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              132
+            ],
+            "justBelowCutoff": [
+              71,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              72,
+              132
+            ],
+            "justAboveCutoff": [
+              74,
+              74,
+              74,
+              74,
+              74,
+              74,
+              75,
+              75,
+              75,
+              132
+            ],
+            "restoredWidths": [
+              119,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              120,
+              132
+            ]
+          }
+        }
+      },
+      "updates": {
+        "normal": {
+          "hideReveal": {
+            "samples": [
+              [
+                0.0,
+                0
+              ],
+              [
+                15.81,
+                0
+              ],
+              [
+                52.09,
+                0
+              ],
+              [
+                83.86,
+                83
+              ],
+              [
+                118.89,
+                146
+              ],
+              [
+                148.38,
+                189
+              ],
+              [
+                182.93,
+                201
+              ],
+              [
+                208.79,
+                201
+              ],
+              [
+                240.01,
+                201
+              ],
+              [
+                271.96,
+                201
+              ],
+              [
+                304.11,
+                201
+              ],
+              [
+                336.32,
+                201
+              ],
+              [
+                367.77,
+                201
+              ],
+              [
+                400.03,
+                201
+              ],
+              [
+                431.98,
+                201
+              ],
+              [
+                464.07,
+                201
+              ],
+              [
+                496.01,
+                201
+              ],
+              [
+                526.11,
+                201
+              ],
+              [
+                570.1,
+                201
+              ]
+            ],
+            "durationMs": 120,
+            "presentationDelayMs": 52,
+            "maxError": 3.559,
+            "linearMaxError": 17.209
+          },
+          "neighborFocus": {
+            "samples": [
+              [
+                0.0,
+                0
+              ],
+              [
+                15.53,
+                0
+              ],
+              [
+                38.78,
+                0
+              ],
+              [
+                67.82,
+                79
+              ],
+              [
+                101.73,
+                143
+              ],
+              [
+                132.34,
+                187
+              ],
+              [
+                164.49,
+                201
+              ],
+              [
+                192.68,
+                201
+              ],
+              [
+                225.15,
+                201
+              ],
+              [
+                255.42,
+                201
+              ],
+              [
+                271.67,
+                201
+              ],
+              [
+                287.67,
+                201
+              ],
+              [
+                303.6,
+                201
+              ],
+              [
+                319.56,
+                201
+              ],
+              [
+                336.85,
+                201
+              ],
+              [
+                370.66,
+                201
+              ],
+              [
+                400.86,
+                201
+              ],
+              [
+                432.56,
+                201
+              ],
+              [
+                464.49,
+                201
+              ],
+              [
+                496.39,
+                201
+              ],
+              [
+                528.53,
+                201
+              ],
+              [
+                560.71,
+                201
+              ],
+              [
+                570.4,
+                201
+              ]
+            ],
+            "durationMs": 120,
+            "presentationDelayMs": 38,
+            "maxError": 3.407,
+            "linearMaxError": 19.502
+          },
+          "cardDepartureOpacity": {
+            "failure": "('Update card departure', 35.07815763867356, 29, [(0.0, 237), (49.06, 237), (80.83, 183), (112.7, 103), (144.68, 40), (176.95, 40), (208.99, 40), (630.28, 40)])"
+          }
+        }
+      },
+      "drops": {
+        "normal": {
+          "rootEdge": [
+            [
+              0.0,
+              9
+            ],
+            [
+              40.52,
+              9
+            ],
+            [
+              65.95,
+              41
+            ],
+            [
+              97.4,
+              146
+            ],
+            [
+              128.72,
+              267
+            ],
+            [
+              160.84,
+              395
+            ],
+            [
+              193.07,
+              411
+            ],
+            [
+              221.83,
+              411
+            ],
+            [
+              253.8,
+              411
+            ],
+            [
+              285.66,
+              411
+            ],
+            [
+              317.61,
+              411
+            ],
+            [
+              349.87,
+              411
+            ],
+            [
+              382.87,
+              411
+            ],
+            [
+              413.69,
+              411
+            ],
+            [
+              445.68,
+              411
+            ],
+            [
+              477.78,
+              411
+            ],
+            [
+              508.84,
+              411
+            ],
+            [
+              539.73,
+              411
+            ],
+            [
+              573.84,
+              411
+            ],
+            [
+              590.41,
+              411
+            ]
+          ],
+          "edgeYieldsToFolder": [
+            [
+              0.0,
+              411
+            ],
+            [
+              11.86,
+              411
+            ],
+            [
+              48.34,
+              411
+            ],
+            [
+              78.81,
+              151
+            ],
+            [
+              111.95,
+              48
+            ],
+            [
+              144.61,
+              11
+            ],
+            [
+              176.44,
+              9
+            ],
+            [
+              204.84,
+              9
+            ],
+            [
+              232.22,
+              9
+            ],
+            [
+              250.55,
+              9
+            ],
+            [
+              266.74,
+              9
+            ],
+            [
+              284.07,
+              9
+            ],
+            [
+              318.44,
+              9
+            ],
+            [
+              349.61,
+              9
+            ],
+            [
+              379.36,
+              9
+            ],
+            [
+              409.59,
+              9
+            ],
+            [
+              425.54,
+              9
+            ],
+            [
+              441.57,
+              9
+            ],
+            [
+              457.71,
+              9
+            ],
+            [
+              473.65,
+              9
+            ],
+            [
+              489.59,
+              9
+            ],
+            [
+              505.73,
+              9
+            ],
+            [
+              521.7,
+              9
+            ],
+            [
+              537.64,
+              9
+            ],
+            [
+              553.9,
+              9
+            ],
+            [
+              569.76,
+              9
+            ],
+            [
+              587.3,
+              9
+            ],
+            [
+              590.21,
+              9
+            ]
+          ],
+          "rootAppearance": {
+            "failure": "('content drop outline', 'probe accepted linear easing', 0.08942857142857145, [(0.0, 0.0), (40.52, 0.0), (65.95, 0.2821382463434393), (97.4, 0.5837773718640502), (128.72, 0.8011186209146055), (160.84, 0.9798974461519554), (193.07, 1.0), (221.83, 1.0), (253.8, 1.0), (285.66, 1.0), (317.61, 1.0), (349.87, 1.0), (382.87, 1.0), (413.69, 1.0), (445.68, 1.0), (477.78, 1.0), (508.84, 1.0), (539.73, 1.0), (573.84, 1.0), (590.41, 1.0)])"
+          },
+          "folderFill": {
+            "samples": [
+              [
+                0.0,
+                3
+              ],
+              [
+                11.86,
+                3
+              ],
+              [
+                48.34,
+                3
+              ],
+              [
+                78.81,
+                15
+              ],
+              [
+                111.95,
+                25
+              ],
+              [
+                144.61,
+                30
+              ],
+              [
+                176.44,
+                31
+              ],
+              [
+                204.84,
+                31
+              ],
+              [
+                232.22,
+                31
+              ],
+              [
+                250.55,
+                31
+              ],
+              [
+                266.74,
+                31
+              ],
+              [
+                284.07,
+                31
+              ],
+              [
+                318.44,
+                31
+              ],
+              [
+                349.61,
+                31
+              ],
+              [
+                379.36,
+                31
+              ],
+              [
+                409.59,
+                31
+              ],
+              [
+                425.54,
+                31
+              ],
+              [
+                441.57,
+                31
+              ],
+              [
+                457.71,
+                31
+              ],
+              [
+                473.65,
+                31
+              ],
+              [
+                489.59,
+                31
+              ],
+              [
+                505.73,
+                31
+              ],
+              [
+                521.7,
+                31
+              ],
+              [
+                537.64,
+                31
+              ],
+              [
+                553.9,
+                31
+              ],
+              [
+                569.76,
+                31
+              ],
+              [
+                587.3,
+                31
+              ],
+              [
+                590.21,
+                31
+              ]
+            ],
+            "durationMs": 110,
+            "presentationDelayMs": 48,
+            "maxError": 0.51,
+            "linearMaxError": 2.922
+          }
+        }
+      },
+      "chats": {
+        "normal": {
+          "collapseOpacity": {
+            "failure": "('collapseOpacity', 'probe accepted linear easing', 0.07445089774801938, [(0.0, 1.0), (12.93, 1.0), (48.59, 1.0), (81.03, 0.6948), (114.7, 0.119), (146.24, 0.0), (179.02, 0.0), (207.31, 0.0), (241.9, 0.0), (269.33, 0.0), (303.77, 0.0), (332.71, 0.0), (361.04, 0.0), (393.56, 0.0), (415.39, 0.0), (449.6, 0.0), (475.71, 0.0), (506.56, 0.0), (538.28, 0.0), (572.41, 0.0), (604.56, 0.0), (630.64, 0.0)])"
+          },
+          "expandOpacity": {
+            "failure": "('expandOpacity', 'probe accepted linear easing', 0.06042222222222221, [(0.0, 0.0), (30.07, 0.0), (61.85, 0.0705), (94.91, 0.2613), (126.49, 0.4984), (162.93, 0.7432), (192.84, 0.924), (223.66, 1.0), (250.89, 1.0), (280.93, 1.0), (314.8, 1.0), (345.54, 1.0), (379.75, 1.0), (408.82, 1.0), (439.9, 1.0), (472.69, 1.0), (503.36, 1.0), (539.05, 1.0), (568.63, 1.0), (603.81, 1.0), (630.67, 1.0)])"
+          },
+          "statusWords": {
+            "entry": {
+              "failure": "('Archived status entry', 'probe accepted linear easing', 0.13463333333333335, [(0.0, 0.0), (18.24, 0.0), (50.27, 0.0), (81.06, -0.0843), (119.64, 0.2146), (146.1, 0.4782), (177.18, 0.6955), (205.09, 0.8694), (239.67, 0.9795), (275.41, 1.0), (2050.1, 1.0)])"
+            },
+            "exit": {
+              "failure": "('Archived status departure', 'probe accepted linear easing', 0.09496363636363642, [(0.0, 1.0), (58.13, 1.0118), (88.86, 0.5749), (122.55, 0.2364), (157.23, 0.0265), (186.8, 0.0), (2050.23, 0.0)])"
+            }
+          }
+        }
+      },
+      "brand": {
+        "normal": {
+          "failure": "no startup lockup pixels"
+        }
+      }
+    },
+    "atSpiAggregateFirst": {
+      "passed": 26,
+      "failed": {
+        "settings-controls": "The Python accessibility process aborted with corrupted size vs. prev_size."
+      },
+      "settingsControlsFreshRun": "passed"
+    }
   }
 }

@@ -117,7 +117,7 @@ All 27 AT-SPI walks passed on `60dbfec1`. The 46-case window sweep began on `459
 
 ## Merge follow-up
 
-`git merge --no-edit codex/rust-rebuild` reported that `f3ec11c9` was already an ancestor. Dialogs holds GPUI sequences 21 and 22. The inset outline is now `window-23-inset-outline.patch`. The drift checker reapplied it to the archive, and the patch also applied cleanly after both Dialogs patches in a disposable tree. [GPUI patch record](../../../../vendor/gpui/PATCHES.md)
+The first merge check found `f3ec11c9` was already an ancestor. When `codex/rust-rebuild` advanced to `b801c6eb`, merge `3497c52f` brought in the Dialogs lane. Its shadow and brightness patches remain at 21 and 22. The drift checker applies `window-23-inset-outline.patch` next and reproduces the combined vendor tree. [GPUI patch record](../../../../vendor/gpui/PATCHES.md)
 
 The 100-detent Icons CPU profiles on `f3ec11c9` and `60dbfec1` used gperftools at 500 Hz. They recorded 826 and 870 samples. The stacks included 283 and 233 Taffy samples, four and one resolved transition samples, and zero and one deferred caption samples. The profile did not show dedicated drop-paint work during the scroll. Source inspection found an extra clipping layout container in the settled view and drag-style setup that ran even before a drag. The follow-up removes that extra layout in settled frames and enables the resolved drop feedback only during a drag and its short departure. GPUI allocates the outline only when an element has one.
 
@@ -127,6 +127,10 @@ The 100-detent Icons CPU profiles on `f3ec11c9` and `60dbfec1` used gperftools a
   benchmarks/native/window/selection-rectangle.py BUILD/amplefile-desktop icons --profile OUTPUT.prof
 ```
 
+One pre-merge series compared `6d937c2c` with `f3ec11c9` across nine interleaved optimized pairs on private session and system buses. The baseline and candidate medians were 43.279 and 49.805 ms. The median paired change was −0.679 ms, with paired changes ranging from −17.368 to +15.117 ms. One-minute host load ranged from 11.46 to 16.00 across 12 logical CPUs. This series occurred under contention and did not meet the quiet-host condition. [Paired wheel data](window-followup.json)
+
+The first merged comparison used `3497c52f` and its integration parent `b801c6eb`. The 12-CPU host was 85.45% idle with a one-minute load of 3.88 just before the run. The nine pairs had baseline and candidate medians of 25.041 and 25.158 ms. The median paired change was +0.196 ms, above the requested threshold. The drop outline still owned an element ID above every visible tile. Commit `b8578788` moves it to an absolute sibling that exists only while drop feedback is present. This keeps the outline ID out of the virtual list's element state, including while it animates. [Paired wheel data](window-followup.json)
+
 The follow-up shares the released brand raster directly with GPUI. The native picker uses the same raster at its existing size. Startup playback can now begin with the artwork available to the painter.
 
 The compact-tab probe resized one window without another pointer event. Inactive widths of 71–72 px removed Close, widths of 74–75 px restored it, and the 132 px active tab kept Close throughout. Ordinary motion, app Reduce Motion and system Reduce Motion passed the same resize probe. The tagged Close and New Tab fills snap under both Reduce Motion settings. The ordinary hover traces on `c834f860` fit a linear alternative within tolerance. [Follow-up frames](window-followup.json)
@@ -135,9 +139,11 @@ A real compression operation was captured while its width moved from 21 to 58 px
 
 Archiving a Chat produced an opacity trace with a 0.138 maximum deviation from 180 ms Ease Out. The linear fit missed by 0.204, outside the probe's 0.15 tolerance. Both Reduce Motion settings showed a single change from the resting paint to the final paint. The ordinary badge, count, Chats section, and update-card curves remain open. The drop capture showed the content ring yield to a folder tile. The ordinary tint and outline fits and the brand entrance still need qualifying frames. The missing generic `.fm-field` rule at `file-manager.css:3714` belongs to the composer in `FileManagerPanel.tsx`. Automations and Inspector entries are also shared with other lanes. [Motion inventory](inventory.md) [Follow-up frames](window-followup.json)
 
+On the merged build, the Hide Update opacity fit 120 ms Ease Out with a maximum error of 3.559 gray levels on hover and 3.407 on focus of the neighboring command. A linear fit missed by 17.209 and 19.502 levels. The folder drop tint also qualified on 110 ms Ease Out. The 140 ms content outline still accepted a linear alternative. [Follow-up frames](window-followup.json)
+
 ```sh
 capture=benchmarks/native/product-parity/motion/capture.sh
-build=target/motion-window/followup/theme-bin/amplefile-desktop
+build=target/motion-window/followup/outline-bin/amplefile-desktop
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs --compact-only --reduced app
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window operations --determinate
@@ -159,6 +165,6 @@ cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
 python3 scripts/check-gpui-vendor.py
 python3 scripts/check-accesskit-vendor.py
 export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey"
-bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/theme-bin/amplefile-desktop all
+bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/outline-bin/amplefile-desktop all
 bash benchmarks/native/run-all-journeys.sh 'window-*'
 ```
