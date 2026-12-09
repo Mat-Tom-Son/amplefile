@@ -63,3 +63,12 @@ was the sole AmpleFile window in the paired native switcher captures.
 Both the app switcher and the overview showed the AmpleFile folder mark.
 The development desktop entry and icon were staged under the disposable
 XDG data directory. `accessibility-chooser` also passed under Xvfb.
+
+## FE-WIN-110
+
+Dragged the 19-byte `Transfer sample.txt` from the native file window into
+Nautilus 50.4's empty destination in GNOME. The Wayland source negotiated
+Copy and `text/uri-list`, then received `dnd_drop_performed` and
+`dnd_finished`. The file in Nautilus matched the source bytes, and the
+source path still existed. The separate Xvfb `window-drag-nautilus`
+journey passed as well.
