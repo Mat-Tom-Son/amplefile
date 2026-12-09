@@ -77,19 +77,22 @@ impl Writer {
         })
     }
 }
-fn clean(bytes: &[u8]) -> String {
-    static ESCAPES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
-            r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]",
-        )
-        .expect("The terminal escape grammar is static")
-    });
+fn clean(bytes: &[u8]) -> io::Result<String> {
+    static ESCAPES: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =
+        std::sync::LazyLock::new(|| {
+            regex::Regex::new(
+                r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]",
+            )
+        });
     let input = String::from_utf8_lossy(bytes);
-    let text = ESCAPES.replace_all(&input, "");
-    text.rsplit('\r').find(|part| !part.is_empty()).unwrap_or("")
+    let text = ESCAPES
+        .as_ref()
+        .map_err(io::Error::other)?
+        .replace_all(&input, "");
+    Ok(text.rsplit('\r').find(|part| !part.is_empty()).unwrap_or("")
         .chars()
         .filter(|ch| !matches!(ch, '\x00'..='\x08' | '\x0b' | '\x0c' | '\x0e'..='\x1f' | '\x7f' | '\u{fff9}'..='\u{fffb}'))
-        .collect()
+        .collect())
 }
 
 pub(super) fn segments(dir: &Path) -> io::Result<Vec<File>> {
@@ -162,7 +165,7 @@ impl Scan {
                 self.bytes += consumed as u64;
                 if newline.is_some() {
                     if self.line >= offset.unwrap_or(1) && !self.oversize {
-                        let line = clean(&self.pending);
+                        let line = clean(&self.pending)?;
                         if pattern.is_match(&line) {
                             return Ok(Some((self.line, line)));
                         }
@@ -174,7 +177,7 @@ impl Scan {
             }
         }
         if !self.pending.is_empty() && !self.oversize {
-            let line = clean(&self.pending);
+            let line = clean(&self.pending)?;
             if pattern.is_match(&line) {
                 return Ok(Some((self.line, line)));
             }
@@ -220,7 +223,7 @@ pub(super) fn read(
                 if end.is_some() {
                     if n >= wanted {
                         size += bytes.len() + 1;
-                        out.push(clean(&bytes));
+                        out.push(clean(&bytes)?);
                         bytes.clear();
                         if out.len() == max_lines || size >= BYTES {
                             break 'files;
@@ -232,7 +235,7 @@ pub(super) fn read(
             }
         }
         if pending && n >= wanted && out.len() < max_lines && size < BYTES {
-            out.push(clean(&bytes));
+            out.push(clean(&bytes)?);
         }
         let start = if out.is_empty() { 0 } else { wanted };
         let end = if out.is_empty() {
@@ -274,7 +277,7 @@ pub(super) fn read(
             .rev()
             .take(max_lines)
             .map(|b| clean(b.strip_suffix(b"\n").unwrap_or(b)))
-            .collect::<Vec<_>>();
+            .collect::<io::Result<Vec<_>>>()?;
         lines.reverse();
         let end = if lines.is_empty() {
             0
@@ -309,7 +312,7 @@ mod wait_tests {
     fn scans_retained_output_before_the_model_tail_and_resumes_a_partial_line() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let mut writer = Writer::new(fixture.path())?;
-        writer.write(b"old\r\x1b[32mready\x1b[0m\n")?;
+        writer.write(b"old\r\x1b]0;job title\x07\x1b[32mready\x1b[0m\n")?;
         for n in 1..=3000 {
             writer.write(format!("{n}\n").as_bytes())?;
         }

@@ -15,7 +15,7 @@ fn unit(unit: u16) -> char {
     } else {
         u32::from(unit)
     })
-    .expect("UTF-16 units map to Unicode scalar values")
+    .unwrap_or(char::REPLACEMENT_CHARACTER)
 }
 
 impl Pattern {
@@ -177,6 +177,18 @@ pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<Pattern>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf16_units_map_to_distinct_scalars() {
+        for value in 0..=u16::MAX {
+            let mapped = unit(value);
+            if let Ok(ch) = char::try_from(u32::from(value)) {
+                assert_eq!(mapped, ch);
+            } else {
+                assert_eq!(u32::from(mapped), 0x10_0000 + u32::from(value) - 0xd800);
+            }
+        }
+    }
 
     #[test]
     fn translates_javascript_classes_and_utf16_and_refuses_ambiguous_patterns() {
