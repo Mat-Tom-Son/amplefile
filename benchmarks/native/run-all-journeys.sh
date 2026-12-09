@@ -24,6 +24,7 @@ export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
 export CARGO_TARGET_DIR="$root/target"
 export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.x86_64.json}
 export PYTHONDONTWRITEBYTECODE=1
+export GVFS_DISABLE_FUSE=1
 ulimit -c 0
 
 output=

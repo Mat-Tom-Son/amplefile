@@ -17,8 +17,9 @@ env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
   HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" \
   XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime" \
   AMPLEFILE_DESKTOP_STATE_DIR="$profile/state" AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1 \
-  XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory PYTHONDONTWRITEBYTECODE=1 \
+  XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory PYTHONDONTWRITEBYTECODE=1 GVFS_DISABLE_FUSE=1 \
   VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+  /usr/bin/python3 "$repo/benchmarks/native/journey-process.py" \
   dbus-run-session -- xvfb-run -a -n "$display" -s '-noreset -screen 0 1280x800x24' \
   bash -eu -c '
     dbus-update-activation-environment DISPLAY XAUTHORITY
