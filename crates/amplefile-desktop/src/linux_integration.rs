@@ -38,9 +38,17 @@ pub(super) struct Row {
 pub(super) const ROWS: [Row; 2] = [
     Row {
         setting: Setting::OpenFolders,
-        label: "Open Folders with This Preview",
+        label: if amplefile_core::identity::RELEASED_LINUX {
+            "Open Folders with AmpleFile"
+        } else {
+            "Open Folders with This Preview"
+        },
         key: "openFolders",
-        description: "Folders you open from the desktop and other apps open in this preview.",
+        description: if amplefile_core::identity::RELEASED_LINUX {
+            "Folders you open from the desktop and other apps open in AmpleFile."
+        } else {
+            "Folders you open from the desktop and other apps open in this preview."
+        },
     },
     Row {
         setting: Setting::FilePicker,
@@ -80,7 +88,7 @@ impl Row {
                 |name| format!("Folders open with {name} now."),
             )),
             Setting::FilePicker if self.disabled(data) => {
-                Some("Another installation owns the preview picker entry.".into())
+                Some("Another installation owns the AmpleFile picker entry.".into())
             }
             Setting::FilePicker if data["filePickerBehindRelease"] == true => {
                 Some("The released AmpleFile has priority in the desktop picker.".into())
@@ -176,11 +184,13 @@ fn show_files_row(status: Option<ShowFiles>, error: Option<&str>) -> impl IntoEl
                             ),
                         )
                     })
-                    .child(crate::semantics::text(
-                        "show-files-release-note",
-                        release_note,
-                        crate::settings::note(release_note),
-                    )),
+                    .when(!amplefile_core::identity::RELEASED_LINUX, |row| {
+                        row.child(crate::semantics::text(
+                            "show-files-release-note",
+                            release_note,
+                            crate::settings::note(release_note),
+                        ))
+                    }),
             )
             .child(crate::semantics::text(
                 "show-files-state",

@@ -40,7 +40,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub fn for_running_preview(current: &str) -> Option<Self> {
+    pub fn for_running_installation(current: &str) -> Option<Self> {
         let running = fs::read_link("/proc/self/exe").ok()?;
         if running != Path::new(INSTALLED_DESKTOP)
             && running.as_os_str() != format!("{INSTALLED_DESKTOP} (deleted)").as_str()
@@ -149,7 +149,7 @@ mod tests {
         for (package, app, version) in [
             (PACKAGE, APP_ID, "invalid"),
             ("amplefile", APP_ID, "0.10.0"),
-            (PACKAGE, "com.amplefile.desktop", "0.10.0"),
+            (PACKAGE, "org.other.App", "0.10.0"),
         ] {
             manifest(package, app, version)?;
             assert_eq!(monitor.poll(), None);

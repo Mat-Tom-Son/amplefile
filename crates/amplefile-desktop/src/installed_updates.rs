@@ -23,9 +23,11 @@ impl InstalledUpdate {
             status: Status::Idle,
             restart: Box::new(restart),
         });
-        let Some(mut monitor) = amplefile_platform::installed_update::Monitor::for_running_preview(
-            env!("CARGO_PKG_VERSION"),
-        ) else {
+        let Some(mut monitor) =
+            amplefile_platform::installed_update::Monitor::for_running_installation(
+                amplefile_core::identity::VERSION,
+            )
+        else {
             return;
         };
         cx.spawn(async move |cx| {

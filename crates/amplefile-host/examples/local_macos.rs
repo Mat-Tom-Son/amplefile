@@ -39,8 +39,14 @@ fn sign(file: &Path, id: Option<&str>) -> Result<()> {
 }
 fn plist(contents: &Path, text: &str) -> Result<()> {
     let path = contents.join("Info.plist");
-    put(&path, text.replace("@VERSION@", VERSION).as_bytes())?;
+    put(&path, render_plist(text).as_bytes())?;
     checked(Command::new("/usr/bin/plutil").arg("-lint").arg(path))
+}
+
+fn render_plist(text: &str) -> String {
+    text.replace("@VERSION@", VERSION)
+        .replace("@APP_ID@", payload::ID)
+        .replace("@PROFILE@", amplefile_core::identity::PROFILE)
 }
 fn arm64(exe: &Path) -> Result<()> {
     let out = Command::new("/usr/bin/lipo")
@@ -51,6 +57,21 @@ fn arm64(exe: &Path) -> Result<()> {
         return Err(format!("Expected an arm64 executable at {}", exe.display()).into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn bundle_plist_uses_the_same_identity_as_the_binaries() {
+    let xml = render_plist(include_str!("../../../packaging/native/macos-info.plist"));
+    assert!(xml.contains(&format!(
+        "<key>CFBundleIdentifier</key><string>{}</string>",
+        payload::ID
+    )));
+    assert!(xml.contains(&format!(
+        "<key>CFBundleDisplayName</key><string>{}</string>",
+        amplefile_core::identity::PROFILE
+    )));
+    assert!(!xml.contains('@'));
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();

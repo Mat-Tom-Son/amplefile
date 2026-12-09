@@ -1,5 +1,4 @@
 [package]
-build = "../../packaging/native/identity.rs"
 name = "amplefile-core"
 version = "0.1.0"
 edition = "2024"
