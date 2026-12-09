@@ -55,8 +55,8 @@ The component gallery includes Button, IconButton, ToolGroup, SectionHeader,
 NavRow, ListRow, MenuRow, InfoRow, Toggle, Chip, Card, DialogFrame, Field, and
 UpdateRow. The branch's first lint commit records 1,274 matches across 92
 legacy files. The lint counts rule matches, including a numeric size call
-that contains a raw pixel conversion. A migrated toolbar has no allowlist
-entry.
+that contains a raw pixel conversion. The integrated pilot has 1,207
+matches across 91 files. The toolbar has no allowlist entry.
 
 ## Reproduce
 
