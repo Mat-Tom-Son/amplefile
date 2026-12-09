@@ -125,6 +125,16 @@ demo, Smart Search is ready and the three requests come from the fixture.
 The comparison preserves both states and the geometry contract records
 the release controls in use.
 
+[Shared suggestion fixture](comparison/light-1-shared-suggestions.png) uses the
+visual harness's local Pi stub and Research Atlas profile in all three columns.
+At Standard Text Size the three release chips are 295 × 32 px each. The pilot
+matches those dimensions and the 12 px right gutter. Before the pilot they
+were 299 × 31 px with a 10 px right gutter. In this 1440 × 900 window the
+pilot's chip stack sits 6 px higher and its Info actions sit 15 px lower
+than the release. To reproduce, run the visual harness with
+`--theme light --state message-suggestions` against each Rust build and pass
+their two comparison PNGs to `compare.py --shared-suggestions BEFORE_PAIR AFTER_PAIR`.
+
 ## Private test tools
 
 The window driver uses [Fedora's xdotool and libxdo](https://packages.fedoraproject.org/pkgs/xdotool/),
