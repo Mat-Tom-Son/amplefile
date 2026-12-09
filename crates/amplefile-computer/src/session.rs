@@ -347,7 +347,7 @@ impl Service {
         }
         match name {
             "search_ui" => {
-                let initial = cap.search(args)?;
+                let initial = cap.search(args, false)?;
                 if cap.search_has_actionable_match(&initial) {
                     return Ok(initial);
                 }
@@ -366,16 +366,7 @@ impl Service {
                 let Some(latest) = data.captures.last() else {
                     return Ok(initial);
                 };
-                let mut result = latest.search(args)?;
-                if let Some(text) = result["content"][0]["text"].as_str() {
-                    let note = if latest.text_search_allowed {
-                        "The observation was refreshed to check for more text."
-                    } else {
-                        "Text recognition was run for this search after the outline had no matches."
-                    };
-                    result["content"][0]["text"] = format!("{text}\n{note}").into();
-                }
-                Ok(result)
+                latest.search(args, true)
             }
             "read_text" => {
                 let node = cap.node(field(args, "ref", 128)?)?;
