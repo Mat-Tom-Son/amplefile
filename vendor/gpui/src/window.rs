@@ -2815,6 +2815,25 @@ impl Window {
         });
     }
 
+    /// Paint a subtree under a uniform scale and translation. Hitboxes and layout
+    /// remain at their original coordinates. A deferred draw paints in its own scope.
+    pub fn with_paint_transform<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        transform: crate::PaintTransform,
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint();
+        if transform.is_identity() {
+            return paint(self);
+        }
+        let transform = transform.in_scene(bounds, self.scale_factor());
+        self.next_frame.scene.push_transform(transform);
+        let result = paint(self);
+        self.next_frame.scene.pop_transform();
+        result
+    }
+
     /// Creates a new painting layer for the specified bounds. A "layer" is a batch
     /// of geometry that are non-overlapping and have the same draw order. This is typically used
     /// for performance reasons.

@@ -39,6 +39,10 @@ and marks its publication checkout as dirty.
    keep the typed drag on local leave, and let callers reopen a popup
    that the compositor rejected before its first configure.
 
+10. [Subtree paint transforms](patches/10-paint-transform.patch) scale and
+    translate drawing around a chosen origin. Layout, input, and accessibility
+    coordinates stay stable. Cached paint replays inside the current transform.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

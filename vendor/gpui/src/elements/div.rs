@@ -1226,6 +1226,7 @@ pub fn div() -> Div {
         children: SmallVec::default(),
         prepaint_listener: None,
         image_cache: None,
+        paint_transform: None,
     }
 }
 
@@ -1235,9 +1236,18 @@ pub struct Div {
     children: SmallVec<[StackSafe<AnyElement>; 2]>,
     prepaint_listener: Option<Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>>,
     image_cache: Option<Box<dyn ImageCacheProvider>>,
+    paint_transform: Option<Box<crate::PaintTransform>>,
 }
 
 impl Div {
+    /// Apply a paint-only transform to this div and its children.
+    pub fn paint_transform(mut self, transform: crate::PaintTransform) -> Self {
+        if !transform.is_identity() {
+            self.paint_transform = Some(Box::new(transform));
+        }
+        self
+    }
+
     /// Add a listener to be called when the children of this `Div` are prepainted.
     /// This allows you to store the [`Bounds`] of the children for later use.
     pub fn on_children_prepainted(
@@ -1441,26 +1451,34 @@ impl Element for Div {
             .as_mut()
             .map(|provider| provider.provide(window, cx));
 
-        window.with_image_cache(image_cache, |window| {
-            self.interactivity.paint(
-                global_id,
-                inspector_id,
-                bounds,
-                hitbox.as_ref(),
-                window,
-                cx,
-                |style, window, cx| {
-                    // skip children
-                    if style.display == Display::None {
-                        return;
-                    }
+        let transform = self.paint_transform.as_deref().copied();
+        let paint = |window: &mut Window| {
+            window.with_image_cache(image_cache, |window| {
+                self.interactivity.paint(
+                    global_id,
+                    inspector_id,
+                    bounds,
+                    hitbox.as_ref(),
+                    window,
+                    cx,
+                    |style, window, cx| {
+                        // skip children
+                        if style.display == Display::None {
+                            return;
+                        }
 
-                    for child in &mut self.children {
-                        child.paint(window, cx);
-                    }
-                },
-            )
-        });
+                        for child in &mut self.children {
+                            child.paint(window, cx);
+                        }
+                    },
+                )
+            })
+        };
+        if let Some(transform) = transform {
+            window.with_paint_transform(bounds, transform, paint);
+        } else {
+            paint(window);
+        }
     }
 }
 
@@ -2902,6 +2920,14 @@ impl GroupHitboxes {
 /// A wrapper around an element that can store state, produced after assigning an ElementId.
 pub struct Stateful<E> {
     pub(crate) element: E,
+}
+
+impl Stateful<Div> {
+    /// Apply a paint-only transform to this div and its children.
+    pub fn paint_transform(mut self, transform: crate::PaintTransform) -> Self {
+        self.element = self.element.paint_transform(transform);
+        self
+    }
 }
 
 impl<E> Styled for Stateful<E>
