@@ -60,6 +60,25 @@ pub enum Color {
 pub const LIGHT_DEVICE_ACCENT: u32 = 0x0b6fd6;
 pub const DARK_DEVICE_ACCENT: u32 = 0x1ea0ff;
 pub const QUOTE_BORDER: u32 = 0x487ca7;
+
+pub(super) fn tab_hover_colors(
+    light: bool,
+    original: bool,
+    text: gpui::Rgba,
+) -> (gpui::Rgba, gpui::Rgba) {
+    let (color, tab, control) = match (original, light) {
+        (true, true) => (gpui::rgb(0x000000), 0.05, 0.09),
+        (true, false) => (gpui::rgb(0xffffff), 0.06, 0.14),
+        (false, _) => (text, 0.06, 0.11),
+    };
+    (
+        gpui::Rgba { a: tab, ..color },
+        gpui::Rgba {
+            a: control,
+            ..color
+        },
+    )
+}
 pub const PROSE_RULE: u32 = 0x424247;
 pub const DARK_WARNING_TEXT: u32 = 0xe7a43c;
 pub const LIGHT_WARNING_TEXT: u32 = 0x875500;

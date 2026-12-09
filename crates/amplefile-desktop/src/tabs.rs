@@ -49,22 +49,6 @@ pub fn bind(cx: &mut App) {
 }
 const TAB_LIMIT: usize = 64;
 
-fn tab_hover_colors() -> (gpui::Rgba, gpui::Rgba) {
-    use crate::appearance::{Palette, is_light, settings};
-    let (color, tab, control) = match (settings().palette, is_light()) {
-        (Palette::Original, true) => (gpui::rgb(0x000000), 0.05, 0.09),
-        (Palette::Original, false) => (gpui::rgb(0xffffff), 0.06, 0.14),
-        _ => (rgb(Color::Text), 0.06, 0.11),
-    };
-    (
-        gpui::Rgba { a: tab, ..color },
-        gpui::Rgba {
-            a: control,
-            ..color
-        },
-    )
-}
-
 pub enum TabEvent {
     Navigated,
     MeasuredSizeChanged,
@@ -1046,7 +1030,7 @@ impl Render for FileTabs {
         if self.show_bar || self.tabs.len() > 1 {
             let now = std::time::Instant::now();
             let reduced = crate::appearance::reduce_motion();
-            let (tab_hover, control_hover) = tab_hover_colors();
+            let (tab_hover, control_hover) = crate::appearance::tab_hover_colors();
             self.closing_tabs
                 .retain(|exit| !reduced && exit.active(now));
             if !self.closing_tabs.is_empty() {

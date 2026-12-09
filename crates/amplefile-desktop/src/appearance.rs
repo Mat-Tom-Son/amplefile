@@ -177,6 +177,13 @@ pub fn sidebar_color() -> gpui::Rgba {
     }
     color
 }
+pub(super) fn tab_hover_colors() -> (gpui::Rgba, gpui::Rgba) {
+    theme::tab_hover_colors(
+        is_light(),
+        settings().palette == Palette::Original,
+        rgb(Color::Text),
+    )
+}
 pub fn accent_roles() -> AccentRoles {
     COLORS.get().roles
 }
