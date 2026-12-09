@@ -1507,8 +1507,8 @@ def chats_filter(exe, folder, scratch):
             named(active, "button", frame)
 
             activate(named("All Chats", "radio menu item", open_filter(frame)))
-            activate(named("Actions for Reference", "button", frame))
-            activate(named("Archive", "menu item", named("Actions for Reference", "menu", frame)))
+            activate(named(f"Actions for Reference in {other.name}", "button", frame))
+            activate(named("Archive", "menu item", named(f"Actions for Reference in {other.name}", "menu", frame)))
             eventually("Archive hides the row", lambda: absent(cross_folder, frame))
             assert absent(archived, frame)
             activate(named("Show Archived", "check menu item", open_filter(frame)))
@@ -1623,11 +1623,11 @@ def file_window(exe, folder, scratch):
             tabs = [n for n in walk(tab_list) if n.getRoleName() == "page tab"]
             assert sum(map(selected, tabs)) == 1
             background = next(tab for tab in tabs if not selected(tab))
-            named("Close Tab", "button", background)
+            named(f"Close {background.name}", "button", background)
             activate(background)
             eventually("background tab became current", lambda: selected(background))
             active = next(tab for tab in walk(tab_list) if tab.getRoleName() == "page tab" and selected(tab))
-            activate(named("Close Tab", "button", active))
+            activate(named(f"Close {active.name}", "button", active))
             eventually("tab strip hidden again", lambda: not any(n.name == "Folder Tabs" for n in tree()))
             activate(named("View", "menu item", bar))
             view_menu = named("View", "menu")
@@ -1654,11 +1654,11 @@ def file_window(exe, folder, scratch):
             activate(named("Back", "button"))
             window = named(folder.name, "frame")
             named(f"{folder.name} contents", "list box", window)
-            toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel", "Refresh"}
+            toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Show or hide the panel", "Refresh"}
             toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button"}
                              and n.name in toolbar_labels]
             assert toolbar_order == [
-                "Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel",
+                "Back", "Forward", "Icons", "List", "Action", "Search", "Show or hide the panel",
             ], toolbar_order
 
             action = named("Action", "button")
@@ -1774,7 +1774,7 @@ def file_window(exe, folder, scratch):
             eventually("context menu dismissed", lambda: not any(n.name == "Context Menu" for n in tree()))
             eventually("keyboard context menu restored file focus", lambda: focused(source_folder))
             path_bar = named("Path", "landmark")
-            activate(named("Conflict source", "link", path_bar))
+            pointer(named("Conflict source", "button", path_bar), "b1d")
             named(folder.name, "frame")
             activate(named("Edit", "menu item"))
             activate(named("Select All", "menu item", named("Edit", "menu")))
@@ -1785,7 +1785,7 @@ def file_window(exe, folder, scratch):
             activate(named(folder.name, "button"))
             activate(named("Conflict destination", "list item"))
             path_bar = named("Path", "landmark")
-            activate(named("Conflict destination", "link", path_bar))
+            pointer(named("Conflict destination", "button", path_bar), "b1d")
             named(folder.name, "frame")
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
@@ -1824,8 +1824,8 @@ def file_window(exe, folder, scratch):
             activate(keep)
             eventually("Return and Keep Both copied both remaining files", lambda: len(list(dest.glob("*.txt"))) == 6)
 
-            activate(named("Actions for Planning", "button"))
-            actions = named("Actions for Planning", "menu")
+            activate(named(f"Actions for Planning in {folder.name}", "button"))
+            actions = named(f"Actions for Planning in {folder.name}", "menu")
             activate(named("Rename…", "menu item", actions))
             rename = named("Rename Chat", "dialog")
             title = named("Chat Title", "entry", rename)
@@ -1870,7 +1870,7 @@ def file_window(exe, folder, scratch):
             eventually("tab context menu returned focus", restored_tab_focus)
             chats = named("Chats", "panel", named("Sidebar", "landmark"))
             activate(named("New Chat", "button", chats))
-            eventually("new Worker Chat starts with an empty composer", lambda: value(named("Work in Conflict destination", "entry")) == "")
+            eventually("new Worker Chat starts with an empty composer", lambda: value(named("Message the Worker", "entry")) == "")
 
             activate(named(folder.name, "button", named("Sidebar", "landmark")))
             parcel = folder / "Transfer Parcel"
@@ -1881,7 +1881,7 @@ def file_window(exe, folder, scratch):
             activate(named("Edit", "menu item"))
             activate(named("Copy", "menu item", named("Edit", "menu")))
             activate(named("Conflict destination", "list item"))
-            activate(named("Conflict destination", "link", named("Path", "landmark")))
+            pointer(named("Conflict destination", "button", named("Path", "landmark")), "b1d")
             named(folder.name, "frame")
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
@@ -1934,7 +1934,7 @@ def file_window(exe, folder, scratch):
             activate(named("Project Agenda", "button", agent))
             named("Review the agenda", "paragraph", agent)
             activate(named("New Chat", "button", agent))
-            entry = named("Message the AmpleFile Agent", "entry", agent)
+            entry = named("Message AmpleFile Agent", "entry", agent)
             eventually("Agent New Chat replaced the saved conversation", lambda:
                        value(entry) == "" and not any(n.name == "Review the agenda" for n in tree(agent)))
             assert not named("Send Message", "button", agent).getState().contains(at.STATE_SENSITIVE)
@@ -2506,7 +2506,7 @@ def settings_controls(exe, folder, scratch):
                 n.name == "Context" and n.getRoleName() == "dialog" for n in tree()))
             assert has_state(context, at.STATE_COLLAPSED)
             choose = eventually("Worker Model trigger", lambda: next(
-                (n for n in tree() if n.getRoleName() == "button" and n.name.startswith("Model, ")), None))
+                (n for n in tree() if n.getRoleName() == "button" and n.name.startswith("Change the model saved for ")), None))
             activate(choose)
             choices = named("Chat Models", "list box")
             group = named("Default", "panel", choices)
@@ -2526,7 +2526,7 @@ def settings_controls(exe, folder, scratch):
                 n.name == "Chat Models" for n in tree()))
             choose = eventually("Worker Model trigger reflects the override", lambda: next(
                 (n for n in tree() if n.getRoleName() == "button" and
-                 n.name.startswith("Model, ") and "Second Fixture Model" in n.name), None))
+                 n.name.startswith("Change the model saved for ") and "Second Fixture Model" in n.name), None))
             activate(choose)
             choices = named("Chat Models", "list box")
             default = named("Use Default", "list item", choices)
@@ -2584,7 +2584,8 @@ def settings_controls(exe, folder, scratch):
             image_model.mkdir()
             image_error = "Is a directory (os error 21)"
             try:
-                activate(named("Check Again", "button", providers))
+                activate(named("AI Models", "page tab", tabs))
+                activate(named("AI Providers", "page tab", tabs))
                 alert = named(image_error, "notification", providers)
                 named("Add Google API Key", "button", providers)
                 retry_providers = named("Try Again", "button", alert)
@@ -2600,9 +2601,9 @@ def settings_controls(exe, folder, scratch):
             activate(named("Copy Skill", "button"))
             named("Skill copied", "status bar")
             activate(named("Recently Deleted", "page tab", tabs))
-            retention = named("Keep Deleted Items", "entry")
+            retention = named("Keep Deleted Items", "spin button")
             assert retention.queryEditableText().setTextContents("35")
-            activate(named("Save Retention", "button"))
+            activate(named("Save", "button"))
             named("Saved", "status bar")
             deleted = named("Recently Deleted", "scroll pane")
             retention_file = scratch / "state" / "recently-deleted" / "settings.json"
@@ -2612,7 +2613,7 @@ def settings_controls(exe, folder, scratch):
                 activate(named("Recently Deleted", "page tab", tabs))
                 alert = named("Invalid Recently Deleted retention.",
                               "notification", deleted)
-                assert value(named("Keep Deleted Items", "entry", deleted)) == "35"
+                assert value(named("Keep Deleted Items", "spin button", deleted)) == "35"
             finally:
                 retention_file.write_bytes(saved_retention)
             activate(named("Try Again", "button", alert))
@@ -2829,7 +2830,6 @@ def app_updates(exe, folder, scratch):
                     eventually("dismissal persists the offered version", lambda:
                                json.loads(saved.read_text()).get("pi") == "0.63.0")
                 page = providers()
-                activate(named("Check Again", "button", page))
                 named("Update Pi", "button", page)
                 key("Escape")
                 eventually("AI Providers closed", lambda:
@@ -2838,7 +2838,6 @@ def app_updates(exe, folder, scratch):
                 if restart:
                     latest.write_text("0.64.0")
                     page = providers()
-                    activate(named("Check Again", "button", page))
                     eventually("AI Providers requested the new advisory", lambda:
                                (programs / "queried-version").read_text() == "0.64.0")
                     key("Escape")
@@ -3356,7 +3355,7 @@ def request_work(exe, scratch):
             chats = named("Chats", "panel", named("Sidebar", "landmark"))
             current = named("Brief Review — Workshop · Working", "button", chats)
             eventually("the running Chat is marked current", lambda: selected(current))
-            named("Actions for Brief Review", "button", current)
+            named("Actions for Brief Review in Workshop", "button", current)
         elif label == "Continue with Saved Results":
             named("figures.txt", "button", work)
         activate(named(label, "button", work))

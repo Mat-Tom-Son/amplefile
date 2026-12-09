@@ -184,6 +184,8 @@ pub struct TurnRecord {
     attachment_inputs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interaction: Option<Interaction>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    interaction_answers: Vec<interactions::InteractionAnswer>,
 }
 
 impl TurnRecord {
@@ -613,6 +615,7 @@ impl Engine {
             attachments,
             attachment_inputs: inputs.to_vec(),
             interaction: None,
+            interaction_answers: Vec::new(),
             is_agent,
             request_id: None,
             thinking,

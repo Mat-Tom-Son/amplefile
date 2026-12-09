@@ -174,7 +174,6 @@ struct FileManager {
     worker_registry: chat_mentions::WorkerRegistry,
     entries: file_list::Listing,
     entry_icons: file_icons::EntryIcons,
-    drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
     selection_rectangle: Option<file_list::SelectionRectangle>,
     background_menu: file_menu_popup::FileMenuPopup,
@@ -273,7 +272,6 @@ impl FileManager {
             worker_registry: Default::default(),
             entries: Default::default(),
             entry_icons: Default::default(),
-            drive_space: None,
             selected: BTreeSet::new(),
             selection_rectangle: None,
             background_menu: Default::default(),
@@ -428,21 +426,6 @@ impl FileManager {
         let (path, state, hidden) = (self.path.clone(), self.state.clone(), self.hidden);
         self.loading = true;
         self.error = None;
-        let drive_path = path.clone();
-        let executor = cx.background_executor().clone();
-        let disk = cx
-            .background_executor()
-            .spawn(async move { places::free_space(&drive_path, &executor).await });
-        cx.spawn(async move |manager, cx| {
-            let status = disk.await;
-            let _ = manager.update(cx, |v, cx| {
-                if v.revision == ticket && v.special.is_none() && v.drive_space != status {
-                    v.drive_space = status;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
         let watching = self.file_watch.as_ref().map(|watch| watch.ready.clone());
         let measured_sizes = self.measured_folder_sizes();
         let read = cx.background_executor().spawn(async move {
@@ -592,7 +575,6 @@ impl FileManager {
         self.folder = None;
         self.entries.clear();
         self.entry_icons.clear();
-        self.drive_space = None;
         self.selected.clear();
         self.cursor = None;
         self.anchor = None;

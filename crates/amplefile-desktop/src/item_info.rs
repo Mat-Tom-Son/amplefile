@@ -362,8 +362,7 @@ impl FileManager {
             1 => self.selected.first().cloned(),
             0 if self.special.is_none()
                 && !self.agent
-                && self.can_connect_here(cx)
-                && self.folder.as_ref().is_none_or(|f| f.root != self.path) =>
+                && self.current_folder_has_item_details(cx) =>
             {
                 Some(self.path.clone())
             }

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from time import sleep
 from uuid import uuid4
 
 MODEL = {"id": "visual-model", "provider": "fixture", "name": "Field Notes Model",
@@ -13,6 +14,9 @@ MODEL = {"id": "visual-model", "provider": "fixture", "name": "Field Notes Model
 SUGGESTIONS = {"suggestions": ["Compare the north and south plots", "Review the Atlas field notes",
                                "Outline the next field visit"], "templateIds": ["weekly-tidy"]}
 QUESTION = "Which plot should the next field visit prioritize?"
+FOLLOW_UP = "Which plot should the team file first?"
+SUGGESTION_MARKER = "More samples for the next visit.txt"
+REFRESHED_SUGGESTION = "Review the new plot samples"
 
 
 def emit(*frames):
@@ -69,11 +73,26 @@ def main():
         }.get(method, {})
         if "id" in call:
             emit({"type": "response", "id": call["id"], "command": method, "success": True, "data": data})
+        if method == "extension_ui_response" and call.get("id") in ("field-priority", "field-filing"):
+            record = Path(os.environ["XDG_DATA_HOME"]) / "visual-question-answers.jsonl"
+            with record.open("a") as output:
+                output.write(json.dumps(call) + "\n")
+            if call["id"] == "field-priority":
+                emit({"type": "extension_ui_request", "id": "field-filing", "method": "select",
+                      "title": FOLLOW_UP, "message": FOLLOW_UP, "options": ["North Plot", "South Plot"]})
+            else:
+                asking = False
+                last_text = "The fixture received both field visit answers."
+                reply(last_text)
         if method != "prompt":
             continue
         message = call["message"]
         if "Suggest up to four short requests" in message or "templateIds" in message:
-            last_text = json.dumps(SUGGESTIONS)
+            if SUGGESTION_MARKER in message:
+                sleep(1.5)
+                last_text = json.dumps({"suggestions": [REFRESHED_SUGGESTION], "templateIds": ["screenshots"]})
+            else:
+                last_text = json.dumps(SUGGESTIONS)
             reply(last_text)
         elif "Prepare the next field visit" in message:
             asking = True

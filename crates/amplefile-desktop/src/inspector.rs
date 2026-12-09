@@ -622,28 +622,34 @@ impl FileManager {
             .take(self.chat.visible_history())
             .enumerate()
         {
+            let detail = if item.date.is_empty() {
+                item.detail.clone()
+            } else {
+                format!("{} · {}", item.date, item.detail)
+            };
             let mut line =
                 card_row(i > 0)
                     .child(icon("history", 16., MUTED))
                     .child(semantics::text(
                         ("history-item", i),
-                        format!("{} · {}", item.title, item.detail),
+                        format!("{} · {detail}", item.title),
                         column()
                             .flex_1()
                             .min_w_0()
                             .child(div().truncate().child(item.title.clone()))
-                            .child(caption(item.detail.clone()).truncate()),
+                            .child(caption(detail).truncate()),
                     ));
             if let Some(restore) = item.restore.clone() {
                 let action = text_button(("restore-history", i), item.label)
                     .h(px(23.))
                     .px(px(7.))
                     .flex_shrink_0();
-                let desc = Description::new(
-                    ("restore-history", i),
-                    Role::Button,
-                    format!("{} {}", item.label, item.title),
-                );
+                let mut name = format!("{} {}", item.label, item.title);
+                if item.label == "Undo" && !item.date.is_empty() {
+                    name.push_str(", ");
+                    name.push_str(&item.date);
+                }
+                let desc = Description::new(("restore-history", i), Role::Button, name);
                 let control = if self.chat.restoring {
                     desc.properties(|node| node.set_disabled())
                         .wrap(action.opacity(0.5))
@@ -687,6 +693,17 @@ impl FileManager {
 }
 
 impl FileManager {
+    pub(crate) fn current_folder_has_item_details(&self, cx: &App) -> bool {
+        match &self.folder {
+            Some(folder) => folder.root != self.path,
+            None => {
+                self.can_connect_here(cx)
+                    && !self.standard.iter().any(|(path, ..)| path == &self.path)
+                    && !Self::added_places(cx).any(|path| path == &self.path)
+            }
+        }
+    }
+
     pub(crate) fn can_connect_here(&self, cx: &App) -> bool {
         self.path.parent().is_some()
             && !crate::drives::DriveInventory::rows(cx)

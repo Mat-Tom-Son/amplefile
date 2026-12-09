@@ -91,7 +91,7 @@ impl FileManager {
             .then(|| self.cursor.and_then(|i| self.entries.get(i)))
             .flatten()
             .filter(|f| self.selected.contains(&f.path));
-        let (path, directory) = if self.search.open {
+        let (path, directory) = if self.search.has_query {
             return vec![];
         } else if let Some(file) = selected {
             (
@@ -120,13 +120,7 @@ impl FileManager {
             .max_by_key(|(mount, _)| mount.components().count())
             .unwrap_or((Path::new("/"), "File System"));
         collapse(
-            segments(
-                path,
-                disk,
-                label,
-                directory,
-                self.special.is_none() && !self.search.open,
-            ),
+            segments(path, disk, label, directory, self.special.is_none()),
             retained,
         )
     }
@@ -173,11 +167,18 @@ impl FileManager {
         let pieces = self.path_segments(window, cx);
         let count = pieces.len();
         if pieces.is_empty() {
-            trail = trail.child(if let Some(place) = self.special {
-                place.name().into()
+            let label = if let Some(place) = self.special {
+                place.name().to_owned()
+            } else if self.search.scope == crate::search::Scope::AllConnectedFolders {
+                "Searching all Connected Folders".to_owned()
             } else {
                 format!("Searching “{}”", self.place_name())
-            });
+            };
+            trail = trail.child(
+                Description::new("path-location", Role::Button, label.clone())
+                    .properties(|node| node.set_disabled())
+                    .wrap(div().child(label)),
+            );
         }
         for (i, segment) in pieces.into_iter().enumerate() {
             let path = segment.path;
@@ -255,53 +256,23 @@ impl FileManager {
                 crumb.into_any_element()
             };
             trail = trail.child(
-                Description::new(
-                    ("path-segment", key.0),
-                    if opens { Role::Link } else { Role::Button },
-                    segment.label,
-                )
-                .properties(|node| node.set_description(segment.detail))
-                .actions(
-                    &[Action::Click],
-                    Rc::new(cx.listener(move |v, _: &accesskit::ActionRequest, w, cx| {
-                        if v.path_segments(w, cx)
-                            .iter()
-                            .any(|segment| segment.path == current && segment.opens == opens)
-                        {
-                            if opens {
-                                if current != v.path {
-                                    v.go(current.clone(), w, cx);
-                                }
-                            } else {
+                Description::new(("path-segment", key.0), Role::Button, segment.label)
+                    .properties(|node| node.set_description(segment.detail))
+                    .actions(
+                        &[Action::Click],
+                        Rc::new(cx.listener(move |v, _: &accesskit::ActionRequest, w, cx| {
+                            if v.path_segments(w, cx)
+                                .iter()
+                                .any(|segment| segment.path == current && segment.opens == opens)
+                            {
                                 v.copy_path_segment(&current, cx);
                             }
-                        }
-                    })),
-                )
-                .wrap(crumb),
+                        })),
+                    )
+                    .wrap(crumb),
             );
         }
-        let mut status = if self.is_trash() {
-            if self.search.open {
-                format!("{} results", self.trash.visible.len())
-            } else {
-                String::new()
-            }
-        } else if self.search.open {
-            self.search.status()
-        } else if self.selected.is_empty() {
-            places::item_count(self.entries.len())
-        } else {
-            format!("{} of {} selected", self.selected.len(), self.entries.len())
-        };
-        if width > 460.
-            && !self.search.open
-            && self.special.is_none()
-            && let Some(space) = &self.drive_space
-        {
-            status.push_str(", ");
-            status.push_str(space);
-        }
+        let status = self.search.has_query.then(|| self.search.status());
         let bar = div()
             .flex()
             .items_center()
@@ -315,17 +286,20 @@ impl FileManager {
             .text_color(rgb(Color::TextMuted))
             .child(start)
             .child(trail)
-            .when(!self.loading && self.error.is_none(), |d| {
-                d.child(
-                    Description::new("path-status", Role::Status, status.clone()).wrap(
-                        div()
-                            .min_w_0()
-                            .max_w(gpui::relative(0.38))
-                            .truncate()
-                            .child(status),
-                    ),
-                )
-            });
+            .when_some(
+                status.filter(|_| !self.loading && self.error.is_none()),
+                |d, status| {
+                    d.child(
+                        Description::new("path-status", Role::Status, status.clone()).wrap(
+                            div()
+                                .min_w_0()
+                                .max_w(gpui::relative(0.38))
+                                .truncate()
+                                .child(status),
+                        ),
+                    )
+                },
+            );
         div()
             .flex()
             .flex_col()

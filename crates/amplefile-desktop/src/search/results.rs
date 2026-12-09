@@ -4,7 +4,7 @@ use crate::appearance::rgb;
 use crate::controls::{ControlFeedback, text_button};
 use crate::menus::ContextMenuExt;
 use crate::semantics::{self, Description};
-use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, button, caption, column, glyph, icon, row};
+use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
 use amplefile_desktop::ui::tokens;
 use gpui::{Div, FontWeight, div, uniform_list};
@@ -65,7 +65,12 @@ fn search_columns(
 }
 
 impl FileManager {
-    pub(crate) fn search_results(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn search_contents(
+        &mut self,
+        window: &Window,
+        cx: &Context<Self>,
+        folder_contents: Option<Div>,
+    ) -> Div {
         let focus = gpui::Focusable::focus_handle(self.search.input.read(cx), cx);
         let fraction = self
             .search
@@ -124,24 +129,23 @@ impl FileManager {
             .px(px(8.))
             .py(px(5.))
             .child(search)
-            .child(
-                Description::new("close-search-control", Role::Button, "Close Search").press(
-                    button("close-search", "Close Search", "close", false),
-                    cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
-                ),
-            );
+            .children(self.clear_search_control(cx));
         let shell = column()
             .key_context("SearchFiles")
             .capture_action(cx.listener(|s, _: &MoveDown, w, cx| {
-                s.choose_search_result(true, w, cx);
-                cx.stop_propagation();
+                if s.search.has_query {
+                    s.choose_search_result(true, w, cx);
+                    cx.stop_propagation();
+                }
             }))
             .capture_action(cx.listener(|s, _: &MoveUp, w, cx| {
-                s.choose_search_result(false, w, cx);
-                cx.stop_propagation();
+                if s.search.has_query {
+                    s.choose_search_result(false, w, cx);
+                    cx.stop_propagation();
+                }
             }))
             .capture_action(cx.listener(|s, enter: &Enter, w, cx| {
-                if !enter.secondary {
+                if s.search.has_query && !enter.secondary {
                     s.open_chosen_hit(w, cx);
                     cx.stop_propagation();
                 }
@@ -164,23 +168,26 @@ impl FileManager {
             }))
             .flex_1()
             .min_h_0()
-            .child(controls)
-            .when(self.special != Some(SpecialPlace::Recents), |body| {
-                use gpui::AnimationExt;
-                let scope = self.search_scope_bar(cx);
-                if crate::appearance::reduce_motion() {
-                    body.child(scope)
-                } else {
-                    body.child(
-                        scope.with_animation(
-                            "search-scope-in",
-                            gpui::Animation::new(std::time::Duration::from_millis(180))
-                                .with_easing(crate::motion::ease_out),
-                            |scope, opacity| scope.opacity(opacity),
-                        ),
-                    )
-                }
-            });
+            .child(controls);
+        if let Some(folder_contents) = folder_contents {
+            return shell.child(folder_contents);
+        }
+        let shell = shell.when(self.special != Some(SpecialPlace::Recents), |body| {
+            use gpui::AnimationExt;
+            let scope = self.search_scope_bar(cx);
+            if crate::appearance::reduce_motion() {
+                body.child(scope)
+            } else {
+                body.child(
+                    scope.with_animation(
+                        "search-scope-in",
+                        gpui::Animation::new(std::time::Duration::from_millis(180))
+                            .with_easing(crate::motion::ease_out),
+                        |scope, opacity| scope.opacity(opacity),
+                    ),
+                )
+            }
+        });
         let mut body = column().flex_1().min_h_0();
         let query = self.search.input.read(cx).value();
         let recents = self.special == Some(SpecialPlace::Recents);

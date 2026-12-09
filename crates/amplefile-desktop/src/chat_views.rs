@@ -895,8 +895,10 @@ impl FileManager {
             "Stop"
         } else if running {
             "Stop Worker"
-        } else {
+        } else if can_send {
             "Send Message"
+        } else {
+            "Send"
         };
         let tooltip = match label {
             "Stopping" if cfg!(target_os = "macos") => "Stopping (⌘.)",
@@ -1090,18 +1092,21 @@ impl FileManager {
     fn composer_entry(&self, width: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
         let disabled = self.agent_send_pending();
         let input = self.chat.input.read(cx);
-        let description = Description::new(
-            "composer-entry",
-            Role::TextInput,
-            self.composer_hint().to_string(),
-        )
-        .focused_with(input.focus_handle(cx))
-        .properties(|node| {
-            node.set_value(input.value().to_string());
-            if disabled {
-                node.set_disabled();
-            }
-        });
+        let label = if self.agent {
+            "Message AmpleFile Agent".into()
+        } else if self.chat.tab == PanelTab::Chat || self.reference_summary().0 > 0 {
+            self.composer_hint()
+        } else {
+            "Message the Worker".into()
+        };
+        let description = Description::new("composer-entry", Role::TextInput, label)
+            .focused_with(input.focus_handle(cx))
+            .properties(|node| {
+                node.set_value(input.value().to_string());
+                if disabled {
+                    node.set_disabled();
+                }
+            });
         let description = if disabled {
             description
         } else {
@@ -1148,7 +1153,14 @@ impl FileManager {
         let name = if setup {
             caption_text.clone()
         } else {
-            format!("Model, {caption_text}")
+            let owner = if self.agent {
+                "the AmpleFile Agent"
+            } else {
+                self.folder
+                    .as_ref()
+                    .map_or("the Worker", |folder| folder.name.as_str())
+            };
+            format!("Change the model saved for {owner}. Selected model: {caption_text}")
         };
         let expanded = picker.open;
         let control = Button::new("harness-picker")

@@ -44,7 +44,12 @@ impl AnswerForm {
                     } else {
                         "Or write your own answer"
                     };
-                    let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+                    let input = cx.new(|cx| {
+                        InputState::new(window, cx)
+                            .multi_line(true)
+                            .rows(2)
+                            .placeholder(placeholder)
+                    });
                     cx.observe(&input, |_, _, cx| cx.notify()).detach();
                     input
                 }),
@@ -75,7 +80,7 @@ impl AnswerForm {
                 if !question.multiple && !answers.is_empty() {
                     return Err("Choose an option or use the text answer.".into());
                 }
-                answers.push(text.to_string());
+                answers.push(text.trim().to_owned());
             }
             if answers.is_empty() {
                 return Err("Answer each question before sending.".into());
@@ -194,25 +199,21 @@ impl FileManager {
                 } else {
                     accesskit::Role::RadioButton
                 };
-                let details = o
-                    .description
-                    .iter()
+                let name = std::iter::once(&o.label)
+                    .chain(&o.description)
                     .chain(&o.preview)
                     .map(String::as_str)
                     .collect::<Vec<_>>()
-                    .join("\n");
+                    .join(" ");
                 let choice = crate::motion::chat::question_choice(
                     Button::new((gpui::SharedString::from(format!("question-{qi}")), oi)),
                     selected,
                     cx,
                 )
-                .accessible_as(role, o.label.clone())
+                .accessible_as(role, name)
                 .accessible_properties(move |node| {
                     if !send_on_choice {
                         node.set_toggled(selected.into());
-                    }
-                    if !details.is_empty() {
-                        node.set_description(details);
                     }
                 })
                 .h(gpui::auto())
@@ -280,6 +281,7 @@ impl FileManager {
                             .disabled(form.sending || form.sent)
                             .appearance(false),
                     )
+                    .properties(|node| node.set_role(accesskit::Role::MultilineTextInput))
                     .into_any_element(),
                 });
             }

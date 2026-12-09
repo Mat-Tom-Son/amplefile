@@ -343,7 +343,7 @@ impl Settings {
         }
         if page == Page::Providers {
             self.read_setup_states(cx);
-            self.read_updates(false, cx);
+            self.read_updates(!keep_data, cx);
         }
         if !self.busy {
             return;
@@ -532,13 +532,8 @@ impl Settings {
     }
     fn providers(&self, cx: &Context<Self>) -> Div {
         let mut section = col().gap(px(8.)).child(
-            row()
-                .justify_between()
-                .child(
-                    Description::new("agent-apps-heading", Role::Heading, "AI Agent Apps")
-                        .wrap(settings_heading("AI Agent Apps")),
-                )
-                .child(self.update_button(cx)),
+            Description::new("agent-apps-heading", Role::Heading, "AI Agent Apps")
+                .wrap(settings_heading("AI Agent Apps")),
         );
         if self.catalog.is_empty() {
             section = section.child(note(if self.busy {
@@ -756,6 +751,31 @@ fn open_in(
                 cx.notify()
             }
         })
+        .detach();
+        cx.subscribe_in(
+            &retention_field,
+            w,
+            |settings: &mut Settings, field, event, w, cx| {
+                use gpui_component::input::{NumberInputEvent, StepAction};
+                if settings.busy || settings.page != Page::RecentlyDeleted {
+                    return;
+                }
+                let current = field
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .parse::<i64>()
+                    .ok()
+                    .or_else(|| settings.data["retentionDays"].as_i64())
+                    .unwrap_or(30);
+                let next = match event {
+                    NumberInputEvent::Step(StepAction::Increment) => current.saturating_add(1),
+                    NumberInputEvent::Step(StepAction::Decrement) => current.saturating_sub(1),
+                }
+                .clamp(1, 365);
+                field.update(cx, |state, cx| state.set_value(next.to_string(), w, cx));
+            },
+        )
         .detach();
         let focus = cx.focus_handle();
         let view = Settings {

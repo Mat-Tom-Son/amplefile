@@ -10,14 +10,12 @@ use std::{
     collections::{HashMap, HashSet},
     time::Duration,
 };
-#[derive(Default)]
-struct TerminalCommand {
-    action: Option<SetupAction>,
-    text: Option<String>,
-    expanded: bool,
-    copied: bool,
-    opened: bool,
+
+enum TerminalResult {
+    Opened,
+    ManualCommand(String),
 }
+
 fn uses_terminal(harness: Harness, action: SetupAction) -> bool {
     matches!(
         (harness, action),
@@ -36,7 +34,7 @@ pub(crate) struct Controls {
     pub(crate) updates: HashMap<Harness, HarnessUpdate>,
     pub(crate) other_open: bool,
     pub(super) refresh_on_return: bool,
-    terminal: HashMap<Harness, TerminalCommand>,
+    terminal: HashMap<Harness, (SetupAction, TerminalResult)>,
     checking: bool,
     check_generation: u64,
 }
@@ -124,23 +122,6 @@ pub(crate) trait ProviderSurface: Sized + 'static {
     fn refresh_providers(&mut self, cx: &mut Context<Self>);
     fn compact_providers(&self) -> bool {
         false
-    }
-    fn update_button(&self, cx: &Context<Self>) -> Button {
-        Button::new("harness-updates")
-            .accessible_as(accesskit::Role::Button, "Check Again")
-            .ghost()
-            .xsmall()
-            .h(px(20.))
-            .child(
-                note(if self.provider_controls().checking {
-                    "Checking…"
-                } else {
-                    "Check Again"
-                })
-                .text_size(px(crate::appearance::text_size() - 1.)),
-            )
-            .disabled(self.provider_controls().checking || self.provider_busy())
-            .on_click(cx.listener(|this, _, _, cx| this.check_providers(cx)))
     }
     fn check_providers(&mut self, cx: &mut Context<Self>) {
         if self.provider_busy() || self.provider_controls().checking {
@@ -264,69 +245,6 @@ pub(crate) trait ProviderSurface: Sized + 'static {
         })
         .detach();
     }
-    fn terminal_command(
-        &mut self,
-        h: Harness,
-        action: SetupAction,
-        copy: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let terminal = self.provider_controls_mut().terminal.entry(h).or_default();
-        if terminal.action != Some(action) {
-            *terminal = TerminalCommand {
-                action: Some(action),
-                ..Default::default()
-            };
-        }
-        if !copy {
-            terminal.expanded = !terminal.expanded;
-            if !terminal.expanded {
-                cx.notify();
-                return;
-            }
-        }
-        let state = self.provider_state().to_owned();
-        let read = cx
-            .background_executor()
-            .spawn(async move { HostClient::launch(&state)?.terminal_setup_command(h, action) });
-        cx.spawn(async move |this, cx| {
-            let result = read.await;
-            let _ = this.update(cx, |s, cx| {
-                let Some(terminal) = s.provider_controls_mut().terminal.get_mut(&h) else {
-                    return;
-                };
-                if terminal.action != Some(action) {
-                    return;
-                }
-                match result {
-                    Ok(text) => {
-                        if copy {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                            terminal.copied = true;
-                        }
-                        terminal.text = Some(text);
-                    }
-                    Err(error) => s.provider_error(Some(error.to_string())),
-                }
-                cx.notify();
-            });
-            if copy {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1800))
-                    .await;
-                let _ = this.update(cx, |s, cx| {
-                    if let Some(terminal) = s.provider_controls_mut().terminal.get_mut(&h)
-                        && terminal.action == Some(action)
-                    {
-                        terminal.copied = false;
-                        cx.notify();
-                    }
-                });
-            }
-        })
-        .detach();
-        cx.notify();
-    }
     fn request_setup(&mut self, h: Harness, request: SetupRequest, cx: &mut Context<Self>) {
         if !self.provider_controls_mut().submitting.insert(h) {
             return;
@@ -338,14 +256,34 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             SetupRequest::Update { .. } => Some(SetupAction::Update),
             _ => None,
         };
+        let terminal_action = action.filter(|action| uses_terminal(h, *action));
+        if terminal_action.is_some() {
+            self.provider_controls_mut().terminal.remove(&h);
+        }
         let state = self.provider_state().to_owned();
-        let call = cx
-            .background_executor()
-            .spawn(async move { HostClient::connect(&state)?.harness_setup(h, request) });
+        let call = cx.background_executor().spawn(async move {
+            let host = HostClient::connect(&state)?;
+            let result = host.harness_setup(h, request);
+            let terminal = terminal_action.and_then(|action| {
+                let outcome = match &result {
+                    Ok(None) => TerminalResult::Opened,
+                    Err(_) => {
+                        TerminalResult::ManualCommand(host.terminal_setup_command(h, action).ok()?)
+                    }
+                    Ok(Some(_)) => return None,
+                };
+                Some((action, outcome))
+            });
+            Ok::<_, std::io::Error>((result, terminal))
+        });
         cx.spawn(async move |this, cx| {
-            let result = call.await;
+            let (result, terminal) = call.await.unwrap_or_else(|error| (Err(error), None));
             let _ = this.update(cx, |this, cx| {
-                this.provider_controls_mut().submitting.remove(&h);
+                let controls = this.provider_controls_mut();
+                controls.submitting.remove(&h);
+                if let Some(terminal) = terminal {
+                    controls.terminal.insert(h, terminal);
+                }
                 match result {
                     Ok(Some(s)) => {
                         let mut current = this.provider_controls().states.clone();
@@ -354,12 +292,6 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                         this.read_setup_states(cx);
                     }
                     Ok(None) => {
-                        if let Some(action) = action.filter(|a| uses_terminal(h, *a)) {
-                            let terminal =
-                                this.provider_controls_mut().terminal.entry(h).or_default();
-                            terminal.action = Some(action);
-                            terminal.opened = true;
-                        }
                         let mut current = this.provider_controls().states.clone();
                         current.remove(&h);
                         this.replace_setup_states(current, cx);
@@ -367,9 +299,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                             this.refresh_providers(cx);
                         }
                     }
-                    Err(e) => {
-                        this.provider_error(Some(format!("Couldn’t read update status. {e}")))
-                    }
+                    Err(e) => this.provider_error(Some(e.to_string())),
                 }
                 cx.notify()
             });
@@ -479,58 +409,38 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             actions,
             self.compact_providers(),
         );
-        if let Some((_, action)) = primary_action(models).filter(|(_, a)| uses_terminal(h, *a)) {
-            let terminal = self
-                .provider_controls()
-                .terminal
-                .get(&h)
-                .filter(|saved| saved.action == Some(action));
-            result = result.child(
-                row()
-                    .gap_2()
-                    .child(
-                        Button::new(("copy-terminal-command", h as usize))
-                            .compact()
-                            .label(if terminal.is_some_and(|saved| saved.copied) {
-                                "Copied"
-                            } else {
-                                "Copy"
-                            })
-                            .tooltip(format!("Copy {} Command", h.label()))
-                            .accessible()
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                s.terminal_command(h, action, true, cx)
-                            })),
+        if let Some((action, terminal)) = self.provider_controls().terminal.get(&h)
+            && primary_action(models).is_some_and(|(_, current)| current == *action)
+        {
+            result = match terminal {
+                TerminalResult::Opened => result.child(note("Continue in Terminal.")),
+                TerminalResult::ManualCommand(command) => {
+                    let copied = command.clone();
+                    result.child(
+                        col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .font_family(crate::appearance::code_family())
+                                    .child(command.clone()),
+                            )
+                            .child(
+                                Button::new(("copy-terminal-command", h as usize))
+                                    .compact()
+                                    .label("Copy")
+                                    .accessible_as(
+                                        accesskit::Role::Button,
+                                        format!("Copy {} Command", h.label()),
+                                    )
+                                    .on_click(move |_, _, cx| {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            copied.clone(),
+                                        ));
+                                    }),
+                            ),
                     )
-                    .child(
-                        Button::new(("show-terminal-command", h as usize))
-                            .compact()
-                            .ghost()
-                            .label(if terminal.is_some_and(|saved| saved.expanded) {
-                                "Hide Command"
-                            } else {
-                                "Show Command"
-                            })
-                            .accessible()
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                s.terminal_command(h, action, false, cx)
-                            })),
-                    ),
-            );
-            if let Some(terminal) = terminal {
-                if terminal.opened {
-                    result = result.child(note("Continue in Terminal."));
                 }
-                if terminal.expanded
-                    && let Some(text) = &terminal.text
-                {
-                    result = result.child(
-                        div()
-                            .font_family(crate::appearance::code_family())
-                            .child(text.clone()),
-                    );
-                }
-            }
+            };
         }
         if let Some(op) = active.filter(|op| op.phase == SetupPhase::Code)
             && let Some(code) = self.provider_controls().codes.get(&h)

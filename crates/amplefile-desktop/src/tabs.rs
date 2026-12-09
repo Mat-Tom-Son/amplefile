@@ -1093,40 +1093,44 @@ impl Render for FileTabs {
                     .filter(|(id, _)| *id == tab_id)
                     .map(|(_, side)| side);
                 let close = (!compact).then(|| {
-                    Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
-                        .press(
-                            div()
-                                .id(("close-tab", tab_id))
-                                .flex()
-                                .justify_center()
-                                .items_center()
-                                .size(px(18.))
-                                .mr(px(5.))
-                                .flex_none()
-                                .rounded_full()
-                                .opacity(if selected { 1. } else { 0. })
-                                .group_hover(hover_group.clone(), |s| s.opacity(1.))
-                                .in_focus(|s| s.opacity(1.))
-                                .child(
-                                    div()
-                                        .id(("close-tab-ink", tab_id))
-                                        .size_full()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded_full()
-                                        .text_color(rgb(Color::TextMuted))
-                                        .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
-                                        .transition_feedback(110, None)
-                                        .child(control_glyph("close", tokens::SPACE_10, 0.)),
-                                ),
-                            cx.listener(move |this, _, w, cx| {
-                                cx.stop_propagation();
-                                if let Some(index) = this.index_of(tab_id) {
-                                    this.close(index, w, cx);
-                                }
-                            }),
-                        )
+                    Description::new(
+                        ("close-tab-control", tab_id),
+                        Role::Button,
+                        format!("Close {name}"),
+                    )
+                    .press(
+                        div()
+                            .id(("close-tab", tab_id))
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .size(px(18.))
+                            .mr(px(5.))
+                            .flex_none()
+                            .rounded_full()
+                            .opacity(if selected { 1. } else { 0. })
+                            .group_hover(hover_group.clone(), |s| s.opacity(1.))
+                            .in_focus(|s| s.opacity(1.))
+                            .child(
+                                div()
+                                    .id(("close-tab-ink", tab_id))
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .text_color(rgb(Color::TextMuted))
+                                    .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
+                                    .transition_feedback(110, None)
+                                    .child(control_glyph("close", tokens::SPACE_10, 0.)),
+                            ),
+                        cx.listener(move |this, _, w, cx| {
+                            cx.stop_propagation();
+                            if let Some(index) = this.index_of(tab_id) {
+                                this.close(index, w, cx);
+                            }
+                        }),
+                    )
                 });
                 let tab = div()
                     .id(("folder-tab", tab_id))

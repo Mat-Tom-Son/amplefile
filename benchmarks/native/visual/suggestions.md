@@ -1,18 +1,21 @@
 # Generated suggestions on return to Info
 
-Rust paints the generic request buttons and Automation suggestions every time
-Info becomes eligible again. The behavior follows from the lifetime of the
-window's read. Render calls `sync_folder_suggestions`. Leaving Info or
-selecting a file makes the read ineligible and drops it. Returning creates a
-new read with an empty answer. The desktop waits 600 ms before calling the
-host, then installs the answer only if the read still owns that view. The
+The desktop keeps the last completed request and Automation suggestions for
+each Connected Folder and relative path in the current application session.
+On return to Info it uses the saved answer in the first render and asks the
+Engine to refresh it immediately in the background. A cold read still waits
+600 ms. A model-settings change clears the desktop cache.
+
+## Baseline
+
+In the recorded baseline, Rust painted the generic controls whenever Info
+became eligible again. Leaving Info or selecting a file dropped the active
+read and its answer. The next read started empty, waited 600 ms, and installed
+the answer only while it still owned that view. The
 request buttons fall back to “What’s in here?” and “Organize this folder.”
 The Automation section shows all unenabled templates until it receives
 selected IDs, while keeping existing Automations visible.
-[Render call](../../../crates/amplefile-desktop/src/views.rs#L658) ·
-[Eligibility and drop](../../../crates/amplefile-desktop/src/folder_suggestions.rs#L29-L47) ·
-[Debounce and update](../../../crates/amplefile-desktop/src/folder_suggestions.rs#L60-L92) ·
-[Requests and Automations](../../../crates/amplefile-desktop/src/folder_suggestions.rs#L97-L134)
+[Current desktop cache and refresh](../../../crates/amplefile-desktop/src/folder_suggestions.rs)
 
 The Rust host's generated-answer cache lives in memory for the Engine
 session and holds up to 64 fingerprints. Even a hit follows model/catalog
@@ -36,8 +39,11 @@ a fresh renderer fetch that answer if its own map is empty.
 [0.4.1 Info wiring](https://github.com/Mat-Tom-Son/amplefile/blob/a11465b3e98bf2ec4524cfdc59b821277d305e9b/web-local/src/components/file-manager/FileManagerPanel.tsx#L108-L138) ·
 [0.4.1 host cache](https://github.com/Mat-Tom-Son/amplefile/blob/a11465b3e98bf2ec4524cfdc59b821277d305e9b/src/local/api/folder-suggestions.ts#L100-L148)
 
-The driver waits for the generated result, visits History and samples
-AT-SPI after returning to Info. The elapsed figures in the baseline include
+The driver waits for both generated controls, visits History and samples
+AT-SPI after returning to Info. It requires both on the first Info sample
+and fails if any generic control appears. The Rust journey also changes a
+fixture file and checks that the cached controls stay visible until the
+new request and Automation arrive. The elapsed figures in the baseline include
 X11 input dispatch and AT-SPI enumeration. They measure time to an observed
 sample. The source accounts for the delay independently of sampling time.
 [Baseline](report.md#suggestion-cache-on-return-to-info)

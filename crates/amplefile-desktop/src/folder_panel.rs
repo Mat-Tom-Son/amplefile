@@ -50,7 +50,6 @@ pub struct FolderPanel {
     pub pending: Option<(String, String)>,
     pub templates: Vec<Value>,
     pub(super) suggestion_read: Option<crate::folder_suggestions::Reading>,
-    pub(super) tour_suggestions: Option<(String, PathBuf, Vec<String>)>,
     template_scope: Option<String>,
     template_read: u64,
     pub(super) templates_loading: bool,

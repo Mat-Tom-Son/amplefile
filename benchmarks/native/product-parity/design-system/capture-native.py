@@ -69,9 +69,9 @@ def report(scope):
     labels = {
         "Standard Folders", "Connected Folders", "Chats", "Home projects",
         "Bathroom remodel", "Add a Folder to the Sidebar", "Add a Connected Folder",
-        "New Chat", "Back", "Forward", "Icons", "List", "Action", "Hide Panel",
+        "New Chat", "Back", "Forward", "Icons", "List", "Action", "Hide Panel", "Show or hide the panel",
         "Customize", "Search", "Info", "Update Codex", "Hide Codex Update",
-        "Message the Worker", "Message Worker", "Work in Home projects", "Work in Bathroom remodel", "Send Message",
+        "Message the Worker", "Message Worker", "Work in Home projects", "Work in Bathroom remodel", "Send Message", "Send",
     }
     prefixes = ("Smart Search:", "Draft a reply to the contractor", "Turn On Smart Search", "What’s in here?", "Organize this folder")
     seen = {}
@@ -121,9 +121,11 @@ def capture_desktop(exe, output, mode, theme, size):
                 sidebar = at.named("Sidebar", "landmark")
                 at.named("Update Codex", "button", sidebar)
                 at.named("Add a Connected Folder", "button", sidebar)
-                panel = [node for node in at.tree() if node.name == "Show Panel" and node.getRoleName() == "toggle button"]
-                if panel:
-                    at.activate(panel[0])
+                controls = [(node, node.name, node.getRoleName()) for node in at.tree()]
+                if not any(label == "Info" and role == "page tab" for _, label, role in controls):
+                    panel = next(node for node, label, role in controls
+                                 if label in {"Show Panel", "Show or hide the panel"} and role == "toggle button")
+                    at.activate(panel)
                 at.named("Customize", "button")
                 at.named("Turn On Smart Search", "button")
                 disclosure = at.eventually("folder disclosure", lambda: next(

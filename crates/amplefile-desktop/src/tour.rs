@@ -356,7 +356,7 @@ impl FileManager {
             self.show_folder_panel(true, w, cx);
         }
         if step == Message {
-            self.tour.prompts = self.tour_prompts();
+            self.tour.prompts = self.tour_prompts(cx);
         }
         if step == Model {
             if self.tour.setup.codes.is_empty() {
@@ -635,15 +635,12 @@ impl FileManager {
             _ => {}
         }
     }
-    fn tour_prompts(&self) -> Vec<String> {
+    fn tour_prompts(&self, cx: &App) -> Vec<String> {
         if self.reference_summary().0 == 0
-            && let Some(folder) = &self.folder
-            && let Some((id, path, prompts)) = &self.extras.tour_suggestions
-            && id == &folder.id
-            && path == &self.path
-            && !prompts.is_empty()
+            && let Some(answer) = self.completed_suggestions(cx)
+            && !answer.suggestions.is_empty()
         {
-            return prompts.clone();
+            return answer.suggestions.clone();
         }
         self.suggested_requests()
     }

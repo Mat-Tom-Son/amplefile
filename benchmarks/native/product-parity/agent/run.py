@@ -444,7 +444,7 @@ def main():
             x11.focus(window)
             time.sleep(.3)
             capture(window, "restored-draft")
-            assert text_value("Message the AmpleFile Agent") == "saved draft"
+            assert text_value("Message AmpleFile Agent") == "saved draft"
             checks["draftPersisted"] = True
             # Stage a clipboard URL and a real Xdnd URI without sending either.
             # Start the source before focusing the Agent so it cannot dismiss it.
@@ -500,11 +500,11 @@ def main():
             time.sleep(.35)
             capture(window, "worker-mention")
             x11.key("Return")
-            until(lambda: text_value("Message the AmpleFile Agent") == "@Research ",
+            until(lambda: text_value("Message AmpleFile Agent") == "@Research ",
                   "the selected Worker mention in the draft")
             x11.type("gather")
             mention_message = "@Research gather"
-            until(lambda: text_value("Message the AmpleFile Agent") == mention_message,
+            until(lambda: text_value("Message AmpleFile Agent") == mention_message,
                   "the complete Worker mention message before sending")
             x11.key("Return")
             draft_id = json.loads((state / "native-window/agent-chat.json").read_text())
@@ -548,7 +548,7 @@ def main():
                 try:
                     x11.key("Return")
                     until(lambda: not find_control("New Chat", actionable=True), "New Chat disabled during the send")
-                    assert text_value("Message the AmpleFile Agent") == ""
+                    assert text_value("Message AmpleFile Agent") == ""
                     x11.key("Control_L+n")
                     assert json.loads((state / "native-window/agent-chat.json").read_text()) == draft_id
                     assert not any(row.get("content") == "send and dismiss fixture waiting" for row in agent_messages())
@@ -562,7 +562,7 @@ def main():
             window = show(main_window)
             x11.focus(window)
             accessible("send and dismiss fixture waiting", role=Atspi.Role.PARAGRAPH)
-            assert text_value("Message the AmpleFile Agent") == ""
+            assert text_value("Message AmpleFile Agent") == ""
             submitted = [row for row in agent_messages()
                          if row.get("role") == "user" and row.get("content") == "send and dismiss fixture waiting"]
             assert len(submitted) == 1, submitted
@@ -576,15 +576,15 @@ def main():
             accessible("Remove https://example.test/agent-reference")
             x11.type("steer this reply")
             x11.key("Return")
-            assert text_value("Message the AmpleFile Agent") == "steer this reply"
+            assert text_value("Message AmpleFile Agent") == "steer this reply"
             assert not any(row.get("delivery") == "steer" for row in agent_messages())
             activate("Remove https://example.test/agent-reference")
             until(lambda: not find_control("Remove https://example.test/agent-reference"),
                   "the reference chip removed")
-            composer = accessible("Message the AmpleFile Agent")
+            composer = accessible("Message AmpleFile Agent")
             assert composer.get_component_iface().grab_focus()
             until(lambda: Atspi.StateType.FOCUSED in
-                  accessible("Message the AmpleFile Agent").get_state_set().get_states(),
+                  accessible("Message AmpleFile Agent").get_state_set().get_states(),
                   "the composer regaining focus")
             x11.key("Return")
             until(lambda: any(row.get("delivery") == "steer" and row.get("content") == "steer this reply"
@@ -677,7 +677,7 @@ def main():
             capture(window, "unavailable")
             os.link(desktop.with_name("amplefile-engine"), retry_dir / "amplefile-engine")
             activate("Try Again")
-            accessible("Message the AmpleFile Agent")
+            accessible("Message AmpleFile Agent")
             checks["unavailableAndRetry"] = True
 
             # Exercise GPUI's last-window exit with an accepted turn still running.
@@ -690,9 +690,9 @@ def main():
                 subprocess.run(["xprop", "-root", "-f", name, "32c", "-set", name, value],
                                env=retry_env, check=True, timeout=5)
             isolated_message = "popover only fixture waiting"
-            field = accessible("Message the AmpleFile Agent").get_editable_text_iface()
+            field = accessible("Message AmpleFile Agent").get_editable_text_iface()
             assert field is not None and Atspi.EditableText.set_text_contents(field, isolated_message)
-            until(lambda: text_value("Message the AmpleFile Agent") == isolated_message,
+            until(lambda: text_value("Message AmpleFile Agent") == isolated_message,
                   "the exact popover-only draft")
             isolated_chat = json.loads((active_state / "native-window/agent-chat.json").read_text())
             isolated_log = active_state / f"management/.amplefile/conversations/{isolated_chat}.jsonl"
@@ -725,7 +725,7 @@ def main():
             window = until(agent_window, "the popover-only session reopening")
             x11.focus(window)
             try:
-                accessible("Message the AmpleFile Agent", role=Atspi.Role.ENTRY)
+                accessible("Message AmpleFile Agent", role=Atspi.Role.ENTRY)
                 accessible("The first reply is finished.", role=Atspi.Role.PARAGRAPH)
             except AssertionError:
                 capture(window, "popover-only-reopened")
@@ -741,7 +741,7 @@ def main():
                 raise
             accessible("Remove Attachment fixture.txt")
             checks["pendingReferenceResumes"] = True
-            assert text_value("Message the AmpleFile Agent") == ""
+            assert text_value("Message AmpleFile Agent") == ""
             assert len([row for row in isolated_messages() if row["role"] == "user"]) == 1
             frame = attrs(window)
             assert abs(frame.x - 874) <= 2 and frame.y == 294, (frame.x, frame.y)

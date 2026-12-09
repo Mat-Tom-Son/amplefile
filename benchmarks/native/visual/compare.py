@@ -409,6 +409,10 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
     for theme in themes:
         for build in ("release", "rust"):
             timing = work / "raw" / theme / build / "warm-suggestions.json"
+            error = timing.with_suffix(".error.json")
+            if error.is_file():
+                failed = True
+                lines.append(f"- {theme}, {build}, {markdown(json.loads(error.read_text())['error'])}.")
             if not timing.is_file():
                 continue
             samples = json.loads(timing.read_text())
@@ -420,8 +424,35 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
                 if fallback["fallback_automation"]:
                     values += " alongside the generic Automation list"
             lines.append(f"- {theme}, {build}, {values}.")
+            if timing.with_name("suggestion-refresh.json").is_file():
+                lines.append(f"- {theme}, {build}, a folder change replaced the cached request and Automation.")
     suggestion_link = "suggestions.md" if publish else os.path.relpath(HERE / "suggestions.md", work)
-    lines.extend(["", f"[Suggestion-loading investigation]({suggestion_link})", "", "## Executables", ""])
+    lines.extend(["", f"[Suggestion-loading investigation]({suggestion_link})", "", "## Worker question answers", ""])
+    for theme in themes:
+        for build in ("release", "rust"):
+            result = work / "raw" / theme / build / "worker-question.json"
+            error = result.with_suffix(".error.json")
+            if error.is_file():
+                failed = True
+                lines.append(f"- {theme}, {build}, {markdown(json.loads(error.read_text())['error'])}.")
+            elif result.is_file():
+                lines.append(f"- {theme}, {build}, one typed answer and one offered choice reached Pi. "
+                             "The continued turn settled in the original Chat.")
+    for name, heading, passed in (
+        ("clear-search", "Clear Search", "cleared the query, kept focus, and accepted a new query"),
+        ("step-retention", "Recently Deleted retention", "saved 31 days after incrementing the spinner"),
+    ):
+        lines.extend(["", f"## {heading}", ""])
+        for theme in themes:
+            for build in ("release", "rust"):
+                result = work / "raw" / theme / build / f"{name}.json"
+                error = result.with_suffix(".error.json")
+                if error.is_file():
+                    failed = True
+                    lines.append(f"- {theme}, {build}, {markdown(json.loads(error.read_text())['error'])}.")
+                elif result.is_file():
+                    lines.append(f"- {theme}, {build}, {passed}.")
+    lines.extend(["", "## Executables", ""])
     lines.extend(f"- {name} SHA-256 `{digest}`" for name, digest in meta["executables_sha256"].items())
     lines.append("")
     report = "\n".join(lines)

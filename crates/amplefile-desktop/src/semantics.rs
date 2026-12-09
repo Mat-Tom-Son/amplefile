@@ -918,10 +918,15 @@ pub(crate) fn input(
     desc.node.add_action(Action::SetValue);
     let weak = state.downgrade();
     desc.callback = Some(Rc::new(move |req, w, cx| {
-        if let Some(state) = weak.upgrade()
-            && let (Action::SetValue, Some(ActionData::Value(value))) = (req.action, &req.data)
+        if req.action == Action::SetValue
+            && let Some(state) = weak.upgrade()
         {
-            state.update(cx, |input, cx| input.set_value(value.to_string(), w, cx));
+            let value = match &req.data {
+                Some(ActionData::Value(value)) => value.to_string(),
+                Some(ActionData::NumericValue(value)) => value.to_string(),
+                _ => return,
+            };
+            state.update(cx, |input, cx| input.set_value(value, w, cx));
         }
     }));
     desc.wrap(element)
@@ -1059,8 +1064,13 @@ impl Element for SemanticElement {
                     }),
                 );
             }
-            if matches!(node.role(), Role::TextInput | Role::EditableComboBox)
-                && let Some(value) = node.value()
+            if matches!(
+                node.role(),
+                Role::TextInput
+                    | Role::MultilineTextInput
+                    | Role::EditableComboBox
+                    | Role::SpinButton
+            ) && let Some(value) = node.value()
             {
                 let text_id = accessibility::id(("component-input-text", key));
                 let mut text = Node::new(Role::TextRun);

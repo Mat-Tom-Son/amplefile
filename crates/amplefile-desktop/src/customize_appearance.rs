@@ -61,7 +61,7 @@ impl Customize {
                     )
                     .child(crate::semantics::input(
                         "connected-folder-name",
-                        "Name",
+                        format!("Connected Folder name for {}", self.folder.name),
                         &self.name,
                         cx,
                         Input::new(&self.name).disabled(self.name_save == FieldSave::Saving),

@@ -96,7 +96,7 @@ try:
     def gone(p):return eventually(lambda:not p.exists(),str(p))
     def fill(label,text):
         def editable():
-            field = node(label, Atspi.Role.ENTRY)
+            field = node(label, Atspi.Role.SPIN_BUTTON)
             if field is None:
                 return None
             field.clear_cache_single()
@@ -112,12 +112,12 @@ try:
             return True
         eventually(entered,"entered value in "+label)
     tab("Recently Deleted")
-    fill("Keep Deleted Items","17");press("Save Retention")
+    fill("Keep Deleted Items","17");press("Save")
     retention=base/"state/recently-deleted/settings.json"
     eventually(lambda:json.loads(retention.read_text())["retentionDays"]==17,"17-day retention")
     eventually(lambda: node("Saved", Atspi.Role.STATUS_BAR), "Saved retention status")
     passed("17-day retention saved through Settings")
-    fill("Keep Deleted Items","400");press("Save Retention");on("Choose between 1 and 365 days.")
+    fill("Keep Deleted Items","400");press("Save");on("Choose between 1 and 365 days.")
     assert json.loads(retention.read_text())["retentionDays"]==17
     passed("Out-of-range retention refused with the previous value intact")
     capture(dialog,"recently-deleted")

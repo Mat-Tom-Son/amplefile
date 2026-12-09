@@ -49,21 +49,23 @@ impl FileManager {
     }
 
     fn toolbar_panel(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
-        let label = if self.panel {
+        let tooltip = if self.panel {
             "Hide Panel"
         } else {
             "Show Panel"
         };
         ToolGroup::render(
             ui,
-            [Description::new("toolbar-panel", Role::Button, label)
-                .properties(|node| node.set_toggled(self.panel.into()))
-                .press(
-                    IconButton::new(ui, "panel", "Show or Hide Panel", "panel")
-                        .selected(self.panel)
-                        .build(),
-                    cx.listener(|this, _, _, cx| this.toggle_right_panel(cx)),
-                )],
+            [
+                Description::new("toolbar-panel", Role::Button, "Show or hide the panel")
+                    .properties(|node| node.set_toggled(self.panel.into()))
+                    .press(
+                        IconButton::new(ui, "panel", tooltip, "panel")
+                            .selected(self.panel)
+                            .build(),
+                        cx.listener(|this, _, _, cx| this.toggle_right_panel(cx)),
+                    ),
+            ],
         )
     }
 
@@ -116,35 +118,37 @@ impl FileManager {
                 f32::from(SPACE_20),
             ))
             .child(title)
-            .child(
-                Description::new("folder-view", Role::Group, "View").wrap(ToolGroup::render(
-                    ui,
-                    [
-                        ("Icons", "grid", ViewMode::Icons),
-                        ("List", "list", ViewMode::List),
-                    ]
-                    .into_iter()
-                    .map(|(label, glyph, mode)| {
-                        let selected = self.mode == mode;
-                        Description::new(label, Role::Button, label)
-                            .properties(|node| node.set_toggled(selected.into()))
-                            .press(
-                                IconButton::new(ui, label, label, glyph)
-                                    .selected(selected)
-                                    .build(),
-                                cx.listener(move |this, _, _, cx| {
-                                    if this.mode != mode {
-                                        this.settle_file_contents();
-                                    }
-                                    this.mode = mode;
-                                    this.save_view(cx);
-                                    this.scroll = Default::default();
-                                    cx.notify();
-                                }),
-                            )
-                    }),
-                )),
-            )
+            .when(!self.search.has_query, |toolbar| {
+                toolbar.child(
+                    Description::new("folder-view", Role::Group, "View").wrap(ToolGroup::render(
+                        ui,
+                        [
+                            ("Icons", "grid", ViewMode::Icons),
+                            ("List", "list", ViewMode::List),
+                        ]
+                        .into_iter()
+                        .map(|(label, glyph, mode)| {
+                            let selected = self.mode == mode;
+                            Description::new(label, Role::Button, label)
+                                .properties(|node| node.set_toggled(selected.into()))
+                                .press(
+                                    IconButton::new(ui, label, label, glyph)
+                                        .selected(selected)
+                                        .build(),
+                                    cx.listener(move |this, _, _, cx| {
+                                        if this.mode != mode {
+                                            this.settle_file_contents();
+                                        }
+                                        this.mode = mode;
+                                        this.save_view(cx);
+                                        this.scroll = Default::default();
+                                        cx.notify();
+                                    }),
+                                )
+                        }),
+                    )),
+                )
+            })
             .when_some(self.folder.clone(), |toolbar, folder| {
                 toolbar.child(ToolGroup::render(
                     ui,
