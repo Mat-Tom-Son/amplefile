@@ -151,7 +151,12 @@ curve crossed the probe's error threshold. In the 920×680 replay the
 Model popover's moving side and top edges measured (302, 14), against
 (303.14, 12.21) predicted from opacity. The Context exit opacity fit the
 110 ms ease-out curve with 0.0349 RMS error, compared with 0.0552 for
-linear. Context position and scale still need a complete curve fit.
+linear. A 760×560 capture sampled the Context border at its anchor.
+The entrance and exit opacity fits rejected linear interpolation. The
+moving side and top edges measured (16, 12), compared with (16.54, 12.69)
+predicted from the entrance opacity. The Context trigger hover also fit
+the 110 ms CSS Ease curve. The open-state tint and specialty exit
+geometry still need qualification.
 
 Picture actions now overlay the bottom right of the image and reveal
 on hover and keyboard focus. The 760×560 pointer capture fit the 120 ms

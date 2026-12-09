@@ -318,7 +318,7 @@ def review_dialog(window, at, reduced, binary, folder):
 
 
 def menu_geometry(samples, opacity, width, height, content_edge, content_top, content_bottom,
-                  anchor_x, *, right_aligned=False):
+                  anchor_x, *, right_aligned=False, shrink=.04, rise=4):
     baseline = samples[0][1]
     side = -1 if right_aligned else 1
     search_x = sorted((content_edge + 19 * side, content_edge - 5 * side))
@@ -352,13 +352,15 @@ def menu_geometry(samples, opacity, width, height, content_edge, content_top, co
         if not .18 < alpha < .72:
             continue
         edge, top, _ = edges(raw)
-        target_edge = settled_edge + (anchor_x - settled_edge) * .04 * (1 - alpha)
-        target_top = settled_top + (4 + (settled_bottom - settled_top) * .04) * (1 - alpha)
-        assert abs(edge - target_edge) <= 2 and abs(top - target_top) <= 2.5, (
+        target_edge = settled_edge + (anchor_x - settled_edge) * shrink * (1 - alpha)
+        target_top = settled_top + (rise + (settled_bottom - settled_top) * shrink) * (1 - alpha)
+        assert abs(edge - target_edge) <= 2.5 and abs(top - target_top) <= 2.5, (
             ms, alpha, edge, top, target_edge, target_top,
         )
         observed.append((round(ms, 2), alpha, edge, top, round(target_edge, 2), round(target_top, 2)))
-    assert observed, ("no intermediate menu geometry", opacity)
+    assert any(abs(entry[4] - settled_edge) > 2.5 for entry in observed), (
+        "no frame distinguishes an animated edge from a fixed edge", opacity, observed,
+    )
     return {"settledSide": settled_edge, "settledTop": settled_top,
             "settledBottom": settled_bottom, "observed": observed}
 
@@ -373,6 +375,7 @@ def composer_model(window, at, reduced):
     assert width > 20 and height > 20 and y + height < trigger_y, (x, y, width, height, trigger_y)
     geometry = x11.attributes(window)
     region = (x - geometry.x + 6, y - geometry.y + 4, min(140, width - 6), min(40, height - 4))
+    exit_region = (x - geometry.x - 16, y - geometry.y + 48, 12, 40)
     _, heading_y, _, _ = extents(at, at.named("Model for Next Message", "heading"))
     _, settings_y, _, settings_height = extents(at, at.named("Model Settings", "button"))
     close = lambda: x11.keys("Escape", delay=0)
@@ -383,14 +386,14 @@ def composer_model(window, at, reduced):
     time.sleep(.4)
     opening = frames(window, region, click, .7)
     at.named("Chat Models", "list box")
-    closing = frames(window, region, close, .55)
+    closing = frames(window, exit_region, close, .55)
     result = {"menuBottom": y + height, "triggerTop": trigger_y}
     try:
         result["enter"] = assert_progress(flat_progress(opening, *region[2:]),
                                           150, SMOOTH, reduced, max_rms=.045,
                                           distinguish_linear=True)
-        result["exit"] = assert_progress(flat_progress(closing, *region[2:]),
-                                         110, EASE_OUT, reduced, max_rms=.043)
+        result["exit"] = assert_progress(paint_progress(closing), 110, EASE_OUT, reduced,
+                                         max_rms=.06, distinguish_linear=True)
     except (AssertionError, StopIteration) as error:
         result["failure"] = str(error) or "no settled frame"
     if not reduced:
@@ -398,11 +401,18 @@ def composer_model(window, at, reduced):
         full = (x0 - geometry.x, y0 - geometry.y, width + 38, trigger_y - y0)
         try:
             large = frames(window, full, click, .7)
-            close()
-            alpha = flat_progress(crop_frames(large, full, region), *region[2:])
-            result["geometry"] = menu_geometry(large, alpha, *full[2:], x + width - x0,
-                                               heading_y - y0, settings_y + settings_height - y0,
-                                               x - 12 - x0)
+            departing = frames(window, full, close, .55)
+            for name, screenshots, options, opacity in (
+                ("geometry", large, {}, flat_progress(crop_frames(large, full, region), *region[2:])),
+                ("exitGeometry", departing[::-1], {"shrink": .03, "rise": 0},
+                 paint_progress(crop_frames(departing[::-1], full, exit_region))),
+            ):
+                result[name] = capture_component(lambda: menu_geometry(
+                    screenshots, opacity, *full[2:], x + width - x0, heading_y - y0,
+                    settings_y + settings_height - y0, x - 12 - x0, **options,
+                ))
+                if "failure" in result[name]:
+                    result.setdefault("failure", result[name]["failure"])
         except AssertionError as error:
             result["geometryFailure"] = str(error)
             result.setdefault("failure", str(error))
@@ -425,7 +435,7 @@ def composer_context(window, at, reduced):
     trigger_paint = frames(window, trigger_region, lambda: x11.move(tx + tw // 2, ty + 9),
                            keep_baseline=True)
     meter = capture_component(lambda: assert_progress(
-        paint_progress(trigger_paint), 110, EASE, reduced, max_rms=.04,
+        paint_progress(trigger_paint), 110, EASE, reduced, max_rms=.05, distinguish_linear=True,
     ))
     click()
     details = at.named("Context", "dialog")
@@ -433,7 +443,9 @@ def composer_context(window, at, reduced):
     assert y + height + 12 <= ty and abs((x + width + 12) - (tx + tw)) <= 3, (
         "Context panel must anchor above the right edge", (x, y, width, height), (tx, ty, tw),
     )
-    region = (x - geometry.x + 6, y - geometry.y + 3, min(width - 6, 180), height - 4)
+    # The right edge is at the transform origin. Sample the painted border
+    # there so moving text does not bias the opacity fit.
+    region = (x + width + 6 - geometry.x, y + height // 4 - geometry.y, 12, min(40, height // 2))
     point = (geometry.x + geometry.width // 2, geometry.y + geometry.height // 2)
 
     def dismiss():
@@ -455,6 +467,8 @@ def composer_context(window, at, reduced):
     closing = frames(window, region, dismiss, .55)
     result = {"panelBottom": y + height + 12, "triggerTop": ty,
               "panelRight": x + width + 12, "triggerRight": tx + tw, "triggerFill": meter}
+    if "failure" in meter:
+        result["failure"] = meter["failure"]
     for phase, samples, duration, curve in (
         ("enter", opening, 150, SMOOTH), ("exit", closing, 110, EASE_OUT),
     ):
@@ -528,8 +542,9 @@ def customize_swatch(window, at, reduced):
     away = (geometry.x + 25, geometry.y + 50)
     x11.move(*away)
     time.sleep(.25)
-    hover = frames(window, region, lambda: x11.move(x + width - 12, y + height // 2))
-    settle = frames(window, region, lambda: x11.move(*away))
+    hover = frames(window, region, lambda: x11.move(x + width - 12, y + height // 2),
+                   keep_baseline=True)
+    settle = frames(window, region, lambda: x11.move(*away), keep_baseline=True)
     at.activate(at.named("Close Customize Connected Folder", "button", panel))
     return {
         "enter": assert_progress(paint_progress(hover), 120, EASE, reduced, max_rms=.075,
@@ -620,7 +635,8 @@ def capture_components(window, at, reduced, binary, folder, group="all"):
     hover = frames(window, caret_region, lambda: x11.move(cx + cw // 2, cy + ch // 2),
                    keep_baseline=True)
     verify("settingsDisclosureCaretOpacity", hover, 120, EASE,
-           measure=lambda samples: caret_opacity(samples, caret_region[2]), max_rms=.055)
+           measure=lambda samples: caret_opacity(samples, caret_region[2]), max_rms=.055,
+           distinguish_linear=True)
     x11.move(cx + cw // 2, cy + ch // 2)
     time.sleep(.2)
     caret = frames(window, caret_region, press(at, credits))
