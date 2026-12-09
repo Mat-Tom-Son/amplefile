@@ -66,7 +66,9 @@ impl FolderPanel {
         Self {
             sidebar_chats: crate::sidebar_chats::ChatList::load(state),
             templates_collapsed: preferences::read(&state.join(AUTOMATIONS_COLLAPSED))
-                .ok().flatten().unwrap_or_default(),
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             ..Self::default()
         }
     }
@@ -103,16 +105,23 @@ impl FileManager {
         {
             return;
         }
-        self.extras.transcript_watches.retain(|path,_| roots.iter().any(|(_,root)|root==path));
-        let watched = self.extras.transcript_watches.keys().cloned().collect::<std::collections::HashSet<_>>();
+        self.extras
+            .transcript_watches
+            .retain(|path, _| roots.iter().any(|(_, root)| root == path));
+        let watched = self
+            .extras
+            .transcript_watches
+            .keys()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
         self.extras.roots = roots;
         self.extras.last = Some(Instant::now());
         self.extras.scan += 1;
         let scan = self.extras.scan;
         let current_folder = self.folder.as_ref().map(|f| f.id.clone());
         let state = self.state.clone();
-        let agent=self.agent;
-        let need_watch=self.extras.branches.watcher.is_none();
+        let agent = self.agent;
+        let need_watch = self.extras.branches.watcher.is_none();
         let read = cx.background_executor().spawn(async move {
             let scopes = if agent {
                 vec![crate::agent::SCOPE.into()]
@@ -152,16 +161,19 @@ impl FileManager {
                 })
                 .collect();
             let mut added = Vec::new();
-            let mut current_chats=None;
+            let mut current_chats = None;
             for folder in folders {
-                if !watched.contains(&folder.root) && let Ok(events) = crate::folder_watch::Subscription::chat_transcripts(&folder.root) {
+                if !watched.contains(&folder.root)
+                    && let Ok(events) =
+                        crate::folder_watch::Subscription::chat_transcripts(&folder.root)
+                {
                     added.push((folder.root.clone(), events));
                 }
                 let Ok(rows) = list_chats(&folder.root) else {
                     continue;
                 };
-                if !agent && current_folder.as_ref()==Some(&folder.id) {
-                    current_chats=Some((folder.id.clone(),rows.clone()));
+                if !agent && current_folder.as_ref() == Some(&folder.id) {
+                    current_chats = Some((folder.id.clone(), rows.clone()));
                 }
                 chats.extend(rows.into_iter().map(|chat| {
                     let status = activity.get(&(folder.id.clone(), chat.id.clone()));
@@ -175,47 +187,82 @@ impl FileManager {
                 }));
             }
             chats.sort_by(|a, b| b.chat.updated_at.cmp(&a.chat.updated_at));
-            (chats, styles, branches, watch, added,current_chats)
+            (chats, styles, branches, watch, added, current_chats)
         });
         cx.spawn(async move |this, cx| {
-            let (mut rows, styles, branches, watch, added,current_chats) = read.await;
+            let (mut rows, styles, branches, watch, added, current_chats) = read.await;
             let _ = this.update(cx, |this, cx| {
                 if this.extras.scan == scan {
-                    if let Some((scope,chats))=current_chats && this.folder.as_ref().is_some_and(|f|f.id==scope) {
-                        this.chat.chats=chats;
+                    if let Some((scope, chats)) = current_chats
+                        && this.folder.as_ref().is_some_and(|f| f.id == scope)
+                    {
+                        this.chat.chats = chats;
                     }
                     for (folder, events) in added {
-                        let watch=cx.spawn(async move|view,cx|{
-                            while events.changed_children().await.is_ok(){
-                                cx.background_executor().timer(Duration::from_millis(80)).await;
-                                if view.update(cx,|v,cx|{
-                                    v.read_sidebar_chats(true,cx);
-                                }).is_err(){break}
+                        let watch = cx.spawn(async move |view, cx| {
+                            while events.changed_children().await.is_ok() {
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(80))
+                                    .await;
+                                if view
+                                    .update(cx, |v, cx| {
+                                        v.read_sidebar_chats(true, cx);
+                                    })
+                                    .is_err()
+                                {
+                                    break;
+                                }
                             }
                         });
-                        this.extras.transcript_watches.insert(folder,watch);
+                        this.extras.transcript_watches.insert(folder, watch);
                     }
-                    if let Ok(mut branches)=branches{
-                        for child in &mut branches{
-                            if let Some(r)=rows.iter().find(|r|r.folder.id==child.folder && r.chat.id==child.chat && r.chat.title!="New Chat"){child.title=r.chat.title.clone();}
+                    if let Ok(mut branches) = branches {
+                        for child in &mut branches {
+                            if let Some(r) = rows.iter().find(|r| {
+                                r.folder.id == child.folder
+                                    && r.chat.id == child.chat
+                                    && r.chat.title != "New Chat"
+                            }) {
+                                child.title = r.chat.title.clone();
+                            }
                         }
                         if this.extras.branches.rows != branches {
                             this.extras.branches.rows = branches;
                             this.invalidate_agent_history();
                         }
                     }
-                    rows.retain(|r|this.extras.branches.find(&r.folder.id,&r.chat.id).is_none());
+                    rows.retain(|r| {
+                        this.extras
+                            .branches
+                            .find(&r.folder.id, &r.chat.id)
+                            .is_none()
+                    });
                     this.extras.chats = rows;
                     this.mark_current_reply_seen();
                     this.refresh_folder_activity();
                     this.update_chat_order(cx);
-                    if let Some(watch)=watch{
-                        this.extras.branches.watcher=Some(cx.spawn(async move|view,cx|{
-                            while let Ok(paths)=watch.changed_children().await{
-                                if paths.is_some_and(|p|!p.iter().any(|v|v.file_name().is_some_and(|n|n=="requests.jsonl"||n=="questions.jsonl"))){continue}
+                    if let Some(watch) = watch {
+                        this.extras.branches.watcher = Some(cx.spawn(async move |view, cx| {
+                            while let Ok(paths) = watch.changed_children().await {
+                                if paths.is_some_and(|p| {
+                                    !p.iter().any(|v| {
+                                        v.file_name().is_some_and(|n| {
+                                            n == "requests.jsonl" || n == "questions.jsonl"
+                                        })
+                                    })
+                                }) {
+                                    continue;
+                                }
                                 // Batch journal writes from the same admission or settle.
-                                cx.background_executor().timer(Duration::from_millis(175)).await;
-                                if view.update(cx,|v,cx|v.read_sidebar_chats(true,cx)).is_err(){break}
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(175))
+                                    .await;
+                                if view
+                                    .update(cx, |v, cx| v.read_sidebar_chats(true, cx))
+                                    .is_err()
+                                {
+                                    break;
+                                }
                             }
                         }));
                     }
@@ -291,21 +338,28 @@ impl FileManager {
             return;
         }
         let act = if row["existing"] == true {
-            let Some(id) = row["automationId"].as_str() else {return};
-            ManagementAct::SetAutomationEnabled {id:id.to_owned(),enabled}
+            let Some(id) = row["automationId"].as_str() else {
+                return;
+            };
+            ManagementAct::SetAutomationEnabled {
+                id: id.to_owned(),
+                enabled,
+            }
         } else {
-            let Some(id) = row["templateId"].as_str() else {return};
-            ManagementAct::SetTemplateEnabled {folder:folder.clone(),template:id.to_owned(),enabled}
+            let Some(id) = row["templateId"].as_str() else {
+                return;
+            };
+            ManagementAct::SetTemplateEnabled {
+                folder: folder.clone(),
+                template: id.to_owned(),
+                enabled,
+            }
         };
         self.extras.changing = true;
         let state = self.state.clone();
         let scope = folder.clone();
         let act = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.management(
-                Uuid::new_v4(),
-                act,
-                Surface::MainWindow,
-            )
+            HostClient::launch(&state)?.management(Uuid::new_v4(), act, Surface::MainWindow)
         });
         cx.spawn(async move |this, cx| {
             let result = act.await;

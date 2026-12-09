@@ -1,8 +1,8 @@
 //! Rows, cells and code share the same shaped text used for selection and clicks.
-use crate::appearance::theme::Color;
 use super::document::Column;
 use super::*;
 use crate::appearance as style;
+use crate::appearance::theme::Color;
 use gpui::{Div, ObjectFit};
 use markdown::mdast::AlignKind;
 
