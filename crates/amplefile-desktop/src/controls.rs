@@ -20,7 +20,7 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     }
 
     fn filled_feedback(self, surface: Rgba) -> Self {
-        self.bg(surface).feedback_over(Some(surface))
+        self.feedback_over(Some(surface))
     }
 
     fn press_feedback(self) -> Self {
@@ -33,9 +33,17 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
         self
     }
 
-    fn feedback_over(mut self, surface: Option<Rgba>) -> Self {
-        self.interactivity()
-            .set_style_transition(transition(110, false));
+    fn feedback_over(self, surface: Option<Rgba>) -> Self {
+        self.feedback_with_timing(surface, false)
+    }
+
+    fn feedback_with_timing(mut self, surface: Option<Rgba>, immediate: bool) -> Self {
+        let mut style_transition = transition(110, false);
+        style_transition.reduced |= immediate;
+        self.interactivity().set_style_transition(style_transition);
+        if let Some(surface) = surface {
+            self = self.bg(surface);
+        }
         let ink = crate::appearance::rgb(Color::Text);
         let tint = |a| {
             let overlay = Rgba { a, ..ink };

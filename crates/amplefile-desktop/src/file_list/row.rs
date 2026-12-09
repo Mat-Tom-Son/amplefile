@@ -59,6 +59,7 @@ impl FileManager {
             None
         };
         let RowLayout {
+            scrolling,
             focused,
             grid,
             accessible,
@@ -121,10 +122,9 @@ impl FileManager {
             .map(|d| {
                 if selected && !grid {
                     d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
-                } else if !grid && i % 2 == 1 {
-                    d.filled_feedback(rgb(Color::Stripe))
                 } else {
-                    d.control_feedback()
+                    let surface = (!grid && i % 2 == 1).then(|| rgb(Color::Stripe));
+                    d.feedback_with_timing(surface, scrolling)
                 }
             })
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
