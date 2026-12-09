@@ -292,7 +292,7 @@ impl CommandLine {
         Ok(())
     }
 
-    fn remove(&self, target: Option<&str>) -> io::Result<()> {
+    fn remove(&self, state: &Path, target: Option<&str>) -> io::Result<()> {
         let path = match target {
             Some(t) => skill(&self.home, t)?,
             None if !self.installed() => self.legacy_link.as_ref().unwrap_or(&self.local).clone(),
@@ -311,7 +311,7 @@ impl CommandLine {
                 }
             }
         }
-        remove_owned(&path, |p| {
+        remove_owned(state, &path, |p| {
             if target.is_some() {
                 return Ok(read_skill(p)?.is_some_and(|text| owned_skill(&text)));
             }
@@ -356,13 +356,17 @@ pub(crate) fn install(targets: &[String]) -> io::Result<Value> {
     CommandLine::open()?.status()
 }
 
-pub(crate) fn remove(target: Option<&str>) -> io::Result<Value> {
+pub(crate) fn remove(state: &Path, target: Option<&str>) -> io::Result<Value> {
     let setup = CommandLine::open()?;
-    setup.remove(target)?;
+    setup.remove(state, target)?;
     CommandLine::open()?.status()
 }
 
-fn remove_owned(path: &Path, owned: impl Fn(&Path) -> io::Result<bool>) -> io::Result<()> {
+fn remove_owned(
+    state: &Path,
+    path: &Path,
+    owned: impl Fn(&Path) -> io::Result<bool>,
+) -> io::Result<()> {
     if !path.try_exists()? && fs::symlink_metadata(path).is_err() {
         return Ok(());
     }
@@ -379,12 +383,12 @@ fn remove_owned(path: &Path, owned: impl Fn(&Path) -> io::Result<bool>) -> io::R
     let staging = tempfile::Builder::new()
         .prefix(".amplefile-remove-")
         .tempdir_in(parent)?;
-    let held = entry.move_into(staging.path(), entry.name())?;
+    let held = entry.move_into(state, staging.path(), entry.name())?;
     // Leave an unexpected occupant intact even if a competing installer won the rename.
     let staged = amplefile_platform::Entry::open(&held)?;
     if staged.identity() != entry.identity() || !matches!(owned(&held), Ok(true)) {
         let dir = staging.keep();
-        let moved = staged.move_into(parent, entry.name());
+        let moved = staged.move_into(state, parent, entry.name());
         if moved.is_ok() {
             let _ = fs::remove_dir(dir);
         }
@@ -437,7 +441,7 @@ mod tests {
                 "---\nname: amplefile-native\n---\nOld native instructions",
             )?;
             assert_eq!(setup.status()?["skills"][target]["installed"], "outdated");
-            setup.remove(Some(target))?;
+            setup.remove(temp.path(), Some(target))?;
             assert!(!owned.parent().unwrap().exists());
             assert_eq!(fs::read_to_string(&legacy)?, released_skill);
         }
@@ -464,7 +468,7 @@ mod tests {
         assert!(!home.join(".local/bin/amplefile").exists());
         assert_eq!(fs::canonicalize(system.join(RELEASED_NAME))?, released);
         assert!(setup.status()?["shadowWarning"].is_null());
-        setup.remove(None)?;
+        setup.remove(temp.path(), None)?;
         symlink(&native, home.join(".local/bin/amplefile"))?;
         let setup = CommandLine::at(home.clone(), Some(native), false, &system);
         let status = setup.status()?;
@@ -480,7 +484,7 @@ mod tests {
             json!(home.join(".local/bin/amplefile"))
         );
         assert!(setup.skill_text().is_none());
-        setup.remove(None)?;
+        setup.remove(temp.path(), None)?;
         assert!(!home.join(".local/bin/amplefile").exists());
         Ok(())
     }
@@ -514,16 +518,16 @@ mod tests {
                 .contains(".local/bin/amplefile-native context --json")
         );
         assert!(setup.install(&["codex".into()]).is_err());
-        assert!(setup.remove(Some("codex")).is_err());
+        assert!(setup.remove(temp.path(), Some("codex")).is_err());
         assert_eq!(
             fs::read_to_string(&destination)?,
             "---\nname: somebody-else\n---\nKeep this."
         );
         fs::remove_file(&destination)?;
         setup.install(&["codex".into()])?;
-        assert!(setup.remove(None).is_err());
-        setup.remove(Some("codex"))?;
-        setup.remove(None)?;
+        assert!(setup.remove(temp.path(), None).is_err());
+        setup.remove(temp.path(), Some("codex"))?;
+        setup.remove(temp.path(), None)?;
         assert!(!setup.local.exists());
         Ok(())
     }

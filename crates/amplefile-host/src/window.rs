@@ -1,6 +1,6 @@
 //! Interactive file-manager actions. Sources and destinations retain their own
 //! Connected Folder ownership independently of which tab happens to be frontmost.
-use crate::Server;
+use crate::{Server, Surface};
 use amplefile_core::{ConnectedFolder, EntryKind, Registry};
 use amplefile_platform::{Entry, system_trash};
 use serde::{Deserialize, Serialize};
@@ -100,38 +100,50 @@ pub enum WindowAction {
     },
 }
 impl WindowAction {
-    pub(crate) fn name(&self) -> &'static str {
-        match self {
-            Self::ReverseFileChange { .. } => "files.reverse-change",
-            Self::RestoreHistory { path: Some(_), .. } => "history.restore-file",
-            Self::RestoreHistory { path: None, .. } => "history.restore",
-            Self::SetSmartSearchMaster { .. } => "search.settings",
-            Self::ConfigureSmartSearch { .. } => "search.configure",
-            Self::WorkerChanges { .. } => "history.worker-changes",
-            Self::UndoWorkerChanges { .. } => "history.undo-worker-changes",
-            Self::Compress { .. } => "files.compress",
-            Self::ReviewExtract { .. } => "files.review-extract",
-            Self::Extract { .. } => "files.extract",
-            Self::StopOperation { .. } => "files.stop-operation",
-            Self::EjectDrive { .. } => "drives.eject",
-            Self::Create {
-                directory: true, ..
-            } => "files.mkdir",
-            Self::Create {
-                directory: false, ..
-            } => "files.create",
-            Self::NewFolderWithSelection { .. } => "files.group-selection",
-            Self::Rename { .. } => "files.rename",
-            Self::ReviewTransfer { .. } => "files.review-transfer",
-            Self::ResolveTransfer { cut: true, .. } | Self::Paste { cut: true, .. } => "files.move",
-            Self::ResolveTransfer { cut: false, .. } | Self::Paste { cut: false, .. } => {
-                "files.copy"
-            }
-            Self::Trash { .. } => "files.trash",
-            Self::ListTrash => "trash.list",
-            Self::EmptyTrash { .. } => "trash.empty",
-            Self::DeleteTrashItems { .. } => "trash.delete-immediately",
-            Self::PutBack { .. } => "trash.put-back",
+    fn changes_files(&self) -> bool {
+        matches!(
+            self,
+            Self::ReverseFileChange { .. }
+                | Self::RestoreHistory { .. }
+                | Self::UndoWorkerChanges { .. }
+                | Self::Compress { .. }
+                | Self::Extract { .. }
+                | Self::EmptyTrash { .. }
+                | Self::DeleteTrashItems { .. }
+                | Self::PutBack { .. }
+                | Self::Create { .. }
+                | Self::NewFolderWithSelection { .. }
+                | Self::Rename { .. }
+                | Self::ResolveTransfer { .. }
+                | Self::Paste { .. }
+                | Self::Trash { .. }
+        )
+    }
+}
+
+#[derive(Default)]
+pub(super) struct WindowRequests {
+    seen: std::collections::HashSet<uuid::Uuid>,
+    recent: std::collections::VecDeque<uuid::Uuid>,
+}
+
+impl WindowRequests {
+    fn begin(&mut self, id: uuid::Uuid) -> io::Result<()> {
+        if !self.seen.insert(id) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This window request was already handled.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, id: uuid::Uuid) {
+        self.recent.push_back(id);
+        if self.recent.len() > 4096
+            && let Some(oldest) = self.recent.pop_front()
+        {
+            self.seen.remove(&oldest);
         }
     }
 }
@@ -142,8 +154,7 @@ fn denied(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, msg)
 }
 fn relative<'a>(folder: &ConnectedFolder, path: &'a Path) -> io::Result<&'a Path> {
-    path.strip_prefix(&folder.root)
-        .map_err(|_| denied("The item is outside this Connected Folder."))
+    folder.relative_path(path)
 }
 fn selection(paths: &[PathBuf]) -> io::Result<Vec<Entry>> {
     if paths.is_empty() {
@@ -166,23 +177,88 @@ fn selection(paths: &[PathBuf]) -> io::Result<Vec<Entry>> {
     }
     Ok(entries)
 }
+struct TransferReceipts<'a> {
+    host: &'a Server,
+    active: std::collections::HashMap<uuid::Uuid, TransferReceipt>,
+}
+
+struct TransferReceipt {
+    command: &'static str,
+    source: PathBuf,
+    owner: String,
+}
+
+impl amplefile_core::DepartureJournal for TransferReceipts<'_> {
+    fn begin(&mut self, source: &Path, from: Option<&str>, to: Option<&str>) -> io::Result<String> {
+        let id = uuid::Uuid::new_v4();
+        let name = if from.is_some() {
+            "files.delete"
+        } else {
+            "files.move"
+        };
+        let owner = from
+            .or(to)
+            .ok_or_else(|| invalid("A Connected Folder is required for a departure receipt."))?;
+        self.host
+            .ledger
+            .lock()
+            .map_err(|_| io::Error::other("Receipt journal unavailable"))?
+            .admit(id, name, Surface::MainWindow.label(), None, |_| true, None)?;
+        self.active.insert(
+            id,
+            TransferReceipt {
+                command: name,
+                source: source.into(),
+                owner: owner.into(),
+            },
+        );
+        Ok(id.to_string())
+    }
+
+    fn finish(&mut self, receipt: &str, result: io::Result<Value>) -> io::Result<()> {
+        let id: uuid::Uuid = receipt.parse().map_err(io::Error::other)?;
+        let receipt = self
+            .active
+            .remove(&id)
+            .ok_or_else(|| io::Error::other("Missing departure receipt"))?;
+        let (error, data) = match result {
+            Ok(data) => (None, data),
+            Err(error) => (
+                Some("unavailable"),
+                json!({
+                    "connectedFolderId": receipt.owner,
+                    "detail": format!("{}: {error}", receipt.source.display()),
+                }),
+            ),
+        };
+        self.host
+            .ledger
+            .lock()
+            .map_err(|_| io::Error::other("Receipt journal unavailable"))?
+            .end(
+                id,
+                receipt.command,
+                Surface::MainWindow.label(),
+                error,
+                Some(&data),
+            )
+    }
+}
+
 impl Server {
     fn delete_connected_folder_row(
         &self,
         folder: &ConnectedFolder,
         entry: &Entry,
+        delete: &mut dyn FnMut(&str) -> io::Result<amplefile_core::DeletedEntry>,
     ) -> io::Result<Value> {
         let receipt = uuid::Uuid::new_v4();
-        self.perform(receipt, "files.delete", crate::Surface::MainWindow, || {
+        self.perform(receipt, "files.delete", Surface::MainWindow, || {
             entry.check()?;
-            let result = amplefile_core::delete_entry(
-                &self.root,
-                folder,
-                relative(folder, &entry.path)?,
-                &receipt.to_string(),
-            )?;
+            let result = delete(&receipt.to_string())?;
             Ok(json!({
                 "connectedFolderId": folder.id,
+                "deleted": result.deleted,
                 "recovery": result.recovery,
                 "safetyCheckpointId": result.safety_checkpoint_id,
                 "path": result.path,
@@ -190,6 +266,92 @@ impl Server {
             }))
         })
         .into_result()
+    }
+
+    fn trash_selection(&self, registry: &Registry, paths: &[PathBuf]) -> io::Result<Value> {
+        let entries = selection(paths)?;
+        let mut groups: Vec<(Option<&ConnectedFolder>, Vec<Entry>)> = Vec::new();
+        let mut scopes = Vec::new();
+        for (written, entry) in paths.iter().zip(entries) {
+            self.check_written_path(registry, written, &entry.path, true)?;
+            entry.check()?;
+            let owner = self.window_scope(registry, &entry.path, true)?;
+            if let Some(folder) = owner {
+                if let Some((_, group)) = groups
+                    .iter_mut()
+                    .find(|(f, _)| f.is_some_and(|f| f.id == folder.id))
+                {
+                    group.push(entry);
+                    continue;
+                }
+                self.assert_settled_to_delete(folder)?;
+                scopes.push(folder.id.clone());
+            }
+            groups.push((owner, vec![entry]));
+        }
+        self.automations.while_folders_idle(&scopes, || {
+            let mut trashed = Vec::new();
+            let mut recoveries = Vec::new();
+            for (owner, entries) in groups {
+                let paths = entries.iter().map(|entry| entry.path.as_path());
+                let effect = if let Some(folder) = owner {
+                    let relatives = paths
+                        .map(|path| folder.relative_path(path).map(Path::to_owned))
+                        .collect::<io::Result<Vec<_>>>()?;
+                    let mut next = entries.iter();
+                    let result = amplefile_core::delete_selection(
+                        &self.root,
+                        folder,
+                        &relatives,
+                        |_, delete| {
+                            let entry = next
+                                .next()
+                                .ok_or_else(|| invalid("Missing selected item."))?;
+                            self.delete_connected_folder_row(folder, entry, delete)
+                        },
+                    );
+                    match result {
+                        Ok(result) => {
+                            for (entry, row) in entries.iter().zip(result.rows) {
+                                if row["deleted"] == true {
+                                    trashed.push(entry.path.clone());
+                                }
+                                recoveries.push(row);
+                            }
+                            result
+                                .failure
+                                .map(|(path, error)| (folder.root.join(path), error))
+                        }
+                        Err(error) => Some((entries[0].path.clone(), error)),
+                    }
+                } else {
+                    let entry = &entries[0];
+                    #[cfg(target_os = "linux")]
+                    let result = system_trash::put_with_id(&self.root, entry)
+                        .map(|id| Some(json!({"trashId":id,"path":entry.path})));
+                    #[cfg(target_os = "macos")]
+                    let result = system_trash::put(&self.root, entry).map(|_| None);
+                    match result {
+                        Ok(record) => {
+                            trashed.push(entry.path.clone());
+                            recoveries.extend(record);
+                            None
+                        }
+                        Err(error) => Some((entry.path.clone(), error)),
+                    }
+                };
+                if let Some((path, error)) = effect {
+                    if trashed.is_empty() && recoveries.is_empty() {
+                        return Err(error);
+                    }
+                    return Ok(json!({
+                        "trashed": trashed, "recoveries": recoveries, "partial": true,
+                        "failedPath": path, "error": error.to_string(),
+                    }));
+                }
+            }
+            Ok(json!({"trashed":trashed,"recoveries":recoveries,"partial":false}))
+        })
     }
 
     pub(super) fn window_scope<'a>(
@@ -207,7 +369,7 @@ impl Server {
                 Ok(None)
             }
             Some(folder) => {
-                if children && reg.folders().iter().any(|f| f.root.starts_with(path)) {
+                if children && reg.folders().iter().any(|f| f.occupies(path, true)) {
                     return Err(denied(
                         "A Connected Folder occupies this path. Disconnect it before moving its folder.",
                     ));
@@ -276,22 +438,23 @@ impl Server {
     ) -> io::Result<Value> {
         let id = receipt.to_string();
         let answer = if let Some(progress) = progress {
-            amplefile_core::execute_transfer_with_progress(
+            let mut departures = TransferReceipts {
+                host: self,
+                active: Default::default(),
+            };
+            amplefile_core::execute_receipted_transfer(
                 &self.root,
                 review,
                 policy,
                 &id,
                 progress,
-                system_trash::dispose_replaced,
+                &mut departures,
+                |path, dev, ino| system_trash::dispose_replaced(&self.root, path, dev, ino),
             )
         } else {
-            amplefile_core::execute_transfer(
-                &self.root,
-                review,
-                policy,
-                &id,
-                system_trash::dispose_replaced,
-            )
+            amplefile_core::execute_transfer(&self.root, review, policy, &id, |path, dev, ino| {
+                system_trash::dispose_replaced(&self.root, path, dev, ino)
+            })
         }?;
         let mut result = json!(answer);
         result[if answer.mode == "move" {
@@ -312,6 +475,25 @@ impl Server {
         }
         Ok(result)
     }
+    pub(super) fn dispatch_window_action(
+        &self,
+        id: uuid::Uuid,
+        action: WindowAction,
+    ) -> io::Result<Value> {
+        if !action.changes_files() {
+            return self.window_action(id, action);
+        }
+        let lock = || {
+            self.window_requests
+                .lock()
+                .map_err(|_| io::Error::other("File operations unavailable"))
+        };
+        lock()?.begin(id)?;
+        let result = self.window_action(id, action);
+        lock()?.finish(id);
+        result
+    }
+
     pub(crate) fn window_action(
         &self,
         receipt: uuid::Uuid,
@@ -480,7 +662,7 @@ impl Server {
                     )?))
                 } else {
                     self.window_scope(&reg, &parent.join(&name), false)?;
-                    let target = entry.move_into(parent, name.as_ref())?;
+                    let target = entry.move_into(&self.root, parent, name.as_ref())?;
                     Ok(json!({"fromPath":entry.path,"path":target}))
                 }
             }
@@ -520,57 +702,7 @@ impl Server {
                     amplefile_core::review_transfer(&self.root, &sources, &destination, cut)?;
                 self.apply_transfer(receipt, &reg, &review, Default::default())
             }
-            WindowAction::Trash { paths } => {
-                let entries = selection(&paths)?;
-                for (written, entry) in paths.iter().zip(&entries) {
-                    self.check_written_path(&reg, written, &entry.path, true)?;
-                }
-                let mut scopes = Vec::new();
-                for e in &entries {
-                    if let Some(f) = self.window_scope(&reg, &e.path, true)? {
-                        self.assert_settled_to_delete(f)?;
-                        scopes.push(f.id.clone());
-                    }
-                }
-                self.automations.while_folders_idle(&scopes, || {
-                    let mut trashed = Vec::new();
-                    let mut recovery = Vec::new();
-                    for entry in entries {
-                        let effect = if let Some(f) = self.window_scope(&reg, &entry.path, true)? {
-                            self.delete_connected_folder_row(f, &entry).map(Some)
-                        } else {
-                            #[cfg(target_os = "linux")]
-                            {
-                                system_trash::put_with_id(&entry)
-                                    .map(|id| Some(json!({"trashId":id,"path":entry.path})))
-                            }
-                            #[cfg(target_os = "macos")]
-                            {
-                                system_trash::put(&entry).map(|_| None)
-                            }
-                        };
-                        match effect {
-                            Ok(undo) => {
-                                trashed.push(entry.path);
-                                if let Some(record) = undo {
-                                    recovery.push(record);
-                                }
-                            }
-                            Err(error) if !trashed.is_empty() => {
-                                return Ok(json!({
-                                    "trashed": trashed,
-                                    "recoveries": recovery,
-                                    "partial": true,
-                                    "failedPath": entry.path,
-                                    "error": error.to_string()
-                                }));
-                            }
-                            Err(error) => return Err(error),
-                        }
-                    }
-                    Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":false}))
-                })
-            }
+            WindowAction::Trash { paths } => self.trash_selection(&reg, &paths),
             WindowAction::EmptyTrash { .. } => {
                 self.purge_trash(receipt, system_trash::PurgeSelection::Empty)
             }
@@ -778,11 +910,10 @@ impl Server {
                 for id in &settled {
                     self.assert_settled(reg.select(id)?)?;
                 }
-                let mut result = prepared.publish(
-                    &self.root,
-                    &id.to_string(),
-                    system_trash::dispose_replaced,
-                )?;
+                let mut result =
+                    prepared.publish(&self.root, &id.to_string(), |path, dev, ino| {
+                        system_trash::dispose_replaced(&self.root, path, dev, ino)
+                    })?;
                 self.record_window_change(&reg, &original, &mut result);
                 Ok(result)
             })

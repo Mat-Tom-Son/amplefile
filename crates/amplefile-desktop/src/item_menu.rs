@@ -160,7 +160,12 @@ impl FileManager {
             NewFolder => self.name(file_actions::NameAction::Create { parent: target }, w, cx),
             Paste => self.paste_into(target, false, w, cx),
             Refresh => self.load(w, cx),
-            GiveWorker => self.connect_at(target, w, cx),
+            GiveWorker => self.connect_at_in(
+                target,
+                self.folder.as_ref().map(|folder| folder.id.clone()),
+                w,
+                cx,
+            ),
             Rename => self.name(file_actions::NameAction::Rename(target), w, cx),
             Delete => self.request_trash(paths, w, cx),
             NewFolderWithSelection => self.window_action(

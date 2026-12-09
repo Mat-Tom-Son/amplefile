@@ -102,6 +102,13 @@ impl FileManager {
         } else {
             (self.path.as_path(), true)
         };
+        let written = self.folder.as_ref().and_then(|folder| {
+            folder
+                .relative_path(path)
+                .ok()
+                .map(|relative| folder.root.join(relative))
+        });
+        let path = written.as_deref().unwrap_or(path);
         let (disk, label) = self
             .drives
             .rows

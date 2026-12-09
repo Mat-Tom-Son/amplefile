@@ -14,7 +14,7 @@ impl Engine {
         let state = &self.inner.store.base;
         let capture = || -> io::Result<Captured> {
             let folder = Registry::load(state)?.select(id)?.clone();
-            if folder.root != turn.request.cwd {
+            if !folder.is_root(&turn.request.cwd) {
                 return Err(invalid("The Connected Folder moved before the checkpoint."));
             }
             let coverage = capture_turn_checkpoint(state, &folder, after)?;

@@ -586,14 +586,26 @@ impl FileManager {
         self.connect_at(self.path.clone(), window, cx);
     }
     fn connect_at(&mut self, path: PathBuf, window: &Window, cx: &mut Context<Self>) {
+        self.connect_at_in(path, None, window, cx);
+    }
+
+    fn connect_at_in(
+        &mut self,
+        path: PathBuf,
+        container: Option<String>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let (state, revision) = (self.state.clone(), self.revision);
         self.loading = true;
         let read = cx.background_executor().spawn(async move {
-            amplefile_host::HostClient::launch(&state)?.register(
-                Uuid::new_v4(),
-                &path,
-                amplefile_host::Surface::MainWindow,
-            )?;
+            let client = amplefile_host::HostClient::launch(&state)?;
+            let id = Uuid::new_v4();
+            if let Some(container) = container {
+                client.register_nested(id, container, &path)?;
+            } else {
+                client.register(id, &path, amplefile_host::Surface::MainWindow)?;
+            }
             Ok::<_, std::io::Error>(path)
         });
         cx.spawn_in(window, async move |this, window| {
