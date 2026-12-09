@@ -102,6 +102,11 @@ export async function inspectRepository(root) {
       if (!Object.hasOwn(packages.get(packageFolder) ?? {}, match[2])) fail(file, `unknown npm script ${match[2]} in ${packageFolder}/package.json`);
     }
   }
+  try {
+    execFileSync("python3", ["scripts/check-ui-geometry.py"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    fail("scripts/check-ui-geometry.py", (error.stderr || error.message).trim());
+  }
   return { problems: [...new Set(problems)], documents: documents.length, skills: skills.size };
 
   async function checkLink(file, href) {
