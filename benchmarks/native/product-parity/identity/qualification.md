@@ -152,7 +152,7 @@ the same-version replacement. The final mount audit found no lane mounts.
 
 ```sh
 TAG="$(git tag --list linux-0.4.1)"
-AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-cli -p amplefile-engine -p amplefile-desktop --bins
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-cli -p amplefile-host -p amplefile-desktop --bins
 AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-core --features document-reader,llama-cpp-2 --bin amplefile-document-reader --bin amplefile-index-worker
 cargo build --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 2 --bin amplefile-wayland
 AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package

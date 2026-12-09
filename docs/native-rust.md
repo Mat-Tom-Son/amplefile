@@ -512,6 +512,7 @@ The default workspace build includes the document reader. Run the fetch command 
 ```sh
 python3 scripts/fetch-reader-models.py
 AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked --workspace
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked -p amplefile-host --bin amplefile-engine
 cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml --target-dir target --bin amplefile-wayland
 AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
 AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
