@@ -1,0 +1,29 @@
+{
+  "native": {
+    "window": "1100x740",
+    "busy": "“FATDFF688” or another drive on its disk (“Extdff688”) is in use. Close the files and apps using them, then try again.",
+    "bothMountedAfterBusy": true,
+    "success": "“FATDFF688” was ejected. You can disconnect it now.",
+    "returnedHome": true,
+    "bothTabsReturnedHome": true,
+    "mountsAfterEject": {
+      "FATDFF688": false,
+      "Extdff688": false
+    },
+    "detachedAfterEject": true,
+    "cleanupVerified": true
+  },
+  "release": {
+    "window": "1100x740",
+    "busy": "“Ext304bbe” is in use. Close the files and apps using it, then try again.",
+    "bothMountedAfterBusy": true,
+    "success": "“Ext304bbe” was ejected. You can disconnect it now.",
+    "returnedHome": true,
+    "mountsAfterEject": {
+      "FAT304BBE": true,
+      "Ext304bbe": false
+    },
+    "detachedAfterEject": false,
+    "cleanupVerified": true
+  }
+}
