@@ -122,7 +122,7 @@ impl Session {
         label: &str,
         mut ready: impl FnMut(&Proxy<'_>) -> Result<bool>,
     ) -> Result<Item> {
-        wait_for_matching(&self.bus, label, |item| {
+        wait_for_matching(&self.bus, &[label], |item| {
             let proxy = item.proxy(&self.bus, "org.a11y.atspi.Accessible")?;
             let actual: u32 = proxy.call("GetRole", &())?;
             Ok(actual == role as u32 && ready(&proxy)?)
@@ -130,7 +130,13 @@ impl Session {
     }
 
     pub(crate) fn activate(&self, role: Role, label: &str) -> Result<()> {
-        activate_named_when(&self.bus, label, |item| item.has_role(&self.bus, role))
+        activate_named_when(&self.bus, &[label], |item| item.has_role(&self.bus, role))
+    }
+
+    pub(crate) fn activate_one_of(&self, role: Role, labels: &[&str]) -> Result<()> {
+        activate_named_when(&self.bus, labels, |item| {
+            Ok(item.has_role(&self.bus, role)? && item.in_active_window(&self.bus)?)
+        })
     }
 
     pub(crate) fn bounds_when(
@@ -337,20 +343,20 @@ fn ancestor_matches(
 }
 
 pub(crate) fn wait_for(bus: &Connection, label: &str) -> Result<Item> {
-    wait_for_matching(bus, label, |_| Ok(true))
+    wait_for_matching(bus, &[label], |_| Ok(true))
 }
 
 pub(crate) fn activate_named(bus: &Connection, label: &str) -> Result<()> {
-    activate_named_when(bus, label, |_| Ok(true))
+    activate_named_when(bus, &[label], |_| Ok(true))
 }
 
 fn activate_named_when(
     bus: &Connection,
-    label: &str,
+    labels: &[&str],
     mut ready: impl FnMut(&Item) -> Result<bool>,
 ) -> Result<()> {
     let mut outcome = None;
-    wait_for_matching(bus, label, |item| {
+    wait_for_matching(bus, labels, |item| {
         if !ready(item)? {
             return Ok(false);
         }
@@ -369,12 +375,12 @@ fn activate_named_when(
     })?;
     outcome
         .ok_or("Missing AT-SPI action result")?
-        .map_err(|error| format!("AT-SPI could not activate {label:?}: {error}").into())
+        .map_err(|error| format!("AT-SPI could not activate {labels:?}: {error}").into())
 }
 
 fn wait_for_matching(
     bus: &Connection,
-    label: &str,
+    labels: &[&str],
     mut matches: impl FnMut(&Item) -> Result<bool>,
 ) -> Result<Item> {
     let end = Instant::now() + Duration::from_secs(25);
@@ -382,7 +388,10 @@ fn wait_for_matching(
     while Instant::now() < end {
         match flat(bus) {
             Ok(tree) => {
-                for item in tree.iter().filter(|item| item.name == label) {
+                for item in tree
+                    .iter()
+                    .filter(|item| labels.contains(&item.name.as_str()))
+                {
                     if matches(item).unwrap_or(false) {
                         return Ok(item.clone());
                     }
@@ -393,5 +402,5 @@ fn wait_for_matching(
         }
         sleep(Duration::from_millis(80));
     }
-    Err(format!("Missing {label:?} in the real accessibility tree: {last:?}").into())
+    Err(format!("Missing {labels:?} in the real accessibility tree: {last:?}").into())
 }

@@ -266,7 +266,14 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     tour::press_control(&bus, "Back to Info")?;
     tour::press_control(&bus, "History")?;
-    tour::press_control(&bus, "Second Workshop Chat — Focus Workshop")?;
+    // Returning to History can publish a newly settled reply on this same row.
+    accessibility.activate_one_of(
+        atspi::Role::Button,
+        &[
+            "Second Workshop Chat — Focus Workshop",
+            "Second Workshop Chat — Focus Workshop · New Reply",
+        ],
+    )?;
     atspi::wait_for(&bus, "Back to History")?;
     assert!(
         !atspi::flat(&bus)?
