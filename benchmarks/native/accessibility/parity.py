@@ -34,7 +34,11 @@ class InitialTreeUnavailable(RuntimeError):
 
 
 @contextmanager
-def process(*args, **options):
+def process(*args, fresh_tree=False, **options):
+    global observed_frame
+    if fresh_tree:
+        # A deliberate relaunch has its own AT-SPI startup, even on the same bus.
+        observed_frame = False
     child = subprocess.Popen(args, start_new_session=True, **options)
     try:
         yield child
@@ -511,7 +515,7 @@ def nested_folders(exe, folder, scratch):
 
     log = scratch / "desktop.log"
     for relaunch in (False, True):
-        with process(exe, str(folder), stderr=log.open("a")) as desktop:
+        with process(exe, str(folder), fresh_tree=relaunch, stderr=log.open("a")) as desktop:
             try:
                 focus_window("AmpleFile", (1100, 740))
                 scope = places()
@@ -1124,7 +1128,6 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
 
 def listing_details(exe, folder, scratch):
     from PIL import Image
-    global observed_frame
 
     child = folder / "Sized"
     child.mkdir()
@@ -1184,8 +1187,7 @@ def listing_details(exe, folder, scratch):
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=True)
             desktop.wait(timeout=15)
-    observed_frame = False
-    with process(exe, str(new), stderr=(scratch / "desktop.log").open("a")):
+    with process(exe, str(new), fresh_tree=True, stderr=(scratch / "desktop.log").open("a")):
         try:
             focus_window("AmpleFile", (1280, 800))
             eventually("the cached thumbnail was painted after Quit", thumbnail_visible)
@@ -1347,7 +1349,7 @@ def chats_filter(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=True)
             window.wait(timeout=15)
 
-    with process(exe, stderr=(scratch / "desktop.log").open("a")):
+    with process(exe, fresh_tree=True, stderr=(scratch / "desktop.log").open("a")):
         try:
             focus_window(other.name, (1100, 740))
             restored = named(other.name, "frame")
@@ -2301,7 +2303,8 @@ def app_updates(exe, folder, scratch):
         return named("AI Providers", "scroll pane")
 
     for restart in (False, True):
-        with process(exe, str(folder), stderr=(scratch / "desktop.log").open("a")) as desktop:
+        with process(exe, str(folder), fresh_tree=restart,
+                     stderr=(scratch / "desktop.log").open("a")) as desktop:
             try:
                 focus_window("AmpleFile", (1280, 800))
                 if not restart:
