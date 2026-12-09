@@ -101,12 +101,25 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let backdrop = || pixels.dialog_strip(id, 755, 68, 78);
     let open_menu = |title: &str, entry: &str| -> Result<()> {
         d.point_at(id, 24, 24)?;
+        let (stride, before_menu) = pixels.window_pixels(id)?;
         activate("push button", &format!("Actions for {title}"))?;
         let (x, y, width, height) = d.control_bounds(id, "menu item", entry)?;
-        let sample = || pixels.pixel(id, x + 5, y + height / 2);
-        let ordinary = sample()?;
+        let sample_x = x + 5;
+        let sample_y = y + 3;
+        let rows = u16::try_from(height - 6)?;
+        let mut ordinary = Vec::new();
+        for row in sample_y..sample_y + rows as i16 {
+            let offset = (usize::try_from(row)? * stride + usize::try_from(sample_x)?) * 4;
+            let pair = before_menu
+                .get(offset..offset + 8)
+                .ok_or("Chat menu item is outside the window")?;
+            ordinary.extend_from_slice(&[pair[2], pair[1], pair[0], pair[6], pair[5], pair[4]]);
+        }
+        wait(
+            || Ok(pixels.dialog_strip(id, sample_x, sample_y, rows)? != ordinary),
+            "the Chat menu item paint",
+        )?;
         d.point_at(id, x + width / 2, y + height / 2)?;
-        wait(|| Ok(sample()? != ordinary), "the Chat menu item paint")?;
         settled(backdrop)
     };
     open_menu("Original title", "Rename…")?;

@@ -212,6 +212,22 @@ impl Display {
             .flat_map(|p| [p[2], p[1], p[0]])
             .collect())
     }
+    pub fn window_pixels(&self, id: Window) -> Result<(usize, Vec<u8>)> {
+        let geometry = self.c.get_geometry(id)?.reply()?;
+        let pixels = self
+            .c
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                id,
+                0,
+                0,
+                geometry.width,
+                geometry.height,
+                u32::MAX,
+            )?
+            .reply()?;
+        Ok((usize::from(geometry.width), pixels.data))
+    }
     pub fn control_bounds(
         &self,
         id: Window,
