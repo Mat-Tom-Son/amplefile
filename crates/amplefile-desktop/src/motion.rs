@@ -178,22 +178,28 @@ pub(crate) enum OverlayExit {
 
 pub(crate) struct OutgoingOverlay {
     capture: PaintCapture,
-    started: Instant,
+    started: Option<Instant>,
     exit: OverlayExit,
 }
 
 impl OutgoingOverlay {
-    pub fn new(capture: PaintCapture, exit: OverlayExit, started: Instant) -> Self {
+    pub fn new(capture: PaintCapture, exit: OverlayExit) -> Self {
         Self {
             capture,
-            started,
+            started: None,
             exit,
         }
     }
 
-    pub fn paint(&self, window: &Window) -> Option<gpui::AnyElement> {
+    pub fn elapsed(&mut self) -> Duration {
+        // The input event removes the live element immediately. Start the
+        // outgoing paint clock when its replacement first renders.
+        self.started.get_or_insert_with(Instant::now).elapsed()
+    }
+
+    pub fn paint(&mut self, window: &Window) -> Option<gpui::AnyElement> {
         use gpui::prelude::*;
-        let elapsed = self.started.elapsed();
+        let elapsed = self.elapsed();
         let (transform, opacity) = self.exit.frame(elapsed, appearance::reduce_motion())?;
         window.request_animation_frame();
         let capture = self.capture.clone();

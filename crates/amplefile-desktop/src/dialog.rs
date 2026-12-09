@@ -20,7 +20,6 @@ use gpui_component::{
     v_flex,
 };
 use std::rc::Rc;
-use std::time::Instant;
 
 actions!(
     file_dialog,
@@ -237,7 +236,7 @@ struct Entry {
 #[derive(Default)]
 pub struct DialogLayer {
     stack: Vec<Entry>,
-    backdrop_exit: Option<(Instant, f32)>,
+    backdrop_exit: Option<f32>,
     card_exit: Option<OutgoingOverlay>,
     popup_exit: Option<OutgoingOverlay>,
 }
@@ -265,7 +264,6 @@ pub(crate) fn exit_popup(capture: PaintCapture, w: &Window, cx: &mut App) {
                 OverlayExit::Menu {
                     origin: gpui::point(0., 0.),
                 },
-                Instant::now(),
             ));
             cx.notify();
         });
@@ -427,18 +425,18 @@ impl DialogLayer {
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.stack.pop() {
             if !crate::appearance::reduce_motion() {
-                let started = Instant::now();
+                self.backdrop_exit = None;
                 let exit = if entry.dialog.sheet_top.is_some() {
                     OverlayExit::Menu {
                         origin: gpui::point(0.5, 0.5),
                     }
                 } else {
                     if self.stack.is_empty() {
-                        self.backdrop_exit = Some((started, entry.backdrop_opacity));
+                        self.backdrop_exit = Some(entry.backdrop_opacity);
                     }
                     OverlayExit::Dialog
                 };
-                self.card_exit = Some(OutgoingOverlay::new(entry.card_paint, exit, started));
+                self.card_exit = Some(OutgoingOverlay::new(entry.card_paint, exit));
             }
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
@@ -505,9 +503,11 @@ fn backdrop_paint(opacity: f32) -> gpui::Div {
 impl Render for DialogLayer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut layer = div().absolute().inset_0();
-        if let Some((started, shade)) = self.backdrop_exit {
+        if let Some(shade) = self.backdrop_exit
+            && let Some(card) = self.card_exit.as_mut()
+        {
             let fade = crate::motion::dialog_exit_opacity(
-                started.elapsed(),
+                card.elapsed(),
                 crate::appearance::reduce_motion(),
             ) * shade;
             if fade > 0. {
