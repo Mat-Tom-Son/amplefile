@@ -120,6 +120,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "file manager",
     )?;
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     let properties = Proxy::new(
         &bus,
         item.destination().clone(),
@@ -166,16 +168,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "initial tray activation",
     )?;
-    xd(&[
-        "windowfocus",
-        &first_agent,
-        "mousemove",
-        "--window",
-        &first_agent,
-        "135",
-        "490",
-    ])?;
-    thread::sleep(Duration::from_millis(400));
+    xd(&["windowfocus", &first_agent])?;
+    wait_for_first_paint(&first_agent)?;
     capture(&first_agent, evidence, "first-agent.png")?;
     xd(&["key", "ctrl+w"])?;
     wait_until(
@@ -209,6 +203,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "Agent reopened from the tray menu",
     )?;
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     capture(&id, evidence, "tray-agent.png")?;
     xd(&["windowfocus", &id, "key", "ctrl+q"])?;
     wait_until(

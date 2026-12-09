@@ -327,9 +327,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                 .to_owned();
             !new_id.is_empty()
         },
-        "new Downloads window was painted",
+        "new Downloads window mapped",
     )?;
-    xd(&["windowfocus", &new_id, "key", "ctrl+shift+w"])?;
+    xd(&["windowfocus", &new_id])?;
+    wait_for_first_paint(&new_id)?;
+    xd(&["key", "ctrl+shift+w"])?;
     wait_until(
         || {
             windows().is_some_and(|data| {

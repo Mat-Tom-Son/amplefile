@@ -6,7 +6,7 @@ use amplefile_platform::system_trash::Listing;
 fn activate_file_window(app: &WindowProcess, evidence: &Path, place: &str) -> Result<String> {
     let id = app.file_window("^AmpleFile$")?;
     xd(&["windowactivate", "--sync", &id])?;
-    xd(&["mousemove", "--window", &id, "520", "360"])?;
+    wait_for_first_paint(&id)?;
     window_place(&id, evidence, place)?;
     Ok(id)
 }
@@ -338,8 +338,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
         },
         "an independent second native file window",
     )?;
-    window_place(&other, ev, "Documents")?;
     xd(&["windowactivate", "--sync", &other])?;
+    wait_for_first_paint(&other)?;
+    window_place(&other, ev, "Documents")?;
     // Keyboard commands are routed to the front window; Trash stays in place.
     window_place(&id, ev, "Trash")?;
     xd(&["key", "ctrl+w"])?;
