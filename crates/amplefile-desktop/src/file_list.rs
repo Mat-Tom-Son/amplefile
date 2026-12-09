@@ -53,32 +53,7 @@ pub(super) fn boot_loading() -> Div {
         )
 }
 
-/// A wheel or scrollbar update changes which file lies under a stationary
-/// pointer. Keep its hover fill current without scheduling a second repaint
-/// of the virtual list just to fade between the displaced rows.
-#[derive(Default)]
-pub(super) struct ScrollMotion {
-    offset: Option<gpui::Point<gpui::Pixels>>,
-    shifted_at: Option<std::time::Instant>,
-}
-
-impl ScrollMotion {
-    fn moving(&mut self, offset: gpui::Point<gpui::Pixels>) -> bool {
-        let now = std::time::Instant::now();
-        if self
-            .offset
-            .replace(offset)
-            .is_some_and(|previous| previous != offset)
-        {
-            self.shifted_at = Some(now);
-        }
-        self.shifted_at
-            .is_some_and(|at| now.duration_since(at).as_millis() < 110)
-    }
-}
-
 struct RowLayout {
-    scrolling: bool,
     columns: usize,
     grid: bool,
     focused: bool,
@@ -575,9 +550,7 @@ impl FileManager {
                             this.first_row_frame(w);
                         }
                         let accessible = this.accessibility.is_listening();
-                        let offset = this.scroll.0.borrow().base_handle.offset();
                         let layout = RowLayout {
-                            scrolling: this.scroll_motion.moving(offset),
                             columns,
                             grid,
                             accessible,

@@ -27,8 +27,7 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
     let (x, y, width, height) = d.control_bounds(window, "list item", "Item-0002.txt")?;
     let sample_x = x + width / 3;
     let sample = || d.pixel(window, sample_x, y + height / 2);
-    // A prior hover can still be fading after the pointer has left. Sample
-    // the settled color before using it as the release endpoint.
+    // Use the resting color after the initial folder motion has settled.
     let mut rest = sample()?;
     let mut rest_since = Instant::now();
     wait(
@@ -43,31 +42,32 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
         "settled file row color",
     )?;
     d.point_at(window, sample_x, y + height - 2)?;
-    wait(|| Ok(sample()? != rest), "file row hover")?;
+    sleep(Duration::from_millis(180));
     let hover = sample()?;
-    if d.cursor_image()? != neutral {
-        return Err("File row changed the native arrow".into());
+    if hover != rest || d.cursor_image()? != neutral {
+        return Err(format!("File row changed on hover in {mode}").into());
     }
     d.press(true)?;
-    wait(
-        || Ok(sample()? != hover && sample()? != rest),
-        "file row pressed feedback",
-    )?;
+    sleep(Duration::from_millis(180));
     let pressed = sample()?;
     // Release just beyond the row while staying below the four-pixel
     // threshold for an intentional selection rectangle.
     d.point_at(window, sample_x, y + height + 1)?;
     d.press(false)?;
     d.point_at(window, 1200, 470)?;
-    if let Err(error) = wait(
-        || Ok(sample()? == rest),
-        "row restored after cancelled click",
-    ) {
+    sleep(Duration::from_millis(180));
+    let released = sample()?;
+    if pressed != rest || released != rest {
         return Err(format!(
-            "{error} in {mode}: rest={rest:06x}, hover={hover:06x}, pressed={pressed:06x}, released={:06x}",
-            sample()?,
-        ).into());
+            "File row changed on press or cancellation in {mode}: rest={rest:06x}, pressed={pressed:06x}, released={released:06x}"
+        )
+        .into());
     }
+    d.point_at(window, sample_x, y + height / 2)?;
+    d.press(true)?;
+    d.press(false)?;
+    wait(|| Ok(sample()? != rest), "selected row fill")?;
+    let selected = sample()?;
     d.point_at(window, 959, 490)?;
     wait(|| Ok(d.cursor_image()? != neutral), "resize cursor")?;
     let resize = d.cursor_image()?;
@@ -84,7 +84,7 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
         return Err(format!("Unexpected {mode} file-row surface {rest:06x}").into());
     }
     Ok(json!({
-        "appearance":mode, "rowRgb":{"rest":rest,"hover":hover,"press":pressed},
+        "appearance":mode, "rowRgb":{"rest":rest,"hover":hover,"press":pressed,"selected":selected},
         "arrowOnFileRow":true,"cancelRestoredRow":true,"distinctTextAndResizeCursors":true
     }))
 }
