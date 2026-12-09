@@ -151,7 +151,7 @@ pub(super) fn set(paths: &config::Paths, launcher: &Path, enable: bool) -> io::R
         .as_deref()
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .filter(|body| ours(body));
-    if !enable && !owned.is_some_and(|body| points_here(body, launcher)) {
+    if !enable && owned.is_none_or(|body| !points_here(body, launcher)) {
         return Ok(false);
     }
     let previous = match owned {

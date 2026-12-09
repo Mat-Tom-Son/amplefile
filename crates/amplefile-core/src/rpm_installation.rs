@@ -1,6 +1,9 @@
 //! RPM executables resolve their companions relative to their own release folder.
 use crate::identity::{INSTALL_PREFIX, INSTALLED_DESKTOP, LINUX_RPM_RELEASE, VERSION};
-use std::{env, fs, io, path::PathBuf};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
 
 pub const RESTART_REQUIRED: &str = "AmpleFile was updated. Restart AmpleFile to use the update.";
 
@@ -19,12 +22,12 @@ pub fn running() -> Option<PathBuf> {
 
 pub fn require_current() -> io::Result<()> {
     if let Some(running) = running() {
-        check_current(&running, &PathBuf::from(INSTALLED_DESKTOP))?;
+        check_current(&running, Path::new(INSTALLED_DESKTOP))?;
     }
     Ok(())
 }
 
-fn check_current(running: &std::path::Path, launcher: &std::path::Path) -> io::Result<()> {
+fn check_current(running: &Path, launcher: &Path) -> io::Result<()> {
     if fs::canonicalize(launcher).is_ok_and(|path| path.parent() == Some(running)) {
         Ok(())
     } else {

@@ -112,7 +112,7 @@ impl Row {
             Setting::FilePicker if data["filePickerBehindRelease"] == true => {
                 Some("The released AmpleFile has priority in the desktop picker.".into())
             }
-            Setting::FilePicker => None,
+            Setting::FilePicker | Setting::ShowFiles => None,
         }
     }
 }
