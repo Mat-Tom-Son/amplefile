@@ -1,4 +1,5 @@
 """Measure Quick Look in an isolated 1280x800 X11 session."""
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from PIL import ImageGrab
+from PIL import Image, ImageDraw, ImageGrab
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "settings"))
 from x11 import button, click, display, front, keys, move, sync, wait_window
@@ -15,10 +16,25 @@ from x11 import button, click, display, front, keys, move, sync, wait_window
 work = Path(sys.argv[1])
 binary = Path(sys.argv[2]).resolve()
 mode = sys.argv[3]
+kind = os.environ.get("AMPLEFILE_PDF_FIXTURE", "vector")
+dwell_ms = int(os.environ.get("AMPLEFILE_PDF_DWELL_MS", "0"))
+count = {"vector": 256, "scan": 32}[kind]
 colors = ((236, 32, 201), (23, 190, 159))
 
 
-def fixture(path, count=256):
+def scan(page):
+    image = Image.new("RGB", (2800, 1694), "white")
+    ink = ImageDraw.Draw(image)
+    for y in range(60, 1640, 28):
+        ink.text((140, y), f"{page + 1:02d}  " + "Inventory and reconciliation. " * 13,
+                 fill="black", font_size=20)
+    ink.rectangle((1200, 140, 2660, 1554), fill=colors[page % 2])
+    stream = BytesIO()
+    image.save(stream, "JPEG", quality=91)
+    return stream.getvalue()
+
+
+def fixture(path):
     offsets = [0]
     with path.open("wb") as f:
         f.write(b"%PDF-1.4\n")
@@ -29,10 +45,22 @@ def fixture(path, count=256):
             f.write(f"{start} 0 obj\n".encode() + value + b"\nendobj\n")
 
         obj(b"<< /Type /Catalog /Pages 2 0 R >>")
-        kids = " ".join(f"{3 + i * 2} 0 R" for i in range(count))
+        stride = 3 if kind == "scan" else 2
+        kids = " ".join(f"{3 + i * stride} 0 R" for i in range(count))
         obj(f"<< /Type /Pages /Count {count} /Kids [{kids}] >>".encode())
         for i in range(count):
-            obj(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 360] /Contents {4+2*i} 0 R >>".encode())
+            contents = 4 + stride * i
+            if kind == "scan":
+                obj((f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 360] /Contents {contents} 0 R "
+                     f"/Resources << /XObject << /Scan {contents + 1} 0 R >> >> >>").encode())
+                block = b"q 595 0 0 360 0 0 cm /Scan Do Q\n"
+                obj(f"<< /Length {len(block)} >>\nstream\n".encode() + block + b"endstream")
+                jpeg = scan(i)
+                obj((f"<< /Type /XObject /Subtype /Image /Width 2800 /Height 1694 /BitsPerComponent 8 "
+                     f"/ColorSpace /DeviceRGB /Filter /DCTDecode /Length {len(jpeg)} >>\nstream\n").encode()
+                    + jpeg + b"\nendstream")
+                continue
+            obj(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 360] /Contents {contents} 0 R >>".encode())
             ink = " ".join(str(n / 255) for n in colors[i % 2])
             block = f"{ink} rg 0 0 595 360 re f\n".encode()
             # Keep an ordinary PDF drawing workload on each page.
@@ -47,10 +75,11 @@ def fixture(path, count=256):
         f.write(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode())
 
 
-def appears(color, timeout=8):
-    start = time.monotonic()
+def appears(color, start, timeout=8):
     while time.monotonic() - start < timeout:
-        shot = ImageGrab.grab(bbox=(440, 180, 840, 640)).resize((100, 115))
+        # Exclude the bottom of the viewport, where a prefetched second page
+        # can already have a visible edge before the first wheel event.
+        shot = ImageGrab.grab(bbox=(500, 190, 870, 540)).resize((100, 100))
         if sum(all(abs(a - b) <= 3 for a, b in zip(pixel, color))
                for pixel in shot.get_flattened_data()) > 400:
             return round(1000 * (time.monotonic() - start), 1)
@@ -77,26 +106,31 @@ with (work / "desktop.log").open("wb") as log:
         if mode == "release":
             click(687, 461)
             click(330, 140)
+        start = time.monotonic()
         keys("space", delay=0)
-        first = appears(colors[0])
+        first = appears(colors[0], start)
         if first is None:
             ImageGrab.grab().save(work / "first-page-missing.png")
             raise AssertionError("first PDF page did not appear")
         move(620, 510)
+        time.sleep(dwell_ms / 1000)
+        start = time.monotonic()
         for _ in range(11):
             button(display, 5, 1, 0)
             button(display, 5, 0, 0)
         sync(display, 0)
-        second = appears(colors[1], timeout=2)
+        second = appears(colors[1], start, timeout=3)
         advance = None
         if mode == "baseline":
             # The historical preview needs its explicit Next Page control.
             move(1044, 107)
+            start = time.monotonic()
             button(display, 1, 1, 0)
             button(display, 1, 0, 0)
             sync(display, 0)
-            advance = appears(colors[1])
-        print(json.dumps({"mode": mode, "pages": 256, "bytes": pdf.stat().st_size,
+            advance = appears(colors[1], start)
+        print(json.dumps({"mode": mode, "fixture": kind, "pages": count, "bytes": pdf.stat().st_size,
+                          "dwellMs": dwell_ms,
                           "firstPageMs": first, "wheelToNextPageMs": second,
                           "buttonToNextPageMs": advance}))
         if second is None:
