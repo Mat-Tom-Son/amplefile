@@ -23,6 +23,7 @@ pub(crate) enum Role {
     ProgressBar = 42,
     Button = 43,
     RadioMenuItem = 45,
+    Separator = 50,
     StatusBar = 54,
     ToggleButton = 62,
     Entry = 79,
@@ -132,6 +133,31 @@ impl Session {
         self.find(role, label)?.activate(&self.bus)
     }
 
+    pub(crate) fn bounds_when(
+        &self,
+        role: Role,
+        label: &str,
+        mut ready: impl FnMut(&Proxy<'_>) -> Result<bool>,
+    ) -> Result<(i32, i32, i32, i32)> {
+        let mut bounds = None;
+        self.find_when(role, label, |item| {
+            if !ready(item)? {
+                return Ok(false);
+            }
+            let component = Proxy::new(
+                item.connection(),
+                item.destination().clone(),
+                item.path().clone(),
+                "org.a11y.atspi.Component",
+            )?;
+            let (rect @ (_, _, width, height),): ((i32, i32, i32, i32),) =
+                component.call("GetExtents", &(0u32,))?;
+            bounds = (width > 0 && height > 0).then_some(rect);
+            Ok(bounds.is_some())
+        })?;
+        bounds.ok_or_else(|| format!("No screen bounds for {label:?}").into())
+    }
+
     pub(crate) fn select_menu_option(&self, menu: &str, option: &str) -> Result<()> {
         self.activate(Role::Button, menu)?;
         self.activate(Role::RadioMenuItem, option)
@@ -188,12 +214,7 @@ impl Item {
     }
 
     pub(crate) fn is_selected(&self, bus: &Connection) -> Result<bool> {
-        // ATSPI_STATE_SELECTED
-        const SELECTED: u32 = 1 << 23;
-        let state: Vec<u32> = self
-            .proxy(bus, "org.a11y.atspi.Accessible")?
-            .call("GetState", &())?;
-        Ok(state.first().is_some_and(|part| part & SELECTED != 0))
+        is_selected(&self.proxy(bus, "org.a11y.atspi.Accessible")?)
     }
 
     pub(crate) fn is_focused(&self, bus: &Connection) -> Result<bool> {
@@ -274,6 +295,12 @@ pub(crate) fn inside(item: &Proxy<'_>, ancestor: &str) -> Result<bool> {
     ancestor_matches(item, |parent| {
         Ok(parent.get_property::<String>("Name")? == ancestor)
     })
+}
+
+pub(crate) fn is_selected(item: &Proxy<'_>) -> Result<bool> {
+    const SELECTED: u32 = 1 << 23;
+    let state: Vec<u32> = item.call("GetState", &())?;
+    Ok(state.first().is_some_and(|part| part & SELECTED != 0))
 }
 
 pub(crate) fn in_active_window(item: &Proxy<'_>) -> Result<bool> {

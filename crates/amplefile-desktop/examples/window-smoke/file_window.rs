@@ -308,7 +308,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     window_place(&id, evidence, "Collected")?;
     xd(&["mousemove", "--window", &id, "110", "56", "click", "3"])?;
-    find(&["Close", "Tab"], Some((5, 60, 470, 277)))?;
+    accessibility.find_when(atspi::Role::MenuItem, "Close Tab", |item| {
+        atspi::inside(item, "Context Menu")
+    })?;
     xd(&["key", "Escape"])?;
     let fullscreen = || {
         Command::new("xprop")
