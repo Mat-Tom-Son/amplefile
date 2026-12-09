@@ -24,6 +24,7 @@ struct PictureFrame {
     id: SharedString,
     picture: AnyElement,
     toolbar: Stateful<Div>,
+    copied: bool,
 }
 
 impl RenderOnce for PictureFrame {
@@ -34,11 +35,11 @@ impl RenderOnce for PictureFrame {
             .clone();
         let toolbar = self
             .toolbar
-            .opacity(f32::from(focus.contains_focused(w, cx)));
+            .opacity(f32::from(self.copied || focus.contains_focused(w, cx)));
         div()
-            .id(self.id)
+            .id(self.id.clone())
             .relative()
-            .group("generated-image")
+            .group(self.id)
             .track_focus(&focus)
             .child(self.picture)
             .child(toolbar)
@@ -306,7 +307,7 @@ impl FileManager {
                     .bottom(px(8.))
                     .right(px(8.))
                     .gap(px(6.))
-                    .group_hover("generated-image", |style| style.opacity(1.))
+                    .group_hover(frame_id.clone(), |style| style.opacity(1.))
                     .transition_feedback_with(120, None, crate::motion::ease)
                     .child(
                         Button::new(SharedString::from(format!("copy-picture-{row}-{key}")))
@@ -350,6 +351,7 @@ impl FileManager {
                         id: frame_id,
                         picture: picture.into_any_element(),
                         toolbar: actions,
+                        copied,
                     })
                     .child(caption(label))
                     .into_any_element();

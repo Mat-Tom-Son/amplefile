@@ -43,6 +43,7 @@ pub struct ChatPanel {
     pub chats: Vec<ChatSummary>,
     pub messages: Vec<ChatMessage>,
     pub(super) expanded_steps: BTreeSet<String>,
+    pub(super) mounted_steps: std::cell::RefCell<HashMap<String, std::time::Instant>>,
     pub(super) reply_files: HashMap<String, Vec<crate::chat_steps::ReplyFile>>,
     pub turns: Vec<TurnRecord>,
     pub(super) announcement: crate::chat_views::announcement::State,
@@ -54,6 +55,10 @@ pub struct ChatPanel {
     pub questions: crate::person_questions::Questions,
     pub refs: crate::attachments::References,
     pub transcript: crate::transcript::Transcript,
+    pub(super) swap: crate::motion::chat::ChatSwap,
+    pub(super) send_focus: FocusHandle,
+    pub(super) composer_motion: crate::motion::ComposerMotion,
+    pub(super) send_motion: std::cell::RefCell<crate::motion::SendMotion>,
     pub file_links: Option<Entity<crate::chat_file_links::FileLinks>>,
     pub busy: bool,
     pub stopping: bool,
@@ -172,6 +177,7 @@ impl ChatPanel {
             chats: vec![],
             messages: vec![],
             expanded_steps: BTreeSet::new(),
+            mounted_steps: Default::default(),
             reply_files: HashMap::new(),
             turns: vec![],
             announcement: Default::default(),
@@ -183,6 +189,10 @@ impl ChatPanel {
             questions: Default::default(),
             refs: Default::default(),
             transcript: crate::transcript::Transcript::new(cx.focus_handle(), cx.weak_entity()),
+            swap: Default::default(),
+            send_focus: cx.focus_handle().tab_stop(true),
+            composer_motion: Default::default(),
+            send_motion: Default::default(),
             file_links: None,
             busy: false,
             stopping: false,
@@ -247,6 +257,9 @@ impl ChatPanel {
         self.child = None;
         self.messages.clear();
         self.expanded_steps.clear();
+        self.mounted_steps.get_mut().clear();
+        self.transcript.message_entrance = Default::default();
+        self.transcript.reply_entrance = Default::default();
         self.reply_files.clear();
         self.turns.clear();
         self.announcement = Default::default();

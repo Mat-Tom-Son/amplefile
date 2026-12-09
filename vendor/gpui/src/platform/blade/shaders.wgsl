@@ -1156,6 +1156,14 @@ struct MonochromeSprite {
 }
 var<storage, read> b_mono_sprites: array<MonochromeSprite>;
 
+struct GlyphRampParams {
+    peak: vec4<f32>,
+    center: f32,
+    reciprocal_radius: f32,
+    origin: vec2<f32>,
+}
+var<uniform> glyph_ramp: GlyphRampParams;
+
 struct MonoSpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
@@ -1163,24 +1171,34 @@ struct MonoSpriteVarying {
     @location(3) clip_distances: vec4<f32>,
 }
 
-@vertex
-fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> MonoSpriteVarying {
+fn mono_sprite_vertex(vertex_id: u32, instance_id: u32) -> MonoSpriteVarying {
     let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
     let sprite = b_mono_sprites[instance_id];
 
     var out = MonoSpriteVarying();
     out.position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
-
     out.tile_position = to_tile_position(unit_vertex, sprite.tile);
     out.color = hsla_to_rgba(sprite.color);
     out.clip_distances = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
     return out;
 }
 
-@fragment
-fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
+@vertex
+fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> MonoSpriteVarying {
+    return mono_sprite_vertex(vertex_id, instance_id);
+}
+
+@vertex
+fn vs_glyph_ramp(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> MonoSpriteVarying {
+    var out = mono_sprite_vertex(vertex_id, instance_id);
+    let offset = 2.0 * glyph_ramp.origin / globals.viewport_size * vec2<f32>(1.0, -1.0);
+    out.position = vec4<f32>(out.position.xy - offset, out.position.zw);
+    return out;
+}
+
+fn mono_sprite_fragment(input: MonoSpriteVarying, color: vec4<f32>) -> vec4<f32> {
     let sample = textureSample(t_sprite, s_sprite, input.tile_position).r;
-    let alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
+    let alpha_corrected = apply_contrast_and_gamma_correction(sample, color.rgb, grayscale_enhanced_contrast, gamma_ratios);
 
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {
@@ -1188,7 +1206,18 @@ fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
     }
 
     // convert to srgb space as the rest of the code (output swapchain) expects that
-    return blend_color(input.color, alpha_corrected);
+    return blend_color(color, alpha_corrected);
+}
+
+@fragment
+fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
+    return mono_sprite_fragment(input, input.color);
+}
+
+@fragment
+fn fs_glyph_ramp(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
+    let amount = saturate(1.0 - abs(input.position.x - glyph_ramp.center) * glyph_ramp.reciprocal_radius);
+    return mono_sprite_fragment(input, mix(input.color, glyph_ramp.peak, amount));
 }
 
 // --- polychrome sprites --- //

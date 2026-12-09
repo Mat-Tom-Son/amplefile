@@ -14,6 +14,7 @@ use gpui_component::{
 use std::rc::Rc;
 
 type NodeProperties = Box<dyn FnOnce(&mut accesskit::Node)>;
+type ControlEasing = fn(f32) -> f32;
 
 #[derive(IntoElement)]
 pub(crate) struct Button {
@@ -29,7 +30,7 @@ pub(crate) struct Button {
     variant: ButtonVariant,
     disabled: bool,
     press_scale: Option<f32>,
-    timing: (u64, fn(f32) -> f32),
+    timing: (u64, ControlEasing),
 }
 
 impl Button {
@@ -61,7 +62,7 @@ impl Button {
         self.press_scale = None;
         self
     }
-    pub fn feedback_timing(mut self, millis: u64, easing: fn(f32) -> f32) -> Self {
+    pub fn feedback_timing(mut self, millis: u64, easing: ControlEasing) -> Self {
         self.timing = (millis, easing);
         self
     }
@@ -115,6 +116,10 @@ impl Button {
     }
     pub fn tooltip(mut self, value: impl Into<SharedString>) -> Self {
         self.kit = self.kit.tooltip(value);
+        self
+    }
+    pub fn on_hover(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.kit = self.kit.on_hover(handler);
         self
     }
     pub fn on_click(

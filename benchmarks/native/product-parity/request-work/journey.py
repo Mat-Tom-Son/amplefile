@@ -765,10 +765,9 @@ def main(activate_work_control=None, select_work_chat=None):
                     display.key("Control_L+r", "Control_L+r")
                     select_folder_chat(parent, "Brief Review")
                     visible("folded-steps", ["Read a file, ran a command"])
+                    click("Read a file, ran a command")
                     click("Thought for")
                     visible("recorded-reasoning", ["Check the outline before revising"])
-                    click("Thought for")
-                    click("Read a file")
                     visible("expanded-steps", ["Read ideas.md"])
                     click("Read ideas.md")
                     opened = home / "fixture-opened"

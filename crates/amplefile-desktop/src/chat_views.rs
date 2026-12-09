@@ -141,6 +141,11 @@ impl FileManager {
             .set_queued(self.chat.delivery.has_queued());
         self.chat.transcript.set_work(self.has_request_progress());
         self.chat.transcript.update_appearance(&self.chat.turns);
+        self.chat.transcript.show_motion(
+            &self.chat.messages,
+            &self.chat.turns,
+            !self.agent && self.chat.child.is_none() && !crate::appearance::reduce_motion(),
+        );
         let focus = self.chat.transcript.focus.clone();
         let mut log = column()
             .id("transcript")
@@ -340,7 +345,10 @@ impl FileManager {
                     if self.chat.transcript.latest_assistant == Some(i)
                         && !self.blocks_new_message()
                     {
-                        landing = m.details.get("landing").and_then(Self::turn_summary);
+                        landing = m
+                            .details
+                            .get("landing")
+                            .and_then(|landing| Self::turn_summary(&m.id, landing));
                     }
                 }
                 if m.role == "user" {
@@ -430,21 +438,40 @@ impl FileManager {
             }
             Line::Working(i) => {
                 let turn = &self.chat.turns[i];
-                let working = semantics::text("chat-working", "Working…", caption("Working…"));
-                return wrap
+                let working = semantics::text(
+                    "chat-working",
+                    "Working…",
+                    crate::motion::chat::Shimmer {
+                        id: SharedString::from(format!("{}-working", turn.request.id)).into(),
+                        label: "Working…".into(),
+                    },
+                );
+                let id = turn.assistant_message_id();
+                let row = wrap
                     .children(self.child_links(Some(turn.request.id), cx))
                     .child(crate::chat_steps::turn_steps(
-                        &turn.assistant_message_id(),
+                        &id,
                         div().child(working),
                         true,
-                    ))
+                    ));
+                return row
+                    .when_some(
+                        self.chat.transcript.reply_entrance.sample(&id, 8., window),
+                        |row, (transform, opacity)| row.opacity(opacity).paint_transform(transform),
+                    )
                     .into_any_element();
             }
             Line::Steps(i) => {
                 let turn = &self.chat.turns[i];
-                return wrap
+                let id = turn.assistant_message_id();
+                let row = wrap
                     .children(self.live_steps(turn, cx))
-                    .children(self.child_links(Some(turn.request.id), cx))
+                    .children(self.child_links(Some(turn.request.id), cx));
+                return row
+                    .when_some(
+                        self.chat.transcript.reply_entrance.sample(&id, 8., window),
+                        |row, (transform, opacity)| row.opacity(opacity).paint_transform(transform),
+                    )
                     .into_any_element();
             }
             Line::Picture(i, j) => {
@@ -505,7 +532,19 @@ impl FileManager {
             })
             .when(!user, |d| d.px(px(2.)).py(px(6.)))
             .child(body);
-        wrap.group("chat-message")
+        let message_focus = window
+            .use_keyed_state(
+                SharedString::from(format!("message-focus-{id}")),
+                cx,
+                |_, cx| cx.focus_handle(),
+            )
+            .read(cx)
+            .clone();
+        let message_focused = message_focus.contains_focused(window, cx);
+        let row = wrap
+            .id(SharedString::from(format!("message-row-{id}")))
+            .track_focus(&message_focus)
+            .group("chat-message")
             .when(user, |d| d.items_end())
             .children(chips)
             .children(steps)
@@ -532,30 +571,52 @@ impl FileManager {
                     .map(|(_, started)| *started);
                 let copied = copied_at.is_some();
                 let message_id = id.clone();
-                let copy = Button::new(SharedString::from(format!("copy-{id}")))
-                    .ghost()
-                    .compact()
-                    .tooltip(if copied {
-                        "Copied Message"
-                    } else {
-                        "Copy Message"
-                    })
-                    .accessible_as(
-                        Role::Button,
-                        if copied {
-                            "Copied Message"
-                        } else {
-                            "Copy Message"
-                        },
-                    )
-                    .w(px(22.))
-                    .h(px(20.))
-                    .cursor_default()
-                    .child(copied_at.map_or_else(
-                        || icon("copy", 13., MUTED).into_any_element(),
-                        |started| crate::motion::copied_check(started, window).into_any_element(),
-                    ))
-                    .on_click(cx.listener(move |v, _, _, cx| {
+                let copy_id = SharedString::from(format!("copy-{id}"));
+                let label = if copied {
+                    "Copied Message"
+                } else {
+                    "Copy Message"
+                };
+                let copy_ink = if self.agent {
+                    Color::TextMuted
+                } else {
+                    Color::TextSubtle
+                };
+                let copy_hover_ink = if self.agent { copy_ink } else { Color::Text };
+                let copy = Description::new(copy_id.clone(), Role::Button, label).press(
+                    row()
+                        .id(copy_id)
+                        .justify_center()
+                        .w(px(22.))
+                        .h(px(20.))
+                        .rounded(px(5.))
+                        .cursor_default()
+                        .text_color(rgb(copy_ink))
+                        .opacity(if copied || self.agent { 1. } else { 0.6 })
+                        .hover(|style| {
+                            style
+                                .opacity(1.)
+                                .bg(rgb(Color::RowHover))
+                                .text_color(rgb(copy_hover_ink))
+                        })
+                        .in_focus(|style| {
+                            style
+                                .opacity(1.)
+                                .bg(rgb(Color::RowHover))
+                                .text_color(rgb(copy_hover_ink))
+                        })
+                        .transition_feedback(
+                            if self.agent { 100 } else { 110 },
+                            (!self.agent).then_some(crate::controls::CONTROL_PRESS_SCALE),
+                        )
+                        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                        .child(copied_at.map_or_else(
+                            || crate::motion::chat::control_icon("copy", 13.).into_any_element(),
+                            |started| {
+                                crate::motion::copied_check(started, window).into_any_element()
+                            },
+                        )),
+                    cx.listener(move |v, _, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(content.to_string()));
                         let id = message_id.clone();
                         let stamp = (id, std::time::Instant::now());
@@ -573,30 +634,35 @@ impl FileManager {
                         })
                         .detach();
                         cx.notify();
-                    }));
+                    }),
+                );
                 d.child(
                     row()
-                        .id(SharedString::from(format!("footer-{id}")))
-                        .map(|mut footer| {
-                            footer
-                                .interactivity()
-                                .set_style_transition(gpui::StyleTransition {
-                                    easing: crate::motion::ease,
-                                    ..crate::controls::transition(120, None)
-                                });
-                            footer
+                        .id(SharedString::from(format!("message-footer-{id}")))
+                        .opacity(if copied || message_focused { 1. } else { 0. })
+                        .group_hover("chat-message", |style| style.opacity(1.))
+                        .when(!self.agent, |footer| {
+                            footer.map(|mut footer| {
+                                footer.interactivity().set_style_transition(
+                                    gpui::StyleTransition {
+                                        easing: crate::motion::ease,
+                                        ..crate::controls::transition(120, None)
+                                    },
+                                );
+                                footer
+                            })
                         })
-                        .focusable()
                         .h(px(24.))
                         .mt(px(2.))
                         .gap(px(4.))
                         .when(user, |d| d.mb(px(-8.)))
-                        .opacity(if copied { 1. } else { 0. })
-                        .group_hover("chat-message", |d| d.opacity(1.))
-                        .in_focus(|d| d.opacity(1.))
                         .child(copy)
                         .child(
                             div()
+                                .id(SharedString::from(format!("message-time-{id}")))
+                                .opacity(if copied || message_focused { 1. } else { 0. })
+                                .group_hover("chat-message", |d| d.opacity(1.))
+                                .transition_feedback(100, None)
                                 .text_size(px(11.))
                                 .text_color(rgb(MUTED))
                                 .child(
@@ -613,10 +679,19 @@ impl FileManager {
                 pictures
                     .into_iter()
                     .map(|image| self.chat_picture(&id, image, cx)),
-            )
-            .into_any_element()
+            );
+        let entrance = if matches!(line, Line::Reply(_)) {
+            &mut self.chat.transcript.reply_entrance
+        } else {
+            &mut self.chat.transcript.message_entrance
+        };
+        row.when_some(
+            entrance.sample(&id, 8., window),
+            |row, (transform, opacity)| row.opacity(opacity).paint_transform(transform),
+        )
+        .into_any_element()
     }
-    fn turn_summary(landing: &serde_json::Value) -> Option<impl IntoElement + use<>> {
+    fn turn_summary(id: &str, landing: &serde_json::Value) -> Option<impl IntoElement + use<>> {
         let summary = landing["summary"].as_str()?.trim();
         if summary.is_empty() {
             return None;
@@ -640,7 +715,11 @@ impl FileManager {
                     .filter_map(|action| action.as_str())
                     .map(|action| caption(format!("•  {action}"))),
             );
-        Some(Description::new("turn-summary", Role::Group, "Turn Summary").wrap(card))
+        Some(crate::motion::chat::Landing {
+            id: SharedString::from(format!("landing-{id}")).into(),
+            card: div()
+                .child(Description::new("turn-summary", Role::Group, "Turn Summary").wrap(card)),
+        })
     }
 
     fn follow_up_prompt(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -806,10 +885,9 @@ impl FileManager {
                 68.
             })
         .max(1.));
-        let agent_focused =
-            self.agent && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
-        let panel_focused =
-            chat_panel && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
+        let field_focused = self.chat.input.read(cx).focus_handle(cx).is_focused(window)
+            || self.chat.send_focus.is_focused(window);
+        let accent = gpui::rgb(crate::appearance::accent_roles().focus);
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
         let enabled = !self.chat.stopping && (running || can_send);
@@ -844,8 +922,38 @@ impl FileManager {
             )
         }
         .flex_shrink_0();
-        let desc =
-            crate::semantics::Description::new("composer-command", accesskit::Role::Button, label);
+        let command = if chat_panel {
+            command
+                .opacity(1.)
+                .transition_feedback(110, enabled.then_some(crate::controls::CONTROL_PRESS_SCALE))
+                .on_hover(cx.listener(|view, hovered, _, cx| {
+                    let motion = view.chat.send_motion.get_mut();
+                    if motion.hovered != *hovered {
+                        motion.hovered = *hovered;
+                        cx.notify();
+                    }
+                }))
+                .when(enabled, |command| {
+                    command
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|view, _, _, cx| {
+                                view.chat.send_motion.get_mut().pressed = true;
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_up(gpui::MouseButton::Left, cx.listener(Self::release_send))
+                        .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(Self::release_send))
+                })
+        } else {
+            command
+        };
+        let desc = Description::new("composer-command", Role::Button, label);
+        let desc = if enabled {
+            desc.focused_with(self.chat.send_focus.clone())
+        } else {
+            desc
+        };
         let command = if enabled {
             desc.press(
                 command,
@@ -863,6 +971,15 @@ impl FileManager {
                 .wrap(command)
                 .into_any_element()
         };
+        let command = if chat_panel {
+            let focused = self.chat.send_focus.is_focused(window);
+            self.chat
+                .send_motion
+                .borrow_mut()
+                .paint(command, enabled, focused, window)
+        } else {
+            command
+        };
         footer
             .relative()
             .when(chat_panel, |footer| footer.px(px(22.)))
@@ -874,7 +991,15 @@ impl FileManager {
                         .left(px(22.))
                         .right(px(22.))
                         .mb(px(4.))
-                        .child(gpui::deferred(menu).with_priority(1)),
+                        .child(
+                            gpui::deferred(menu.when(
+                                !crate::appearance::reduce_motion(),
+                                |menu| {
+                                    menu.capture_paint(self.chat.composer_motion.mentions.clone())
+                                },
+                            ))
+                            .with_priority(1),
+                        ),
                 )
             })
             .children(self.follow_up_prompt(cx))
@@ -882,7 +1007,14 @@ impl FileManager {
             .child(
                 row()
                     .id("composer-drop")
-                    .transition_feedback(180, None)
+                    .map(|mut row| {
+                        row.interactivity()
+                            .set_style_transition(gpui::StyleTransition {
+                                easing: crate::motion::smooth,
+                                ..crate::controls::transition(180, None)
+                            });
+                        row
+                    })
                     .relative()
                     .children(self.tour.mark(tour::Step::Message, cx))
                     .w_full()
@@ -910,19 +1042,19 @@ impl FileManager {
                             this.chat.input.update(cx, |s, cx| s.focus(w, cx))
                         }),
                     )
-                    .bg(rgb(CONTROL))
+                    .bg(rgb(if chat_panel { Color::Field } else { CONTROL }))
                     .rounded(px(17.))
                     .border_1()
-                    .border_color(rgb(if agent_focused { BLUE } else { ACTIVE }))
-                    .when(panel_focused, |mut input| {
-                        let accent = appearance::accent_roles();
-                        let ring = gpui::Rgba {
-                            a: 0.22,
-                            ..gpui::rgb(accent.solid)
-                        };
-                        input.style().box_shadow =
-                            Some(vec![crate::controls::focus_ring(ring, 3.)]);
-                        input.border_color(gpui::rgb(accent.solid))
+                    .border_color(if chat_panel && field_focused {
+                        accent
+                    } else if chat_panel {
+                        rgb(Color::FieldBorder)
+                    } else {
+                        rgb(if self.agent && field_focused {
+                            BLUE
+                        } else {
+                            ACTIVE
+                        })
                     })
                     .p(px(3.))
                     .pl(px(10.))
@@ -934,11 +1066,25 @@ impl FileManager {
                             .map(|input| self.delivery_input(input, mention_keys, cx))
                             .child(self.composer_entry(input_width, cx)),
                     )
-                    .child(command),
+                    .child(command)
+                    .when(chat_panel, |row| {
+                        row.children(self.chat.composer_motion.field_ring(
+                            field_focused,
+                            accent,
+                            window,
+                        ))
+                    }),
             )
             .children(self.delivery_actions(cx))
             .child(self.model_control(cx))
+            .children(self.chat.composer_motion.mention_exit(mention_keys, window))
     }
+    fn release_send(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.chat.send_motion.get_mut().pressed) {
+            cx.notify();
+        }
+    }
+
     fn composer_entry(&self, width: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
         let disabled = self.agent_send_pending();
         let input = self.chat.input.read(cx);

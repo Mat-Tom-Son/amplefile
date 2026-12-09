@@ -40,6 +40,10 @@ PATCHES = (
     "patches/20-active-release.patch",
     "patches/21-dialog-control-paint.patch",
     "patches/22-sharp-control-shadows.patch",
+    "patches/23-retained-glyph-ramp.patch",
+    "patches/24-glyph-patch-transfer.patch",
+    "patches/25-x11-glyph-damage.patch",
+    "patches/26-glyph-ramp-pipeline.patch",
 )
 
 

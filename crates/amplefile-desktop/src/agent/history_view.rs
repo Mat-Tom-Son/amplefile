@@ -3,32 +3,68 @@ use crate::{
     appearance::{rgb, theme::Color},
     controls::Button,
     semantics::{self, Description},
-    views::{ACTIVE, BLUE, CONTROL, caption, column, icon, row},
+    views::{BLUE, CONTROL, caption, column, icon, row},
 };
 use accesskit::Role;
-use gpui::{Animation, AnimationExt, AnyElement, Div, FontWeight, SharedString, Stateful, div};
+use gpui::{Animation, AnimationExt, AnyElement, Div, FontWeight, SharedString, div};
 use gpui_component::{Disableable, input::Input};
 
 impl FileManager {
-    fn agent_chat_row(&self, entry: &HistoryRow, cx: &Context<Self>) -> Div {
+    fn agent_chat_row(
+        &self,
+        entry: &HistoryRow,
+        now: std::time::Instant,
+        fades: &mut crate::motion::chat::RowFades,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let id = entry.chat.id.clone();
         let status = entry.status;
         let label = entry.chat.title.clone();
         let detail = entry.detail.clone();
         let selected = self.chat.id == id && self.chat.child.is_none();
-        let branch = self.branch_toggle(SCOPE, &id, &label, std::time::Instant::now(), cx);
+        let hovered = self
+            .agent_history
+            .as_ref()
+            .and_then(|history| history.hovered_chat.as_ref())
+            == Some(&id);
+        let branch = self.branch_toggle(SCOPE, &id, &label, now, cx);
         let trigger = id.clone();
         let mut line = column().w_full().p(px(3.)).child(
-            row()
+            row().id(SharedString::from(format!("agent-history-row-{id}")))
+                .rounded(px(5.))
+                .when(selected || hovered, |row| row.bg(rgb(Color::RowHover)))
+                .map(|mut row| {
+                    row.interactivity().set_style_transition(crate::controls::transition(110, None));
+                    row
+                })
                 .min_h(px(39.))
                 .gap(px(5.))
                 .children(branch)
                 .child(
                     Button::new(SharedString::from(format!("agent-chat-{id}")))
-                        .ghost()
+                        .command_variant(gpui_component::button::ButtonVariant::Custom(
+                            gpui_component::button::ButtonCustomVariant::new(cx),
+                        ))
+                        .on_hover(cx.listener({
+                            let id = id.clone();
+                            move |this, hovered, _, cx| {
+                                let Some(history) = &mut this.agent_history else { return };
+                                if *hovered {
+                                    if history.hovered_chat.as_ref() == Some(&id) {
+                                        return;
+                                    }
+                                    history.hovered_chat = Some(id.clone());
+                                } else if history.hovered_chat.as_ref() == Some(&id) {
+                                    history.hovered_chat = None;
+                                } else {
+                                    return;
+                                }
+                                cx.notify();
+                            }
+                        }))
                         .flex_1()
                         .min_w_0()
-                        .when(selected, |b| b.bg(rgb(ACTIVE)))
                         .tooltip(label.clone())
                         .accessible_as(Role::Button, status.map_or_else(|| label.clone(), |status| format!("{label} · {status}")))
                         .accessible_properties({
@@ -43,7 +79,7 @@ impl FileManager {
                                     column()
                                         .flex_1()
                                         .min_w_0()
-                                        .child(div().truncate().child(label.clone()))
+                                        .child(div().text_color(rgb(Color::Text)).truncate().child(label.clone()))
                                         .child(caption(detail)),
                                 )
                                 .child(attention_dot((gpui::ElementId::from("agent-working-dot"), id.clone()).into(), status)),
@@ -153,6 +189,7 @@ impl FileManager {
                 _ => {}
             }
         }
+        let mut rows = Vec::new();
         if self
             .extras
             .branches
@@ -161,43 +198,53 @@ impl FileManager {
         {
             for (depth, child) in self.extras.branches.visible(SCOPE, &id) {
                 let child_id = child.chat.clone();
-                line = line.child(
-                    row()
-                        .ml(px(18. * depth as f32))
-                        .gap(px(5.))
-                        .children(self.branch_toggle(
-                            SCOPE,
-                            &child.chat,
-                            &child.title,
-                            std::time::Instant::now(),
-                            cx,
-                        ))
-                        .child(
-                            Button::new(SharedString::from(format!("agent-child-{}", child.chat)))
-                                .ghost()
-                                .compact()
-                                .label(format!("{} · {}", child.title, self.child_meta(child)))
-                                .accessible()
-                                .accessible_properties({
-                                    let current = self
-                                        .chat
-                                        .child
-                                        .as_ref()
-                                        .is_some_and(|open| open.chat == child.chat);
-                                    move |node| node.set_selected(current)
-                                })
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.select_agent_chat(child_id.clone(), w, cx)
-                                })),
-                        ),
-                );
+                let row = row()
+                    .ml(px(18. * depth as f32))
+                    .gap(px(5.))
+                    .children(self.branch_toggle(SCOPE, &child.chat, &child.title, now, cx))
+                    .child(
+                        Button::new(SharedString::from(format!("agent-child-{}", child.chat)))
+                            .ghost()
+                            .compact()
+                            .label(format!("{} · {}", child.title, self.child_meta(child)))
+                            .accessible()
+                            .accessible_properties({
+                                let current = self
+                                    .chat
+                                    .child
+                                    .as_ref()
+                                    .is_some_and(|open| open.chat == child.chat);
+                                move |node| node.set_selected(current)
+                            })
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.select_agent_chat(child_id.clone(), w, cx)
+                            })),
+                    );
+                rows.push((child.chat.clone(), row));
             }
         }
-        line
+        line.children(fades.rows(&id, rows, window))
     }
 
-    pub(crate) fn agent_history_contents(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        let history = self.agent_history.as_ref().filter(|history| history.open)?;
+    pub(crate) fn agent_history_contents(
+        &self,
+        now: std::time::Instant,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let history = self.agent_history.as_ref()?;
+        if !history.open {
+            *history.child_fades.borrow_mut() = Default::default();
+            return None;
+        }
+        let mut fades = history.child_fades.borrow_mut();
+        let parents = history
+            .projection
+            .groups
+            .iter()
+            .flat_map(|group| group.rows.iter().map(|entry| entry.chat.id.as_str()))
+            .collect();
+        fades.retain(&parents);
         let groups = &history.projection.groups;
         let show_draft = history.projection.show_draft;
         let mut body = column()
@@ -257,13 +304,15 @@ impl FileManager {
                         .child(group.title),
                 )
                 .child(
-                    column()
-                        .rounded(px(8.))
-                        .bg(rgb(CONTROL))
-                        .children(group.rows.iter().map(|row| self.agent_chat_row(row, cx))),
+                    column().rounded(px(8.)).bg(rgb(CONTROL)).children(
+                        group
+                            .rows
+                            .iter()
+                            .map(|row| self.agent_chat_row(row, now, &mut fades, window, cx)),
+                    ),
                 );
         }
-        Some(body)
+        Some(column().flex_1().min_h_0().child(body))
     }
 
     pub(crate) fn agent_background_work(&self, cx: &Context<Self>) -> Option<Button> {

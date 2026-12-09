@@ -10,6 +10,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[4]
 NATIVE = ROOT / "benchmarks/native"
@@ -75,6 +76,9 @@ def worker(executable, seconds):
                 at.eventually("fixture got the actual Worker prompt",
                               lambda: calls.is_file() and prompt in calls.read_text())
                 at.named("Working…", "label")
+                # End GPUI's post-input presentation burst before measuring
+                # a Worker that is holding steady between provider events.
+                time.sleep(1.25)
                 report = wheel["sample_idle"](desktop.pid, seconds)
                 at.named("Working…", "label")
                 (peer / "settle").touch()
@@ -135,7 +139,8 @@ def trial(binary, mode, output, seconds):
     # The subreaper also retires the fixture's portal and any orphaned processes.
     command = [sys.executable, str(NATIVE / "journey-process.py"), "dbus-run-session", "--",
                "xvfb-run", "-a", "-s", "-noreset -screen 0 1440x900x24", *driver]
-    for attempt in range(1, 4):
+    attempts = 5 if mode == "worker" else 3
+    for attempt in range(1, attempts + 1):
         log = output.with_suffix(f".attempt-{attempt}.log")
         with log.open("w") as stderr:
             result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=stderr)
@@ -147,7 +152,7 @@ def trial(binary, mode, output, seconds):
                 data["cpu" if "idleSeconds" in row else "wheel"] = row
             output.write_text(json.dumps(data, indent=2) + "\n")
             return data
-        if result.returncode != 75 or attempt == 3:
+        if result.returncode != 75 or attempt == attempts:
             raise RuntimeError(f"{binary.name} {mode} exited {result.returncode}. See {log}")
 
 

@@ -6,7 +6,11 @@ use gpui::{
     deferred, div, point, prelude::*, px,
 };
 use gpui_component::{StyledExt, popover::Popover};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 type OpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
@@ -258,5 +262,158 @@ impl RenderOnce for InlineCatalog {
             .relative()
             .when(!open, |host| host.absolute().inset_0())
             .children(content)
+    }
+}
+
+#[derive(Default)]
+struct MentionExit {
+    visible: bool,
+    outgoing: Option<OutgoingOverlay>,
+}
+
+#[derive(Default)]
+pub(crate) struct ComposerMotion {
+    pub mentions: PaintCapture,
+    mention: RefCell<MentionExit>,
+    field_focus: RefCell<super::Track>,
+}
+
+impl ComposerMotion {
+    pub fn field_ring(
+        &self,
+        focused: bool,
+        accent: gpui::Rgba,
+        window: &Window,
+    ) -> Option<AnyElement> {
+        let mut track = self.field_focus.borrow_mut();
+        let amount = track.sample(
+            focused,
+            Duration::from_millis(180),
+            Instant::now(),
+            !appearance::reduce_motion(),
+        );
+        if track.travel.is_some() {
+            window.request_animation_frame();
+        }
+        (amount > 0.).then(|| {
+            let spread = px(3. * amount);
+            let ink = gpui::Rgba {
+                a: 0.14 * amount,
+                ..accent
+            };
+            canvas(
+                |_, _, _| (),
+                move |bounds, (), window, _| {
+                    window.paint_quad(gpui::quad(
+                        bounds.dilate(spread),
+                        px(17.) + spread,
+                        gpui::transparent_black(),
+                        spread,
+                        ink,
+                        gpui::BorderStyle::Solid,
+                    ));
+                },
+            )
+            .absolute()
+            .inset_0()
+            .into_any_element()
+        })
+    }
+
+    pub fn mention_exit(&self, visible: bool, window: &Window) -> Option<AnyElement> {
+        let mut exit = self.mention.borrow_mut();
+        let was_visible = std::mem::replace(&mut exit.visible, visible);
+        if appearance::reduce_motion() || visible {
+            exit.outgoing = None;
+            return None;
+        }
+        if was_visible {
+            exit.outgoing = self.mentions.snapshot(window).map(|paint| {
+                OutgoingOverlay::new(
+                    paint,
+                    OverlayExit::Menu {
+                        origin: point(0., 1.),
+                    },
+                )
+            });
+        }
+        let painted = exit
+            .outgoing
+            .as_mut()
+            .and_then(|effect| effect.paint(window));
+        if painted.is_none() {
+            exit.outgoing = None;
+        }
+        painted.map(|paint| deferred(paint).with_priority(1).into_any_element())
+    }
+}
+
+#[derive(Default)]
+pub struct SendMotion {
+    pub hovered: bool,
+    pub pressed: bool,
+    lift: super::Track,
+    compress: super::Track,
+    shadow: super::Track,
+}
+
+impl SendMotion {
+    pub fn paint(
+        &mut self,
+        button: AnyElement,
+        enabled: bool,
+        focused: bool,
+        window: &Window,
+    ) -> AnyElement {
+        use gpui::{BoxShadow, PaintTransform, Point, px};
+        use std::time::{Duration, Instant};
+
+        if !enabled || !window.is_window_active() {
+            self.hovered = false;
+            self.pressed = false;
+        }
+        let animate = !appearance::reduce_motion();
+        let now = Instant::now();
+        let duration = Duration::from_millis(160);
+        let hovered = enabled && (self.hovered || focused) && !self.pressed;
+        let rise = self.lift.sample(hovered, duration, now, animate);
+        let scale = self.compress.sample(self.pressed, duration, now, animate);
+        let shadow = self.shadow.sample(enabled, duration, now, animate);
+        if self.lift.travel.is_some()
+            || self.compress.travel.is_some()
+            || self.shadow.travel.is_some()
+        {
+            window.request_animation_frame();
+        }
+        let button = div()
+            .flex_shrink_0()
+            .rounded_full()
+            .opacity(0.45 + 0.55 * shadow)
+            .when(
+                !appearance::system_reduce_motion() && (rise != 0. || scale != 0.),
+                |button| {
+                    button.paint_transform(PaintTransform::new(
+                        1. - 0.02 * scale,
+                        point(px(0.), px(-rise)),
+                        point(0.5, 0.5),
+                    ))
+                },
+            )
+            .child(button);
+        if shadow == 0. {
+            button.into_any_element()
+        } else {
+            button
+                .shadow(vec![BoxShadow {
+                    color: gpui::black().opacity(0.05 * shadow),
+                    offset: Point {
+                        x: px(0.),
+                        y: px(shadow),
+                    },
+                    blur_radius: px(2. * shadow),
+                    spread_radius: px(0.),
+                }])
+                .into_any_element()
+        }
     }
 }

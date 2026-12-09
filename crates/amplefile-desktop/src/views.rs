@@ -8,7 +8,7 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::{Button, ControlFeedback, icon_button, text_button};
-use crate::semantics::{self, Description};
+use crate::semantics::Description;
 use accesskit::Role;
 use amplefile_core::EntryKind;
 use gpui::{
@@ -411,6 +411,25 @@ impl FileManager {
     }
 
     pub(super) fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let view = self.inspector_contents(window, cx);
+        let generation = (self.chat.tab == PanelTab::Chat).then_some(self.chat.generation);
+        let agent = self.agent;
+        let width = self.panel_width(window);
+        self.chat.swap.apply(
+            generation,
+            || {
+                column()
+                    .h_full()
+                    .flex_shrink_0()
+                    .w(px(width))
+                    .when(agent, |column| column.w_full())
+            },
+            view,
+            window,
+        )
+    }
+
+    fn inspector_contents(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let hint = self.composer_hint();
         if self.chat.refs.placeholder != hint {
             self.chat.refs.placeholder = hint.clone();
@@ -484,15 +503,11 @@ impl FileManager {
             view = view
                 .when(!self.agent, |view| {
                     view.child(
-                        row().h(px(38.)).px(px(8.)).gap(px(4.)).child(
-                            Button::file_manager("back-from-child")
-                                .ghost()
-                                .compact()
-                                .child(icon("back", 14., MUTED))
-                                .accessible_as(Role::Button, format!("Back to {parent}"))
-                                .label(parent)
-                                .on_click(cx.listener(|v, _, w, cx| v.chat_back(w, cx))),
-                        ),
+                        row()
+                            .h(px(38.))
+                            .px(px(8.))
+                            .gap(px(4.))
+                            .child(self.child_breadcrumb(parent, cx)),
                     )
                 })
                 .child(
@@ -513,11 +528,7 @@ impl FileManager {
                                 ),
                             )
                         })
-                        .child(semantics::text(
-                            "child-chat-status",
-                            self.child_meta(&child),
-                            caption(self.child_meta(&child)),
-                        )),
+                        .child(self.child_status(&child)),
                 );
             if let Some((task, key)) = &child.native {
                 let current = self

@@ -256,19 +256,108 @@ impl FileManager {
             found = true;
             let id = child.chat.clone();
             let label = format!("{} · {}", child.title, self.child_meta(child));
+            let control = SharedString::from(format!("child-link-{id}"));
             list = list.child(
-                Button::new(SharedString::from(format!("child-link-{id}")))
-                    .ghost()
-                    .compact()
-                    .w_full()
-                    .justify_start()
-                    .accessible_as(accesskit::Role::Button, label.clone())
-                    .child(div().truncate().child(label))
-                    .on_click(cx.listener(move |v, _, w, cx| v.open_chat(id.clone(), w, cx))),
+                crate::semantics::Description::new(
+                    control.clone(),
+                    accesskit::Role::Button,
+                    label.clone(),
+                )
+                .press(
+                    crate::views::row()
+                        .id(control)
+                        .w_full()
+                        .min_h(px(32.))
+                        .px(px(8.))
+                        .rounded(px(5.))
+                        .map(|row| crate::motion::chat::child_highlight(row, false))
+                        .child(div().truncate().child(label)),
+                    cx.listener(move |v, _, w, cx| v.open_chat(id.clone(), w, cx)),
+                ),
             );
         }
         found.then_some(list)
     }
+    pub(super) fn child_breadcrumb(
+        &self,
+        parent: String,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        use crate::appearance::{rgb, theme::Color};
+        crate::semantics::Description::new(
+            "back-from-child",
+            accesskit::Role::Button,
+            format!("Back to {parent}"),
+        )
+        .press(
+            crate::views::row()
+                .id("back-from-child")
+                .map(|row| crate::motion::chat::child_highlight(row, true))
+                .text_color(rgb(Color::TextMuted))
+                .rounded(px(5.))
+                .gap(px(4.))
+                .h(px(24.))
+                .px(px(5.))
+                .child(crate::motion::chat::control_icon("back", 14.))
+                .child(div().truncate().child(parent)),
+            cx.listener(|v, _, w, cx| v.chat_back(w, cx)),
+        )
+    }
+
+    pub(super) fn child_status(&self, child: &ChildChat) -> impl IntoElement + use<> {
+        use gpui::AnimationExt;
+        let label = self.child_meta(child);
+        let dot = (child.status == "Working").then(|| {
+            let color = gpui::rgb(crate::appearance::theme::SIDEBAR_WORKING_DOT);
+            let dot = div()
+                .size(px(if self.agent { 7. } else { 6. }))
+                .flex_shrink_0()
+                .rounded_full()
+                .bg(color);
+            if crate::appearance::reduce_motion() {
+                return dot
+                    .opacity(if crate::appearance::system_reduce_motion() {
+                        0.8
+                    } else {
+                        1.
+                    })
+                    .into_any_element();
+            }
+            dot.with_animation(
+                SharedString::from(format!("child-activity-{}", child.chat)),
+                gpui::Animation::new(std::time::Duration::from_millis(1600)).repeat(),
+                move |dot, t| {
+                    let amount = crate::motion::activity_pulse(t);
+                    dot.opacity(0.38 + 0.62 * amount)
+                        .shadow(vec![gpui::BoxShadow {
+                            color: gpui::Rgba {
+                                a: 0.2 * amount,
+                                ..color
+                            }
+                            .into(),
+                            offset: gpui::Point::default(),
+                            blur_radius: px(0.),
+                            spread_radius: px(3. * amount),
+                        }])
+                        .paint_transform(gpui::PaintTransform::new(
+                            0.8 + 0.2 * amount,
+                            gpui::Point::default(),
+                            gpui::point(0.5, 0.5),
+                        ))
+                },
+            )
+            .into_any_element()
+        });
+        crate::semantics::text(
+            "child-chat-status",
+            label.clone(),
+            crate::views::row()
+                .gap(px(5.))
+                .children(dot)
+                .child(crate::views::caption(label)),
+        )
+    }
+
     pub fn child_meta(&self, child: &ChildChat) -> String {
         let end = child
             .ended
@@ -398,7 +487,7 @@ impl ChatMenu {
         let chats = self.clone();
         let mut path = parents.to_vec();
         path.push(id);
-        menu.submenu(title, w, cx, move |mut menu, w, cx| {
+        menu.chat_branch(title, w, cx, move |mut menu, w, cx| {
             menu = menu.entry(item()).separator();
             for child in &children {
                 menu = chats.entry(menu, child.clone(), &path, w, cx);

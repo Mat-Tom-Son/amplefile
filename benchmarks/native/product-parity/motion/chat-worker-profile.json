@@ -1,0 +1,82 @@
+{
+  "source": "Fedora 44 Updates repository for the perf profiler RPM",
+  "perf": {
+    "rpm": "perf-7.3.8-200.fc44.x86_64.rpm",
+    "sha256": "ffad38da7861dc5174478f0a3488aa59816d06f278356b5d9eb599ed6678fb5b",
+    "license": "((GPL-2.0-only WITH Linux-syscall-note) OR CDDL-1.0) AND ((GPL-2.0-only WITH Linux-syscall-note) OR Linux-OpenIB) AND 0BSD AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSD-3-Clause-Clear AND CC0-1.0 AND GFDL-1.1-no-invariants-or-later AND GPL-1.0-or-later AND (GPL-1.0-or-later WITH Linux-syscall-note) AND GPL-2.0-only AND (GPL-2.0-only OR CDDL-1.0) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-only) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-or-later) AND (GPL-2.0-only WITH Linux-syscall-note) AND GPL-2.0-or-later AND (GPL-2.0-or-later OR CC-BY-4.0) AND (GPL-2.0-or-later WITH GCC-exception-2.0) AND (GPL-2.0-or-later WITH Linux-syscall-note) AND ISC AND LGPL-2.0-or-later AND (LGPL-2.0-or-later WITH Linux-syscall-note) AND LGPL-2.1-only AND (LGPL-2.1-only WITH Linux-syscall-note) AND LGPL-2.1-or-later AND (LGPL-2.1-or-later WITH Linux-syscall-note) AND (Linux-OpenIB OR GPL-2.0-only) AND (Linux-OpenIB OR GPL-2.0-only OR BSD-2-Clause) AND Linux-man-pages-copyleft AND MIT AND (MPL-1.1 OR GPL-2.0-only) AND (X11 OR GPL-2.0-only) AND (X11 OR GPL-2.0-or-later) AND Zlib AND (copyleft-next-0.3.1 OR GPL-2.0-or-later)",
+    "outcome": "cpu-clock:u denied by the host. Sampling continued with procfs thread accounting and six GDB stack snapshots per build."
+  },
+  "baseCommit": "f3ec11c9",
+  "previousShimmerCommit": "9f3bf83b",
+  "profiles": {
+    "base": {
+      "process": {
+        "idleSeconds": 8.000336496013915,
+        "clockTicksPerSecond": 100,
+        "desktopTicks": 204,
+        "engineTicks": 4,
+        "workerActive": true,
+        "privateSystemBus": true,
+        "load": 12.46044921875
+      },
+      "uiThreadTicks": 36,
+      "lavapipeRasterThreadTicks": 218,
+      "vulkanSwapchainThreadTicks": 5,
+      "sampledVulkanStacks": {
+        "impl_thrd_routine": 74,
+        "cnd_wait": 63,
+        "lp_cs_tpool_worker": 24,
+        "thread_function": 20,
+        "util_queue_thread_func": 12,
+        "vk_queue_submit_thread_func": 6,
+        "u_cnd_monotonic_timedwait": 6,
+        "x11_manage_present_queue": 6,
+        "u_cnd_monotonic_wait": 6,
+        "x11_manage_event_queue": 6,
+        "lp_fence_wait": 1,
+        "llvmpipe_fence_finish": 1
+      }
+    },
+    "previousShimmer": {
+      "process": {
+        "idleSeconds": 8.000472603016533,
+        "clockTicksPerSecond": 100,
+        "desktopTicks": 644,
+        "engineTicks": 3,
+        "workerActive": true,
+        "privateSystemBus": true,
+        "load": 9.3740234375
+      },
+      "uiThreadTicks": 119,
+      "lavapipeRasterThreadTicks": 684,
+      "vulkanSwapchainThreadTicks": 17,
+      "sampledVulkanStacks": {
+        "impl_thrd_routine": 72,
+        "cnd_wait": 60,
+        "thread_function": 24,
+        "lp_cs_tpool_worker": 24,
+        "vk_queue_submit_thread_func": 6,
+        "util_queue_thread_func": 6,
+        "u_cnd_monotonic_timedwait": 6,
+        "x11_manage_present_queue": 6,
+        "u_cnd_monotonic_wait": 6,
+        "x11_manage_event_queue": 6
+      }
+    }
+  },
+  "retainedFullWindowShader": {
+    "pairs": 5,
+    "desktopCpuPercent": {
+      "base": 25.0,
+      "tip": 43.933,
+      "medianPairedChange": 18.133,
+      "pairedChanges": [
+        17.933,
+        18.032,
+        19.467,
+        20.26,
+        18.133
+      ]
+    }
+  }
+}

@@ -1,0 +1,583 @@
+diff --git a/src/gpui.rs b/src/gpui.rs
+index 805dbbdf..da80fb4e 100644
+--- a/src/gpui.rs
++++ b/src/gpui.rs
+@@ -21,6 +21,7 @@ mod element;
+ mod elements;
+ mod executor;
+ mod geometry;
++mod glyph_ramp;
+ mod global;
+ mod input;
+ mod inspector;
+@@ -77,6 +78,7 @@ pub use element::*;
+ pub use elements::*;
+ pub use executor::*;
+ pub use geometry::*;
++pub use glyph_ramp::GlyphRamp;
+ pub use global::*;
+ pub use gpui_macros::{AppContext, IntoElement, Render, VisualContext, register_action, test};
+ pub use http_client;
+diff --git a/src/platform/blade/blade_renderer.rs b/src/platform/blade/blade_renderer.rs
+index 17bc12ef..af3aaedb 100644
+--- a/src/platform/blade/blade_renderer.rs
++++ b/src/platform/blade/blade_renderer.rs
+@@ -11,7 +11,7 @@ use blade_util::{BufferBelt, BufferBeltDescriptor};
+ use bytemuck::{Pod, Zeroable};
+ #[cfg(target_os = "macos")]
+ use media::core_video::CVMetalTextureCache;
+-use std::sync::Arc;
++use std::{sync::Arc, time::Instant};
+ 
+ const MAX_FRAME_TIME_MS: u32 = 10000;
+ 
+@@ -161,6 +161,16 @@ struct ShaderMonoSpritesData {
+     t_sprite: gpu::TextureView,
+     s_sprite: gpu::Sampler,
+     b_mono_sprites: gpu::BufferPiece,
++    glyph_ramp: GlyphRampParams,
++}
++
++#[repr(C)]
++#[derive(Clone, Copy, Pod, Zeroable)]
++struct GlyphRampParams {
++    peak: [f32; 4],
++    center: f32,
++    reciprocal_radius: f32,
++    pad: [f32; 2],
+ }
+ 
+ #[derive(blade_macros::ShaderData)]
+@@ -436,6 +446,8 @@ pub struct BladeRenderer {
+     path_intermediate_msaa_texture_view: Option<gpu::TextureView>,
+     rendering_parameters: RenderingParameters,
+     backdrop_textures: Option<[(gpu::Texture, gpu::TextureView); 3]>,
++    glyph_background: Option<(gpu::Texture, gpu::TextureView)>,
++    glyph_background_scene: Option<u64>,
+ }
+ 
+ impl BladeRenderer {
+@@ -523,6 +535,8 @@ impl BladeRenderer {
+             path_intermediate_msaa_texture_view,
+             rendering_parameters,
+             backdrop_textures: None,
++            glyph_background: None,
++            glyph_background_scene: None,
+         })
+     }
+ 
+@@ -573,6 +587,7 @@ impl BladeRenderer {
+         if always_resize || gpu_size != self.surface_config.size {
+             self.wait_for_gpu();
+             self.release_backdrop_textures();
++            self.release_glyph_background();
+             self.surface_config.size = gpu_size;
+             self.gpu
+                 .reconfigure_surface(&mut self.surface, self.surface_config);
+@@ -612,6 +627,7 @@ impl BladeRenderer {
+         if transparent != self.surface_config.transparent {
+             self.wait_for_gpu();
+             self.release_backdrop_textures();
++            self.release_glyph_background();
+             self.surface_config.transparent = transparent;
+             self.gpu
+                 .reconfigure_surface(&mut self.surface, self.surface_config);
+@@ -722,6 +738,7 @@ impl BladeRenderer {
+     pub fn destroy(&mut self) {
+         self.wait_for_gpu();
+         self.release_backdrop_textures();
++        self.release_glyph_background();
+         self.atlas.destroy();
+         self.gpu.destroy_sampler(self.atlas_sampler);
+         self.instance_belt.destroy(&self.gpu);
+@@ -795,7 +812,54 @@ impl BladeRenderer {
+         );
+     }
+ 
++    fn release_glyph_background(&mut self) {
++        if let Some((texture, view)) = self.glyph_background.take() {
++            self.gpu.destroy_texture_view(view);
++            self.gpu.destroy_texture(texture);
++        }
++        self.glyph_background_scene = None;
++    }
++
++    fn composite_glyph_ramps(&mut self, target: gpu::TextureView, background: gpu::TextureView, scene: &Scene, globals: GlobalParams) {
++        self.copy_backdrop(target, background);
++        let mut pass = self.command_encoder.render("animated glyphs", gpu::RenderTargetSet {
++            colors: &[gpu::RenderTarget { view: target, init_op: gpu::InitOp::Load, finish_op: gpu::FinishOp::Store }],
++            depth_stencil: None,
++        });
++        let now = Instant::now();
++        for sprites in scene.glyph_overlays.chunk_by(|a, b| a.pad == b.pad && a.tile.texture_id == b.tile.texture_id) {
++            let first = &sprites[0];
++            let ramp = scene.glyph_ramps[first.pad as usize - 1];
++            let width = ramp.bounds.size.width.0;
++            let peak = ramp.peak;
++            let instance_buf = unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
++            let tex_info = self.atlas.get_texture_info(first.tile.texture_id);
++            let mut encoder = pass.with(&self.pipelines.mono_sprites);
++            encoder.bind(0, &ShaderMonoSpritesData {
++                globals,
++                gamma_ratios: self.rendering_parameters.gamma_ratios,
++                grayscale_enhanced_contrast: self.rendering_parameters.grayscale_enhanced_contrast,
++                t_sprite: tex_info.raw_view,
++                s_sprite: self.atlas_sampler,
++                b_mono_sprites: instance_buf,
++                glyph_ramp: GlyphRampParams {
++                    peak: [peak.r, peak.g, peak.b, peak.a],
++                    center: ramp.bounds.origin.x.0 + width * ramp.center(now),
++                    reciprocal_radius: (width * ramp.radius).recip(),
++                    pad: [0.; 2],
++                },
++            });
++            encoder.draw(0, 4, 0, sprites.len() as u32);
++        }
++    }
++
+     pub fn draw(&mut self, scene: &Scene) {
++        let glyph_background = scene.glyph_ramp_scene.map(|_| {
++            let size = self.surface_config.size;
++            *self.glyph_background.get_or_insert_with(|| create_path_intermediate_texture(
++                &self.gpu, self.surface.info().format, size.width, size.height,
++            ))
++        });
+         let mut remaining_blurs = scene.backdrop_blurs.len();
+         let textures = if remaining_blurs != 0 {
+             let size = self.surface_config.size;
+@@ -841,6 +905,16 @@ impl BladeRenderer {
+             pad: 0,
+         };
+ 
++        if let Some((texture, background)) = glyph_background {
++            if self.glyph_background_scene == scene.glyph_ramp_scene {
++                self.composite_glyph_ramps(frame.texture_view(), background, scene, globals);
++                self.submit_frame(frame, false, true);
++                return;
++            }
++            self.command_encoder.init_texture(texture);
++            target = background;
++        }
++
+         let mut pass = self.command_encoder.render(
+             "main",
+             gpu::RenderTargetSet {
+@@ -1066,6 +1140,7 @@ impl BladeRenderer {
+                             t_sprite: tex_info.raw_view,
+                             s_sprite: self.atlas_sampler,
+                             b_mono_sprites: instance_buf,
++                            glyph_ramp: GlyphRampParams::zeroed(),
+                         },
+                     );
+                     encoder.draw(0, 4, 0, sprites.len() as u32);
+@@ -1185,6 +1260,14 @@ impl BladeRenderer {
+             self.copy_backdrop(frame.texture_view(), target);
+         }
+ 
++        if let Some((_, background)) = glyph_background {
++            self.glyph_background_scene = scene.glyph_ramp_scene;
++            self.composite_glyph_ramps(frame.texture_view(), background, scene, globals);
++        }
++        self.submit_frame(frame, textures.is_some(), glyph_background.is_some());
++    }
++
++    fn submit_frame(&mut self, frame: gpu::Frame, used_backdrop: bool, used_glyph_background: bool) {
+         self.command_encoder.present(frame);
+         let sync_point = self.gpu.submit(&mut self.command_encoder);
+ 
+@@ -1193,9 +1276,12 @@ impl BladeRenderer {
+         self.atlas.after_frame(&sync_point);
+ 
+         self.wait_for_gpu();
+-        if textures.is_none() {
++        if !used_backdrop {
+             self.release_backdrop_textures();
+         }
++        if !used_glyph_background {
++            self.release_glyph_background();
++        }
+         self.last_sync_point = Some(sync_point);
+     }
+ }
+diff --git a/src/platform/blade/shaders.wgsl b/src/platform/blade/shaders.wgsl
+index 4dbb8ad8..878b5454 100644
+--- a/src/platform/blade/shaders.wgsl
++++ b/src/platform/blade/shaders.wgsl
+@@ -1156,6 +1156,14 @@ struct MonochromeSprite {
+ }
+ var<storage, read> b_mono_sprites: array<MonochromeSprite>;
+ 
++struct GlyphRampParams {
++    peak: vec4<f32>,
++    center: f32,
++    reciprocal_radius: f32,
++    pad: vec2<f32>,
++}
++var<uniform> glyph_ramp: GlyphRampParams;
++
+ struct MonoSpriteVarying {
+     @builtin(position) position: vec4<f32>,
+     @location(0) tile_position: vec2<f32>,
+@@ -1180,7 +1188,12 @@ fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
+ @fragment
+ fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
+     let sample = textureSample(t_sprite, s_sprite, input.tile_position).r;
+-    let alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
++    var color = input.color;
++    if glyph_ramp.reciprocal_radius > 0.0 {
++        let amount = saturate(1.0 - abs(input.position.x - glyph_ramp.center) * glyph_ramp.reciprocal_radius);
++        color = mix(color, glyph_ramp.peak, amount);
++    }
++    let alpha_corrected = apply_contrast_and_gamma_correction(sample, color.rgb, grayscale_enhanced_contrast, gamma_ratios);
+ 
+     // Alpha clip after using the derivatives.
+     if (any(input.clip_distances < vec4<f32>(0.0))) {
+@@ -1188,7 +1201,7 @@ fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
+     }
+ 
+     // convert to srgb space as the rest of the code (output swapchain) expects that
+-    return blend_color(input.color, alpha_corrected);
++    return blend_color(color, alpha_corrected);
+ }
+ 
+ // --- polychrome sprites --- //
+diff --git a/src/scene.rs b/src/scene.rs
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -9,12 +9,15 @@
+     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
+     Point, Radians, Rgba, ScaledPixels, Size, bounds_tree::BoundsTree, point,
+ };
++use crate::glyph_ramp::SceneGlyphRamp;
+ use std::{
+     fmt::Debug,
+     iter::Peekable,
+     ops::{Add, Range, Sub},
+     rc::Rc,
+     slice,
++    sync::atomic::{AtomicU64, Ordering},
++    time::Instant,
+ };
+ 
+ #[allow(non_camel_case_types, unused)]
+@@ -39,6 +42,10 @@
+     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
+     pub(crate) surfaces: Vec<PaintSurface>,
+     pub(crate) backdrop_blurs: Vec<BackdropBlur>,
++    pub(crate) glyph_ramps: Vec<SceneGlyphRamp>,
++    pub(crate) glyph_overlays: Vec<MonochromeSprite>,
++    glyph_ramp_stack: Vec<u32>,
++    pub(crate) glyph_ramp_scene: Option<u64>,
+ }
+ 
+ impl Scene {
+@@ -58,6 +65,10 @@
+         self.polychrome_sprites.clear();
+         self.surfaces.clear();
+         self.backdrop_blurs.clear();
++        self.glyph_ramps.clear();
++        self.glyph_overlays.clear();
++        self.glyph_ramp_stack.clear();
++        self.glyph_ramp_scene = None;
+     }
+ 
+     pub fn len(&self) -> usize {
+@@ -168,7 +179,9 @@
+             }
+             Primitive::MonochromeSprite(sprite) => {
+                 sprite.order = order;
+-                self.monochrome_sprites.push(sprite.clone());
++                let mut painted = sprite.clone();
++                painted.pad = self.glyph_ramp_stack.last().copied().unwrap_or_default();
++                self.monochrome_sprites.push(painted);
+             }
+             Primitive::PolychromeSprite(sprite) => {
+                 sprite.order = order;
+@@ -241,6 +254,22 @@
+         self.replay_operations(&prev_scene.paint_operations[range], 1.);
+     }
+ 
++    pub(crate) fn begin_glyph_ramp(&mut self, ramp: SceneGlyphRamp) {
++        self.paint_operations.push(PaintOperation::StartGlyphRamp(ramp));
++        let adjusted = self.transforms.last().map_or(ramp, |scope| ramp.transformed(scope.transform));
++        self.glyph_ramps.push(adjusted);
++        self.glyph_ramp_stack.push(self.glyph_ramps.len() as u32);
++    }
++
++    pub(crate) fn end_glyph_ramp(&mut self) {
++        self.glyph_ramp_stack.pop();
++        self.paint_operations.push(PaintOperation::EndGlyphRamp);
++    }
++
++    pub(crate) fn next_glyph_sample(&self, now: Instant) -> Option<Instant> {
++        self.glyph_ramps.iter().filter_map(|ramp| ramp.next_sample(now)).min()
++    }
++
+     pub(crate) fn replay_operations(&mut self, operations: &[PaintOperation], opacity: f32) {
+         for operation in operations {
+             match operation {
+@@ -261,6 +290,8 @@
+                 PaintOperation::EndBrightness => self.pop_brightness(),
+                 PaintOperation::StartCapture(scope) => self.begin_capture(scope.clone()),
+                 PaintOperation::EndCapture => self.end_capture(),
++                PaintOperation::StartGlyphRamp(ramp) => self.begin_glyph_ramp(*ramp),
++                PaintOperation::EndGlyphRamp => self.end_glyph_ramp(),
+             }
+         }
+     }
+@@ -276,6 +307,52 @@
+             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
+         self.surfaces.sort_by_key(|surface| surface.order);
+         self.backdrop_blurs.sort_by_key(|blur| blur.order);
++        if !self.glyph_ramps.is_empty() {
++            self.finish_glyph_ramps();
++        }
++    }
++
++    fn finish_glyph_ramps(&mut self) {
++        // A retained glyph layer can be composited above the static scene only
++        // where the original paint order lets it. Covered text stays in that
++        // scene until the occluding UI leaves.
++        for sprite in &mut self.monochrome_sprites {
++            if sprite.pad == 0 {
++                continue;
++            }
++            let ramp = &mut self.glyph_ramps[sprite.pad as usize - 1];
++            let bounds = ramp.bounds.intersect(&sprite.content_mask.bounds);
++            let after = |order, bounds_to_check: Bounds<ScaledPixels>, mask: &ContentMask<ScaledPixels>| {
++                order > sprite.order && bounds.intersects(&bounds_to_check.intersect(&mask.bounds))
++            };
++            let covered = !self.backdrop_blurs.is_empty()
++                || self.quads.iter().any(|quad| {
++                    (!quad.background.is_transparent() || !quad.border_color.is_transparent())
++                        && after(quad.order, quad.bounds, &quad.content_mask)
++                })
++                || self.paths.iter().any(|path| after(path.order, path.bounds, &path.content_mask))
++                || self.shadows.iter().any(|shadow| after(shadow.order, shadow.bounds, &shadow.content_mask))
++                || self.polychrome_sprites.iter().any(|item| after(item.order, item.bounds, &item.content_mask))
++                || self.surfaces.iter().any(|surface| after(surface.order, surface.bounds, &surface.content_mask));
++            if covered || bounds.is_empty() || !ramp.is_valid() {
++                sprite.pad = 0;
++            } else {
++                ramp.visible = true;
++            }
++        }
++        if self.glyph_ramps.iter().any(|ramp| ramp.visible) {
++            static SERIAL: AtomicU64 = AtomicU64::new(1);
++            self.glyph_ramp_scene = Some(SERIAL.fetch_add(1, Ordering::Relaxed));
++            self.monochrome_sprites.retain(|sprite| {
++                if sprite.pad == 0 {
++                    true
++                } else {
++                    self.glyph_overlays.push(sprite.clone());
++                    false
++                }
++            });
++            self.glyph_overlays.sort_by_key(|sprite| (sprite.pad, sprite.tile.texture_id.index));
++        }
+     }
+ 
+     #[cfg_attr(
+@@ -376,6 +453,7 @@
+                 !matches!(
+                     op,
+                     PaintOperation::StartCapture(_) | PaintOperation::EndCapture
++                        | PaintOperation::StartGlyphRamp(_) | PaintOperation::EndGlyphRamp
+                 )
+             })
+             .cloned()
+@@ -486,7 +564,7 @@
+         value * self.scale + self.offset
+     }
+ 
+-    fn bounds(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
++    pub(crate) fn bounds(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+         Bounds::new(
+             self.point(bounds.origin),
+             bounds.size.map(|value| value * self.scale),
+@@ -523,6 +601,8 @@
+     EndBrightness,
+     StartCapture(CaptureScope),
+     EndCapture,
++    StartGlyphRamp(SceneGlyphRamp),
++    EndGlyphRamp,
+ }
+ 
+ #[derive(Clone)]
+diff --git a/src/window.rs b/src/window.rs
+index 1be78ecc..48a5c2eb 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -867,6 +867,7 @@ pub struct Window {
+     active: Rc<Cell<bool>>,
+     hovered: Rc<Cell<bool>>,
+     pub(crate) needs_present: Rc<Cell<bool>>,
++    next_glyph_sample: Rc<Cell<Option<Instant>>>,
+     pub(crate) last_input_timestamp: Rc<Cell<Instant>>,
+     pub(crate) refreshing: bool,
+     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
+@@ -1002,6 +1003,7 @@ impl Window {
+         let active = Rc::new(Cell::new(platform_window.is_active()));
+         let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
+         let needs_present = Rc::new(Cell::new(false));
++        let next_glyph_sample = Rc::new(Cell::new(None::<Instant>));
+         let next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>> = Default::default();
+         let last_input_timestamp = Rc::new(Cell::new(Instant::now()));
+ 
+@@ -1032,6 +1034,7 @@ impl Window {
+             let invalidator = invalidator.clone();
+             let active = active.clone();
+             let needs_present = needs_present.clone();
++            let next_glyph_sample = next_glyph_sample.clone();
+             let next_frame_callbacks = next_frame_callbacks.clone();
+             let last_input_timestamp = last_input_timestamp.clone();
+             move |request_frame_options| {
+@@ -1050,6 +1053,7 @@ impl Window {
+                 // last input to prevent the display from underclocking the refresh rate.
+                 let needs_present = request_frame_options.require_presentation
+                     || needs_present.get()
++                    || next_glyph_sample.get().is_some_and(|at| at <= Instant::now())
+                     || (active.get()
+                         && last_input_timestamp.get().elapsed() < Duration::from_secs(1));
+ 
+@@ -1261,6 +1265,7 @@ impl Window {
+             active,
+             hovered,
+             needs_present,
++            next_glyph_sample,
+             last_input_timestamp,
+             refreshing: false,
+             activation_observers: SubscriberSet::new(),
+@@ -2065,6 +2070,11 @@ impl Window {
+ 
+     #[profiling::function]
+     fn present(&self) {
++        if self.rendered_frame.scene.glyph_ramp_scene.is_some() {
++            self.next_glyph_sample.set(self.rendered_frame.scene.next_glyph_sample(Instant::now()));
++        } else {
++            self.next_glyph_sample.set(None);
++        }
+         self.platform_window.draw(&self.rendered_frame.scene);
+         self.needs_present.set(false);
+         profiling::finish_frame!();
+@@ -3078,6 +3088,21 @@ impl Window {
+         });
+     }
+ 
++    /// Paint monochrome glyphs with a traveling highlight. The layout and
++    /// sprite positions stay in the rendered scene between color samples.
++    pub fn with_glyph_ramp<R>(&mut self, ramp: crate::GlyphRamp, paint: impl FnOnce(&mut Self) -> R) -> R {
++        self.invalidator.debug_assert_paint();
++        if cfg!(all(any(target_os = "linux", target_os = "freebsd"), any(feature = "wayland", feature = "x11"))) {
++            let ramp = ramp.in_scene(self.scale_factor(), self.element_opacity());
++            self.next_frame.scene.begin_glyph_ramp(ramp);
++            let result = paint(self);
++            self.next_frame.scene.end_glyph_ramp();
++            result
++        } else {
++            paint(self)
++        }
++    }
++
+     /// Paints a monochrome (non-emoji) glyph into the scene for the next frame at the current z-index.
+     ///
+     /// The y component of the origin is the baseline of the glyph.
+diff --git a/src/glyph_ramp.rs b/src/glyph_ramp.rs
+new file mode 100644
+index 00000000..f3c9c8a9
+--- /dev/null
++++ b/src/glyph_ramp.rs
+@@ -0,0 +1,93 @@
++//! Paint-only animation for a highlight crossing a run of monochrome glyphs.
++
++use crate::{Bounds, Pixels, Rgba, ScaledPixels, SceneTransform};
++use std::time::{Duration, Instant};
++
++/// A linear highlight that travels across a horizontal run of glyphs.
++#[derive(Clone, Copy, Debug)]
++pub struct GlyphRamp {
++    /// Bounds of the run in logical window coordinates.
++    pub bounds: Bounds<Pixels>,
++    /// Color at the center of the highlight.
++    pub peak: Rgba,
++    /// Center at the beginning and end of each cycle, in run widths from the left edge.
++    pub centers: [f32; 2],
++    /// Half-width of the highlight, in run widths.
++    pub radius: f32,
++    /// Time taken to complete a cycle.
++    pub period: Duration,
++    /// Monotonic origin of the cycle.
++    pub start: Instant,
++}
++
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct SceneGlyphRamp {
++    pub bounds: Bounds<ScaledPixels>,
++    pub peak: Rgba,
++    pub centers: [f32; 2],
++    pub radius: f32,
++    pub period: Duration,
++    pub start: Instant,
++    pub visible: bool,
++}
++
++impl GlyphRamp {
++    pub(crate) fn in_scene(self, scale: f32, opacity: f32) -> SceneGlyphRamp {
++        SceneGlyphRamp {
++            bounds: self.bounds.scale(scale),
++            peak: Rgba { a: self.peak.a * opacity, ..self.peak },
++            centers: self.centers,
++            radius: self.radius,
++            period: self.period,
++            start: self.start,
++            visible: false,
++        }
++    }
++}
++
++impl SceneGlyphRamp {
++    pub fn is_valid(self) -> bool {
++        !self.period.is_zero()
++            && self.radius.is_finite()
++            && self.radius > 0.
++            && self.centers.iter().all(|center| center.is_finite())
++            && self.centers[1] > self.centers[0]
++            && self.bounds.size.width.0 > 0.
++    }
++
++    pub fn transformed(mut self, transform: SceneTransform) -> Self {
++        self.bounds = transform.bounds(self.bounds);
++        self
++    }
++
++    pub fn center(self, now: Instant) -> f32 {
++        self.centers[0] + (self.centers[1] - self.centers[0]) * self.phase(now)
++    }
++
++    fn phase(self, now: Instant) -> f32 {
++        let period = self.period.as_secs_f64();
++        ((now.saturating_duration_since(self.start).as_secs_f64() % period) / period) as f32
++    }
++
++    pub fn next_sample(self, now: Instant) -> Option<Instant> {
++        // Sample only while the highlight intersects the run. Always paint a
++        // last, settled sample when it leaves. The clock still runs while it
++        // is out of view, so the next pass keeps the original period.
++        if !self.visible || !self.is_valid() {
++            return None;
++        }
++        let [start, end] = self.centers;
++        let travel = end - start;
++        let enter = ((-self.radius - start) / travel).clamp(0., 1.);
++        let leave = ((1. + self.radius - start) / travel).clamp(0., 1.);
++        let phase = self.phase(now);
++        let wait = if phase < enter {
++            self.period.mul_f32(enter - phase)
++        } else if phase < leave {
++            self.period.mul_f32(leave - phase).min(Duration::from_millis(42))
++        } else {
++            self.period.mul_f32(1. + enter - phase)
++        };
++        Some(now + wait.max(Duration::from_millis(1)))
++    }
++}
