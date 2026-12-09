@@ -1430,6 +1430,10 @@ fn scenario(evidence: &Path) -> Result<()> {
         Ok(windows)
     };
     let first_id = process.file_window("^ThinkPad-Desktop$")?;
+    let show_folder = |window: &str, name| {
+        xd(&["windowraise", window, "windowfocus", window])?;
+        window_place(window, evidence, name)
+    };
     xd(&[
         "windowfocus",
         &first_id,
@@ -1449,8 +1453,8 @@ fn scenario(evidence: &Path) -> Result<()> {
         .iter()
         .find(|id| **id != first_id)
         .ok_or("Missing forwarded window")?;
-    window_place(&first_id, evidence, "appearance")?;
-    window_place(b, evidence, "concepts")?;
+    show_folder(&first_id, "appearance")?;
+    show_folder(b, "concepts")?;
     xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
     xd(&["key", "ctrl+t"])?;
     thread::sleep(Duration::from_millis(200));
@@ -1461,10 +1465,10 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     process.0 = launch(&[])?;
     let windows = file_windows(process.0.id())?;
-    let (a, b) = if window_place(&windows[0], evidence, "appearance").is_ok() {
+    let (a, b) = if show_folder(&windows[0], "appearance").is_ok() {
         (&windows[0], &windows[1])
     } else {
-        window_place(&windows[1], evidence, "appearance")?;
+        show_folder(&windows[1], "appearance")?;
         (&windows[1], &windows[0])
     };
     xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
