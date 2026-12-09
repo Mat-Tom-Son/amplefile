@@ -233,6 +233,26 @@ impl Item {
     }
 }
 pub(crate) fn flat(bus: &Connection) -> Result<Vec<Item>> {
+    // A live Chat can replace nodes between GetChildren and the next lookup.
+    // Restart the walk if a node disappeared so assertions see a complete tree.
+    for _ in 0..3 {
+        match walk(bus) {
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<zbus::Error>(),
+                    Some(zbus::Error::MethodError(name, _, _))
+                        if name.as_str() == "org.freedesktop.DBus.Error.UnknownObject"
+                ) =>
+            {
+                sleep(Duration::from_millis(25))
+            }
+            result => return result,
+        }
+    }
+    walk(bus)
+}
+
+fn walk(bus: &Connection) -> Result<Vec<Item>> {
     let mut rows = Vec::new();
     let mut todo = vec![(
         "org.a11y.atspi.Registry".to_owned(),
