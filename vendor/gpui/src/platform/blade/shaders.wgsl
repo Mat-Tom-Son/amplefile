@@ -1160,7 +1160,7 @@ struct GlyphRampParams {
     peak: vec4<f32>,
     center: f32,
     reciprocal_radius: f32,
-    pad: vec2<f32>,
+    origin: vec2<f32>,
 }
 var<uniform> glyph_ramp: GlyphRampParams;
 
@@ -1177,7 +1177,9 @@ fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     let sprite = b_mono_sprites[instance_id];
 
     var out = MonoSpriteVarying();
-    out.position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
+    let position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
+    let offset = 2.0 * glyph_ramp.origin / globals.viewport_size * vec2<f32>(1.0, -1.0);
+    out.position = vec4<f32>(position.xy - offset, position.zw);
 
     out.tile_position = to_tile_position(unit_vertex, sprite.tile);
     out.color = hsla_to_rgba(sprite.color);

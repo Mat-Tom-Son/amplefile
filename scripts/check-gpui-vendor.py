@@ -39,6 +39,7 @@ PATCHES = (
     "patches/19-style-transition-cost.patch",
     "patches/20-active-release.patch",
     "patches/21-retained-glyph-ramp.patch",
+    "patches/22-glyph-patch-transfer.patch",
 )
 
 

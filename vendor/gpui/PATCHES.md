@@ -89,6 +89,11 @@ and marks its publication checkout as dirty.
     Covered runs stay in the static scene, and exit snapshots retain their
     base ink.
 
+22. [Glyph highlight damage](patches/22-glyph-patch-transfer.patch) draws each
+    retained run in a small scratch texture. Blade transfers the cached scene
+    to the Linux swapchain and copies the changed rectangles onto it, keeping
+    full-window rasterization out of the animation frames.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
