@@ -627,14 +627,11 @@ def child_chats(window, folder, reduced, in_agent):
         toggle = a11y.named(f"Show child Chats of {title}", "button")
         size = x11.attributes(window)
         history = (0, 44, size.width, size.height - 44)
-        point = pointer_at(toggle)
-        x11.move(*point)
-        time.sleep(.2)
-        opened = frames(window, history, lambda: click_now(point), .6)
+        opened = frames(window, history, lambda: a11y.activate(toggle), .6, asynchronous=True)
         row = starts_with("Native researcher · ", "button")
         box = local(row, history)
         close = a11y.named(f"Hide child Chats of {title}", "button")
-        closed = frames(window, history, lambda: click_now(pointer_at(close)), .6)
+        closed = frames(window, history, lambda: a11y.activate(close), .6, asynchronous=True)
         try:
             test("agentChildEntrance", after_mount(row_samples(opened, box, 0)), 180, EASE_OUT)
             cropped = [(at, frame.crop(box)) for at, frame in closed]
