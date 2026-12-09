@@ -3,26 +3,31 @@ use super::*;
 
 fn watch(
     read: impl Fn() -> Result<Vec<u8>>,
-    send: impl FnOnce() -> Result<()>,
+    send: impl FnOnce() -> Result<()> + Send,
 ) -> Result<Vec<(u128, Vec<u8>)>> {
     let mut frames = vec![(0, read()?)];
-    let start = Instant::now();
-    send()?;
-    // Input may reach GPUI after a busy software renderer finishes the prior
-    // frame. Keep observing through settling, independently of that latency.
-    let mut next = start;
-    while start.elapsed() < Duration::from_secs(4) {
-        next = (next + Duration::from_millis(5)).max(Instant::now());
-        sleep(next.saturating_duration_since(Instant::now()));
-        let current = read()?;
-        let elapsed = start.elapsed().as_millis();
-        if frames.last().unwrap().1 != current {
-            frames.push((elapsed, current));
-        } else if frames.len() > 1 && elapsed - frames.last().unwrap().0 >= 550 {
-            break;
+    std::thread::scope(|scope| {
+        let start = Instant::now();
+        let input = scope.spawn(|| send().map_err(|error| error.to_string()));
+        // Sample while the input sender is still waiting for X11. A busy
+        // server can already have presented the first frame by the time the
+        // sender or xdotool returns.
+        let mut next = start;
+        while start.elapsed() < Duration::from_secs(4) {
+            let current = read()?;
+            let elapsed = start.elapsed().as_millis();
+            let (last_change, pixels) = &frames[frames.len() - 1];
+            if *pixels != current {
+                frames.push((elapsed, current));
+            } else if frames.len() > 1 && elapsed - last_change >= 550 {
+                break;
+            }
+            next = (next + Duration::from_millis(5)).max(Instant::now());
+            sleep(next.saturating_duration_since(Instant::now()));
         }
-    }
-    Ok(frames)
+        input.join().map_err(|_| "Dialog input sender panicked")??;
+        Ok(frames)
+    })
 }
 
 fn summary(frames: &[(u128, Vec<u8>)]) -> Value {
@@ -37,6 +42,22 @@ fn summary(frames: &[(u128, Vec<u8>)]) -> Value {
     )
 }
 
+fn settled(read: impl Fn() -> Result<Vec<u8>>) -> Result<()> {
+    let mut previous = read()?;
+    let mut last_change = Instant::now();
+    wait(
+        || {
+            let pixels = read()?;
+            if pixels != previous {
+                previous = pixels;
+                last_change = Instant::now();
+            }
+            Ok(last_change.elapsed() >= Duration::from_millis(300))
+        },
+        "the baseline dialog sample area to settle",
+    )
+}
+
 fn expect_entrance(
     frames: &[(u128, Vec<u8>)],
     dialog: &str,
@@ -45,8 +66,17 @@ fn expect_entrance(
 ) -> Result<()> {
     if (reduced && frames.len() != 2) || (!reduced && frames.len() < 3) {
         return Err(format!(
-            "Unexpected {dialog} entrance in {mode}, reduced={reduced}: {}",
-            summary(frames)
+            "Unexpected {dialog} entrance in {mode}, reduced={reduced}: {}. Sample colors: {:?}",
+            summary(frames),
+            frames
+                .iter()
+                .map(|(_, pixels)| {
+                    pixels
+                        .chunks_exact(3)
+                        .map(|rgb| [rgb[0], rgb[1], rgb[2]])
+                        .collect::<std::collections::BTreeSet<_>>()
+                })
+                .collect::<Vec<_>>()
         )
         .into());
     }
@@ -60,6 +90,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
         d.control_center(id, "menu item", entry)
     };
     let (x, y) = menu("Original title", "Rename…")?;
+    d.point_at(id, x, y)?;
+    settled(backdrop)?;
     let rename = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&rename, "Rename Chat", mode, reduced)?;
     control("--focused", "entry", "Chat Title")?;
@@ -94,6 +126,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let renamed_chat = fs::read(log)
         .map_err(|error| format!("Read Chat before Cancel at {}: {error}", log.display()))?;
     let (x, y) = menu("New title", "Delete…")?;
+    d.point_at(id, x, y)?;
+    settled(backdrop)?;
     let delete = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&delete, "Delete Chat", mode, reduced)?;
     d.click(id, 330, 300)?;
@@ -147,7 +181,9 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
 
 fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let scratch = TempDir::new()?;
-    let folder = fixture(scratch.path())?;
+    // The motion journey uses three file rows. Large-directory work has its
+    // own benchmark and can obscure the frame sequence with unrelated layout.
+    let folder = fixture_with_rows(scratch.path(), 3)?;
     profile(scratch.path(), &folder)?;
     let logs = folder.join(".amplefile/conversations");
     fs::create_dir_all(&logs)?;
@@ -176,13 +212,15 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let id = id.unwrap();
     d.first_frame(id, "file window paint")?;
     d.prepare(id)?;
-    sleep(Duration::from_millis(450));
+    control("--wait", "list item", "Item-0003.txt")?;
+    d.first_frame(id, "resized file window paint")?;
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
     let mut samples = Vec::new();
     // The top edge of the anchored sheet moves between y=72 and y=80.
     // Exclude the path entry so focus and suggestions cannot alter the sample.
     let sheet_edge = || d.dialog_strip(id, 410, 68, 15);
+    settled(sheet_edge)?;
     for keyboard in [true, false] {
         let opening = watch(sheet_edge, || d.chord(&open))?;
         expect_entrance(&opening, "Go to Folder", mode, reduced)?;

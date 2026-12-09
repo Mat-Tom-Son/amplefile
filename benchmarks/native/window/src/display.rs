@@ -101,10 +101,21 @@ impl Display {
         let Some(id) = reply.value32().and_then(|mut ids| ids.next()) else {
             return Ok(None);
         };
-        let reply = self
+        let reply = match self
             .c
             .get_property(false, id, self.name, AtomEnum::ANY, 0, 128)?
-            .reply()?;
+            .reply()
+        {
+            Ok(reply) => reply,
+            // The supporting window can disappear between reading the root
+            // property and consulting the manager's window.
+            Err(x11rb::errors::ReplyError::X11Error(error))
+                if error.error_kind == x11rb::protocol::ErrorKind::Window =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(error.into()),
+        };
         Ok(Some(String::from_utf8_lossy(&reply.value).into_owned()))
     }
     pub fn window(&self, expected: Option<u32>) -> Result<Option<Window>> {
@@ -188,11 +199,18 @@ impl Display {
         Ok(image.data.as_chunks::<4>().0.iter().position(|p| p[..3] == bgr))
     }
     pub fn dialog_strip(&self, id: Window, x: i16, y: i16, height: u16) -> Result<Vec<u8>> {
-        Ok(self
+        let pixels = self
             .c
             .get_image(ImageFormat::Z_PIXMAP, id, x, y, 2, height, u32::MAX)?
             .reply()?
-            .data)
+            .data;
+        // Xvfb's 24-bit visual stores an unused byte beside each RGB pixel.
+        Ok(pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[2], p[1], p[0]])
+            .collect())
     }
     pub fn control_bounds(
         &self,
@@ -239,9 +257,6 @@ impl Display {
             .any(|p| p[..3].iter().any(|&channel| channel > 12)))
     }
     pub fn first_frame(&self, id: Window, description: &str) -> Result<()> {
-        if self.manager()?.is_none() {
-            return wait(|| self.painted(id), description);
-        }
         // A mapped GPUI client on Xvfb can keep its black backing store until
         // foreground input. Repeat after startup services have finished if
         // the initial activation arrived before the renderer was ready.
@@ -259,14 +274,20 @@ impl Display {
                     return Ok(true);
                 }
                 if Instant::now() >= next_wake {
-                    self.c
-                        .send_event(
-                            false,
-                            self.root,
-                            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-                            request,
-                        )?
-                        .check()?;
+                    if self.manager()?.is_some() {
+                        self.c
+                            .send_event(
+                                false,
+                                self.root,
+                                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                                request,
+                            )?
+                            .check()?;
+                    } else {
+                        self.c
+                            .set_input_focus(InputFocus::PARENT, id, CURRENT_TIME)?
+                            .check()?;
+                    }
                     self.c
                         .warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, x, 280)?
                         .check()?;
