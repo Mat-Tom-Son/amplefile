@@ -65,42 +65,71 @@ impl Transport {
                 "The bundled Wayland helper changed. Reinstall AmpleFile.",
             ));
         }
-        // Execute the exact descriptor whose bytes were verified.
-        let mut child = Command::new(format!("/proc/self/fd/{}", binary.as_raw_fd()))
-            .arg("--stdio")
+        Self::spawn(move || {
+            // Execute the exact descriptor whose bytes were verified.
+            let mut command = Command::new(format!("/proc/self/fd/{}", binary.as_raw_fd()));
+            command.arg("--stdio");
+            Self::spawn_piped(&mut command)
+        })
+    }
+
+    fn spawn_piped(command: &mut Command) -> io::Result<Child> {
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()?;
-        let input = child
-            .stdin
-            .take()
-            .ok_or_else(|| invalid("Missing Wayland helper input."))?;
-        let output = child
-            .stdout
-            .take()
-            .ok_or_else(|| invalid("Missing Wayland helper output."))?;
+            .spawn()
+    }
+
+    fn spawn(make_child: impl FnOnce() -> io::Result<Child> + Send + 'static) -> io::Result<Self> {
+        let (started, launch) = mpsc::sync_channel(0);
         let (tx, rx) = mpsc::sync_channel(1);
-        thread::spawn(move || {
-            let mut reader = BufReader::new(output);
-            loop {
-                let mut buf = Vec::new();
-                let r = reader
-                    .by_ref()
-                    .take((MAX_LINE + 1) as u64)
-                    .read_until(b'\n', &mut buf)
-                    .and_then(|n| {
-                        if n == 0 || n > MAX_LINE || buf.last() != Some(&b'\n') {
-                            return Err(invalid("Invalid Wayland helper reply."));
-                        }
-                        serde_json::from_slice(&buf).map_err(io::Error::other)
-                    });
-                let failed = r.is_err();
-                if tx.send(r).is_err() || failed {
-                    break;
+        thread::Builder::new()
+            .name("amplefile-wayland".into())
+            .spawn(move || {
+                // Linux delivers the helper's parent-death signal when its spawning
+                // thread exits. The pipe reader lives for the grant, including
+                // after the Engine's Start Sharing request has returned.
+                let mut child = match make_child() {
+                    Ok(child) => child,
+                    Err(error) => {
+                        let _ = started.send(Err(error));
+                        return;
+                    }
+                };
+                let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = started.send(Err(invalid("Missing Wayland helper pipes.")));
+                    return;
+                };
+                if let Err(mpsc::SendError(Ok((mut child, _)))) = started.send(Ok((child, input))) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
                 }
-            }
-        });
+                let mut reader = BufReader::new(output);
+                loop {
+                    let mut buf = Vec::new();
+                    let r = reader
+                        .by_ref()
+                        .take((MAX_LINE + 1) as u64)
+                        .read_until(b'\n', &mut buf)
+                        .and_then(|n| {
+                            if n == 0 || n > MAX_LINE || buf.last() != Some(&b'\n') {
+                                return Err(invalid("Invalid Wayland helper reply."));
+                            }
+                            serde_json::from_slice(&buf).map_err(io::Error::other)
+                        });
+                    let failed = r.is_err();
+                    if tx.send(r).is_err() || failed {
+                        break;
+                    }
+                }
+            })?;
+        let (child, input) = launch
+            .recv()
+            .map_err(|_| invalid("Wayland helper startup did not finish."))??;
         Ok(Self {
             child: Mutex::new(child),
             wire: Mutex::new((input, rx)),
@@ -179,5 +208,45 @@ impl Transport {
 impl Drop for Transport {
     fn drop(&mut self) {
         let _ = self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+
+    #[test]
+    fn grant_survives_the_end_of_the_start_sharing_request() -> io::Result<()> {
+        let request = thread::spawn(|| {
+            Transport::spawn(|| {
+                let mut command = Command::new("/bin/sh");
+                command.args([
+                    "-c",
+                    r#"while IFS= read -r line; do
+                        id=${line#*'"id":"'}
+                        id=${id%%\"*}
+                        printf '{"version":1,"id":"%s","result":{"state":"active"}}\n' "$id"
+                    done"#,
+                ]);
+                unsafe {
+                    command.pre_exec(|| {
+                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
+                            return Err(io::Error::last_os_error());
+                        }
+                        Ok(())
+                    });
+                }
+                Transport::spawn_piped(&mut command)
+            })
+        });
+        let transport = request.join().expect("sharing request returned")?;
+        assert_eq!(
+            transport.call("status", json!({}))?,
+            json!({"state":"active"})
+        );
+        transport.stop()?;
+        assert!(!transport.alive());
+        Ok(())
     }
 }

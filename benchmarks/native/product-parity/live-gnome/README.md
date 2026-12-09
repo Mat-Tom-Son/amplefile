@@ -31,3 +31,22 @@ fields remain available to the harness.
 The test `shared_screen_roots_use_the_released_monitor_annotation`
 asserts the exact released line for an explicit shared-screen query and
 in a list that also contains an application window.
+
+## FE-SET-017
+
+Settings showed the idle and requesting sentences before the GNOME
+Remote Desktop chooser appeared. Selecting MetaVendor without Allow
+Remote Interaction showed the capture-only guidance in both apps. The
+Rust preview also granted input when interaction was allowed.
+
+Before the lifetime fix, the preview showed Active briefly and returned
+to Idle as the Start Sharing request thread exited. Linux's parent-death
+signal follows that thread. After the fix, the real grant survived the
+request and accepted a Worker and an AmpleFile Agent turn in sequence.
+Settings showed **Worker is using your screen.** and **AmpleFile Agent is
+using your screen.** during the respective turns and cleared each
+sentence on settlement. Stop sharing restored the idle guidance.
+
+The test `grant_survives_the_end_of_the_start_sharing_request` exercises
+the real Linux parent-death signal. The Settings suite covers the
+requesting, stopping and niri copy.
