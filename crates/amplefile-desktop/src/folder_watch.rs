@@ -13,6 +13,7 @@ use std::{
 struct Changes {
     all: bool,
     directory_changed: bool,
+    membership_changed: bool,
     paths: BTreeSet<PathBuf>,
     renames: Vec<(PathBuf, PathBuf)>,
 }
@@ -165,6 +166,14 @@ fn service() -> io::Result<&'static Hub> {
                                 && p.file_name()
                                     .is_some_and(|name| target.names.includes(folder, name))
                             {
+                                pending.membership_changed |= matches!(
+                                    e.kind,
+                                    EventKind::Create(_)
+                                        | EventKind::Remove(_)
+                                        | EventKind::Modify(ModifyKind::Name(_))
+                                        | EventKind::Any
+                                        | EventKind::Other
+                                );
                                 pending.paths.insert(p.clone());
                                 if pending.paths.len() > 512 {
                                     pending.paths.clear();
@@ -268,7 +277,7 @@ impl Drop for Subscription {
 
 enum Rows {
     Replace(file_list::Listing),
-    Patch(HashMap<PathBuf, (Option<FileEntry>, Option<String>)>),
+    Patch(file_list::Updates),
 }
 pub struct FileWatch {
     path: PathBuf,
@@ -365,7 +374,7 @@ impl FileManager {
                 }
                 let root = path.clone();
                 let (revision, sort, descending, truncated, folder_sizes) = snapshot;
-                let full = full || truncated;
+                let full = full || truncated && changes.membership_changed;
                 let executor = w.background_executor().clone();
                 let work = w
                     .background_executor()
@@ -404,6 +413,17 @@ impl FileManager {
                         }
                         match work {
                             Ok((rows, space)) => {
+                                if let Rows::Patch(updates) = &rows
+                                    && v.entries.needs_refill(
+                                        updates,
+                                        sort,
+                                        descending,
+                                        &v.measured_folder_sizes(),
+                                    )
+                                {
+                                    first = true;
+                                    return;
+                                }
                                 v.drive_space = space;
                                 v.update_watched_rows(rows, changes.renames, cx);
                             }

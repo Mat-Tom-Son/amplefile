@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) type Updates = HashMap<PathBuf, (Option<FileEntry>, Option<String>)>;
+
 const FOLDER_LIMIT: usize = 200_000;
 
 #[derive(Default)]
@@ -82,9 +84,31 @@ impl Listing {
         indices.into_iter().map(|index| &self.rows[index])
     }
 
+    /// A ranked prefix can accept a newly qualifying row. If a displayed row
+    /// falls past the old boundary, an omitted row may now need to replace it.
+    pub(crate) fn needs_refill(
+        &self,
+        updates: &Updates,
+        sort: Sort,
+        descending: bool,
+        folder_sizes: &HashMap<PathBuf, u64>,
+    ) -> bool {
+        let Some(boundary) = self.rows.last().filter(|_| self.truncated) else {
+            return false;
+        };
+        let compare = sort.comparator(descending, folder_sizes);
+        updates.iter().any(|(path, (entry, _))| {
+            self.index(path).is_some_and(|index| {
+                entry.as_ref().is_none_or(|next| {
+                    !sort.same_position(&self.rows[index], next) && compare(next, boundary).is_gt()
+                })
+            })
+        })
+    }
+
     pub(crate) fn patch(
         &mut self,
-        mut updates: HashMap<PathBuf, (Option<FileEntry>, Option<String>)>,
+        mut updates: Updates,
         sort: Sort,
         descending: bool,
         folder_sizes: &HashMap<PathBuf, u64>,
@@ -98,11 +122,23 @@ impl Listing {
                 self.links.remove(path);
             }
         }
-        self.rows.retain_mut(|row| match updates.remove(&row.path) {
-            Some((Some(next), _)) if sort.same_position(row, &next) => {
-                *row = next;
-                true
+        updates.retain(|path, (entry, _)| {
+            if let Some(index) = self.index(path) {
+                if let Some(next) = entry
+                    && sort.same_position(&self.rows[index], next)
+                {
+                    self.rows[index] = next.clone();
+                    return false;
+                }
+            } else if entry.is_none() {
+                return false;
             }
+            true
+        });
+        if updates.is_empty() {
+            return;
+        }
+        self.rows.retain_mut(|row| match updates.remove(&row.path) {
             Some((Some(next), _)) => {
                 insert.push(next);
                 false
@@ -121,7 +157,7 @@ impl Listing {
                 .partition_point(|other| !compare(other, &entry).is_gt());
             self.rows.insert(index, entry);
         }
-        self.truncated = self.rows.len() > FOLDER_LIMIT;
+        self.truncated |= self.rows.len() > FOLDER_LIMIT;
         self.rows.truncate(FOLDER_LIMIT);
         self.index_rows();
         if self.truncated {
@@ -234,6 +270,25 @@ mod tests {
             first_two(&listing, &selected),
             [("alpha".into(), Some(50)), ("gamma".into(), Some(30))]
         );
+    }
+
+    #[test]
+    fn truncated_size_order_requires_a_refill_only_when_a_visible_row_falls_below_the_boundary() {
+        let first = entry("first", 50);
+        let last = entry("last", 20);
+        let mut listing = Listing::new(vec![first.clone(), last]);
+        listing.truncated = true;
+        let sizes = HashMap::new();
+        let late = entry("later", 70);
+        let outside = HashMap::from([(late.path.clone(), (Some(late), None))]);
+        assert!(!listing.needs_refill(&outside, Sort::Size, true, &sizes));
+        let unchanged = HashMap::from([(first.path.clone(), (Some(first.clone()), None))]);
+        assert!(!listing.needs_refill(&unchanged, Sort::Size, true, &sizes));
+        listing.patch(unchanged, Sort::Size, true, &sizes);
+        assert!(listing.truncated);
+        let smaller = entry("first", 10);
+        let patch = HashMap::from([(first.path, (Some(smaller), None))]);
+        assert!(listing.needs_refill(&patch, Sort::Size, true, &sizes));
     }
 
     #[test]

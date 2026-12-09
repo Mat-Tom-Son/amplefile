@@ -1,6 +1,6 @@
 mod listing;
 mod selection_rectangle;
-pub(crate) use listing::{Listing, link_kind};
+pub(crate) use listing::{Listing, Updates, link_kind};
 pub(crate) use selection_rectangle::SelectionRectangle;
 
 use super::*;
