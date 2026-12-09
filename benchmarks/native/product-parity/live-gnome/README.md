@@ -95,10 +95,11 @@ The tray fallback stays partial. The AppIndicator menu selection carries
 no usable Wayland surface or parent-owned seat serial for a grabbed popup
 at the tray. GNOME treats both released and native tray windows as normal
 switcher entries. The released frame appeared at (440, 136) and dismissed
-on focus loss. GNOME placed the native frame at (440, 101), and native
-keeps it open across external focus loss so a drag can reach its drop
-target. A Shell-hosted popup protocol supplying the tray anchor and
-external drag lifecycle would be needed for both behaviors.
+on focus loss. GNOME placed the native frame at (440, 136) in the final
+run and at (440, 101) after a different sequence of window placements.
+The native fallback stays open across external focus loss so a drag can
+reach its drop target. A Shell-hosted popup protocol supplying the tray
+anchor and external drag lifecycle would be needed for both behaviors.
 
 ## FE-PANEL-015
 
@@ -132,3 +133,27 @@ The packages were extracted into the lane scratch directory.
 | [python-dbusmock 0.38.0](https://files.pythonhosted.org/packages/6e/ed/b5675c28dfd250c907fdeb16ae80d98214c7ca47de1a7ea54fb451d8848d/python_dbusmock-0.38.0.tar.gz) | LGPL-3.0-or-later | `ac25017dc67df1eb9b954c733484552f1bde0c13d456d380d14c277caee2cf2e` |
 | [Fedora xdotool 3.20211022.1-10](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/x/xdotool-3.20211022.1-10.fc44.x86_64.rpm) | BSD-3-Clause | `3929732cd97c4ee487fba43b8b9b1a3d0a7c5a7d873db5d6eedfc60b6811fe07` |
 | [Fedora libxdo 3.20211022.1-10](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/l/libxdo-3.20211022.1-10.fc44.x86_64.rpm) | BSD-3-Clause | `9b29cf648aee5ec31350fb416d1df37d2af55ef63bf77a72097befaa542ca324` |
+
+## Repeating the checks
+
+Use `gnome-shell --headless --wayland --virtual-monitor 1280x800` within
+the private session. Set `GVFS_DISABLE_FUSE=1` and give Shell and the
+portal services the same disposable runtime. Compare the two app builds
+using ordinary folders. For the chooser, route FileChooser to each app's
+backend in the private portal preferences, issue OpenFile, and compare
+GNOME's app switcher and overview while the chooser is open. Stage the
+native package's desktop entry and icon in the private XDG data directory.
+With Wayland protocol logging enabled, start a normal file window before
+opening the Agent from the tray. The drag fixture can export a file,
+plain-text URL or URI-list URL. Drag from its window to the Agent and
+check the overlay before releasing. [GTK drag fixture](../../window/linux-drag/fixture.py)
+
+```sh
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh 'window-wayland-*'
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh window-tray
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh window-agent-popover
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh window-drag-links
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh window-drag-nautilus
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh accessibility-chooser
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh settings-controls
+```
