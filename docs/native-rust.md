@@ -187,6 +187,9 @@ local fixture manager with a C compiler and the libX11 development files.
 The window sweep also includes the transfer-jobs driver.
 The runner releases document portal mounts under each journey's fixture after
 its processes exit.
+The [aggregate AT-SPI run](../benchmarks/native/accessibility/README.md)
+uses one isolated session per walk. It waits for the focused X11 window to
+paint before reading the application's accessibility tree.
 The clipboard drivers also need Nautilus and the
 Wayland tools listed in the [window pilot instructions](../benchmarks/native/window/README.md).
 The paired runs use the installed 0.4.1 RPM. For the CLI reads, mutations and

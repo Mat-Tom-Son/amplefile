@@ -373,7 +373,7 @@ for mode in file-undo file-undo-burst appearance; do
 done
 
 # The Rust probe runs its own D-Bus around its child. The Python walks own both
-# the display and the bus, including their existing AT-SPI startup retry.
+# the display and the bus.
 journey accessibility-smoke 1440x900 "$build/examples/accessibility_smoke" "$build/amplefile-desktop" '{evidence}.json'
 for options in window dialogs chooser chooser-keys drives settings-controls request-work domain-controls caret-idle caret-idle-chooser; do
     journey "accessibility-$options" self accessibility_walk "$options"

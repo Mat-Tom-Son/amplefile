@@ -273,6 +273,14 @@ def focus_window(title, size=None, expected_size=None):
     x.XGetClassHint.argtypes = [display_type, xid, c.POINTER(ClassHint)]
     x.XSetInputFocus.argtypes = [display_type, xid, c.c_int, c.c_ulong]
     x.XResizeWindow.argtypes = [display_type, xid, c.c_uint, c.c_uint]
+    x.XWarpPointer.argtypes = [display_type, xid, xid, c.c_int, c.c_int,
+                              c.c_uint, c.c_uint, c.c_int, c.c_int]
+    x.XGetImage.argtypes = [display_type, xid, c.c_int, c.c_int, c.c_uint,
+                            c.c_uint, c.c_ulong, c.c_int]
+    x.XGetImage.restype = c.c_void_p
+    x.XGetPixel.argtypes = [c.c_void_p, c.c_int, c.c_int]
+    x.XGetPixel.restype = c.c_ulong
+    x.XDestroyImage.argtypes = [c.c_void_p]
     x.XGetGeometry.argtypes = [display_type, xid, c.POINTER(xid), c.POINTER(c.c_int),
                                c.POINTER(c.c_int), *[c.POINTER(c.c_uint)] * 4]
     x.XCloseDisplay.argtypes = [display_type]
@@ -330,13 +338,36 @@ def focus_window(title, size=None, expected_size=None):
             if not window:
                 return None
             errors.clear()
-            if size:
-                x.XResizeWindow(display, window, *size)
             x.XSetInputFocus(display, window, 2, 0)
             x.XSync(display, 0)
             return window if not errors else None
 
         window = eventually(f"mapped X11 window {title!r}", focus_mapped)
+        pointer_x = 400
+
+        def painted():
+            nonlocal pointer_x
+            # X11 can map a window while its backing store is still black.
+            # Move the pointer as a foreground session does to wake drawing.
+            image = x.XGetImage(display, window, 24, 24, 16, 16, c.c_ulong(-1).value, 2)
+            if image:
+                try:
+                    if any(x.XGetPixel(image, col, row) & 0xffffff
+                           for row in range(16) for col in range(16)):
+                        return True
+                finally:
+                    x.XDestroyImage(image)
+            x.XWarpPointer(display, 0, window, 0, 0, 0, 0, pointer_x, 280)
+            x.XSync(display, 0)
+            pointer_x = 410 if pointer_x == 400 else 400
+            return False
+
+        eventually(f"first paint of X11 window {title!r}", painted)
+        if size:
+            x.XResizeWindow(display, window, *size)
+            x.XSync(display, 0)
+            if errors:
+                raise AssertionError(f"could not resize X11 window {title!r} to {size}")
         if expected_size:
             root = xid()
             left, top = c.c_int(), c.c_int()
@@ -632,8 +663,12 @@ def folder_activity(exe, folder, scratch):
             release.touch()
             cli(exe, "chat", "wait", *scope, "--task", task, "--timeout", "10")
             named(folder.name, "button", places, description="New Reply")
-            pixels = subprocess.check_output(capture)
-            assert bytes.fromhex("318568") in [pixels[i:i+3] for i in range(0, len(pixels), 3)]
+            def unread_dot_painted():
+                pixels = subprocess.check_output(capture)
+                return bytes.fromhex("318568") in (
+                    pixels[i:i+3] for i in range(0, len(pixels), 3)
+                )
+            eventually("the New Reply dot is painted green", unread_dot_painted)
             activate(named(f"Show Connected Folders inside {folder.name}", "button", places))
             named(child.name, "button", places, description="New Reply")
             named(folder.name, "button", places, description="")
@@ -1287,8 +1322,9 @@ def listing_details(exe, folder, scratch):
                 triplets = (patch[i:i+3] for i in range(0, len(patch), 3))
                 return sum(min(rgb) > 160 for rgb in triplets)
 
-            assert text_ink((x + 7, y + 62, w - 14, 15)) > 20
-            assert text_ink((x + 7, y + 78, w - 14, 15)) > 20
+            eventually("the unselected caption has both painted text lines", lambda:
+                       text_ink((x + 7, y + 62, w - 14, 15)) > 20
+                       and text_ink((x + 7, y + 78, w - 14, 15)) > 20)
             initial_ink = text_ink()
             activate(caption)
             eventually("the selected caption paints past two lines",
@@ -1319,7 +1355,8 @@ def listing_details(exe, folder, scratch):
         try:
             focus_window("AmpleFile", (1280, 800))
             eventually("the cached thumbnail was painted after Quit", thumbnail_visible)
-            assert cached.stat().st_mtime_ns > saved_mtime
+            eventually("the reused thumbnail advances its cache timestamp",
+                       lambda: cached.stat().st_mtime_ns > saved_mtime)
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=True)
     print("Link Kind, calculated size, inherited Icons, selected caption, thumbnail reuse, and title passed")
@@ -1939,7 +1976,8 @@ def dialogs(exe, folder, scratch):
             completions = named("Completions", "list box", path_dialog)
             named("Conflict source", "list item", completions)
             assert has_state(path_field, at.STATE_EXPANDED)
-            assert controls(path_field, completions)
+            eventually("the expanded path field controls the completion list",
+                       lambda: controls(path_field, completions))
 
             def go_to_folder_is_modal():
                 # Read the whole snapshot in one attempt. If a node is retired

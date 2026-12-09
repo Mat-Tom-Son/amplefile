@@ -47,9 +47,9 @@ export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop
 ```
 
-The runner opens a separate D-Bus and Xvfb session for each journey. It
-retries up to twice in fresh sessions if the initial AT-SPI window tree fails to
-arrive. An optional second argument selects one journey from `window`,
+The runner opens one D-Bus and Xvfb session per journey. It focuses the
+mapped X11 window and waits for its first paint before resizing and
+walking the accessibility tree. An optional second argument selects one journey from `window`,
 `dialogs`, `chooser`, `chooser-keys`, `drives`, or `settings-controls`.
 The Settings walk opens the calling Worker’s AI Models row, then exercises
 Command Line, Recently Deleted, File Manager and Automations. The chooser
