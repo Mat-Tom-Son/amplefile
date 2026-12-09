@@ -2,28 +2,10 @@
 //! Rust with its assembly feature disabled.
 use super::contract::Outcome;
 use image::{GrayImage, Luma};
-use rav1d::{
-    include::dav1d::{
-        data::Dav1dData,
-        dav1d::{Dav1dContext, Dav1dSettings},
-        picture::Dav1dPicture,
-    },
-    src::lib::{
-        dav1d_close, dav1d_data_create, dav1d_data_unref, dav1d_default_settings,
-        dav1d_get_picture, dav1d_open, dav1d_picture_unref, dav1d_send_data,
-    },
-};
-use std::{mem::MaybeUninit, ptr::NonNull};
+use rav1d::{include::dav1d::picture::Dav1dPicture, src::lib::dav1d_picture_unref};
+use std::{panic::RefUnwindSafe, ptr::NonNull};
 
 pub const PIXELS: u32 = 32_000_000;
-
-struct Decoder(Option<Dav1dContext>);
-impl Drop for Decoder {
-    fn drop(&mut self) {
-        // SAFETY: this is the context slot initialized by dav1d_open.
-        unsafe { dav1d_close(Some(NonNull::from(&mut self.0))) }
-    }
-}
 
 #[derive(Default)]
 struct Picture(Dav1dPicture);
@@ -32,44 +14,6 @@ impl Drop for Picture {
         // SAFETY: this slot owns any decoder references written by get_picture.
         unsafe { dav1d_picture_unref(Some(NonNull::from(&mut self.0))) }
     }
-}
-
-fn frame(obus: &[u8]) -> Result<Picture, Outcome> {
-    let mut settings = MaybeUninit::<Dav1dSettings>::uninit();
-    let mut decoder = Decoder(None);
-    let mut packet = Dav1dData::default();
-    let mut picture = Picture::default();
-    // SAFETY: all slots point to live, aligned storage. The packet allocation
-    // is exactly obus.len() bytes. rav1d consumes or updates the packet and
-    // data_unref releases any remainder. Decoder and Picture own their slots.
-    unsafe {
-        dav1d_default_settings(NonNull::from(&mut settings).cast());
-        let mut settings = settings.assume_init();
-        settings.n_threads = 1;
-        settings.max_frame_delay = 1;
-        settings.frame_size_limit = PIXELS;
-        settings.apply_grain = 0;
-        settings.logger = rav1d::include::dav1d::dav1d::Dav1dLogger::new(None, None);
-        if dav1d_open(
-            Some(NonNull::from(&mut decoder.0)),
-            Some(NonNull::from(&mut settings)),
-        )
-        .0 != 0
-        {
-            return Err(Outcome::Damaged);
-        }
-        let raw = dav1d_data_create(Some(NonNull::from(&mut packet)), obus.len());
-        if raw.is_null() {
-            return Err(Outcome::Damaged);
-        }
-        raw.copy_from_nonoverlapping(obus.as_ptr(), obus.len());
-        let sent = dav1d_send_data(decoder.0, Some(NonNull::from(&mut packet)));
-        dav1d_data_unref(Some(NonNull::from(&mut packet)));
-        if sent.0 != 0 || dav1d_get_picture(decoder.0, Some(NonNull::from(&mut picture.0))).0 != 0 {
-            return Err(Outcome::Damaged);
-        }
-    }
-    Ok(picture)
 }
 
 fn luma(frame: &Picture, alpha: bool) -> Result<GrayImage, Outcome> {
@@ -153,7 +97,21 @@ fn primary(mut stream: impl std::io::Read) -> Option<avif_parse::AvifData> {
 }
 
 pub fn read(bytes: &[u8]) -> Result<GrayImage, Outcome> {
+    read_with_decoder(bytes, rav1d::single_frame::decode)
+}
+
+fn read_with_decoder(
+    bytes: &[u8],
+    decode: impl Fn(&[u8], u32) -> Option<Dav1dPicture> + RefUnwindSafe,
+) -> Result<GrayImage, Outcome> {
     use std::io::Read;
+    let frame = |obus: &[u8]| {
+        std::panic::catch_unwind(|| decode(obus, PIXELS))
+            .ok()
+            .flatten()
+            .map(Picture)
+            .ok_or(Outcome::Damaged)
+    };
     let mut boxes = bytes;
     let (b"ftyp", brands) = take_box(&mut boxes).ok_or(Outcome::Damaged)? else {
         return Err(Outcome::Damaged);
@@ -202,4 +160,35 @@ pub fn read(bytes: &[u8]) -> Result<GrayImage, Outcome> {
         }
     }
     Ok(gray)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn damaged_avif_contains_decoder_unwinds() {
+        let original = include_bytes!("../../tests/fixtures/reader/invoice.avif");
+        let mut boxes = original.as_slice();
+        let mut damaged = original.to_vec();
+        while let Some((name, payload)) = take_box(&mut boxes) {
+            if name == b"mdat" {
+                let end = original.len() - boxes.len();
+                damaged[end - payload.len()..end].fill(0);
+                break;
+            }
+        }
+        assert!(matches!(read(&damaged), Err(Outcome::Damaged)));
+
+        // Inject an unwind after demuxing the malformed packet. This checks
+        // the recovery boundary independently of any particular decoder bug.
+        let entered = AtomicBool::new(false);
+        let result = read_with_decoder(&damaged, |_, _| {
+            entered.store(true, Ordering::Relaxed);
+            panic!("injected decoder unwind");
+        });
+        assert!(entered.load(Ordering::Relaxed));
+        assert!(matches!(result, Err(Outcome::Damaged)));
+    }
 }

@@ -1,20 +1,20 @@
 {
   "source": {
-    "commit": "bc2d550258bcbc9d3f5acc0604ed7590c39dfc10",
+    "commit": "bc9a7c4f9c1c2d7c848c93bbe2277b680d184201",
     "dirty": false
   },
-  "artifact": "amplefile-native-local-0.1.0-1.3d96b3f34eb2.x86_64.rpm",
-  "artifact_bytes": 294446936,
-  "artifact_sha256": "ba1693a63362d1c100becedfc16722b536bf69cd6990d6bce1eb23b8fe1cf057",
-  "bundle_manifest_sha256": "3d96b3f34eb2d00556c727ff32df856bb1e4e11c6329845dacb8f65f90c68e55",
+  "artifact": "amplefile-native-local-0.1.0-1.14ab99a7d106.x86_64.rpm",
+  "artifact_bytes": 294453378,
+  "artifact_sha256": "5f49bad45732833f1288ac6c8f6e01d11abf84415b3be006e9c8a27a56be86eb",
+  "bundle_manifest_sha256": "14ab99a7d10617a7713a7ce4b5423685c6b71cae2c20bcdf2c7c31f38e7b808d",
   "verified_payload_files": 1950,
   "reader": {
-    "bytes": 99142632,
-    "sha256": "5a4e6e030edf92bbb344ee28086559956c73901c1e8a040358ac8665607fdb1a"
+    "bytes": 99147000,
+    "sha256": "ac7eacee0e5cd6dd4924df1473dfdd404018cea92fb85664ef1914f8a451b257"
   },
   "reader_notices": {
-    "bytes": 52365,
-    "sha256": "ed078cf6554a67ff9bb1e73ae6a4a8127130807083e4d526bf8b3680e22a5ee0"
+    "bytes": 52582,
+    "sha256": "a146f941bc1d197d9683aa7d77a7f2cf3eca3a57e07582a219375c703c783977"
   },
   "embedded_models": [
     "text-detection-ssfbcj81.onnx",

@@ -1,7 +1,7 @@
 use super::{
     contract::{Outcome, Report},
     iwork_archive::{self, Message, Object, Objects},
-    iwork_table,
+    iwork_table::Tables,
     office::{Archive, Xml},
     text_report::TextReport,
 };
@@ -13,10 +13,11 @@ const TABLE: u64 = 6000;
 
 pub fn read(bytes: &[u8], format: &str) -> Result<Report, Outcome> {
     let mut archive = Archive::new(bytes)?;
-    if archive.names.iter().any(|name| {
-        let name = name.to_ascii_lowercase();
-        name == "metadata/passwordhint" || name.contains("encrypted") || name.ends_with(".iwae")
-    }) {
+    if archive
+        .names
+        .iter()
+        .any(|name| matches!(name.rsplit('/').next(), Some(".iwph" | ".iwpv2")))
+    {
         return Err(Outcome::Locked);
     }
     let components = archive
@@ -90,11 +91,16 @@ fn shape_text(shape: Object<'_>) -> Option<u64> {
     message.reference(4)
 }
 
-fn table(objects: &Objects<'_>, object: Object<'_>, text: &mut TextReport) -> Result<(), Outcome> {
+fn table(
+    tables: &mut Tables,
+    objects: &Objects<'_>,
+    object: Object<'_>,
+    text: &mut TextReport,
+) -> Result<(), Outcome> {
     if object.kind == TABLE
         && let Some(model) = object.payload.reference(2)
     {
-        iwork_table::write(objects, model, text)?;
+        tables.write(objects, model, text)?;
     }
     Ok(())
 }
@@ -108,6 +114,7 @@ fn pages(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> Res
     // boxes and header/footnote storages, rather than style or metadata strings.
     let mut records = objects.iter().collect::<Vec<_>>();
     records.sort_unstable_by_key(|(id, _)| *id);
+    let mut tables = Tables::default();
     for (&id, &object) in records {
         if text.truncated() {
             break;
@@ -118,15 +125,18 @@ fn pages(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> Res
         {
             storage(objects, id, text);
         }
-        table(objects, object, text)?;
+        table(&mut tables, objects, object, text)?;
     }
     Ok(())
 }
 
 fn numbers(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> Result<(), Outcome> {
+    let mut tables = Tables::default();
+    let mut sheets = HashSet::new();
     let mut visited = HashSet::new();
     for (i, sheet) in root
         .refs(1)
+        .filter(|id| sheets.insert(*id))
         .filter_map(|id| objects.get(&id))
         .filter(|obj| obj.kind == 2)
         .enumerate()
@@ -147,7 +157,7 @@ fn numbers(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> R
             .filter(|id| visited.insert(*id))
             .filter_map(|id| objects.get(&id))
         {
-            table(objects, *drawable, text)?;
+            table(&mut tables, objects, *drawable, text)?;
             if text.truncated() {
                 break;
             }
@@ -171,6 +181,8 @@ fn keynote(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> R
     }
     pending.reverse();
     let mut visited = HashSet::new();
+    let mut slides = HashSet::new();
+    let mut tables = Tables::default();
     let mut index = 0;
     while let Some(id) = pending.pop() {
         if !visited.insert(id) {
@@ -182,11 +194,12 @@ fn keynote(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> R
         let from = pending.len();
         pending.extend(node.payload.refs(1));
         pending[from..].reverse();
-        if let Some(slide) =
-            target(objects, node.payload, 2).filter(|obj| matches!(obj.kind, 5 | 6))
+        if let Some(id) = node.payload.reference(2)
+            && let Some(slide) = objects.get(&id).filter(|obj| matches!(obj.kind, 5 | 6))
+            && slides.insert(id)
         {
             index += 1;
-            keynote_slide(objects, slide.payload, index, text)?;
+            keynote_slide(&mut tables, objects, slide.payload, index, text)?;
         }
         if text.truncated() {
             break;
@@ -196,6 +209,7 @@ fn keynote(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> R
 }
 
 fn keynote_slide(
+    tables: &mut Tables,
     objects: &Objects<'_>,
     slide: Message<'_>,
     number: usize,
@@ -229,7 +243,7 @@ fn keynote_slide(
                 storage(objects, id, text);
             }
             if seen.insert(id) {
-                table(objects, obj, text)?;
+                table(tables, objects, obj, text)?;
             }
         }
     }

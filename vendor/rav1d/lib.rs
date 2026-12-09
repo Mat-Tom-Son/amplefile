@@ -93,3 +93,5 @@ pub mod src {
 } // mod src
 
 pub use src::error::Dav1dResult;
+
+pub mod single_frame;

@@ -15,7 +15,8 @@ OCRS models by Robert Knight, distributed under the Creative Commons
 Attribution-ShareAlike 4.0 International license. [Model source and license](https://huggingface.co/robertknight/ocrs/tree/df0edd170279ab971b53e094c627255a87e1a503)
 
 PP-OCRv4 models and English character dictionary by PaddleOCR contributors.
-The ONNX model distribution is by RapidOCR and paddle-ocr-onnx-models.
+The RapidOCR ONNX models come from the `paddle-ocr-onnx-models` npm
+repackage, the same distribution used by AmpleFile 0.4.1.
 The SHA-256 of the [official npm archive](https://registry.npmjs.org/paddle-ocr-onnx-models/-/paddle-ocr-onnx-models-0.2.0.tgz)
 is `c5963af98ab495884b01ed05bd39d35c0ebb5fa7253bdd45c493936affead817`.
 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) · [Model distribution](https://github.com/ocavue/paddle-ocr-onnx-models)

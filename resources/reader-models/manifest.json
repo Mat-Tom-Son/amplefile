@@ -5,14 +5,16 @@
       "version": "df0edd170279ab971b53e094c627255a87e1a503",
       "url": "https://huggingface.co/robertknight/ocrs/resolve/df0edd170279ab971b53e094c627255a87e1a503/text-detection-ssfbcj81.onnx",
       "sha256": "c15df092060abe9417929b04eaf552b98946e15144036b3c83b09a3bf4d5d5a7",
-      "license": "CC-BY-SA-4.0"
+      "license": "CC-BY-SA-4.0",
+      "bytes": 2518158
     },
     {
       "name": "text-rec-checkpoint-s52qdbqt.onnx",
       "version": "df0edd170279ab971b53e094c627255a87e1a503",
       "url": "https://huggingface.co/robertknight/ocrs/resolve/df0edd170279ab971b53e094c627255a87e1a503/text-rec-checkpoint-s52qdbqt.onnx",
       "sha256": "3774cdfe8ba082a17c181d5ab0698f3ff2fd0def07cd2b9134faec9b1a191919",
-      "license": "CC-BY-SA-4.0"
+      "license": "CC-BY-SA-4.0",
+      "bytes": 9713787
     },
     {
       "name": "ch_PP-OCRv4_det_infer.onnx",
@@ -21,7 +23,9 @@
       "sha256": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
       "license": "Apache-2.0",
       "archive_sha256": "c5963af98ab495884b01ed05bd39d35c0ebb5fa7253bdd45c493936affead817",
-      "member": "package/models/ch_PP-OCRv4_det_infer.onnx"
+      "member": "package/models/ch_PP-OCRv4_det_infer.onnx",
+      "bytes": 4745517,
+      "archive_bytes": 44662352
     },
     {
       "name": "en_PP-OCRv4_rec.onnx",
@@ -30,7 +34,9 @@
       "sha256": "870d81b658bb0ba59ae4a2aecf21f879e4921002be29d208cdcdb977af6e0959",
       "license": "Apache-2.0",
       "archive_sha256": "c5963af98ab495884b01ed05bd39d35c0ebb5fa7253bdd45c493936affead817",
-      "member": "package/models/en_PP-OCRv4_rec.onnx"
+      "member": "package/models/en_PP-OCRv4_rec.onnx",
+      "bytes": 7666529,
+      "archive_bytes": 44662352
     }
   ]
 }

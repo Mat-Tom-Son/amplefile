@@ -160,6 +160,11 @@ pub(crate) fn read(
                 budget,
                 cancelled,
             );
+            // The primary reader ran. A failed label model load is a read
+            // failure, so it uses the index's existing bounded retry.
+            if report.outcome == Outcome::Unavailable {
+                report.outcome = Outcome::ReaderEnded;
+            }
         }
         if report.outcome != Outcome::Read {
             return report;

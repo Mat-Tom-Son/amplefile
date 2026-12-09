@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+from zipfile import ZipFile
 
 repo = Path.cwd()
 at = runpy.run_path(str(repo / "benchmarks/native/accessibility/parity.py"))
@@ -31,9 +32,15 @@ queries = {
     "chrysoberyl": "notes.doc",
     "tamarind": "legacy-ledger.numbers",
     "quarterly": "sequence.avif",
+    "sequoia": "attachment.pages",
 }
 for name in queries.values():
-    shutil.copyfile(fixtures / name, folder / name)
+    if name == "attachment.pages":
+        with ZipFile(folder / name, "w") as archive:
+            archive.writestr("index.xml", "<document><p>Sequoia inventory</p></document>")
+            archive.writestr("Data/encrypted-notes.txt", "Synthetic attachment")
+    else:
+        shutil.copyfile(fixtures / name, folder / name)
 
 
 def indexed():

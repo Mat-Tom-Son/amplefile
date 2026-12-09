@@ -5,7 +5,7 @@ use super::{
     text_report::TextReport,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{Cursor, Read},
     ops::Range,
 };
@@ -89,7 +89,8 @@ fn read_word(file: &mut Compound<'_>, out: &mut TextReport) -> Result<(), Outcom
             encoding.decode_without_bom_handling(contiguous).0.chars(),
             &mut fields,
             out,
-        );
+        )
+        .ok_or(Outcome::Damaged)?;
     }
     Ok(())
 }
@@ -142,6 +143,9 @@ fn word_pieces(
     let last = dword(plc, count * 4)?;
     let mut stories = word_stories(body, table, last)?.into_iter().peekable();
     for i in 0..count {
+        if out.truncated() {
+            break;
+        }
         let from = dword(plc, i * 4)?;
         let to = dword(plc, (i + 1) * 4)?;
         let length = to.checked_sub(from)? as usize;
@@ -154,10 +158,12 @@ fn word_pieces(
             (offset, 2)
         };
         let data = body.get(offset..)?.get(..length.checked_mul(stride)?)?;
-        while let Some(story) = stories.peek().filter(|story| story.start < to) {
+        while !out.truncated()
+            && let Some(story) = stories.peek().filter(|story| story.start < to)
+        {
             let first = story.start.max(from);
             let end = story.end.min(to);
-            if first < end && !out.truncated() {
+            if first < end {
                 if first == story.start {
                     *fields = Fields::default();
                     out.paragraph();
@@ -169,9 +175,9 @@ fn word_pieces(
                         encoding.decode_without_bom_handling(text).0.chars(),
                         fields,
                         out,
-                    );
+                    )?;
                 } else {
-                    append_word(utf16(text), fields, out);
+                    append_word(utf16(text), fields, out)?;
                 }
             }
             if story.end > to {
@@ -246,10 +252,17 @@ struct Fields {
     hidden: usize,
 }
 
-fn append_word(chars: impl Iterator<Item = char>, fields: &mut Fields, out: &mut TextReport) {
+fn append_word(
+    chars: impl Iterator<Item = char>,
+    fields: &mut Fields,
+    out: &mut TextReport,
+) -> Option<()> {
     for c in chars {
         match c {
             '\u{13}' => {
+                if fields.results.len() == 64 {
+                    return None;
+                }
                 fields.results.push(false);
                 fields.hidden += 1;
             }
@@ -279,6 +292,7 @@ fn append_word(chars: impl Iterator<Item = char>, fields: &mut Fields, out: &mut
             break;
         }
     }
+    Some(())
 }
 
 struct Record<'a> {
@@ -320,22 +334,35 @@ fn read_deck(file: &mut Compound<'_>, out: &mut TextReport) -> Result<(), Outcom
     }
     if let Some((persist, document)) = active_document(&deck, &user) {
         let mut lists = document;
-        while let Some(list) = Record::next(&mut lists) {
+        let mut visited = HashSet::new();
+        while !out.truncated()
+            && let Some(list) = Record::next(&mut lists)
+        {
             if list.kind != 4080 || !matches!(list.instance(), 0 | 2) {
                 continue;
             }
             let kind = if list.instance() == 0 { 1006 } else { 1008 };
             let mut records = list.payload;
             let mut slide = None;
-            while let Some(record) = Record::next(&mut records) {
+            let mut duplicate = false;
+            while !out.truncated()
+                && let Some(record) = Record::next(&mut records)
+            {
                 if record.kind == 1011 {
-                    read_slide(&deck, &persist, slide, kind, out)?;
-                    slide = dword(record.payload, 0);
-                } else {
+                    read_slide(&deck, slide, kind, out)?;
+                    slide = dword(record.payload, 0).and_then(|id| persist.get(&id).copied());
+                    duplicate = slide.is_some_and(|offset| {
+                        deck.get(offset..).and_then(|data| word(data.get(2..)?)) == Some(kind)
+                            && !visited.insert(offset)
+                    });
+                    if duplicate {
+                        slide = None;
+                    }
+                } else if !duplicate {
                     read_shape(record, out)?;
                 }
             }
-            read_slide(&deck, &persist, slide, kind, out)?;
+            read_slide(&deck, slide, kind, out)?;
         }
     } else {
         // Some older decks have no usable edit directory. Walk their live text
@@ -387,14 +414,14 @@ fn active_document<'a>(deck: &'a [u8], user: &[u8]) -> Option<(HashMap<u32, usiz
 
 fn read_slide(
     deck: &[u8],
-    persist: &HashMap<u32, usize>,
-    slide: Option<u32>,
+    slide: Option<usize>,
     kind: u16,
     out: &mut TextReport,
 ) -> Result<(), Outcome> {
-    if let Some(record) = slide
-        .and_then(|id| persist.get(&id))
-        .and_then(|&offset| Record::next(&mut deck.get(offset..)?))
+    if out.truncated() {
+        return Ok(());
+    }
+    if let Some(record) = slide.and_then(|offset| Record::next(&mut deck.get(offset..)?))
         && record.kind == kind
     {
         read_records(record.payload, out, 0)?;
@@ -407,7 +434,7 @@ fn read_records(mut data: &[u8], out: &mut TextReport, depth: usize) -> Result<(
     if depth > 64 {
         return Err(Outcome::Damaged);
     }
-    while !data.is_empty() {
+    while !data.is_empty() && !out.truncated() {
         let record = Record::next(&mut data).ok_or(Outcome::Damaged)?;
         if record.container() {
             match record.kind {
@@ -456,6 +483,9 @@ fn append_slide(chars: impl Iterator<Item = char>, out: &mut TextReport) {
                 out.push(c.encode_utf8(&mut [0; 4]))
             }
             _ => {}
+        }
+        if out.truncated() {
+            break;
         }
     }
 }

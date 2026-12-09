@@ -195,3 +195,30 @@ level 3 via the disposable RPM home to shorten compression.
 ```sh
 python3 packaging/native/verify-linux.py "$bundle" "$artifact" --scratch target/readers/package-inspection
 ```
+
+## Safety review follow-up
+
+The [crafted-file tests](../../../../crates/amplefile-core/tests/document_reader/crafted.rs)
+cover shared iWork table and slide references, a document-wide table cell
+limit, PowerPoint slide aliases and the text limit, and nested Word fields.
+Six parser tests fail against the pre-review worker. The label retry test
+fails against the pre-review index logic and verifies that the third
+refresh leaves the two-attempt attention entry in place.
+
+iWork uses the exact `.iwph` and `.iwpv2` protection marker names. The
+window journey searches the body of a package with an ordinary attachment
+named `encrypted-notes.txt`. [iWork format notes](https://github.com/den-frie-vilje/cupertino-files/blob/main/docs/FORMAT.md) · [Numbers package writer](https://github.com/masaccio/numbers-parser/blob/main/src/numbers_parser/iwork.py)
+
+The AVIF test corrupts a media packet and injects an unwind at the Rust
+decoder boundary to verify the Damaged result deterministically. The
+vendored Rust adapter takes the native decode path inside that boundary.
+
+The model tooling tests reject an oversized stream without a length header
+and an unpinned crate under optimized Python. A cold fetch into a disposable
+external XDG cache verified the four official assets. The package embeds
+the exact verified bytes and the notices identify the PaddleOCR npm repackage.
+
+```sh
+python3 -O scripts/test-reader-models.py
+python3 -O vendor/rav1d/check.py PATH_TO_RAV1D_1.1.0_CRATE
+```
