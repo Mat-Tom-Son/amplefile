@@ -385,15 +385,38 @@ def update_frames(window, args, dispatch):
     ))
     x, y, width, height = bounds(update)
     card = (x, y - 1, width, height + 12)
-    departing = capture(window, card, lambda: at.activate(hide), 180, dispatch)
+    departing = capture(window, card, lambda: at.activate(hide), 180, dispatch,
+                        include_unchanged=True)
     assert not any(node.name == "Update Pi" for node in at.tree(sidebar))
-    # Take the title's brightest ink while the row changes height above
-    # Settings. Its movement does not change the expected opacity.
     peak = measured(departing, lambda image: max(image[2::4]))
-    comparison(report, "cardDepartureOpacity", lambda: verify_curve(
-        peak, 180, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
-        .11 * abs(peak[-1][1] - peak[0][1]), "Update card departure", resolution=4.,
-    ))
+    # As the slot shrinks, the window clips the letters before their fade
+    # reaches zero. Use the resting title to model that coverage separately.
+    background = peak[-1][1]
+    full = departing[0][1]
+    row_stride = width * 4
+    ink = [max(0., max(full[row + 2:row + row_stride:4]) - background)
+           for row in range(0, len(full), row_stride)]
+    brightest = max(ink)
+    assert brightest > 0, "update title did not paint"
+    slot_height = height + 4.  # The lower margin belongs to the shrinking slot.
+
+    def card_opacity(height_progress, opacity_progress):
+        visible = slot_height * (1. - height_progress)
+        ink_left = max(value * max(0., min(1., visible - (row - 1)))
+                       for row, value in enumerate(ink))
+        return 1. - (1. - opacity_progress) * ink_left / brightest
+
+    def expected(t):
+        return card_opacity(css_bezier(t, *SMOOTH), css_bezier(t, *EASE_OUT))
+
+    for name, alternative in (
+        ("cardDepartureOpacity", lambda t: card_opacity(css_bezier(t, *SMOOTH), t)),
+        ("cardDepartureHeight", lambda t: card_opacity(t, css_bezier(t, *EASE_OUT))),
+    ):
+        comparison(report, name, lambda: verify_curve(
+            peak, 180, expected, args.reduced, .11 * abs(peak[-1][1] - peak[0][1]),
+            name, resolution=4., linear=alternative,
+        ))
     return report
 
 
