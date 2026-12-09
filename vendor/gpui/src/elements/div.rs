@@ -2166,6 +2166,7 @@ impl Interactivity {
         let mut drag_listener = mem::take(&mut self.drag_listener);
         let drop_listeners = mem::take(&mut self.drop_listeners);
         let click_listeners = mem::take(&mut self.click_listeners);
+        let tracks_mouse_down = !click_listeners.is_empty() || drag_listener.is_some();
         let can_drop_predicate = mem::take(&mut self.can_drop_predicate);
 
         if !drop_listeners.is_empty() {
@@ -2202,7 +2203,7 @@ impl Interactivity {
         }
 
         if let Some(element_state) = element_state {
-            if !click_listeners.is_empty() || drag_listener.is_some() {
+            if tracks_mouse_down {
                 let pending_mouse_down = element_state
                     .pending_mouse_down
                     .get_or_insert_with(Default::default)
@@ -2229,6 +2230,7 @@ impl Interactivity {
 
                 window.on_mouse_event({
                     let pending_mouse_down = pending_mouse_down.clone();
+                    let clicked_state = clicked_state.clone();
                     let hitbox = hitbox.clone();
                     move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture {
@@ -2300,9 +2302,15 @@ impl Interactivity {
                         // propagation.
                         DispatchPhase::Capture => {
                             let mut pending_mouse_down = pending_mouse_down.borrow_mut();
+                            // A complete press can arrive between paints. Clear active
+                            // feedback using the same listener that tracks the pending click.
+                            let was_active =
+                                mem::take(&mut *clicked_state.borrow_mut()).is_clicked();
+                            if pending_mouse_down.is_some() || was_active {
+                                window.refresh();
+                            }
                             if pending_mouse_down.is_some() && hitbox.is_hovered(window) {
                                 captured_mouse_down = pending_mouse_down.take();
-                                window.refresh();
                             } else if pending_mouse_down.is_some() {
                                 // Clear the pending mouse down event (without firing click handlers)
                                 // if the hitbox is not being hovered.
@@ -2310,7 +2318,6 @@ impl Interactivity {
                                 // immediately after being clicked.
                                 // See https://github.com/zed-industries/zed/issues/24600 for more details
                                 pending_mouse_down.take();
-                                window.refresh();
                             }
                         }
                         // Fire click handlers during the bubble phase.
@@ -2401,14 +2408,23 @@ impl Interactivity {
                 .clicked_state
                 .get_or_insert_with(Default::default)
                 .clone();
-            if active_state.borrow().is_clicked() {
+            let shows_active = self.active_style.is_some()
+                || self.group_active_style.is_some()
+                || self
+                    .style_transition
+                    .is_some_and(|timing| timing.press.is_some());
+            let is_active = active_state.borrow().is_clicked();
+            if !tracks_mouse_down && (shows_active || is_active) {
+                let active_state = active_state.clone();
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, window, _cx| {
-                    if phase == DispatchPhase::Capture {
-                        *active_state.borrow_mut() = ElementClickedState::default();
+                    if phase == DispatchPhase::Capture
+                        && mem::take(&mut *active_state.borrow_mut()).is_clicked()
+                    {
                         window.refresh();
                     }
                 });
-            } else {
+            }
+            if shows_active && !is_active {
                 let active_group_hitbox = self
                     .group_active_style
                     .as_ref()

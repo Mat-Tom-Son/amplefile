@@ -79,6 +79,10 @@ and marks its publication checkout as dirty.
     keeps settings inline, schedules one frame per view, and reads inherited
     text color directly. A paint that opts out discards its transition state.
 
+20. [Active feedback release](patches/20-active-release.patch) clears the
+    pressed style in the mouse-up capture phase, including when both events
+    arrive between paints.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

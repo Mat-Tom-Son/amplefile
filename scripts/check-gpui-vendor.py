@@ -37,6 +37,7 @@ PATCHES = (
     "patches/17-lazy-paint-capture.patch",
     "patches/18-local-backdrop-blur.patch",
     "patches/19-style-transition-cost.patch",
+    "patches/20-active-release.patch",
 )
 
 

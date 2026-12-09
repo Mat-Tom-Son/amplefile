@@ -429,6 +429,31 @@ def menu_dialog_trial(window, at, reduced, warm):
             "settledDialog": [final_shade, final_contrast], "overlap": overlap, "frames": frames}
 
 
+def rapid_pointer_trial(window, at):
+    row = at.named("Reference.txt", "list item")
+    x, y, width, height = row.queryComponent().getExtents(at.at.DESKTOP_COORDS)
+    sample_x = x + width // 3
+    sample = lambda: tuple(pixels(window, sample_x, y + height // 2, 1, 1)[:3][::-1])
+    x11.move(1200, 470)
+    time.sleep(0.3)
+    rest = sample()
+    samples = []
+    for _ in range(3):
+        x11.move(sample_x, y + height - 2)
+        time.sleep(0.2)
+        hover = sample()
+        assert hover != rest
+        # Send the press and cancellation before the application can repaint.
+        x11.button(x11.display, 1, 1, 0)
+        x11.motion(x11.display, 0, sample_x, y + height + 1, 0)
+        x11.button(x11.display, 1, 0, 0)
+        x11.motion(x11.display, 0, 1200, 470, 0)
+        x11.sync(x11.display, 0)
+        time.sleep(0.4)
+        samples.append(sample())
+    return {"rest": rest, "released": samples}
+
+
 def assert_menu_frames(result, reduced):
     settled = result["opening"][-1]["box"]
     assert settled is not None, result
@@ -524,6 +549,7 @@ def main():
     parser.add_argument("--file-manager-press", action="store_true")
     parser.add_argument("--paint-primitives", action="store_true")
     parser.add_argument("--menu-dialog", action="store_true")
+    parser.add_argument("--rapid-pointer", action="store_true")
     parser.add_argument("--warm", action="store_true", help="open and close the surface once before sampling")
     args = parser.parse_args()
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
@@ -551,7 +577,7 @@ def main():
     if args.release and args.reduced:
         flags.append("--force-prefers-reduced-motion")
     accessibility = nullcontext()
-    if args.press or args.file_manager_press or args.menu_dialog:
+    if args.press or args.file_manager_press or args.menu_dialog or args.rapid_pointer:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
         import parity as at
         accessibility = at.private_accessibility(at.portal_frontend())
@@ -583,6 +609,12 @@ def main():
                 (args.output / "menu-dialog.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result))
                 assert bool(result["overlap"]) != args.reduced, result
+                return
+            if args.rapid_pointer:
+                result = rapid_pointer_trial(window, at)
+                (args.output / "rapid-pointer.json").write_text(json.dumps(result, indent=2) + "\n")
+                print(json.dumps(result))
+                assert all(color == result["rest"] for color in result["released"]), result
                 return
             if args.menu:
                 result = menu_trial(window, args.warm)

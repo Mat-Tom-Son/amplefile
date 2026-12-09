@@ -131,13 +131,7 @@ impl Settings {
                 .text_size(px(font))
                 .border_1()
                 .border_color(gpui::transparent_black())
-                .map(|d| {
-                    if selected {
-                        d.filled_feedback(crate::appearance::rgb(Color::ControlSelected))
-                    } else {
-                        d.control_feedback()
-                    }
-                })
+                .pointer_tint(selected.then(|| crate::appearance::rgb(Color::ControlSelected)))
                 .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
                 .transition_feedback(140, None)
                 .child(
