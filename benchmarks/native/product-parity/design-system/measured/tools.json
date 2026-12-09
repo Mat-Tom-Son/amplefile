@@ -1,0 +1,37 @@
+[
+  {
+    "package": "imlib2",
+    "version": "1.12.5-2.fc44",
+    "license": "Imlib2",
+    "url": "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/i/imlib2-1.12.5-2.fc44.x86_64.rpm",
+    "sha256": "a014abd7682ffa7d49d047b10537eff151ce1bb82db00662259845c84fecb42a"
+  },
+  {
+    "package": "libxdo",
+    "version": "3.20211022.1-10.fc44",
+    "license": "LicenseRef-Callaway-BSD",
+    "url": "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/l/libxdo-3.20211022.1-10.fc44.x86_64.rpm",
+    "sha256": "9b29cf648aee5ec31350fb416d1df37d2af55ef63bf77a72097befaa542ca324"
+  },
+  {
+    "package": "openbox",
+    "version": "3.6.1-30.fc44",
+    "license": "GPL-2.0-or-later",
+    "url": "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/o/openbox-3.6.1-30.fc44.x86_64.rpm",
+    "sha256": "a929bae04b9aae5ee262f64329c12afda9a7629cddcb868d483b82d7907f72f8"
+  },
+  {
+    "package": "openbox-libs",
+    "version": "3.6.1-30.fc44",
+    "license": "GPL-2.0-or-later",
+    "url": "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/o/openbox-libs-3.6.1-30.fc44.x86_64.rpm",
+    "sha256": "4036e57e71b2e5ea2424f4c26d6ae3e5809d46a50f18050f945727680e768e32"
+  },
+  {
+    "package": "xdotool",
+    "version": "3.20211022.1-10.fc44",
+    "license": "LicenseRef-Callaway-BSD",
+    "url": "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/x/xdotool-3.20211022.1-10.fc44.x86_64.rpm",
+    "sha256": "3929732cd97c4ee487fba43b8b9b1a3d0a7c5a7d873db5d6eedfc60b6811fe07"
+  }
+]

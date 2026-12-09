@@ -82,3 +82,78 @@ The archive is [Microsoft Fluent UI React Icons 2.0.333](https://registry.npmjs.
 distributed under the [MIT license](../../../../crates/amplefile-desktop/assets/LICENSE).
 Its SHA-256 is
 `5e2b66658efed7583d84dd83930f99ee347590364b71f786f71380f336d5d1f8`.
+
+## Pilot measurements
+
+Each native capture reads the painted control bounds through AT-SPI. Chromium's
+rectangles retain fractional CSS pixels. AT-SPI rounds to integer screen
+pixels. A row's usable width depends on the sidebar's scrollbar and fixture
+content. The comparisons use the same 1280 × 800 window in every column.
+
+| Control | 0.4.1 Standard / Large | Rust before Standard / Large | Pilot Standard / Large |
+| --- | --- | --- | --- |
+| Standard Folders add target | 20 × 20 / 20 × 20 | 18 × 18 / 18 × 18 | 20 × 20 / 20 × 20 |
+| Connected Folders add target | 20 × 20 / 20 × 20 | 21 × 26 / 21 × 26 | 20 × 20 / 20 × 20 |
+| New Chat target | 24 × 24 / 24 × 24 | 30 × 30 / 30 × 30 | 24 × 24 / 24 × 24 |
+| Selected Connected Folder | 197 × 28 / 197 × 33.59 | 141 × 29 / 159 × 29 | 207 × 28 / 207 × 34 |
+| Nested folder indent | 16 / 16 | 12 / 12 | 16 / 16 |
+| Chat row and title | 40 / 48, ellipsis | 42 / 42, clipped | 40 / 48, ellipsis |
+| Update row height | 28 / 33.59 | 19 / 23 | 28 / 34 |
+| Smart Search and Customize heights | 34, 34 / 40.80, 40.80 | 52, 32 / 52, 32 | 34, 34 / 40, 40 |
+| Suggestion chip height | 32 / 32 | 31 / 31 | 32 / 32 |
+| Message box side inset / send target | 12 / 28 × 28 | 10 / 30 × 30 | 12 / 28 × 28 |
+| Back, Forward, Icons, List and Panel targets | 28 × 26 | 30 × 30 | 28 × 26 |
+| Search target | 34 × 32 | 30 × 30 | 34 × 32 |
+
+The [before](measured/baseline.json) and [pilot](measured/pilot.json) AT-SPI
+rectangles record all four runs. The screenshot triptychs show the released
+surface, the same Rust view before the pilot, and the pilot.
+
+| Surface | Light, Standard | Light, Large | Dark, Standard | Dark, Large |
+| --- | --- | --- | --- | --- |
+| Gallery | [Capture](gallery/light-1.png) | [Capture](gallery/light-1.2.png) | [Capture](gallery/dark-1.png) | [Capture](gallery/dark-1.2.png) |
+| Sidebar sections, Chats and update | [Compare](comparison/light-1-sidebar.png) | [Compare](comparison/light-1.2-sidebar.png) | [Compare](comparison/dark-1-sidebar.png) | [Compare](comparison/dark-1.2-sidebar.png) |
+| Selected nested Connected Folder | [Compare](comparison/light-1-selected-folder.png) | [Compare](comparison/light-1.2-selected-folder.png) | [Compare](comparison/dark-1-selected-folder.png) | [Compare](comparison/dark-1.2-selected-folder.png) |
+| Chat title | [Compare](comparison/light-1-chat-title.png) | [Compare](comparison/light-1.2-chat-title.png) | [Compare](comparison/dark-1-chat-title.png) | [Compare](comparison/dark-1.2-chat-title.png) |
+| Toolbar | [Compare](comparison/light-1-toolbar.png) | [Compare](comparison/light-1.2-toolbar.png) | [Compare](comparison/dark-1-toolbar.png) | [Compare](comparison/dark-1.2-toolbar.png) |
+| Info tiles, suggestions and message box | [Compare](comparison/light-1-info-composer.png) | [Compare](comparison/light-1.2-info-composer.png) | [Compare](comparison/dark-1-info-composer.png) | [Compare](comparison/dark-1.2-info-composer.png) |
+| Chat message box | [Compare](comparison/light-1-chat-composer.png) | [Compare](comparison/light-1.2-chat-composer.png) | [Compare](comparison/dark-1-chat-composer.png) | [Compare](comparison/dark-1.2-chat-composer.png) |
+
+The native fixture runs without a configured model and starts Smart Search
+off. Its suggestions are the built-in fallback. In the bundled release
+demo, Smart Search is ready and the three requests come from the fixture.
+The comparison preserves both states and the geometry contract records
+the release controls in use.
+
+## Private test tools
+
+The window driver uses [Fedora's xdotool and libxdo](https://packages.fedoraproject.org/pkgs/xdotool/),
+[Openbox and its libraries](https://packages.fedoraproject.org/pkgs/openbox/),
+and [Imlib2](https://packages.fedoraproject.org/pkgs/imlib2/imlib2/). The
+downloaded Fedora 44 x86-64 RPMs were extracted under `target/design-tools`.
+The individual download URLs and checksums are in the
+[test tool receipt](measured/tools.json).
+
+## Release performance
+
+```sh
+/usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  target/design-baseline/amplefile-desktop target/release/amplefile-desktop \
+  target/design-perf --pairs 3 --seconds 30 --mode list --mode icons
+```
+
+Three interleaved pairs used frozen optimized programs, the same 100,000
+ordinary files, and fresh profiles. Each wheel trial sent eight detents.
+The stationary List sample counted CPU ticks for 30 seconds per build.
+CPU is a percentage of one logical CPU.
+
+| Workload | Before median | Pilot median | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel to changed filename pixels | 24.925 ms | 24.974 ms | +0.049 ms |
+| Icons wheel to changed filename pixels | 24.846 ms | 24.866 ms | −0.022 ms |
+| Idle desktop CPU | 0.267% | 0.267% | 0.000 percentage points |
+| Idle Engine CPU | 0.033% | 0.033% | 0.000 percentage points |
+
+The paired changes were below the wheel polling interval. The desktop
+and Engine idle medians were equal. All 12 wheel sessions completed.
+[Raw pairs and hashes](measured/performance.json)
