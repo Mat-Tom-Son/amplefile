@@ -57,7 +57,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     let renamed = folder.join("Renamed Folder");
     wait(|| Ok(created.is_dir()), "create folder")?;
     activate("list item", "First Folder")?;
-    key("F2")?;
+    key("Return")?;
     control("--wait", "entry", "Name")?;
     edit_name("Renamed Folder")?;
     wait(

@@ -142,7 +142,7 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
     activate("page tab", "Appearance")?;
     sleep(Duration::from_millis(350));
     frames.push(capture(settings, out, "settings-original")?);
-    setting(settings, "push button", "Preset, Paper", &state, |v| {
+    setting(settings, "radio button", "Paper", &state, |v| {
         v["palette"] == "paper"
     })?;
     frames.push(observed(
@@ -188,7 +188,7 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
     })?;
     frames.push(observed(&d, first, original, out, "undo-first")?);
     frames.push(observed(&d, second, original, out, "undo-second")?);
-    setting(settings, "push button", "Preset, Neutral", &state, |v| {
+    setting(settings, "radio button", "Neutral", &state, |v| {
         v["palette"] == "neutral" && v["density"] == "compact"
     })?;
     frames.push(observed(
