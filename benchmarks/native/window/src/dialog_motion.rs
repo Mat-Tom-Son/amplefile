@@ -15,7 +15,7 @@ fn watch(
         let mut next = start;
         let mut last_sample = start;
         let mut longest_gap = Duration::ZERO;
-        while start.elapsed() < Duration::from_secs(4) {
+        while start.elapsed() < Duration::from_secs(15) {
             let current = read()?;
             let now = Instant::now();
             longest_gap = longest_gap.max(now - last_sample);
@@ -99,13 +99,17 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     // request from the input sender cannot block its reads.
     let pixels = Display::open()?;
     let backdrop = || pixels.dialog_strip(id, 755, 68, 78);
-    let menu = |title: &str, entry: &str| -> Result<(i16, i16)> {
+    let open_menu = |title: &str, entry: &str| -> Result<()> {
+        d.point_at(id, 24, 24)?;
         activate("push button", &format!("Actions for {title}"))?;
-        d.control_center(id, "menu item", entry)
+        let (x, y, width, height) = d.control_bounds(id, "menu item", entry)?;
+        let sample = || pixels.pixel(id, x + 5, y + height / 2);
+        let ordinary = sample()?;
+        d.point_at(id, x + width / 2, y + height / 2)?;
+        wait(|| Ok(sample()? != ordinary), "the Chat menu item paint")?;
+        settled(backdrop)
     };
-    let (x, y) = menu("Original title", "Rename…")?;
-    d.point_at(id, x, y)?;
-    settled(backdrop)?;
+    open_menu("Original title", "Rename…")?;
     d.press(true)?;
     let rename = watch(backdrop, || d.press(false))?;
     expect_entrance(&rename, "Rename Chat", mode, reduced)?;
@@ -140,9 +144,7 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let bare_window = backdrop()?;
     let renamed_chat = fs::read(log)
         .map_err(|error| format!("Read Chat before Cancel at {}: {error}", log.display()))?;
-    let (x, y) = menu("New title", "Delete…")?;
-    d.point_at(id, x, y)?;
-    settled(backdrop)?;
+    open_menu("New title", "Delete…")?;
     d.press(true)?;
     let delete = watch(backdrop, || d.press(false))?;
     expect_entrance(&delete, "Delete Chat", mode, reduced)?;

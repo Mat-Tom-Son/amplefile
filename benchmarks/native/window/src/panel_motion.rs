@@ -4,7 +4,7 @@ use super::*;
 
 fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let scratch = TempDir::new()?;
-    let folder = fixture(scratch.path())?;
+    let folder = fixture_with_rows(scratch.path(), 3)?;
     profile(scratch.path(), &folder)?;
     if reduced {
         fs::write(
@@ -30,7 +30,8 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let (history_x, history_y) = d.control_center(id, "page tab", "History")?;
     const TRACK_INSET: i16 = 2;
     let distance = ((width - 2 * TRACK_INSET) / 2) as usize;
-    let thumb = || d.color_x(id, x, y + TRACK_INSET + 3, width as u16, [0x4c, 0x47, 0x47]);
+    let pixels = Display::open()?;
+    let thumb = || pixels.color_x(id, x, y + TRACK_INSET + 3, width as u16, [0x4c, 0x47, 0x47]);
     wait(
         || Ok(thumb()?.is_some_and(|x| x < 60)),
         "Info thumb painted",
@@ -40,16 +41,22 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     control("--focused", "page tab", "History")?;
     let initial = thumb()?.ok_or("Info thumb disappeared")?;
     let mut trace = vec![(0, initial)];
-    let start = Instant::now();
-    d.press(false)?;
-    for tick in 1..=120 {
-        sleep((start + Duration::from_millis(tick * 5)).saturating_duration_since(Instant::now()));
-        if let Some(x) = thumb()?
-            && trace.last().is_none_or(|&(_, previous)| previous != x)
-        {
-            trace.push((start.elapsed().as_millis(), x));
+    std::thread::scope(|scope| -> Result<()> {
+        let start = Instant::now();
+        let release = scope.spawn(|| d.press(false).map_err(|error| error.to_string()));
+        while start.elapsed() < Duration::from_millis(600) {
+            if let Some(x) = thumb()?
+                && trace.last().is_none_or(|&(_, previous)| previous != x)
+            {
+                trace.push((start.elapsed().as_millis(), x));
+            }
+            sleep(Duration::from_millis(5));
         }
-    }
+        release
+            .join()
+            .map_err(|_| "Panel mouse release panicked")??;
+        Ok(())
+    })?;
     let reached = trace
         .last()
         .is_some_and(|&(elapsed, x)| x == initial + distance && elapsed < 550);
