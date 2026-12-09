@@ -31,7 +31,7 @@ fn measured_size_text(size: &amplefile_core::FolderSize) -> String {
     if size.complete && size.unreadable == 0 && size.other_volumes == 0 {
         amount
     } else {
-        format!("≥{amount}")
+        format!("≥ {amount}")
     }
 }
 
@@ -1134,14 +1134,14 @@ mod measured_size_tests {
                 complete: false,
                 ..size.clone()
             }),
-            "≥3.0 KB"
+            "≥ 3.0 KB"
         );
         assert_eq!(
             measured_size_text(&FolderSize {
                 unreadable: 1,
                 ..size
             }),
-            "≥3.0 KB"
+            "≥ 3.0 KB"
         );
     }
 }

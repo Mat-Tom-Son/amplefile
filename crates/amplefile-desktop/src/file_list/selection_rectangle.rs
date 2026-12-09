@@ -463,6 +463,39 @@ mod tests {
     }
 
     #[test]
+    fn a_shrinking_or_moving_rectangle_changes_only_entering_and_leaving_cells() {
+        let old = Cells {
+            top: 2,
+            bottom: 10,
+            left: 0,
+            right: 4,
+        };
+        let new = Cells {
+            top: 1,
+            bottom: 7,
+            left: 2,
+            right: 6,
+        };
+        let count = 61;
+        let indices = |cells: Cells| cells.indices(6, count).collect::<BTreeSet<_>>();
+        let changed = |from: Cells, to: Cells| {
+            from.outside(Some(to))
+                .flat_map(|part| part.indices(6, count))
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(
+            changed(old, new),
+            indices(old).difference(&indices(new)).copied().collect()
+        );
+        assert_eq!(
+            changed(new, old),
+            indices(new).difference(&indices(old)).copied().collect()
+        );
+        assert!(changed(new, new).is_empty());
+        assert_eq!(old.outside(None).collect::<Vec<_>>(), [old]);
+    }
+
+    #[test]
     fn rectangle_keeps_its_content_origin_when_the_pointer_stays_at_the_edge() {
         let mut band = SelectionRectangle {
             start: point(px(8.), px(160.)),

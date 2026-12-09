@@ -2,6 +2,7 @@
 """Walk the real AT-SPI tree on an isolated X11 display and D-Bus session."""
 
 import ctypes as c
+import errno
 import hashlib
 import json
 import os
@@ -979,6 +980,7 @@ def drives(exe, folder, scratch):
     mount = scratch / "mount"
     volume = mount / "AT-SPI Drive"
     volume.mkdir(parents=True)
+    (mount / "AT-SPI Second Drive").mkdir()
     (volume / "Disposable drive file.txt").touch()
     worker = volume / "Drive Worker"
     worker.mkdir()
@@ -996,6 +998,23 @@ def drives(exe, folder, scratch):
     commands.mkdir()
     peer = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
     (commands / "pi").symlink_to(peer)
+    (commands / "stat").symlink_to(fixture)
+    (commands / "findmnt").symlink_to(fixture)
+    events = state.with_suffix(".mount-events")
+    os.mkfifo(events)
+
+    def mount_event():
+        def send():
+            try:
+                descriptor = os.open(events, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as error:
+                if error.errno == errno.ENXIO:
+                    return False
+                raise
+            with os.fdopen(descriptor, "w") as pipe:
+                pipe.write("mount\n")
+            return True
+        eventually("findmnt is listening for mount changes", send)
     command = [
         "bwrap", "--unshare-user", "--die-with-parent", "--ro-bind", "/", "/",
         "--dev-bind", "/dev", "/dev", "--bind", str(scratch), str(scratch),
@@ -1025,12 +1044,28 @@ def drives(exe, folder, scratch):
             system_bus.flush_sync(None)
             added = eventually("UDisks2 adds the drive within one second without input", lambda: next(
                 (n for n in tree(group) if n.name == "Mount AT-SPI Drive"), None), timeout=1)
+            slow = state.with_suffix(".slow")
+            slow.touch()
             activate(added)
             eventually("mount command reached the disposable volume", state.is_file)
             named("AmpleFile", "frame")
             named("Disposable drive file.txt", "list item")
-            detail = named("AT-SPI Drive", "button", group).description
-            assert " free of " in detail, detail
+            eventually("slow drive capacity probe started", state.with_suffix(".probing").is_file)
+            assert not named("AT-SPI Drive", "button", group).description
+            second = state.with_suffix(".second")
+            second.touch()
+            mount_event()
+            added = eventually("findmnt updates the inventory while another drive is unresponsive",
+                               lambda: next((n for n in tree(group)
+                                             if n.name == "AT-SPI Second Drive"), None), timeout=2)
+            eventually("the second drive can still report capacity",
+                       lambda: " free of " in added.description)
+            assert not named("AT-SPI Drive", "button", group).description
+            second.unlink()
+            slow.unlink()
+            mount_event()
+            eventually("capacity can recover on a later refresh",
+                       lambda: " free of " in named("AT-SPI Drive", "button", group).description)
             cli(exe, "connected-folders", "register", "--path", f"/mnt/{volume.name}/{worker.name}",
                 prefix=command)
             scope = ("--connected-folder", worker.name)
@@ -1153,6 +1188,7 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
 
 
 def listing_details(exe, folder, scratch):
+    from collections import Counter
     from PIL import Image
 
     child = folder / "Sized"
@@ -1163,7 +1199,9 @@ def listing_details(exe, folder, scratch):
     (folder / "Smaller.txt").write_bytes(b"s" * 2048)
     new = scratch / "home" / "New folder"
     new.mkdir()
-    long_name = "An icon caption with enough distinct words to need more than two lines.txt"
+    long_name = "An icon caption with enough distinct words to need more than two lines at the viewport edge when this file is selected.txt"
+    for index in range(34):
+        (new / f"000 Fixture {index:02}.txt").touch()
     (new / long_name).touch()
     Image.new("RGB", (400, 250), (224, 24, 150)).save(new / "Fixture picture.png")
     cache = scratch / "state/native-window/thumbnails"
@@ -1182,9 +1220,21 @@ def listing_details(exe, folder, scratch):
 
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
-            focus_window("AmpleFile", (1280, 800))
+            window = focus_window("AmpleFile", (1280, 800))
             frame = named(folder.name, "frame")
             listing = named(f"{folder.name} contents", "list box", frame)
+            titles = scratch / "window-titles.txt"
+            with titles.open("w") as recorded, process(
+                "xprop", "-spy", "-id", hex(window), "_NET_WM_NAME", stdout=recorded
+            ):
+                eventually("title observer attached", lambda: folder.name in titles.read_text())
+                activate(named("Sized", "list item", listing))
+                key("Return")
+                named("Sized contents", "list box")
+                named(folder.name, "frame")
+                activate(named("Back", "button"))
+                listing = named(f"{folder.name} contents", "list box")
+            assert '"AmpleFile"' not in titles.read_text(), titles.read_text()
             link = named("Folder link", "list item", listing)
             assert link.description.startswith("Link to Folder"), link.description
             broken = named("Missing link", "list item", listing)
@@ -1196,6 +1246,19 @@ def listing_details(exe, folder, scratch):
             eventually("measured folders precede smaller files in descending Size order", lambda:
                        named("Sized", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y
                        < named("Smaller.txt", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y)
+            upper = named("Sized", "list item", listing)
+            lower = named("Smaller.txt", "list item", listing)
+            x, y, _, h = upper.queryComponent().getExtents(at.DESKTOP_COORDS)
+            _, target, _, _ = lower.queryComponent().getExtents(at.DESKTOP_COORDS)
+            at.Registry.generateMouseEvent(x + 185, y + 3, "abs")
+            at.Registry.generateMouseEvent(x + 185, y + 3, "b1p")
+            try:
+                time.sleep(.15)
+                at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
+                named("2 Items Selected", "heading")
+                assert selected(upper) and selected(lower)
+            finally:
+                at.Registry.generateMouseEvent(x + 178, target + h // 2, "b1r")
             activate(named("Icons", "toggle button"))
             named(f"{folder.name} contents", "table")
             # The secondary launch sends the new path to the same window.
@@ -1214,6 +1277,21 @@ def listing_details(exe, folder, scratch):
             activate(caption)
             eventually("the selected caption paints past two lines",
                        lambda: text_ink() > initial_ink + 20)
+            strip = pixels(x + w // 2 - 25, y + 63, 50, 15)
+            selected_color, count = Counter(strip[i:i+3] for i in range(0, len(strip), 3)).most_common(1)[0]
+            assert count >= 100, count
+            path = named("Path", "landmark", plain)
+            clip_y = path.queryComponent().getExtents(at.DESKTOP_COORDS).y
+            height = 800 + y + 78 - clip_y
+            assert 500 <= height < 800, (y, clip_y, height)
+            focus_window("AmpleFile", (1280, height), (1280, height))
+            def clipped():
+                edge = named("Path", "landmark").queryComponent().getExtents(at.DESKTOP_COORDS).y
+                if abs(edge - (y + 78)) > 3:
+                    return False
+                patch = pixels(x + w // 2 - 20, edge + 2, 40, 10)
+                return sum(patch[i:i+3] == selected_color for i in range(0, len(patch), 3)) < 12
+            eventually("the expanded caption cannot paint into the path bar", clipped)
             eventually("the fixture thumbnail was painted", thumbnail_visible)
             cached = eventually("the thumbnail was saved in the preview profile",
                                 lambda: next(iter(cache.glob("*.png")), None))
