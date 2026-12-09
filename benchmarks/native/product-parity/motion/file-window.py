@@ -505,7 +505,7 @@ def update_frames(window, args, dispatch):
         ("cardDepartureHeight", lambda t: card_opacity(t, css_bezier(t, *EASE_OUT))),
     ):
         comparison(report, name, lambda: verify_curve(
-            peak, 180, expected, args.reduced, .11 * abs(peak[-1][1] - peak[0][1]),
+            peak, 180, expected, args.reduced, .075 * abs(peak[-1][1] - peak[0][1]),
             name, resolution=4., linear=alternative,
         ))
     return report
@@ -627,17 +627,24 @@ def drop_frames(window, args, dispatch):
     target = measured(tile, fill)
     assert root_edge[-1][1] - root_edge[0][1] >= 20, root_edge
     assert abs(tile_edge[-1][1] - root_edge[0][1]) <= 5, (root_edge, tile_edge)
+    # The Original palette's #0a64d6 contributes 14% of the settled folder
+    # background. The probe measures the blue minus red channel.
+    expected_tint = .14 * (0xd6 - 0x0a - target[0][1])
+    assert abs(target[-1][1] - target[0][1] - expected_tint) <= 2., target
     report = {"rootEdge": root_edge, "edgeYieldsToFolder": tile_edge}
     # The shadow grows in thickness and opacity together. Summing the three
     # edge pixels approximates coverage times opacity, so recover progress
     # from the square root of the normalized contrast.
     resting, settled = root_edge[0][1], root_edge[-1][1]
-    edge_progress = [(t, math.sqrt(max(0., (value - resting) / (settled - resting))))
-                     for t, value in root_edge]
-    comparison(report, "rootAppearance", lambda: verify_curve(
-        edge_progress, 140, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
-        .10, "content drop outline", resolution=.04,
-    ))
+    # The square root amplifies 8-bit color quantization near the end of
+    # departure, where the raster edge is both thin and faint.
+    for name, readings, tolerance in (("rootAppearance", root_edge, .05), ("rootDeparture", tile_edge, .08)):
+        edge_progress = [(t, math.sqrt(max(0., (value - resting) / (settled - resting))))
+                         for t, value in readings]
+        comparison(report, name, lambda: verify_curve(
+            edge_progress, 140, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
+            tolerance, name, resolution=.04,
+        ))
     comparison(report, "folderFill", lambda: verify_curve(
         target, 110, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
         .10 * abs(target[-1][1] - target[0][1]), "folder drop fill", resolution=1.,
@@ -948,7 +955,7 @@ def tab_frames(window, args, dispatch):
         values = measured(frames, measure)
         comparison(report, name, lambda: verify_curve(
             values, 110, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
-            .10 * abs(values[-1][1] - values[0][1]), name, resolution=1.,
+            .055 * abs(values[-1][1] - values[0][1]), name, resolution=1.,
         ))
 
     tab_color("closeHover", close_hover, close_fill)
