@@ -29,6 +29,8 @@ pub enum Color {
     Border,
     Button,
     ButtonHover,
+    RowHover,
+    CapHover,
     ScrollbarThumb,
     AccentText,
     ActiveSelection,

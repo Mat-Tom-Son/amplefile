@@ -227,7 +227,10 @@ impl FileManager {
                                 })),
                         )
                         .disabled(form.sending || form.sent)
-                        .when(selected, |b| b.bg(rgb(Color::SelectedSurface)))
+                        .when(selected, |b| {
+                            b.bg(rgb(Color::SelectedSurface))
+                                .border_color(rgb(Color::AccentText))
+                        })
                         .on_click(cx.listener(move |this, _, w, cx| {
                             let Some(f) = this.chat.form.as_mut().filter(|f| {
                                 f.turn == active_id.0 && f.ask.id == active_id.1 && f.can_stash()
@@ -260,15 +263,21 @@ impl FileManager {
                 block = block.child(chips);
             }
             if let Some(input) = &field.input {
-                block = block.child(crate::semantics::input(
-                    ("interaction-answer", qi),
-                    q.prompt.clone(),
-                    input,
-                    cx,
-                    Input::new(input)
-                        .w_full()
-                        .disabled(form.sending || form.sent),
-                ));
+                block = block.child(crate::motion::chat::QuestionField {
+                    id: ("interaction-field", qi).into(),
+                    focus: input.read(cx).focus_handle(cx),
+                    input: crate::semantics::input(
+                        ("interaction-answer", qi),
+                        q.prompt.clone(),
+                        input,
+                        cx,
+                        Input::new(input)
+                            .w_full()
+                            .disabled(form.sending || form.sent)
+                            .appearance(false),
+                    )
+                    .into_any_element(),
+                });
             }
         }
         if let Some(error) = &form.error {

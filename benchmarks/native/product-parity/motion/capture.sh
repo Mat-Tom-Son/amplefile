@@ -4,6 +4,11 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../.." && pwd)
 cd "$root"
 binary=$(realpath "$1")
 shift
+driver=capture.py
+if [[ ${1:-} == --chat ]]; then
+  driver=chat_capture.py
+  shift
+fi
 profile=$(mktemp -d "$root/target/motion-frames.XXXXXX")
 mkdir -p "$profile"/{home,config,data,cache,state,runtime}
 chmod 700 "$profile/runtime"
@@ -20,4 +25,4 @@ python3 benchmarks/native/journey-process.py dbus-run-session -- \
   bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec dbus-run-session -- "$@"' bash \
   xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
   bash -c 'dbus-update-activation-environment DISPLAY XAUTHORITY DBUS_SYSTEM_BUS_ADDRESS && exec "$@"' bash \
-  python3 benchmarks/native/product-parity/motion/capture.py "$binary" "$profile" "$@"
+  python3 "benchmarks/native/product-parity/motion/$driver" "$binary" "$profile" "$@"

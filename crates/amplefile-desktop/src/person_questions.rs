@@ -256,13 +256,21 @@ impl FileManager {
                     .flex_col()
                     .items_start()
                     .gap(px(5.))
-                    .child(div().w_full().min_w_0().child(crate::semantics::input(
-                        (scope.clone(), 1),
-                        format!("Your answer to {}", question.text),
-                        &input,
-                        cx,
-                        Input::new(&input).w_full().disabled(sending),
-                    )))
+                    .child(crate::motion::chat::QuestionField {
+                        id: gpui::SharedString::from(format!("question-field-{id}")).into(),
+                        focus: input.read(cx).focus_handle(cx),
+                        input: crate::semantics::input(
+                            (scope.clone(), 1),
+                            format!("Your answer to {}", question.text),
+                            &input,
+                            cx,
+                            Input::new(&input)
+                                .w_full()
+                                .disabled(sending)
+                                .appearance(false),
+                        )
+                        .into_any_element(),
+                    })
                     .child(
                         Button::new(gpui::SharedString::from(format!("answer-{id}")))
                             .compact()

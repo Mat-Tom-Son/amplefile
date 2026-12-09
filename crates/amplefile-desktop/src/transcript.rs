@@ -21,6 +21,8 @@ pub enum Line {
 }
 pub struct Transcript {
     pub focus: FocusHandle,
+    pub(super) message_entrance: crate::motion::chat::Entrance,
+    pub(super) reply_entrance: crate::motion::chat::Entrance,
     style_revision: u64,
     pub compact_scroll: ScrollHandle,
     pub list: ListState,
@@ -48,6 +50,8 @@ impl Transcript {
         });
         Self {
             focus,
+            message_entrance: Default::default(),
+            reply_entrance: Default::default(),
             style_revision: crate::appearance::revision(),
             list,
             follow,
@@ -172,6 +176,48 @@ impl Transcript {
         if following {
             self.end();
         }
+    }
+
+    pub(super) fn show_motion(
+        &mut self,
+        messages: &[ChatMessage],
+        turns: &[TurnRecord],
+        animate: bool,
+    ) {
+        if !animate {
+            self.message_entrance.show(None, false);
+            self.reply_entrance.show(None, false);
+            return;
+        }
+        let latest_prompt = self.tail.iter().rev().find_map(|line| match line {
+            Line::Prompt(i) if !turns[*i].delegated_follow_up => Some(turns[*i].user_message_id()),
+            _ => None,
+        });
+        let last_saved = self
+            .portable
+            .last()
+            .map(|&i| &messages[i])
+            .filter(|message| message.kind.is_none());
+        let mut show_prompt = animate;
+        let prompt = if let Some(id) = latest_prompt.as_deref() {
+            Some(id)
+        } else if let Some(message) = last_saved {
+            show_prompt &= !last_saved.is_some_and(|m| {
+                m.role == "assistant"
+                    && turns.iter().any(|turn| turn.assistant_message_id() == m.id)
+            });
+            Some(message.id.as_str())
+        } else {
+            None
+        };
+        self.message_entrance.show(prompt, show_prompt);
+        let latest_reply = turns.last().and_then(|turn| {
+            let id = turn.assistant_message_id();
+            (!self.persisted.contains(&id)
+                && (!turn.status.is_terminal() || !turn.reply.is_empty()))
+            .then_some(id)
+        });
+        self.reply_entrance.show(latest_reply.as_deref(), animate);
     }
 
     pub(super) fn replies_for_turn<'a>(

@@ -240,7 +240,15 @@ impl FileManager {
         let key = picture.id;
         let state = &self.chat.pictures;
         let label = picture.name;
-        let mut card = div().flex().flex_col().gap(px(4.)).w_full();
+        let group = gpui::SharedString::from(format!("picture-{row}-{key}"));
+        let mut card = div()
+            .id(group.clone())
+            .focusable()
+            .group(group.clone())
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .w_full();
         match state.ready.iter().find(|v| v.id == key) {
             Some(Cached {
                 preview: Some(image),
@@ -275,8 +283,23 @@ impl FileManager {
                 );
                 let copy = key.clone();
                 let copied = state.copied.as_ref().is_some_and(|(id, _)| id == &key);
-                let mut actions =
-                    crate::views::row().gap(px(5.)).child(
+                let mut actions = crate::views::row()
+                    .id("picture-actions")
+                    .focusable()
+                    .gap(px(5.))
+                    .opacity(if copied { 1. } else { 0. })
+                    .group_hover(group, |style| style.opacity(1.))
+                    .in_focus(|style| style.opacity(1.))
+                    .map(|mut actions| {
+                        actions
+                            .interactivity()
+                            .set_style_transition(gpui::StyleTransition {
+                                easing: crate::motion::ease,
+                                ..crate::controls::transition(120, None)
+                            });
+                        actions
+                    })
+                    .child(
                         Button::new(SharedString::from(format!("copy-picture-{row}-{key}")))
                             .label(if copied { "Copied" } else { "Copy" })
                             .tooltip(if copied { "Copied" } else { "Copy Picture" })

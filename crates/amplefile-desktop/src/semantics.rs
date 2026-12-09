@@ -762,12 +762,13 @@ impl ParentElement for Press {
 
 impl gpui::RenderOnce for Press {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = w
-            .use_keyed_state(self.description.id.clone(), cx, |_, cx| {
+        let focus = self.description.focus.clone().unwrap_or_else(|| {
+            w.use_keyed_state(self.description.id.clone(), cx, |_, cx| {
                 cx.focus_handle().tab_stop(true)
             })
             .read(cx)
-            .clone();
+            .clone()
+        });
         let handler = self.handler.clone();
         self.description
             .focused_with(focus.clone())

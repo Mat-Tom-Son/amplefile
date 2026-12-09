@@ -200,6 +200,8 @@ pub(crate) struct PopupMenu {
     bounds: Rc<Cell<Bounds<Pixels>>>,
     entrance: crate::motion::MenuEntrance,
     paint: gpui::PaintCapture,
+    inline: bool,
+    inline_children: bool,
 }
 
 impl FluentBuilder for PopupMenu {}
@@ -227,6 +229,8 @@ impl PopupMenu {
                 bounds: Default::default(),
                 entrance: crate::motion::MenuEntrance::new(),
                 paint: gpui::PaintCapture::default(),
+                inline: false,
+                inline_children: false,
             };
             let mut menu = build(menu, w, cx);
             menu.controls = menu
@@ -322,6 +326,20 @@ impl PopupMenu {
         self
     }
 
+    pub(crate) fn chat_branch(
+        mut self,
+        label: impl Into<SharedString>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(Self, &mut Window, &mut Context<Self>) -> Self,
+    ) -> Self {
+        self.inline_children = true;
+        self.submenu(label, w, cx, |mut child, w, cx| {
+            child.inline = true;
+            build(child, w, cx)
+        })
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -358,6 +376,10 @@ impl PopupMenu {
     fn choose(&mut self, index: usize, event: &ClickEvent, w: &mut Window, cx: &mut Context<Self>) {
         match self.rows.get(index) {
             Some(Row::Submenu(_, child, _)) => {
+                if child.read(cx).inline && self.navigation.submenu == Some(index) {
+                    self.focus_row(index, w, cx);
+                    return;
+                }
                 self.navigation.show_submenu(Some(index));
                 child.read(cx).focus_first(w);
                 cx.notify();
@@ -576,7 +598,17 @@ impl Render for PopupMenu {
                         .child(content.unwrap_or_else(|| div().child(label).into_any_element())),
                 )
                 .children(shortcut)
-                .when(submenu, |row| row.child("›"));
+                .when(submenu, |row| {
+                    if self.inline_children {
+                        row.child(crate::motion::chat::StepChevron {
+                            id: ("menu-child-chevron", i).into(),
+                            open: self.navigation.submenu == Some(i),
+                            duration: 180,
+                        })
+                    } else {
+                        row.child("›")
+                    }
+                });
             if let Some(focus) = &self.controls[i] {
                 let view = cx.weak_entity();
                 let click: Click = Rc::new(move |event, w, cx| {
@@ -589,7 +621,10 @@ impl Render for PopupMenu {
                     .focus(|row| row.bg(rgb(Color::ButtonHover)))
                     .hover(|row| row.bg(rgb(Color::ButtonHover)))
                     .on_hover(cx.listener(move |menu, hovered, _, cx| {
-                        if *hovered && menu.navigation.show_submenu(submenu.then_some(i)) {
+                        if *hovered
+                            && !menu.inline_children
+                            && menu.navigation.show_submenu(submenu.then_some(i))
+                        {
                             cx.notify();
                         }
                     }))
@@ -604,12 +639,22 @@ impl Render for PopupMenu {
                 );
             }
             items = items.child(description.wrap(row));
+            if let Row::Submenu(_, child, _) = entry
+                && child.read(cx).inline
+            {
+                items = items.child(crate::motion::chat::BlockFold {
+                    id: ("menu-child-branch", i).into(),
+                    rows: (self.navigation.submenu == Some(i))
+                        .then(|| div().pl(px(12.)).child(child.clone()).into_any_element()),
+                    kind: crate::motion::chat::FoldKind::ChildBranch,
+                });
+            }
         }
         let submenu = self
             .navigation
             .submenu
             .and_then(|i| match self.rows.get(i)? {
-                Row::Submenu(_, child, row) => {
+                Row::Submenu(_, child, row) if !child.read(cx).inline => {
                     let row = row.get();
                     let right = self.bounds.get().right();
                     let open_left = right + px(230.) > w.viewport_size().width;
@@ -629,7 +674,14 @@ impl Render for PopupMenu {
                 _ => None,
             });
         let root = self.parent.is_none();
-        let (transform, opacity) = self.entrance.sample(w);
+        let (transform, opacity) = if self.inline {
+            (
+                gpui::PaintTransform::new(1., Point::default(), point(0., 0.)),
+                1.,
+            )
+        } else {
+            self.entrance.sample(w)
+        };
         outer.wrap(
             div()
                 .id("popup")
@@ -640,7 +692,7 @@ impl Render for PopupMenu {
                 })
                 .occlude()
                 .track_focus(&self.focus)
-                .popover_style(cx)
+                .when(!self.inline, |popup| popup.popover_style(cx))
                 .key_context(CONTEXT)
                 .on_action(
                     cx.listener(|menu, _: &Previous, w, cx| menu.navigate(Travel::Previous, w, cx)),

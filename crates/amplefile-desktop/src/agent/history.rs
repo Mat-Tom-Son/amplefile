@@ -16,6 +16,8 @@ pub(crate) struct History {
     pub(super) dirty: bool,
     pub(super) projection: Projection,
     pub(super) activity: HashMap<String, WorkerChatActivity>,
+    pub(super) hovered_chat: Option<String>,
+    pub(super) child_fades: std::cell::RefCell<crate::motion::chat::RowFades>,
     observation: Option<gpui::Task<()>>,
 }
 
@@ -64,6 +66,8 @@ impl History {
             list_epoch: 0,
             error: None,
             activity: HashMap::new(),
+            hovered_chat: None,
+            child_fades: Default::default(),
             dirty: true,
             projection: Projection::default(),
             observation: None,
@@ -101,6 +105,7 @@ impl FileManager {
             return;
         }
         history.open = !history.open;
+        history.hovered_chat = None;
         history.editing = None;
         if history.open {
             history.query.update(cx, |input, cx| {

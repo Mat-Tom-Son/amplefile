@@ -29,6 +29,7 @@ pub(crate) struct Button {
     variant: ButtonVariant,
     disabled: bool,
     press_scale: Option<f32>,
+    transition: Option<(u64, fn(f32) -> f32)>,
 }
 
 impl Button {
@@ -47,6 +48,7 @@ impl Button {
             variant: ButtonVariant::Secondary,
             disabled: false,
             press_scale: Some(super::CONTROL_PRESS_SCALE),
+            transition: None,
         }
     }
     pub fn file_manager(id: impl Into<ElementId>) -> Self {
@@ -55,8 +57,8 @@ impl Button {
             ..Self::new(id)
         }
     }
-    pub fn without_press_scale(mut self) -> Self {
-        self.press_scale = None;
+    pub fn transition(mut self, millis: u64, curve: fn(f32) -> f32) -> Self {
+        self.transition = Some((millis, curve));
         self
     }
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -109,6 +111,10 @@ impl Button {
     }
     pub fn tooltip(mut self, value: impl Into<SharedString>) -> Self {
         self.kit = self.kit.tooltip(value);
+        self
+    }
+    pub fn on_hover(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.kit = self.kit.on_hover(handler);
         self
     }
     pub fn on_click(
@@ -245,12 +251,13 @@ impl RenderOnce for Button {
             }
             self.kit = self.kit.child(text);
         }
+        let (millis, easing) = self.transition.unwrap_or((110, crate::motion::ease_out));
         self.kit
             .interactivity()
-            .set_style_transition(super::transition(
-                110,
-                self.press_scale.filter(|_| !self.disabled),
-            ));
+            .set_style_transition(gpui::StyleTransition {
+                easing,
+                ..super::transition(millis, self.press_scale.filter(|_| !self.disabled))
+            });
         let button = self.kit.children(self.children);
         if let Some(desc) = desc {
             desc.wrap(button).into_any_element()

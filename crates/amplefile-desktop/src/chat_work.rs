@@ -331,29 +331,51 @@ impl FileManager {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(&file.path);
-                Button::new(("work-result-file", index))
-                    .compact()
-                    .ghost()
-                    .w_full()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .min_w_0()
-                            .truncate()
-                            .child(name.to_owned()),
-                    )
-                    .child(
-                        caption(format!("{} · Open File", file.connected_folder_name))
-                            .flex_shrink_0(),
-                    )
-                    .tooltip(format!("{} · {}", file.connected_folder_name, file.path))
-                    .accessible_as(Role::Button, name.to_owned())
-                    .accessible_properties({
-                        let folder = file.connected_folder_name.clone();
-                        move |node| node.set_description(folder)
-                    })
-                    .on_click(cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)))
+                let description =
+                    Description::new(("work-result-file", index), Role::Button, name.to_owned())
+                        .properties(|node| {
+                            node.set_description(file.connected_folder_name.clone())
+                        });
+                let tooltip = format!("{} · {}", file.connected_folder_name, file.path);
+                description.press(
+                    row()
+                        .id(("work-result-file", index))
+                        .min_h(px(31.))
+                        .px(px(8.))
+                        .border_1()
+                        .border_color(gpui::transparent_black())
+                        .rounded(px(5.))
+                        .w_full()
+                        .justify_between()
+                        .text_color(rgb(Color::Text))
+                        .hover(|style| style.text_color(rgb(Color::AccentText)))
+                        .map(|mut row| {
+                            row.interactivity()
+                                .set_style_transition(gpui::StyleTransition {
+                                    easing: crate::motion::ease,
+                                    ..crate::controls::transition(120, None)
+                                });
+                            row
+                        })
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .min_w_0()
+                                .truncate()
+                                .child(name.to_owned()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .opacity(0.6)
+                                .flex_shrink_0()
+                                .child(format!("{} · Open File", file.connected_folder_name)),
+                        )
+                        .tooltip(move |w, cx| {
+                            gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(w, cx)
+                        }),
+                    cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
+                )
             })),
         ))
     }
