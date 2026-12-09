@@ -13,9 +13,14 @@ fn watch(
         // server can already have presented the first frame by the time the
         // sender or xdotool returns.
         let mut next = start;
+        let mut last_sample = start;
+        let mut longest_gap = Duration::ZERO;
         while start.elapsed() < Duration::from_secs(4) {
             let current = read()?;
-            let elapsed = start.elapsed().as_millis();
+            let now = Instant::now();
+            longest_gap = longest_gap.max(now - last_sample);
+            last_sample = now;
+            let elapsed = (now - start).as_millis();
             let (last_change, pixels) = &frames[frames.len() - 1];
             if *pixels != current {
                 frames.push((elapsed, current));
@@ -26,6 +31,12 @@ fn watch(
             sleep(next.saturating_duration_since(Instant::now()));
         }
         input.join().map_err(|_| "Dialog input sender panicked")??;
+        if frames.len() < 3 && longest_gap >= Duration::from_millis(30) {
+            eprintln!(
+                "Dialog pixel sampling gap was {} ms",
+                longest_gap.as_millis()
+            );
+        }
         Ok(frames)
     })
 }
@@ -84,7 +95,10 @@ fn expect_entrance(
 }
 
 fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> Result<Value> {
-    let backdrop = || d.dialog_strip(id, 755, 68, 78);
+    // The pixel observer has its own connection so a synchronous XTEST
+    // request from the input sender cannot block its reads.
+    let pixels = Display::open()?;
+    let backdrop = || pixels.dialog_strip(id, 755, 68, 78);
     let menu = |title: &str, entry: &str| -> Result<(i16, i16)> {
         activate("push button", &format!("Actions for {title}"))?;
         d.control_center(id, "menu item", entry)
@@ -92,7 +106,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let (x, y) = menu("Original title", "Rename…")?;
     d.point_at(id, x, y)?;
     settled(backdrop)?;
-    let rename = watch(backdrop, || d.click(id, x, y))?;
+    d.press(true)?;
+    let rename = watch(backdrop, || d.press(false))?;
     expect_entrance(&rename, "Rename Chat", mode, reduced)?;
     control("--focused", "entry", "Chat Title")?;
     xd(&["key", "--clearmodifiers", "ctrl+a", "BackSpace"])?;
@@ -128,7 +143,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let (x, y) = menu("New title", "Delete…")?;
     d.point_at(id, x, y)?;
     settled(backdrop)?;
-    let delete = watch(backdrop, || d.click(id, x, y))?;
+    d.press(true)?;
+    let delete = watch(backdrop, || d.press(false))?;
     expect_entrance(&delete, "Delete Chat", mode, reduced)?;
     d.click(id, 330, 300)?;
     sleep(Duration::from_millis(150));
@@ -219,7 +235,8 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let mut samples = Vec::new();
     // The top edge of the anchored sheet moves between y=72 and y=80.
     // Exclude the path entry so focus and suggestions cannot alter the sample.
-    let sheet_edge = || d.dialog_strip(id, 410, 68, 15);
+    let pixels = Display::open()?;
+    let sheet_edge = || pixels.dialog_strip(id, 410, 68, 15);
     settled(sheet_edge)?;
     for keyboard in [true, false] {
         let opening = watch(sheet_edge, || d.chord(&open))?;
