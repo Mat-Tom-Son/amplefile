@@ -590,7 +590,7 @@ fn rank_coverage(tx: &Connection, running: bool) -> io::Result<(Value, IndexCove
     let partial=count(tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.truncated=1").map_err(sql)?;
     let partly_embedded=count(tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.chunk_count>400").map_err(sql)?;
     let interrupted = count(
-        &tx,
+        tx,
         "SELECT count(*) FROM files WHERE status='unreadable' AND reason='interrupted'",
     )
     .map_err(sql)?;

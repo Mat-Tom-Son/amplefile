@@ -2,7 +2,9 @@
 //! A short-lived transaction file makes changes spanning two append logs atomic
 //! to the Engine and recoverable across process death. Recovery never dispatches.
 use crate::{
-    TurnRecord, TurnStatus, Uuid, error::RequestError, invalid, now, stamp,
+    TurnRecord, TurnStatus, Uuid,
+    error::RequestError,
+    invalid, now, stamp,
     store::{self, Store},
 };
 use chrono::{DateTime, Utc};
@@ -72,11 +74,17 @@ fn required<'a>(value: &'a Field<String>, key: &'static str) -> Result<&'a str, 
 }
 
 fn request_jobs(record: &RequestRecord) -> impl Iterator<Item = &Job> {
-    record.jobs.iter().filter(|job| job.service.as_ref() != Some(&true))
+    record
+        .jobs
+        .iter()
+        .filter(|job| job.service.as_ref() != Some(&true))
 }
 
 fn append<T>(field: &mut Field<Vec<T>>, key: &'static str, item: T) -> Result<(), RequestError> {
-    field.as_mut().ok_or(RequestError::DamagedField(key))?.push(item);
+    field
+        .as_mut()
+        .ok_or(RequestError::DamagedField(key))?
+        .push(item);
     Ok(())
 }
 
@@ -1257,7 +1265,8 @@ impl Graph {
         self.refresh(&rid)
     }
     fn check_budget(&self, r: &RequestRecord) -> Result<(), RequestError> {
-        if r.root_id.as_deref()
+        if r.root_id
+            .as_deref()
             .and_then(|id| self.records.get(id))
             .is_some_and(RequestRecord::provider_budget_hit)
         {

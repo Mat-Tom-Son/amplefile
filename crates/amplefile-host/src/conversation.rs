@@ -323,9 +323,12 @@ fn owner(r: &TurnRecord, folder: Option<&str>) -> bool {
         None => r.is_agent,
     }
 }
-struct CopyParent {
-    worker: Option<Uuid>,
-    agent: Option<Uuid>,
+struct CopyInput {
+    chat: String,
+    title: Option<String>,
+    prompt: Option<String>,
+    caller: Option<Uuid>,
+    agent_parent: Option<Uuid>,
 }
 
 struct SendInput {
@@ -540,12 +543,12 @@ impl Server {
                 id,
                 f,
                 surface,
-                &chat,
-                title,
-                prompt,
-                CopyParent {
-                    worker: caller,
-                    agent: agent_parent,
+                CopyInput {
+                    chat,
+                    title,
+                    prompt,
+                    caller,
+                    agent_parent,
                 },
             )?,
             ConversationAct::List => {
@@ -694,16 +697,20 @@ impl Server {
         id: Uuid,
         f: Option<&ConnectedFolder>,
         surface: Surface,
-        chat: &str,
-        title: Option<String>,
-        prompt: Option<String>,
-        parent: CopyParent,
+        input: CopyInput,
     ) -> io::Result<Value> {
+        let CopyInput {
+            chat,
+            title,
+            prompt,
+            caller,
+            agent_parent,
+        } = input;
         let folder = f.ok_or_else(|| absent("Connected Folder"))?;
         if prompt
             .as_ref()
             .is_some_and(|p| p.trim().is_empty() || p.len() > 1024 * 1024)
-            || (parent.worker.is_some() && prompt.is_none())
+            || (caller.is_some() && prompt.is_none())
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -715,10 +722,10 @@ impl Server {
             .read()
             .map_err(|_| io::Error::other("Connected Folder admission unavailable."))?;
         self.engine
-            .authorize_copy(&folder.id, chat, parent.worker, parent.agent)?;
+            .authorize_copy(&folder.id, &chat, caller, agent_parent)?;
         let mut result = self
             .engine
-            .copy_chat(id, &folder.id, chat, title.as_deref())?;
+            .copy_chat(id, &folder.id, &chat, title.as_deref())?;
         result["copiedFromConversationId"] = json!(chat);
         if let Some(prompt) = prompt {
             let target = result["conversation"]["id"]
@@ -736,7 +743,7 @@ impl Server {
                 },
                 &folder.id,
                 surface.label(),
-                parent.worker.or(parent.agent),
+                caller.or(agent_parent),
             )?;
             result["taskId"] = json!(turn.request.id);
             result["request"] = request_ref(

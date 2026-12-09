@@ -652,7 +652,7 @@ impl SearchWalk<'_> {
                 (path.as_os_str().is_empty() || relative(path).is_ok())
                     && path.starts_with(selected)
                     && !skip_standard_hidden(plain, options, path)
-                    && !ignored(scope, path, &rules)
+                    && !ignored(scope, path, rules)
             };
             if signature != cursor.scope
                 || cursor.names.as_ref().is_some_and(|n| {
