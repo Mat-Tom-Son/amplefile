@@ -23,42 +23,29 @@ use std::{
     time::Duration,
 };
 
-#[path = "automation_execution.rs"]
 mod execution;
-#[path = "automation_folder_access.rs"]
 mod folder_access;
-#[path = "automation_triggers.rs"]
 mod triggers;
 use triggers::suspend_offset;
 
-#[path = "automation_observation.rs"]
 mod observation;
-#[path = "automation_schedule.rs"]
 mod schedule;
 
-#[path = "automation_receipt.rs"]
 mod receipt;
 
-#[path = "automation_queue.rs"]
 mod queue;
 
-#[path = "automation_views.rs"]
 mod views;
 
-#[path = "automation_provenance.rs"]
 pub(crate) mod provenance;
 
-#[path = "automation_recovery.rs"]
 mod recovery;
 
-#[path = "automation_snapshot.rs"]
 mod saved_snapshot;
 
-#[path = "automation_store.rs"]
 mod authority;
 
 #[cfg(test)]
-#[path = "automation_watch_contract.rs"]
 mod watch_contract;
 
 fn at_occurrence(id: &str, sum: &str, slot: &str, run: &str, ms: u64) -> Value {
@@ -162,7 +149,6 @@ struct State {
     missed_through: u64,
     quitting: bool,
 }
-#[path = "automation_history.rs"]
 mod history;
 const RECENT_RUNS: usize = 500;
 

@@ -4,27 +4,21 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io::Write, time::Duration};
 
-#[path = "rank.rs"]
 mod rank;
-#[path = "reader/mod.rs"]
 mod reader;
-#[path = "semantic.rs"]
 mod semantic;
 pub use rank::{
     AcrossRecallResult, ChatExclusion, RecallGroup, RecallHit, RecallOptions, RecallResult,
     order_across_hits, related_files, smart_search, smart_search_agent_chats,
     smart_search_everywhere, smart_search_scoped,
 };
-#[path = "search_settings.rs"]
 mod settings;
 pub use settings::{set_smart_search_master, smart_search_master_enabled};
-#[path = "index_attention.rs"]
 mod attention;
 pub use attention::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_attention};
-#[path = "index_progress.rs"]
 mod progress;
 pub use progress::{IndexPhase, IndexProgress};
-const SCHEMA: &str = include_str!("index_schema.sql");
+const SCHEMA: &str = include_str!("../index_schema.sql");
 const SCAN_DB: &str = "scan.sqlite";
 const REFRESH_LOCK: &str = "index-refresh.lock";
 const INDEX_FILES: [&str; 4] = [
@@ -499,14 +493,11 @@ impl<'a> Policy<'a> {
         Err(invalid("Excluded from Smart Search."))
     }
 }
-#[path = "suggestion_context.rs"]
 mod suggestion_context;
 pub use suggestion_context::folder_suggestion_context;
 
-#[path = "index_sync.rs"]
 mod sync;
 pub use sync::refresh_smart_search;
 
-#[path = "index_service.rs"]
 mod service;
 pub use service::{IndexActivity, IndexWork, SmartSearchService};

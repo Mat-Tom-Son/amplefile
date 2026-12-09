@@ -29,7 +29,6 @@ impl From<FolderSelectionError> for io::Error {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SearchQueryError {
     Empty,
@@ -42,7 +41,9 @@ impl fmt::Display for SearchQueryError {
         match self {
             Self::Empty => f.write_str("Enter something to search for."),
             Self::TooLong => f.write_str("Search text is too long."),
-            Self::Budget { maximum } => write!(f, "Search page budget must be between 1 and {maximum}."),
+            Self::Budget { maximum } => {
+                write!(f, "Search page budget must be between 1 and {maximum}.")
+            }
         }
     }
 }

@@ -370,7 +370,7 @@ fn cleanup_cache(
     check()?;
     crate::checkpoint::restore_recovery::recover_cache(state, folder, &held)?;
     check()?;
-    crate::checkpoint::clear_stage(&held)?;
+    crate::checkpoint::entries::clear_stage(&held)?;
     check()?;
     unix::unlinkat(&bucket, claim.as_str(), AtFlags::REMOVEDIR)?;
     unix::fsync(&bucket)?;

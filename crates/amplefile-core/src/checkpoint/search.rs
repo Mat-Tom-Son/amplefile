@@ -1,8 +1,6 @@
 use super::*;
 
-#[path = "search/file_text.rs"]
 mod file_text;
-#[path = "search/transcripts.rs"]
 mod transcripts;
 pub(super) use file_text::decode_text;
 use file_text::{Position, scan, scan_candidate};
@@ -13,7 +11,6 @@ use std::{
 pub use transcripts::ChatMatch;
 use transcripts::{ChatCursor, search_chats};
 
-#[path = "search_cursor.rs"]
 mod search_cursor;
 
 #[derive(Clone, Debug)]

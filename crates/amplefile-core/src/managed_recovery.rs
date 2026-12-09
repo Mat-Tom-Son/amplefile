@@ -3,7 +3,7 @@
 //! copy before publishing it and claiming the original for release.
 use crate::{
     ConnectedFolder, FolderLocation,
-    checkpoint::{
+    checkpoint::entries::{
         Stage, VerifiedPair, clear_stage, discard_duplicate_with_verification, fingerprint,
         prepare_verified_copy,
     },
