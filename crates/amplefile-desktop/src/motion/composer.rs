@@ -30,11 +30,13 @@ impl ComposerMotion {
             *outgoing = None;
         } else if let Some(previous) = *prior {
             let (capture, right) = match previous {
-                Menu::Model => (self.model.clone(), agent),
-                Menu::Context => (self.context.clone(), true),
+                Menu::Model => (&self.model, agent),
+                Menu::Context => (&self.context, true),
             };
             let origin = point(if right { 1. } else { 0. }, 1.);
-            *outgoing = Some(OutgoingOverlay::new(capture, OverlayExit::Menu { origin }));
+            *outgoing = capture
+                .snapshot(w)
+                .map(|paint| OutgoingOverlay::new(paint, OverlayExit::Menu { origin }));
         }
         *prior = next;
         let paint = outgoing.as_mut()?.paint(w);

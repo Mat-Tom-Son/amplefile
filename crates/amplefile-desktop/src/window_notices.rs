@@ -5,9 +5,8 @@ use crate::controls::{ControlFeedback, text_button};
 use crate::semantics::Description;
 use crate::views::{column, icon, row};
 use accesskit::{Live, Role};
-use gpui::{Div, FontWeight, PaintCapture, PaintTransform, Task, div};
+use gpui::{Div, FontWeight, PaintCapture, PaintSnapshot, PaintTransform, Task, div};
 use std::time::{Duration, Instant};
-use std::{cell::Cell, rc::Rc};
 
 pub(super) enum OperationNotice {
     Notice(String),
@@ -52,7 +51,6 @@ struct Notice {
     remaining: Duration,
     running: Option<(Instant, Task<()>)>,
     paint: PaintCapture,
-    bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
 }
 
 impl Notice {
@@ -69,8 +67,7 @@ impl Notice {
 struct OutgoingNotice {
     id: u64,
     started: Instant,
-    paint: PaintCapture,
-    bounds: gpui::Bounds<gpui::Pixels>,
+    paint: PaintSnapshot,
 }
 
 impl OutgoingNotice {
@@ -79,7 +76,7 @@ impl OutgoingNotice {
             / crate::motion::TOAST_EXIT.as_secs_f32();
         let (height, x, alpha) = crate::motion::toast_exit(fraction);
         let paint = self.paint.clone();
-        let original = self.bounds;
+        let original = paint.bounds();
         div()
             .relative()
             .w(original.size.width)
@@ -110,6 +107,7 @@ impl OutgoingNotice {
 #[derive(Default)]
 pub(super) struct Notices {
     cards: Vec<Notice>,
+    pending_exits: Vec<(u64, Instant, PaintCapture)>,
     outgoing: Vec<OutgoingNotice>,
     next_id: u64,
     reported_warnings: HashMap<PathBuf, String>,
@@ -203,7 +201,6 @@ impl FileManager {
             remaining: kind.timeout(),
             running: None,
             paint: PaintCapture::default(),
-            bounds: Rc::default(),
         };
         Self::start_notice_timer(&mut notice, cx);
         self.notices.cards.push(notice);
@@ -226,15 +223,9 @@ impl FileManager {
         };
         let notice = self.notices.cards.remove(index);
         if !crate::appearance::reduce_motion() {
-            let bounds = notice.bounds.get();
-            if !bounds.is_empty() {
-                self.notices.outgoing.push(OutgoingNotice {
-                    id,
-                    started: Instant::now(),
-                    paint: notice.paint,
-                    bounds,
-                });
-            }
+            self.notices
+                .pending_exits
+                .push((id, Instant::now(), notice.paint));
         }
         if notice.source == Source::Error && self.error.as_deref() == Some(notice.text.as_str()) {
             self.error = None;
@@ -291,6 +282,20 @@ impl FileManager {
         self.sync_notice_error(cx);
         let now = Instant::now();
         let reduced = crate::appearance::reduce_motion();
+        self.notices
+            .outgoing
+            .extend(
+                self.notices
+                    .pending_exits
+                    .drain(..)
+                    .filter_map(|(id, started, capture)| {
+                        if reduced || now.duration_since(started) >= crate::motion::TOAST_EXIT {
+                            return None;
+                        }
+                        let paint = capture.snapshot(window)?;
+                        Some(OutgoingNotice { id, started, paint })
+                    }),
+            );
         self.notices.outgoing.retain(|notice| {
             !reduced && now.duration_since(notice.started) < crate::motion::TOAST_EXIT
         });
@@ -363,12 +368,7 @@ impl FileManager {
                     .id(("notice", id))
                     .relative()
                     .when(!crate::appearance::reduce_motion(), |card| {
-                        let bounds = notice.bounds.clone();
-                        card.capture_paint(notice.paint.clone()).child(
-                            gpui::canvas(move |area, _, _| bounds.set(area), |_, (), _, _| {})
-                                .absolute()
-                                .inset_0(),
-                        )
+                        card.capture_paint(notice.paint.clone())
                     })
                     .min_h(px(44.))
                     .min_w_0()

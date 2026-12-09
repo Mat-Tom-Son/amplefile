@@ -66,6 +66,11 @@ and marks its publication checkout as dirty.
     previously painted scene in two Gaussian passes. The normal render
     target remains direct when a frame has no backdrop filter.
 
+17. [Last-frame paint capture and clipping](patches/17-lazy-paint-capture.patch)
+    remembers a subtree's range in the scene, including when cached paint is
+    reused. An exit copies those commands once. Transforms preserve ancestor
+    clips in their own coordinates, and replay also respects its destination clip.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

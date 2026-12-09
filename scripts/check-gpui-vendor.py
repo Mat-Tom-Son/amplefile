@@ -34,6 +34,7 @@ PATCHES = (
     "patches/14-paint-capture.patch",
     "patches/15-style-transitions.patch",
     "patches/16-backdrop-blur.patch",
+    "patches/17-lazy-paint-capture.patch",
 )
 
 

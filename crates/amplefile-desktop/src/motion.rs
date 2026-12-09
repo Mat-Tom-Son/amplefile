@@ -2,7 +2,7 @@
 //! State lives with the panel so updates to its contents do not replay its entry.
 use crate::appearance::theme::Color;
 use crate::{appearance, chat::PanelTab};
-use gpui::{PaintCapture, PaintTransform, Window, point, prelude::*, px};
+use gpui::{PaintSnapshot, PaintTransform, Window, point, prelude::*, px};
 use std::time::{Duration, Instant};
 use std::{cell::Cell, rc::Rc};
 
@@ -227,13 +227,13 @@ pub(crate) enum OverlayExit {
 }
 
 pub(crate) struct OutgoingOverlay {
-    capture: PaintCapture,
+    capture: PaintSnapshot,
     clock: FrameStart,
     exit: OverlayExit,
 }
 
 impl OutgoingOverlay {
-    pub fn new(capture: PaintCapture, exit: OverlayExit) -> Self {
+    pub fn new(capture: PaintSnapshot, exit: OverlayExit) -> Self {
         Self {
             capture,
             clock: FrameStart::default(),

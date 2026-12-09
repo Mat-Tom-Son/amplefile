@@ -394,8 +394,11 @@ impl PopupMenu {
     }
 
     pub(super) fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
-        let paint = self.paint.clone();
-        w.defer(cx, move |w, cx| crate::dialog::exit_popup(paint, w, cx));
+        if !crate::appearance::reduce_motion()
+            && let Some(paint) = self.paint.snapshot(w)
+        {
+            w.defer(cx, move |w, cx| crate::dialog::exit_popup(paint, w, cx));
+        }
         if let Some(previous) = self
             .navigation
             .return_focus(self.focus.contains_focused(w, cx))

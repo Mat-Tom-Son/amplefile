@@ -9,8 +9,8 @@ use crate::{
 use accesskit::Role;
 use gpui::{
     AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
-    MouseButton, PaintCapture, Render, SharedString, Window, actions, div, prelude::*, px,
-    relative,
+    MouseButton, PaintCapture, PaintSnapshot, Render, SharedString, Window, actions, div,
+    prelude::*, px, relative,
 };
 use gpui_component::{
     Disableable, IconName, Root, Sizable, StyledExt,
@@ -191,7 +191,6 @@ impl FileDialog {
             layer.update(cx, |dialogs, cx| {
                 dialogs.backdrop_exit = None;
                 dialogs.card_exit = None;
-                dialogs.popup_exit = None;
                 let previous = w.focused(cx);
                 let origin = dialogs
                     .stack
@@ -254,7 +253,7 @@ fn layer(w: &Window, cx: &App) -> Option<Entity<DialogLayer>> {
     Some(tabs(w, cx)?.read(cx).dialogs.clone())
 }
 
-pub(crate) fn exit_popup(capture: PaintCapture, w: &Window, cx: &mut App) {
+pub(crate) fn exit_popup(capture: PaintSnapshot, w: &Window, cx: &mut App) {
     if !crate::appearance::reduce_motion()
         && let Some(layer) = layer(w, cx)
     {
@@ -424,7 +423,9 @@ impl DialogLayer {
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.stack.pop() {
-            if !crate::appearance::reduce_motion() {
+            if !crate::appearance::reduce_motion()
+                && let Some(paint) = entry.card_paint.snapshot(w)
+            {
                 self.backdrop_exit = None;
                 let exit = if entry.dialog.sheet_top.is_some() {
                     OverlayExit::Menu {
@@ -436,7 +437,7 @@ impl DialogLayer {
                     }
                     OverlayExit::Dialog
                 };
-                self.card_exit = Some(OutgoingOverlay::new(entry.card_paint, exit));
+                self.card_exit = Some(OutgoingOverlay::new(paint, exit));
             }
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
