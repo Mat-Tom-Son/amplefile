@@ -643,6 +643,10 @@ Managed Pi and GitHub Copilot install with the packaged Node and npm. The
 Engine uses the Pi package from npm and the Copilot package selected by the
 ACP registry. The Linux registry check also opened an ACP connection to
 managed Copilot and ran a Pi Worker Chat against a local model fixture.
-[Live agent qualification](../benchmarks/native/product-parity/live-agents/README.md)
+Live Copilot needs a GitHub Copilot account. A hosted Pi turn needs a
+configured Pi provider. A signed-in Claude Code Worker completed native
+background waits and received AmpleFile job results after Claude Code
+exited. A generated picture from the Worker appeared on its original tool
+step in the Chat. [Live agent qualification](../benchmarks/native/product-parity/live-agents/README.md) · [Claude Code qualification](../benchmarks/native/product-parity/live-claude/README.md)
 
 The private RPM upgrade and AppImage continuation have their own reproducible paths. The platform package checks and Apple-silicon build instructions live with their evidence. [Native package verification](../benchmarks/native/packages/README.md)
