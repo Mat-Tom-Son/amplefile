@@ -374,6 +374,12 @@ impl Jobs {
                     }
                 }
                 let pattern = output_pattern(until.as_deref())?;
+                let seconds = wait.unwrap_or(0.0);
+                let wait = if seconds.is_finite() {
+                    seconds.min(600.0)
+                } else {
+                    seconds
+                };
                 let (result, _) = self.wait_output(
                     e,
                     owner,
@@ -381,7 +387,7 @@ impl Jobs {
                         job: &job,
                         offset,
                         limit,
-                        wait: wait.unwrap_or(0.0),
+                        wait,
                         pattern: pattern.as_ref(),
                         task,
                     },

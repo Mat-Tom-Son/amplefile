@@ -71,6 +71,13 @@ interrupts the wait. The output text is bounded: the last
 2,000 lines or 50 KB per read, whichever is smaller, with ANSI escapes and
 control characters removed.
 
+In the Rust preview, `until` uses flagless JavaScript pattern semantics for the
+supported syntax, including ASCII word and digit classes, JavaScript
+whitespace, and UTF-16 matching. The preview refuses lookaround, backreferences
+and other syntax it cannot translate faithfully. The wait scans kept output
+from the requested line independently of the text returned to the model. A
+single line over 200 KiB is skipped by the matcher.
+
 ### `amplefile jobs` on the CLI
 
 The same operations as act-lane verbs, so codemode, a Worker's shell, and the
@@ -89,7 +96,8 @@ amplefile jobs stop   --connected-folder <id> --job <id> [--parent-task <id>] --
   `--task` to be the caller's own running turn, as `chat report` does.
 - `list`, `show`, and `output` are act reads. A job is readable only through
   its own Connected Folder. One `output` call waits at most 600 seconds; a
-  longer `--wait` is capped, so read again to keep waiting. A read counts as delivery only when `--task` names
+  longer `--wait` is capped, so read again to keep waiting. A read counts as
+  delivery only when `--task` names
   the reader's running turn in the job's own Chat; `jobs stop` takes no
   `--task`, so a job stopped from the CLI still wakes its Chat once.
 - The AmpleFile Agent reaches its own jobs through the tools; `requests show`
