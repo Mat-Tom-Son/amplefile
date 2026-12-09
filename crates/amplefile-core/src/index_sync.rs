@@ -3,7 +3,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_EXPORT: u64 = 128 * 1024 * 1024;
-const READER_VERSION: u32 = 9;
+const READER_VERSION: u32 = 11;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
 const COMPARE_SLICE: usize = 2_000;
@@ -481,7 +481,6 @@ impl Sync<'_, '_> {
         Ok(())
     }
     fn reader_tries(&self, path: &str, id: &str) -> io::Result<Option<u32>> {
-        let path_kind = kind(Path::new(path));
         let previous = self
             .db
             .prepare_cached(
@@ -498,7 +497,10 @@ impl Sync<'_, '_> {
             .optional()
             .map_err(sql)?;
         if previous.as_ref().is_some_and(|p| {
-            (p.0 == "indexed" && (path_kind != Some("markdown") || p.1 == READER_VERSION))
+            (p.0 == "indexed"
+                && (p.1 == READER_VERSION
+                    || (kind(Path::new(path)) != Some("markdown")
+                        && reader::format(Path::new(path)) != Some("picture"))))
                 || (p.1 == READER_VERSION
                     && matches!(
                         p.0.as_str(),
@@ -572,8 +574,10 @@ impl Sync<'_, '_> {
         let kind = format
             .map(|f| match f {
                 "tiff" => "picture",
-                "xls" => "xlsx",
-                "rtf" | "email" | "epub" | "html" => "document",
+                "xls" | "numbers" => "xlsx",
+                "doc" | "ppt" | "pages" | "keynote" | "rtf" | "email" | "epub" | "html" => {
+                    "document"
+                }
                 _ => f,
             })
             .or(path_kind);
@@ -608,12 +612,15 @@ impl Sync<'_, '_> {
                 let sha = match format {
                     Some("pdf") => format!(
                         "{digest}:pdf:{}",
-                        if self.pictures { "ocr5" } else { "text" }
+                        if self.pictures { "ocr6" } else { "text" }
                     ),
-                    Some("picture") => format!("{digest}:picture:2"),
-                    Some("tiff") => format!("{digest}:tiff:3"),
+                    Some("picture") => format!("{digest}:picture:4"),
+                    Some("tiff") => format!("{digest}:tiff:4"),
                     Some("email") => format!("{digest}:email:3"),
-                    Some(f @ ("html" | "rtf" | "epub" | "xls")) => format!("{digest}:{f}:2"),
+                    Some(
+                        f @ ("doc" | "ppt" | "pages" | "numbers" | "keynote" | "html" | "rtf"
+                        | "epub" | "xls"),
+                    ) => format!("{digest}:{f}:2"),
                     None if kind == "markdown" => format!("{digest}:markdown:2"),
                     None if partial_export => format!("{digest}:export:1"),
                     _ => {
@@ -664,10 +671,19 @@ impl Sync<'_, '_> {
                             let mut pieces = Vec::new();
                             let mut cut = report.truncated;
                             for p in report.passages {
-                                let (mut next, short) = chunks(&p.text, kind);
+                                let converted =
+                                    p.location.as_object().is_some_and(|map| map.is_empty());
+                                let (mut next, short) =
+                                    chunks(&p.text, if converted { "markdown" } else { kind });
                                 cut |= short;
                                 for chunk in &mut next {
-                                    chunk.location = p.location.clone()
+                                    if converted {
+                                        if let Some(location) = chunk.location.as_object_mut() {
+                                            location.remove("lines");
+                                        }
+                                    } else {
+                                        chunk.location = p.location.clone();
+                                    }
                                 }
                                 let remain = MAX_CHUNKS - pieces.len();
                                 if next.len() > remain {
@@ -684,7 +700,12 @@ impl Sync<'_, '_> {
                         TooLarge => status = "too-large",
                         Unavailable => status = "pending",
                         outcome => {
-                            tries += 1;
+                            let retry = matches!(outcome, TimedOut | ReaderEnded);
+                            tries = if retry {
+                                tries.saturating_add(1).min(2)
+                            } else {
+                                0
+                            };
                             key = Some(sha.clone());
                             reason = Some(match outcome {
                                 Locked => "locked",
@@ -692,7 +713,7 @@ impl Sync<'_, '_> {
                                 TimedOut => "timed-out",
                                 _ => "reader-ended",
                             });
-                            status = if matches!(outcome, TimedOut | ReaderEnded) && tries < 2 {
+                            status = if retry && tries == 1 {
                                 "pending"
                             } else {
                                 "unreadable"
@@ -1089,7 +1110,7 @@ fn run_pass(
         .optional()
         .map_err(sql)?;
     if previous.as_deref().unwrap_or("yes") != picture_reading {
-        tx.execute_batch("UPDATE files SET status='pending', reader_tries=0 WHERE lower(path) GLOB '*.pdf' OR lower(path) GLOB '*.jpg' OR lower(path) GLOB '*.jpeg' OR lower(path) GLOB '*.png' OR lower(path) GLOB '*.gif' OR lower(path) GLOB '*.tif' OR lower(path) GLOB '*.tiff' OR lower(path) GLOB '*.webp' OR lower(path) GLOB '*.bmp'").map_err(sql)?;
+        tx.execute_batch("UPDATE files SET status='pending', reader_tries=0 WHERE lower(path) GLOB '*.pdf' OR lower(path) GLOB '*.jpg' OR lower(path) GLOB '*.jpeg' OR lower(path) GLOB '*.png' OR lower(path) GLOB '*.gif' OR lower(path) GLOB '*.tif' OR lower(path) GLOB '*.tiff' OR lower(path) GLOB '*.webp' OR lower(path) GLOB '*.bmp' OR lower(path) GLOB '*.avif'").map_err(sql)?;
     }
     tx.execute(
         "INSERT OR REPLACE INTO meta VALUES ('pictureReading',?)",

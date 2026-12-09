@@ -255,3 +255,10 @@ Corporation. The MIT permission and warranty terms above apply to these icons.
 The native desktop includes the Latin Inter variable face from
 `@fontsource-variable/inter` 5.3.0 under the SIL Open Font License 1.1.
 The accompanying license is in [Inter-OFL.txt](crates/amplefile-desktop/assets/Inter-OFL.txt).
+
+## Native document reader models
+
+The Rust document reader embeds Robert Knight’s OCRS models (CC-BY-SA-4.0)
+and the PaddleOCR PP-OCRv4 text detector, English recognizer and dictionary
+(Apache-2.0). Native bundles carry the full model licenses and attribution in
+`DOCUMENT-READER-NOTICES.txt`. [Model sources and digests](resources/reader-models/NOTICE.md)
