@@ -225,6 +225,7 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
                     time.sleep(.12)
                     pixels.button(1, True)
                     try:
+                        time.sleep(.1)
                         draw = pixels.latency((x + 160, y + height + 10, 70, 14),
                                               lambda: pixels.move(end_x, y + height * 3))
                         if verify:
@@ -271,6 +272,7 @@ def verify_modifiers_and_scroll(pixels, mode, x, y, h, columns):
         with at.keycodes() as code, at.hold(code, [modifier]):
             pixels.move(begin, y + h * row + 5)
             pixels.button(1, True)
+            time.sleep(.1)
             pixels.move(end, y + h * (row + 1) - 5)
             try:
                 at.eventually(f"{modifier} adds to the selection while dragging", lambda:
@@ -282,6 +284,7 @@ def verify_modifiers_and_scroll(pixels, mode, x, y, h, columns):
     pixels.move(begin, y + 4)
     pixels.button(1, True)
     try:
+        time.sleep(.1)
         pixels.move(end, 766)
         time.sleep(.3)
         old = pixels.read((x + 10, y + h, 130, 90))

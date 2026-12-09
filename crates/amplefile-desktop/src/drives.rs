@@ -5,13 +5,13 @@ mod monitor;
 use super::*;
 use amplefile_platform::Drive;
 use async_channel::Sender;
-use std::{collections::HashSet, time::Duration};
+use std::time::Duration;
 
 pub(super) struct DriveInventory {
     rows: Vec<Drive>,
     space: HashMap<String, String>,
     refresh: Sender<()>,
-    pending: RefCell<HashSet<(String, PathBuf)>>,
+    pending: RefCell<HashMap<(String, PathBuf), bool>>,
     #[cfg(target_os = "linux")]
     _monitors: monitor::Monitors,
 }
@@ -29,7 +29,7 @@ impl DriveInventory {
                 rows: Vec::new(),
                 space: HashMap::new(),
                 refresh: refresh.clone(),
-                pending: RefCell::new(HashSet::new()),
+                pending: RefCell::new(HashMap::new()),
                 #[cfg(target_os = "linux")]
                 _monitors: monitors,
             });
@@ -96,44 +96,62 @@ impl DriveInventory {
             });
         }
         for drive in rows {
-            let Some(path) = drive.mount_point else {
-                continue;
-            };
-            let key = (drive.id, path);
-            if !cx.global::<Self>().pending.borrow_mut().insert(key.clone()) {
-                continue;
+            if let Some(path) = drive.mount_point {
+                Self::probe((drive.id, path), false, cx);
             }
-            let executor = cx.background_executor().clone();
-            let probe = cx.background_executor().spawn(async move {
-                let result = capacity::read(&key.1, &executor)
-                    .await
-                    .map(|(free, total)| places::drive_capacity(free, total));
-                (key, result)
-            });
-            cx.spawn(async move |cx| {
-                let (key, result) = probe.await;
-                let _ = cx.update(|cx| {
-                    let Some(inventory) = cx.try_global::<Self>() else {
-                        return;
-                    };
-                    let current = inventory
-                        .rows
-                        .iter()
-                        .any(|row| row.id == key.0 && row.mount_point.as_ref() == Some(&key.1));
-                    inventory.pending.borrow_mut().remove(&key);
-                    if current && inventory.space.get(&key.0) != result.as_ref() {
-                        cx.update_global::<Self, _>(|inventory, _| {
-                            if let Some(detail) = result {
-                                inventory.space.insert(key.0, detail);
-                            } else {
-                                inventory.space.remove(&key.0);
-                            }
-                        });
-                    }
-                });
-            })
-            .detach();
         }
+    }
+
+    fn probe(key: (String, PathBuf), retry: bool, cx: &mut App) {
+        use std::collections::hash_map::Entry;
+        match cx.global::<Self>().pending.borrow_mut().entry(key.clone()) {
+            Entry::Occupied(mut pending) => {
+                // A mount notification arriving during a probe deserves a
+                // fresh result even if the current call times out.
+                *pending.get_mut() = true;
+                return;
+            }
+            Entry::Vacant(pending) => {
+                pending.insert(false);
+            }
+        }
+        let executor = cx.background_executor().clone();
+        let probe = cx.background_executor().spawn(async move {
+            if retry {
+                // Give a killed stat process a turn to release its slot.
+                executor.timer(Duration::from_millis(30)).await;
+            }
+            let result = capacity::read(&key.1, &executor)
+                .await
+                .map(|(free, total)| places::drive_capacity(free, total));
+            (key, result)
+        });
+        cx.spawn(async move |cx| {
+            let (key, result) = probe.await;
+            let _ = cx.update(|cx| {
+                let Some(inventory) = cx.try_global::<Self>() else {
+                    return;
+                };
+                let current = inventory
+                    .rows
+                    .iter()
+                    .any(|row| row.id == key.0 && row.mount_point.as_ref() == Some(&key.1));
+                let retry = inventory.pending.borrow_mut().remove(&key).unwrap_or(false);
+                if current && inventory.space.get(&key.0) != result.as_ref() {
+                    cx.update_global::<Self, _>(|inventory, _| {
+                        if let Some(detail) = result {
+                            inventory.space.insert(key.0.clone(), detail);
+                        } else {
+                            inventory.space.remove(&key.0);
+                        }
+                    });
+                }
+                if current && retry {
+                    Self::probe(key, true, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn rows(cx: &App) -> &[Drive] {

@@ -1229,7 +1229,7 @@ def listing_details(exe, folder, scratch):
             ):
                 eventually("title observer attached", lambda: folder.name in titles.read_text())
                 activate(named("Sized", "list item", listing))
-                key("Return")
+                key("Down", "Control_L")
                 named("Sized contents", "list box")
                 named(folder.name, "frame")
                 activate(named("Back", "button"))
