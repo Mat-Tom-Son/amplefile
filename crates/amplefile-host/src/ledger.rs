@@ -548,7 +548,7 @@ pub(super) fn perform<T: Serialize>(
         result
     })();
     let mut response = match result {
-        Ok(data) if !outcome_recorded => Response::ValueWithReceiptWarning(data),
+        Ok(data) if !outcome_recorded => Response::with_receipt_warning(&data),
         result => Response::from_result(result),
     };
     if let Response::Error { receipt_id, .. } = &mut response
@@ -749,7 +749,7 @@ mod tests {
             },
         );
         assert!(
-            matches!(&response, Response::ValueWithReceiptWarning(data) if data["path"] == "created")
+            matches!(response.decode::<Value>()?, Response::SuccessWithReceiptWarning(data) if data["path"] == "created")
         );
         let failed = Uuid::new_v4();
         let response = perform(

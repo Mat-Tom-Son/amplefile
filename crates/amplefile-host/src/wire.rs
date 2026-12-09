@@ -1,3 +1,4 @@
+use amplefile_core::RecoverPoison;
 // The same bounded protocol is used by the desktop window and CLI.
 use amplefile_engine::TurnRequest;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -28,46 +29,34 @@ pub(super) struct PeerSlots {
 
 impl PeerSlots {
     pub(super) fn wait_for_capacity(&self, capacity: usize, quitting: &AtomicBool) -> bool {
-        let active = self
-            .active
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let active = self.active.lock().recover_poison();
         drop(
             self.changed
                 .wait_while(active, |active| {
                     *active == capacity && !quitting.load(Ordering::Acquire)
                 })
-                .unwrap_or_else(|error| error.into_inner()),
+                .recover_poison(),
         );
         !quitting.load(Ordering::Acquire)
     }
 
     /// The socket accept loop is the sole producer of peer slots.
     pub(super) fn take(self: &Arc<Self>) -> PeerSlot {
-        *self
-            .active
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) += 1;
+        *self.active.lock().recover_poison() += 1;
         PeerSlot(self.clone())
     }
 
     pub(super) fn wait_until_idle(&self) {
-        let active = self
-            .active
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let active = self.active.lock().recover_poison();
         drop(
             self.changed
                 .wait_while(active, |active| *active != 0)
-                .unwrap_or_else(|error| error.into_inner()),
+                .recover_poison(),
         );
     }
 
     pub(super) fn wake(&self) {
-        let _active = self
-            .active
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let _active = self.active.lock().recover_poison();
         self.changed.notify_one();
     }
 }
@@ -76,11 +65,7 @@ pub(super) struct PeerSlot(Arc<PeerSlots>);
 
 impl Drop for PeerSlot {
     fn drop(&mut self) {
-        let mut active = self
-            .0
-            .active
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut active = self.0.active.lock().recover_poison();
         *active -= 1;
         self.0.changed.notify_one();
     }
@@ -485,9 +470,11 @@ impl From<ErrorCode> for io::ErrorKind {
 }
 
 #[derive(Serialize, Deserialize)]
-pub enum Response {
-    Value(serde_json::Value),
-    ValueWithReceiptWarning(serde_json::Value),
+pub enum Response<T = Box<serde_json::value::RawValue>> {
+    #[serde(rename = "Value")]
+    Success(T),
+    #[serde(rename = "ValueWithReceiptWarning")]
+    SuccessWithReceiptWarning(T),
     Error {
         code: ErrorCode,
         message: String,
@@ -497,8 +484,8 @@ pub enum Response {
 }
 impl Response {
     pub fn from_result<T: Serialize>(result: io::Result<T>) -> Self {
-        match result.and_then(|v| serde_json::to_value(v).map_err(io::Error::other)) {
-            Ok(v) => Self::Value(v),
+        match result.and_then(|v| serde_json::value::to_raw_value(&v).map_err(io::Error::other)) {
+            Ok(v) => Self::Success(v),
             Err(e) => Self::Error {
                 code: e.kind().into(),
                 receipt_id: None,
@@ -507,10 +494,40 @@ impl Response {
         }
     }
     pub fn into_result<T: DeserializeOwned>(self) -> io::Result<T> {
+        self.decode()?.result()
+    }
+
+    pub fn decode<T: DeserializeOwned>(self) -> io::Result<Response<T>> {
+        let parse = |v: &serde_json::value::RawValue| {
+            serde_json::from_str(v.get()).map_err(io::Error::other)
+        };
+        Ok(match self {
+            Self::Success(v) => Response::Success(parse(&v)?),
+            Self::SuccessWithReceiptWarning(v) => Response::SuccessWithReceiptWarning(parse(&v)?),
+            Self::Error {
+                code,
+                message,
+                receipt_id,
+            } => Response::Error {
+                code,
+                message,
+                receipt_id,
+            },
+        })
+    }
+
+    pub fn with_receipt_warning(payload: &impl Serialize) -> Self {
+        match Self::from_result(Ok(payload)) {
+            Self::Success(payload) => Self::SuccessWithReceiptWarning(payload),
+            error => error,
+        }
+    }
+}
+
+impl<T> Response<T> {
+    pub fn result(self) -> io::Result<T> {
         match self {
-            Self::Value(v) | Self::ValueWithReceiptWarning(v) => {
-                serde_json::from_value(v).map_err(io::Error::other)
-            }
+            Self::Success(v) | Self::SuccessWithReceiptWarning(v) => Ok(v),
             Self::Error {
                 code,
                 message,
@@ -689,6 +706,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_legacy_error_frame_keeps_its_code_text_and_receipt() -> io::Result<()> {
+        let receipt = Uuid::new_v4();
+        let frame = format!(
+            "{{\"Error\":{{\"code\":\"WouldBlock\",\"message\":\"This Chat is busy.\",\"receipt_id\":\"{receipt}\"}}}}"
+        );
+        let response: Response = serde_json::from_str(&frame)?;
+        let error = response.into_result::<()>().expect_err("refused act");
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(error.to_string(), "This Chat is busy.");
+        assert_eq!(
+            error
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<ReceiptError>())
+                .map(|error| error.receipt_id),
+            Some(receipt),
+        );
+        Ok(())
+    }
+
+    #[test]
     fn rejects_an_oversized_frame_before_reading_any_body() -> io::Result<()> {
         let (mut sender, receiver) = UnixStream::pair()?;
         sender.write_all(&((MAX_REQUEST + 1) as u32).to_be_bytes())?;
@@ -760,7 +797,7 @@ mod tests {
     fn progress_does_not_extend_the_frame_deadline() -> io::Result<()> {
         let (mut sender, receiver) = UnixStream::pair()?;
         receiver.set_read_timeout(Some(Duration::from_millis(350)))?;
-        let data = Response::Value(serde_json::json!("dripped response"));
+        let data = Response::from_result(Ok("dripped response"));
         let mut frame = Vec::new();
         write_response(&mut frame, &data)?;
         std::thread::scope(|scope| -> io::Result<()> {

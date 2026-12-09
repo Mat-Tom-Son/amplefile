@@ -851,9 +851,10 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
                 return Err(invalid("Provide an absolute folder path."));
             }
             let id = receipt.get();
-            let f = client(&root)?
-                .with_parent(parent_task)
-                .register(id, &path, Surface::Cli)?;
+            let f =
+                client(&root)?
+                    .with_parent(parent_task)
+                    .register_folder(id, &path, Surface::Cli)?;
             Ok(Output::act(
                 "connected-folders.register",
                 id,
