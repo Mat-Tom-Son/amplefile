@@ -79,6 +79,19 @@ def command(*args):
     return json.loads(check.stdout)["data"]
 
 
+def image_provider_labels():
+    gio = walk["Gio"]
+    service = "org.freedesktop.secrets"
+    paths = portal.call_sync(
+        service, "/org/freedesktop/secrets", "org.freedesktop.Secret.Service", "SearchItems",
+        GLib.Variant("(a{ss})", ({"xdg:schema": "com.amplefile.ImageProvider"},)),
+        None, gio.DBusCallFlags.NONE, 2000, None).unpack()
+    return {portal.call_sync(
+        service, path, "org.freedesktop.DBus.Properties", "Get",
+        GLib.Variant("(ss)", ("org.freedesktop.Secret.Item", "Label")), None,
+        gio.DBusCallFlags.NONE, 2000, None).unpack()[0] for group in paths for path in group}
+
+
 def present(label, role=None, scope=None):
     return next((node for node in tree(scope)
                  if node.name == label and (role is None or node.getRoleName() == role)), None)
@@ -118,6 +131,7 @@ with (walk["private_accessibility"](portal),
     assert seed["requestId"] in json.dumps(request)
     settings = engine("image_settings")
     assert any(row["id"] == "google" and row["configured"] and not row["requiresReentry"]
+               and row["previousReleaseKeyRetained"]
                for row in settings["providers"]), settings
     print("Rust read the released registration, Chat, History, request and image key.", flush=True)
 
@@ -154,6 +168,21 @@ with (walk["private_accessibility"](portal),
                lambda: "inode/directory=fixture-files.desktop;" in mime.read_text())
     assert "inode/directory=amplefile-desktop.desktop;" not in mime.read_text()
 
+    activate(named("AI Providers", "page tab", target))
+    activate(named("Change Google API Key", "button", target))
+    eventually("the Google key editor explains what 0.4.1 will use",
+               lambda: present("If you go back to AmpleFile 0.4.1, it will still use the API key saved there."))
+    subprocess.run(["xdotool", "type", "fixture-only-google-provider-key"], check=True, timeout=5)
+    activate(named("Save Google API Key", "button", target))
+    eventually("the saved provider item uses the released label",
+               lambda: "AmpleFile image provider" in image_provider_labels())
+    assert hashlib.sha256(record.read_bytes()).digest() == original
+    activate(named("Change Google API Key", "button", target))
+    activate(named("Remove Google API Key", "button", target))
+    eventually("Rust stopped using the removed key", lambda: any(
+        row["id"] == "google" and not row["configured"] and row["previousReleaseKeyRetained"]
+        for row in engine("image_settings")["providers"]))
+
     # The visible folder and native process are views of the same profile.
     subprocess.run([desktop, "--quit"], check=True, timeout=15)
     assert app.wait(timeout=15) == 0
@@ -168,5 +197,7 @@ receipt.write_text(json.dumps({
                "remembered folder picker location", "Show Hidden Files",
                "existing folder default On and restores the prior app",
                "configured Electron Secret Service key",
+               "Google key removal disclosed the retained 0.4.1 key",
+               "replacement key uses the released Secret Service item label",
                "untouched ciphertext and window placement"],
 }, indent=2) + "\n")

@@ -95,6 +95,7 @@ impl Engine {
                 "name": provider_name(provider)?,
                 "configured": ready,
                 "requiresReentry": reentry,
+                "previousReleaseKeyRetained": crate::image_key_migration::retained_release_key(state, provider),
                 "revision": revision,
             }));
             if ready {
@@ -791,6 +792,8 @@ pub(crate) mod tests {
         let status = engine.image_settings().unwrap();
         assert_eq!(status["providers"][1]["configured"], false);
         assert_eq!(status["providers"][1]["requiresReentry"], true);
+        assert!(secure.join("openai.bin").exists());
+        assert!(engine.key_for_picture("openai").is_err());
         assert!(!secure.join("openai.bin").exists());
         let held = fs::read_dir(&secure)
             .unwrap()
