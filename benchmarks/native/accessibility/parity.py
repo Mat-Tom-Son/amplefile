@@ -98,6 +98,8 @@ def eventually(description, predicate, timeout=12):
             result = predicate()
             if result:
                 return result
+        except InitialTreeUnavailable:
+            raise
         except (GLib.Error, RuntimeError, FileNotFoundError) as error:
             last = error
         time.sleep(0.08)

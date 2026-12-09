@@ -34,7 +34,7 @@ impl DriveInventory {
                 _monitors: monitors,
             });
             #[cfg(target_os = "linux")]
-            cx.on_app_quit(|_, cx| {
+            App::on_app_quit(cx, |cx| {
                 drop(cx.remove_global::<DriveInventory>());
                 async {}
             })
@@ -74,7 +74,9 @@ impl DriveInventory {
     }
 
     fn refresh_rows(rows: Vec<Drive>, cx: &mut App) {
-        let inventory = cx.global::<Self>();
+        let Some(inventory) = cx.try_global::<Self>() else {
+            return;
+        };
         // Capacity changes independently. Repaint the inventory only for changed rows.
         if rows.len() != inventory.rows.len()
             || rows.iter().zip(&inventory.rows).any(|(next, previous)| {
