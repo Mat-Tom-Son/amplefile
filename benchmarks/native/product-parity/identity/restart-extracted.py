@@ -25,6 +25,8 @@ session.mkdir(parents=True, exist_ok=True)
 
 namespace = [
     "bwrap", "--die-with-parent", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev",
+    # Keep the session sockets visible and allow the Engine's private singleton socket.
+    "--bind", "/tmp", "/tmp",
     "--bind", scratch, scratch, "--ro-bind", installation, "/opt/AmpleFile", "--",
 ]
 desktop = "/opt/AmpleFile/amplefile-desktop"

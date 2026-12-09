@@ -28,6 +28,8 @@ env.pop("AMPLEFILE_STATE_DIR", None)
 env.pop("AMPLEFILE_CLI_STATE_DIR", None)
 namespace = [
     "bwrap", "--die-with-parent", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev",
+    # Keep the session sockets visible and allow the Engine's private singleton socket.
+    "--bind", "/tmp", "/tmp",
     "--bind", scratch, scratch, "--ro-bind", root / "opt/AmpleFile", "/opt/AmpleFile", "--",
 ]
 desktop = "/opt/AmpleFile/amplefile-desktop"

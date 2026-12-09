@@ -83,7 +83,7 @@ app.setPath('userData', process.env.AMPLEFILE_DESKTOP_STATE_DIR);
 if (!app.requestSingleInstanceLock()) app.exit(42);
 else app.whenReady().then(() => fs.writeFileSync(process.env.FIXTURE_READY, 'ready'));
 """)
-electron_args = [electron, "--disable-gpu", app]
+electron_args = [electron, "--ozone-platform=x11", "--disable-gpu", app]
 ready = scratch / "electron-ready"
 engine = [bins / "amplefile-engine", "--state-root", state]
 lock = state / "SingletonLock"
