@@ -5,13 +5,13 @@ diffs. [GPUI patch record](../../../vendor/gpui/PATCHES.md)
 
 | Register | Observed behavior | Remaining coverage |
 | --- | --- | --- |
-| FE-WIN-110 | Xvfb delivered a file with a space and a hash, a folder and a symbolic link to a separate GTK client with Copy, Move and Link. Escape and refusal released the XDND selection. Nested Niri delivered an escaped path to a separate native Wayland GTK client and advertised the GNOME files format. | Core Wayland supplies Copy, Move and Ask. It has no Link value. Nautilus copied a file into its displayed folder on Xvfb, and Chrome loaded the dropped file in a local upload field. Terminal coverage remains open. |
+| FE-WIN-110 | Xvfb delivered a file with a space and a hash, a folder and a symbolic link to a separate GTK client with Copy, Move and Link. Escape and refusal released the XDND selection. Nautilus copied a file into its displayed folder, and Chrome loaded a file in a local upload field. Nested Niri delivered an escaped path to a separate native Wayland GTK client and advertised the GNOME files format. | Core Wayland supplies Copy, Move and Ask. It has no Link value. The terminal test remained open, and the Mutter journey did not exercise outbound dragging. |
 | FE-PANEL-015 | Xvfb staged reference chips from GTK sources that offered either plain text or a URI list. | A Niri run with an independent Wayland drag source dismissed the floating Agent on keyboard focus loss before the offer reached it. The receiving backend is patched but the Agent’s external-drop behavior remains open on Wayland. |
 | FE-WIN-083, FE-SET-159 | Xvfb verified View menu commands, row geometry, pointer hits and Actual Size. Mutter and Niri verified the Zoom In step and Actual Size through the exposed file row geometry. | The installed release uses the Electron menu roles. The tests exercise the first zoom step and its inverse. |
-| FE-PANEL-001 | Mutter and Niri configured a 400 × 560 xdg-shell popup at the requesting window corner and destroyed it on Escape. | The tray launch has no parent-owned Wayland input serial and uses the floating fallback. Moving the initial commit ahead of renderer setup resolved an opening serial rejection in Mutter. |
+| FE-PANEL-001 | Mutter and Niri configured a 400 × 560 xdg-shell popup at the requesting window corner and destroyed it on Escape. Moving the initial commit ahead of renderer setup resolved an opening serial rejection in Mutter. | The tray launch has no parent-owned Wayland input serial and uses the floating fallback. A tray anchor would need its own shell surface on compositors with layer-shell support. |
 | FE-SET-071 | Mutter received the exported parent for both portal requests and `xdg_dialog_v1.set_modal` for the modal request. Niri kept the parent for both requests without the optional dialog global. Xvfb verified both portal options in the chooser AT-SPI walk. | The requesting process and compositor retain responsibility for filtering input on the parent. |
 
-The three window families are driven with the standard sweep:
+Run the window journeys with the standard sweep.
 
 ```sh
 GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh 'window-*'
@@ -19,18 +19,30 @@ GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh 'win
 
 ## 100,000-file samples
 
-Two private Xvfb sessions used software Vulkan, the same fixture and a
-20-second idle interval. The comparison begins with the first native drag
-build and ends with the build containing link drops, zoom, popups and
-dialog hints. The baseline already includes the drag patch.
-Times are wall-clock input-to-pixel change for eight wheel detents. The
-different machine loads and concurrent builds leave the scroll regression
-check inconclusive.
+The unpatched rebuild at `654f44ae` and the merged GPUI build ran in
+separate private Xvfb sessions with software Vulkan, the same 100,000-file
+fixture and a 20-second idle CPU sample from `/proc`. Scroll times are the
+median wall-clock input-to-pixel change for eight wheel detents.
 
 | Build | Desktop idle CPU | Engine idle CPU | Wheel median | Load average |
 | --- | ---: | ---: | ---: | ---: |
-| Initial native drag | 0.38 s | 0.02 s | 121.39 ms | 24.82 |
-| Through Wayland dialog hints | 0.27 s | 0.02 s | 200.53 ms | 28.10 |
+| Unpatched rebuild | 0.50 s | 0.01 s | 134.99 ms | 25.93 |
+| Merged GPUI build | 0.46 s | 0.01 s | 107.58 ms | 22.33 |
+
+The merged build showed no regression in this pair, at a lower system
+load. Two earlier measurements across intermediate GPUI builds showed
+wheel medians of 121.39 ms and 200.53 ms at loads of 24.82 and 28.10.
+The variability limits what this measurement says about performance.
+
+Run the probe for each binary. `AMPLEFILE_WINDOW_FIXTURE` can point at an
+existing fixture under `target/` to share the files across sessions.
+
+```sh
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local /usr/bin/python3 benchmarks/native/journey-process.py \
+    dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
+    /usr/bin/python3 benchmarks/native/window/selection-rectangle.py \
+    /path/to/amplefile-desktop list --wheel-only --idle-seconds 20
+```
 
 ## Private sweep tooling
 

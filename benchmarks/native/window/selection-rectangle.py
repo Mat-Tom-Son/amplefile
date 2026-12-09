@@ -104,7 +104,36 @@ def private_system_bus():
                 os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = previous
 
 
-def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
+def sample_idle(pid, seconds):
+    def engine_pid():
+        for task in Path(f"/proc/{pid}/task").iterdir():
+            try:
+                children = (task / "children").read_text().split()
+            except FileNotFoundError:
+                continue
+            for child in children:
+                try:
+                    command = Path(f"/proc/{child}/exe").readlink().name
+                except FileNotFoundError:
+                    continue
+                if command == "amplefile-engine":
+                    return int(child)
+        return None
+
+    def ticks(process):
+        fields = Path(f"/proc/{process}/stat").read_text().rsplit(")", 1)[1].split()
+        return int(fields[11]) + int(fields[12])
+
+    engine = at.eventually("the fixture's Engine process", engine_pid)
+    time.sleep(2)
+    desktop_before, engine_before = ticks(pid), ticks(engine)
+    time.sleep(seconds)
+    print(json.dumps({"idleSeconds": seconds, "clockTicksPerSecond": os.sysconf("SC_CLK_TCK"),
+                      "desktopTicks": ticks(pid) - desktop_before,
+                      "engineTicks": ticks(engine) - engine_before}))
+
+
+def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, idle_seconds=0):
     assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     target = ROOT / "target"
     fixture = os.environ.get("AMPLEFILE_WINDOW_FIXTURE") if not capped else None
@@ -181,6 +210,8 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
                     at.eventually("the final retained row is selected", lambda: at.selected(last))
                     print(json.dumps({"files": 250_000, "lastVisible": last.name, "note": note}))
                     return
+                if idle_seconds:
+                    sample_idle(desktop.pid, idle_seconds)
                 pixels = Pixels(window)
                 try:
                     x, y, _, height = node.queryComponent().getExtents(at.at.WINDOW_COORDS)
@@ -301,11 +332,14 @@ if __name__ == "__main__":
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--cap", action="store_true")
     parser.add_argument("--wheel-only", action="store_true", help="sample eight isolated wheel detents")
+    parser.add_argument("--idle-seconds", type=int, default=0, help="sample process CPU before input")
     parser.add_argument("--profile", type=Path, help="profile 100 wheel detents with libprofiler.so.0")
     args = parser.parse_args()
+    if args.idle_seconds < 0:
+        parser.error("--idle-seconds must be nonnegative")
     try:
         run(str(args.executable.resolve()), args.mode, args.verify, args.cap, args.wheel_only,
-            args.profile.resolve() if args.profile else None)
+            args.profile.resolve() if args.profile else None, args.idle_seconds)
     except at.InitialTreeUnavailable as error:
         print(error, file=sys.stderr)
         sys.exit(75)
