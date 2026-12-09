@@ -200,3 +200,40 @@ export AMPLEFILE_WINDOW_PILOT="$PWD/target/debug/amplefile-window-pilot"
 benchmarks/native/window/run-with-window-manager.sh --file-undo-burst \
   /opt/AmpleFile/amplefile-desktop "$PWD/target/debug/amplefile-desktop" "$TMPDIR/undo" 1
 ```
+
+### Verification after the independent review
+
+Merge `a7e343de` includes the reader and eject-loop changes at `e55c15f0`.
+Merge `c2b70f93` also includes the following upstream register update at
+`7d83b884`.
+
+The workspace format, check, strict Clippy and complete test commands above
+passed. The test build used `AMPLEFILE_READER_MODEL_CACHE` to read the
+existing pinned OCR models while the test processes ran under disposable
+HOME and XDG directories. The suite included Engine `harness_protocols`,
+the PDF helpers and cache, the Smart Search palette contract, and the
+poisoned watch-registry test. The generated package notices included
+Hayro 0.9.0 and memmap2 0.9.12.
+
+All 27 AT-SPI walks passed in one aggregate against the rebuilt debug
+desktop, including both caret-idle walks. All six Settings journeys and
+the separate `native-failures` mode passed. The Search journey read 12 files,
+reported an embedding estimate and cleared live progress on completion.
+
+The full window sweep passed 35 of 37 journeys on its first run. Both loop
+fixtures were detached at the end of their eject journeys. The accessible
+question journey hit an open-file limit during watcher setup. The dialog
+probe missed the intermediate Delete Chat entrance frames. Both passed on
+targeted reruns in fresh sessions.
+
+```sh
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop all
+benchmarks/native/run-all-journeys.sh 'settings-*'
+bash benchmarks/native/product-parity/settings/run.sh native-failures
+benchmarks/native/run-all-journeys.sh 'window-*'
+benchmarks/native/run-all-journeys.sh window-questions-accessible
+benchmarks/native/run-all-journeys.sh window-dialog-motion
+```
+
+The final mount and loop-device checks found no fixtures under the lane
+worktree. The raw verification logs are in `target/leftovers-review/`.
