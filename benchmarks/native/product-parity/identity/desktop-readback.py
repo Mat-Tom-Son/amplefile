@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import socket
@@ -88,7 +89,13 @@ with (walk["private_accessibility"](portal),
     geometry = [subprocess.check_output(["xdotool", "getwindowgeometry", item], text=True)
                 for item in ids]
     for saved in json.loads(placements)["windows"]:
-        assert any(f"Geometry: {saved['width']}x{saved['height']}" in item for item in geometry), geometry
+        actual = next((item for item in geometry
+                       if f"Geometry: {saved['width']}x{saved['height']}" in item), "")
+        position = re.search(r"Position: (-?\d+),(-?\d+)", actual)
+        assert position, geometry
+        # Allow the test window manager's outer border and title decoration.
+        assert all(abs(int(value) - saved[axis]) <= 25
+                   for value, axis in zip(position.groups(), ("x", "y"))), (saved, actual)
 
     print("Rust restored both released placements and uses the released X11 class.", flush=True)
     assert any(item["id"] == seed["connectedFolderId"] for item in
@@ -146,7 +153,7 @@ assert (state / "window-state.json").read_bytes() == placements
 assert not (state / "image-provider-keys.json").exists()
 assert list((state / "secure-settings").iterdir()) == [record]
 receipt.write_text(json.dumps({
-    "checks": ["released window class and sizes", "restored folder tab", "sidebar folder",
+    "checks": ["released window class and placements", "restored folder tab", "sidebar folder",
                "Open Recent", "Connected Folder registration", "Chat", "History", "request",
                "remembered folder picker location", "Show Hidden Files",
                "existing folder default On and restores the prior app",
