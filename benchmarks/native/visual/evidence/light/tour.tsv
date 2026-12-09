@@ -1,0 +1,226 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	dialog	AmpleFile		542, 344, 356, 212	542, 383, 356, 208	0	39	0	-4	39	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0	0.0.0
+outside	button	Start Tour		793, 507, 85, 29	794, 542, 83, 28	1	35	-2	-1	35	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.2	0.0.0.3
+outside	button	Skip		746, 509, 40, 25	739, 542, 49, 28	-7	33	9	3	33	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.1	0.0.0.2
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+reference only	button	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies		191, 572, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.2.1	—
+reference only	button	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies		191, 612, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.3.1	—
+reference only	button	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas		191, 492, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.0.1	—
+reference only	button	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas		191, 532, 24, 24									0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.1.1	—
+reference only	button	Add a Connected Folder		195, 318, 20, 20									0.0.0.0.0.0.0.0.1.0.0.1.1.4.1	—
+reference only	button	Add a Folder to the Sidebar		195, 120, 20, 20									0.0.0.0.0.0.0.0.1.0.0.1.1.2	—
+reference only	button	Back		243, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.0	—
+reference only	button	Calculate Size		1270, 211, 81, 17							9.0		0.0.0.0.0.0.0.0.1.0.0.1.5.0.2	—
+reference only	button	Chats		14, 460, 201, 24							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.7.0	—
+reference only	button	Close		1402, 2, 34, 35									0.0.0.0.0.0.0.0.1.0.0.0.2.2	—
+reference only	button	Close Project Notes		413, 106, 18, 18									0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.1	—
+reference only	button	Close Project Notes		615, 106, 18, 18									0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.3	—
+reference only	button	Compare the North and South Field Studies Before the Workshop — Field Studies		10, 564, 207, 40							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.2.0	—
+reference only	button	Connect This Folder		1206, 312, 149, 29							10.0		0.0.0.0.0.0.0.0.1.0.0.1.5.0.3.1	—
+reference only	button	Desktop		10, 142, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.0.0	—
+reference only	button	Documents		10, 170, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.1.0	—
+reference only	button	Documents		467, 877, 68, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.4	—
+reference only	button	Downloads		10, 198, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.2.0	—
+reference only	button	Draft Follow-up Questions for the Field Research Interviews — Field Studies		10, 604, 207, 40							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.3.0	—
+reference only	button	Edit		164, 4, 44, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.1	—
+reference only	button	Field Studies		10, 368, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.1.0	—
+reference only	button	File		121, 4, 42, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
+reference only	button	File System		10, 426, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.6.0.0	—
+reference only	button	File System		264, 877, 68, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.0	—
+reference only	button	Forward		273, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.1	—
+reference only	button	Go to Folder		236, 875, 22, 23									0.0.0.0.0.0.0.0.1.0.0.1.3.3.0	—
+reference only	button	Help		261, 4, 50, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.3	—
+reference only	button	Hide Connected Folders inside Research Atlas		14, 340, 15, 28									0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.0.0	—
+reference only	button	Hide Pi Update		193, 836, 20, 20									0.0.0.0.0.0.0.0.1.0.0.1.1.9	—
+reference only	button	Minimize		1334, 2, 34, 35									0.0.0.0.0.0.0.0.1.0.0.0.2.0	—
+reference only	button	New Tab		645, 102, 26, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.1.1	—
+reference only	button	Pictures		10, 226, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.3.0	—
+reference only	button	Project Notes		10, 282, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.5.0	—
+reference only	button	Project Notes		544, 877, 80, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.5	—
+reference only	button	Recents		10, 56, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0	—
+reference only	button	Research Atlas Working		10, 340, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.0.1	—
+reference only	button	Restore		1368, 2, 34, 35									0.0.0.0.0.0.0.0.1.0.0.0.2.1	—
+reference only	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas · Asked You a Question		10, 484, 207, 40							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.0.0	—
+reference only	button	Settings		10, 860, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.11	—
+reference only	button	Sort the Quarterly Research Notes by Date and Topic — Research Atlas		10, 524, 207, 40							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.1.0	—
+reference only	button	Trash		10, 84, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0.1.0	—
+reference only	button	Update Pi		10, 832, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.8	—
+reference only	button	View		209, 4, 51, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.2	—
+reference only	button	home		10, 254, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.4.0	—
+reference only	button	home		420, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.3	—
+reference only	button	profile		369, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.2	—
+reference only	button	…		341, 877, 19, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.1	—
+reference only	column header	Date Modified		640, 135, 196, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.1	—
+reference only	column header	Kind		932, 135, 172, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.3	—
+reference only	column header	Name		244, 135, 396, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.0	—
+reference only	column header	Size		836, 135, 96, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.2	—
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	entry	Search Project Notes		1028, 52, 34, 32									0.0.0.0.0.0.0.0.1.0.0.1.3.0.5.0	—
+reference only	footer			228, 872, 892, 28							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3	—
+reference only	header			228, 40, 892, 56							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.3.0	—
+reference only	header			228, 96, 892, 38							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1	—
+reference only	heading	AmpleFile		562, 364, 316, 43							13.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0	—
+reference only	heading	Project Notes		318, 57, 124, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.3.0.2	—
+reference only	heading	Project Notes		1137, 188, 287, 21							11.5		0.0.0.0.0.0.0.0.1.0.0.1.5.0.0	—
+reference only	image	Step 1 of 9		562, 518, 77, 6									0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.0	—
+rust only	label	AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.			563, 448, 314, 76								—	0.0.0.0
+rust only	label	Step 1 of 8			563, 554, 170, 5								—	0.0.0.1
+reference only	landmark			562, 507, 316, 29							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2	—
+reference only	landmark	Application menu		121, 0, 190, 39							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1	—
+reference only	landmark	Application title bar		0, 0, 1440, 40							10.5, 11.5		0.0.0.0.0.0.0.0.1.0.0.0	—
+reference only	landmark	Chats		10, 454, 207, 190							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7	—
+reference only	landmark	Info		1120, 40, 320, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.1.5	—
+reference only	landmark	Path		264, 877, 842, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1	—
+reference only	landmark	Project Notes		228, 40, 892, 860							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.3	—
+reference only	landmark	Sidebar		0, 40, 228, 860							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1	—
+reference only	list			10, 484, 207, 160							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1	—
+reference only	list	Connected Folders		10, 340, 207, 56							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2	—
+reference only	list	Drives		10, 426, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.6	—
+reference only	list	Places		10, 56, 207, 56							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0	—
+reference only	list	Standard Folders		10, 142, 207, 168							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3	—
+reference only	list item			10, 56, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0.0	—
+reference only	list item			10, 84, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0.1	—
+reference only	list item			10, 142, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.0	—
+reference only	list item			10, 170, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.1	—
+reference only	list item			10, 198, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.2	—
+reference only	list item			10, 226, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.3	—
+reference only	list item			10, 254, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.4	—
+reference only	list item			10, 282, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.5	—
+reference only	list item			10, 340, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.0	—
+reference only	list item			10, 368, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.1	—
+reference only	list item			10, 426, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.6.0	—
+reference only	list item			10, 484, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.0	—
+reference only	list item			10, 524, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.1	—
+reference only	list item			10, 564, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.2	—
+reference only	list item			10, 604, 207, 40							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.3	—
+reference only	page tab	Project Notes		236, 101, 177, 28									0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.0	—
+reference only	page tab	Project Notes		438, 101, 177, 28									0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.2	—
+reference only	page tab list	Folder Tabs		233, 97, 408, 36							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	panel	View		910, 52, 64, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.0.3	—
+reference only	panel	Window		1334, 0, 102, 39							11.5		0.0.0.0.0.0.0.0.1.0.0.0.2	—
+reference only	paragraph	AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.		562, 412, 316, 78							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.1	—
+reference only	paragraph	Connect this folder to add a Worker and History.		1154, 266, 253, 35							9.0		0.0.0.0.0.0.0.0.1.0.0.1.5.0.3.0	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			0, 40, 1440, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	section			0, 0, 1440, 900							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0	—
+reference only	section			542, 344, 356, 212							10.0, 13.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0	—
+reference only	section			18, 122, 173, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.1	—
+reference only	section			10, 310, 207, 86							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4	—
+reference only	section			18, 320, 173, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.4.0	—
+reference only	section			202, 350, 7, 8							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.0.1.1	—
+reference only	section			18, 406, 197, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.5	—
+reference only	section			1028, 52, 34, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.0.5	—
+reference only	section			272, 170, 37, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.0.0	—
+reference only	section			272, 196, 86, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.0.0	—
+reference only	section			272, 222, 106, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.0.0	—
+reference only	section			272, 248, 97, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.0.0	—
+reference only	section			272, 274, 110, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.0.0	—
+reference only	section			272, 300, 65, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.0.0	—
+reference only	section			272, 326, 358, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.0.0	—
+reference only	section			1121, 40, 319, 860							9.0, 10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.5.0	—
+reference only	section			1137, 247, 287, 111							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.5.0.3	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.2	—
+reference only	separator	Resize the panel		1120, 40, 0, 860									0.0.0.0.0.0.0.0.1.0.0.1.4	—
+reference only	separator	Resize the sidebar		228, 40, 0, 860									0.0.0.0.0.0.0.0.1.0.0.1.2	—
+reference only	static	--		898, 300, 12, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.2.0	—
+reference only	static	0 B		889, 170, 21, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.2.0	—
+reference only	static	1.3 KB		872, 248, 38, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.2.0	—
+reference only	static	1.9 KB		872, 222, 38, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.2.0	—
+reference only	static	35 B		882, 326, 28, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.2.0	—
+reference only	static	38 B		881, 274, 29, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.2.0	—
+reference only	static	4.9 KB		869, 196, 41, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.2.0	—
+reference only	static	7 items		1210, 211, 41, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.5.0.1	—
+reference only	static	AmpleFile		42, 10, 68, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.0	—
+reference only	static	AmpleFile		561, 363, 81, 21							13.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0	—
+reference only	static	AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.		562, 413, 314, 75							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.1.0	—
+reference only	static	Compare the North and South Field Studies Before the Workshop		57, 567, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.2.0.0	—
+reference only	static	Connect this folder to add a Worker and History.		1206, 266, 149, 33							9.0		0.0.0.0.0.0.0.0.1.0.0.1.5.0.3.0.0	—
+reference only	static	Connected Folders		18, 320, 101, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.4.0.0	—
+reference only	static	Date Modified		640, 139, 87, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.1.0	—
+reference only	static	Draft Follow-up Questions for the Field Research Interviews		57, 607, 150, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.3.0.0	—
+reference only	static	Drafts		272, 170, 37, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.0.0.0	—
+reference only	static	Drives		18, 406, 35, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.5.0	—
+reference only	static	Excel spreadsheet		932, 222, 113, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.3.0	—
+reference only	static	Field Brief.pdf		272, 196, 86, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.0.0.0	—
+reference only	static	Field Budget.xlsx		272, 222, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.0.0.0	—
+reference only	static	Field Photo.png		272, 248, 97, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.0.0.0	—
+reference only	static	Field Studies		57, 585, 67, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.2.0.1	—
+reference only	static	Field Studies		57, 625, 67, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.3.0.1	—
+reference only	static	Folder		932, 170, 39, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.3.0	—
+reference only	static	Folder		932, 300, 39, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.3.0	—
+reference only	static	Kind		932, 139, 28, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.3.0	—
+reference only	static	Meeting Notes.txt		272, 274, 110, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.0.0.0	—
+reference only	static	Name		244, 139, 37, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.0.0	—
+reference only	static	PDF document		932, 196, 91, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.3.0	—
+reference only	static	PNG image		932, 248, 69, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.3.0	—
+reference only	static	Plain text		932, 274, 57, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.3.0	—
+reference only	static	Plain text		932, 326, 57, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.3.0	—
+reference only	static	Project Notes		345, 57, 97, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.3.0.2.0	—
+reference only	static	Project Notes		1232, 188, 97, 19							11.5		0.0.0.0.0.0.0.0.1.0.0.1.5.0.0.0	—
+reference only	static	Research Atlas		57, 345, 92, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.0.1.0	—
+reference only	static	Research Atlas		112, 505, 79, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.0.0.1	—
+reference only	static	Research Atlas		57, 545, 78, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.1.0.1	—
+reference only	static	Resources		272, 300, 65, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.0.0.0	—
+reference only	static	Review the Field Notes and Prepare a Long Summary for the Planning Meeting		57, 487, 152, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.0.0.0	—
+reference only	static	Size		883, 139, 27, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.2.0	—
+reference only	static	Sort the Quarterly Research Notes by Date and Topic		57, 527, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.1.0.0	—
+reference only	static	Standard Folders		18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.1.0	—
+reference only	static	Summary of observations from the northern field expedition and planning workshop.txt		272, 326, 357, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.0.0.0	—
+reference only	static	Today at 9:31 PM		640, 170, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1.0	—
+reference only	static	Today at 9:31 PM		640, 196, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1.0	—
+reference only	static	Today at 9:31 PM		640, 222, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1.0	—
+reference only	static	Today at 9:31 PM		640, 248, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.1.0	—
+reference only	static	Today at 9:31 PM		640, 274, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.1.0	—
+reference only	static	Today at 9:31 PM		640, 300, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.1.0	—
+reference only	static	Today at 9:31 PM		640, 326, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.1.0	—
+reference only	static	Working		205, 353, 51, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.0.1.1.0	—
+reference only	status bar			9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.1.10	—
+reference only	table	Project Notes contents		228, 134, 892, 738							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2	—
+reference only	table cell	--		836, 300, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.2	—
+reference only	table cell	0 B		836, 170, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.2	—
+reference only	table cell	1.3 KB		836, 248, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.2	—
+reference only	table cell	1.9 KB		836, 222, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.2	—
+reference only	table cell	35 B		836, 326, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.2	—
+reference only	table cell	38 B		836, 274, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.2	—
+reference only	table cell	4.9 KB		836, 196, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.2	—
+reference only	table cell	Drafts		244, 170, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.0	—
+reference only	table cell	Excel spreadsheet		932, 222, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.3	—
+reference only	table cell	Field Brief.pdf		244, 196, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.0	—
+reference only	table cell	Field Budget.xlsx		244, 222, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.0	—
+reference only	table cell	Field Photo.png		244, 248, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.0	—
+reference only	table cell	Folder		932, 170, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.3	—
+reference only	table cell	Folder		932, 300, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.3	—
+reference only	table cell	Meeting Notes.txt		244, 274, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.0	—
+reference only	table cell	PDF document		932, 196, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.3	—
+reference only	table cell	PNG image		932, 248, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.3	—
+reference only	table cell	Plain text		932, 274, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.3	—
+reference only	table cell	Plain text		932, 326, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.3	—
+reference only	table cell	Resources		244, 300, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.0	—
+reference only	table cell	Summary of observations from the northern field expedition and planning workshop.txt		244, 326, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.0	—
+reference only	table cell	Today at 9:31 PM		640, 170, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1	—
+reference only	table cell	Today at 9:31 PM		640, 196, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1	—
+reference only	table cell	Today at 9:31 PM		640, 222, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1	—
+reference only	table cell	Today at 9:31 PM		640, 248, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.1	—
+reference only	table cell	Today at 9:31 PM		640, 274, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.1	—
+reference only	table cell	Today at 9:31 PM		640, 300, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.1	—
+reference only	table cell	Today at 9:31 PM		640, 326, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.1	—
+reference only	table row	Drafts Today at 9:31 PM 0 B Folder		236, 166, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1	—
+reference only	table row	Field Brief.pdf Today at 9:31 PM 4.9 KB PDF document		236, 192, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2	—
+reference only	table row	Field Budget.xlsx Today at 9:31 PM 1.9 KB Excel spreadsheet		236, 218, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3	—
+reference only	table row	Field Photo.png Today at 9:31 PM 1.3 KB PNG image		236, 244, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4	—
+reference only	table row	Meeting Notes.txt Today at 9:31 PM 38 B Plain text		236, 270, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5	—
+reference only	table row	Name Date Modified Size Kind		236, 134, 876, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0	—
+reference only	table row	Resources Today at 9:31 PM -- Folder		236, 296, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6	—
+reference only	table row	Summary of observations from the northern field expedition and planning workshop.txt Today at 9:31 PM 35 B Plain text		236, 322, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7	—
+reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.4	—
+reference only	toggle button	Icons		913, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.0	—
+reference only	toggle button	List		943, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.1	—
+reference only	toggle button	Show or hide the panel		1075, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.6	—

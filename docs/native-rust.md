@@ -112,7 +112,7 @@ and restores the previously selected handler when turned off. The development
 build offers **Open Folders with This Preview** and leaves a folder default
 owned by the packaged app to that app.
 
-[Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
+[Linux AT-SPI checks](../benchmarks/native/accessibility/README.md) · [Paired Linux visual checks](../benchmarks/native/visual/README.md)
 
 ### Command Line and outside agents
 

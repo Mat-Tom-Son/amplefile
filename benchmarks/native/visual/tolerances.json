@@ -1,0 +1,8 @@
+{
+  "position_px": 2,
+  "size_px": 2,
+  "font_size_pt": 0,
+  "elements": [
+    { "state": "*", "theme": "*", "role": "*", "name": "*" }
+  ]
+}
