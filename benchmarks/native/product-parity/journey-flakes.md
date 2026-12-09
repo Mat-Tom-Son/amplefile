@@ -330,3 +330,26 @@ were recorded during each run. Output is in
 | 1 | 16:01:07–16:09:32 | 27/27 | Motion Window |
 | 2 | 16:09:32–16:18:05 | 27/27 | Motion Chat, Motion Window |
 | 3 | 16:18:05–16:27:29 | 27/27 | Motion Chat, Motion Window |
+
+## Follow-up merge
+
+Commit `160f3458` merges rebuild `b801c6eb`. It retains the existing
+file-window paint waits, drag capture, and panel timing. The dialog
+entrance uses the incoming first-frame clock and motion profiles. Its
+first draw still shows an intermediate position with ordinary motion.
+Chrome drag keeps its short private socket path and evidence on disk.
+The accessibility runner keeps the optional startup budget with one
+attempt by default. The completed AT-SPI results above stand.
+
+The incoming Dialog Motion warm-up could compare dismissal pixels with
+a capture taken while the file window was still settling. Commit
+`eec1e18e` samples an empty part of the file list for backdrop color,
+settles the baseline and waits for the file list to return on Escape.
+The measured opening and closing frame assertions still ran in all four
+appearance and Reduce Motion combinations. Panel Motion and Chrome drag
+also passed their focused runs. The follow-up logs are under
+`target/journey-merge/b801c6eb/`.
+
+The complete merged workspace suite reported 644 libtest passes, zero
+failures, 21 tests ignored by default, and 34 custom-harness passes.
+Workspace formatting, the all-target check and strict Clippy passed.
