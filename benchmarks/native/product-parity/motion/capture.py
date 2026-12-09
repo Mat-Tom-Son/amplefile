@@ -562,6 +562,7 @@ def main():
     parser.add_argument("--reduced", action="store_true")
     parser.add_argument("--system-reduced", action="store_true")
     parser.add_argument("--dialog-components", action="store_true")
+    parser.add_argument("--dialog-group", choices=("all", "settings", "menus", "picture"), default="all")
     parser.add_argument("--dialog-size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")
@@ -574,6 +575,8 @@ def main():
     args = parser.parse_args()
     if args.dialog_size and not args.dialog_components:
         parser.error("--dialog-size needs --dialog-components")
+    if args.dialog_group != "all" and not args.dialog_components:
+        parser.error("--dialog-group needs --dialog-components")
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
     assert state.is_dir() and state.parent == args.output
     if args.paint_primitives:
@@ -640,7 +643,8 @@ def main():
             x11.move(1225, 740)
             if args.dialog_components:
                 from dialog_lane import capture_components
-                report = capture_components(window, at, reduced, args.binary.resolve(), folder)
+                report = capture_components(window, at, reduced, args.binary.resolve(), folder,
+                                            args.dialog_group)
                 (args.output / "dialog-components.json").write_text(json.dumps(report, indent=2) + "\n")
                 failures = {key: value["failure"] for key, value in report.items() if "failure" in value}
                 assert not failures, failures

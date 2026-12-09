@@ -1,14 +1,19 @@
 """Curve and endpoint checks for grouped Settings and Tour captures."""
-import math
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import struct
+import subprocess
 import time
+import zlib
 
 from capture import DamageRecorder, changes, css_bezier, pixels, shade, x11
 
 SMOOTH = ((0.2, 0.), (0., 1.))
 EASE_OUT = ((0., 0.), (0.58, 1.))
+EASE = ((0.25, 0.1), (0.25, 1.))
 
 
 def seed_components(at, folder, state):
@@ -25,9 +30,39 @@ def seed_components(at, folder, state):
         "version": 1, "default": {"id": "pi", "model": "fixture/chat-fixture"},
         "scopes": {}, "chats": {}, "reasoning": {},
     }))
+    seed_picture(folder, state)
 
 
-def frames(window, region, action, seconds=.42):
+def seed_picture(folder, state):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    width, height = 96, 36
+    pixels = (b"\0" + bytes((17, 230, 91)) * width) * height
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+    stamp = "2026-01-01T12:00:00Z"
+    key = "b1" * 16
+    picture = {"id": key, "name": "Motion picture.png", "mimeType": "image/png",
+               "width": width, "height": height}
+    store = state / "generated-images"
+    store.mkdir()
+    (store / f"{key}.png").write_bytes(png)
+    (store / f"{key}.json").write_text(json.dumps(dict(
+        picture, createdAt=stamp, size=len(png), sha256=hashlib.sha256(png).hexdigest(),
+    )))
+    chat = folder / ".amplefile/conversations/chat-motion-picture.jsonl"
+    records = [
+        {"id": "frame-title", "role": "system", "kind": "conversation_title",
+         "content": "Picture fixture", "createdAt": stamp},
+        {"id": "frame-picture", "role": "assistant", "content": "A picture for the motion probe.",
+         "createdAt": stamp, "workTrail": [{"type": "tool", "name": "Generate Image", "image": picture}]},
+    ]
+    chat.write_text("\n".join(map(json.dumps, records)) + "\n")
+
+
+def frames(window, region, action, seconds=.42, *, keep_baseline=False):
     geometry = x11.attributes(window)
     x, y, width, height = region
     assert (0 <= x < x + width <= geometry.width
@@ -44,7 +79,7 @@ def frames(window, region, action, seconds=.42):
         while recorder.next(started + seconds):
             elapsed = (time.monotonic() - started) * 1000.
             frame = read()
-            if frame != result[-1][1]:
+            if frame != result[-1][1] or (keep_baseline and len(result) == 1):
                 result.append((elapsed, frame))
         return result
     finally:
@@ -78,6 +113,14 @@ def flat_progress(samples, width, height):
     return paint_progress(samples, flat)
 
 
+def crop_frames(samples, full, region):
+    dx, dy = region[0] - full[0], region[1] - full[1]
+    stride, width, height = full[2] * 4, *region[2:]
+    assert dx >= 0 and dy >= 0 and dx + width <= full[2] and dy + height <= full[3]
+    return [(ms, b"".join(raw[row * stride + 4 * dx:row * stride + 4 * (dx + width)]
+                          for row in range(dy, dy + height))) for ms, raw in samples]
+
+
 def outline_progress(samples):
     # The inner ring lies outside the opening, where the previous step and
     # the new step both dim the sidebar. Keep pixels of the settled inner
@@ -92,6 +135,38 @@ def outline_progress(samples):
     change = values[-1] - values[0]
     return [(round(elapsed, 2), round((value - values[0]) / change, 4))
             for (elapsed, _), value in zip(samples, values)]
+
+
+def caret_progress(samples, width, height):
+    def angle(raw):
+        # The chevron's long axis goes from horizontal to vertical as it
+        # closes. Moments of its ink measure that angle without fitting time.
+        background = raw[0]
+        ink = [(i // 4 % width, i // 4 // width, max(0, abs(raw[i] - background) - 3))
+               for i in range(0, width * height * 4, 4)]
+        mass = sum(weight for _, _, weight in ink)
+        assert mass > 70, ("disclosure caret paint was missing", mass)
+        cx = sum(x * weight for x, _, weight in ink) / mass
+        cy = sum(y * weight for _, y, weight in ink) / mass
+        moment = sum(weight * complex(x - cx, y - cy) ** 2 for x, y, weight in ink)
+        return abs(math.atan2(moment.imag, moment.real)) / math.pi
+
+    first, last = angle(samples[0][1]), angle(samples[-1][1])
+    assert first < .13 and last > .87, (first, last)
+    return [(round(ms, 2), round((angle(raw) - first) / (last - first), 4)) for ms, raw in samples]
+
+
+def caret_opacity(samples, width):
+    # Subtract the contemporaneous toggle fill. The caret's opacity is a
+    # separate track from the fill and its ink stays in place on hover.
+    def ink(raw):
+        return sum(abs(raw[i] - raw[i // (width * 4) * (width * 4)])
+                   for i in range(0, len(raw), 4))
+
+    first, last = ink(samples[0][1]), ink(samples[-1][1])
+    assert last - first > 70, ("caret ink did not gain opacity", first, last)
+    return [(round(ms, 2), round((ink(raw) - first) / (last - first), 4))
+            for ms, raw in samples]
 
 
 def settings_page_paint(samples, width, height, reduced):
@@ -157,13 +232,15 @@ def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False,
             return 1. - css_bezier(1. - t, *bezier)
         return css_bezier(t, *bezier)
 
-    final = next(ms for ms, value in samples if ms > moving[-1][0] and value >= .965)
-    times = range(max(-20, int(final - duration - 42)), int(moving[0][0]) + 1)
+    final = next(sample for sample in samples if sample[0] > moving[-1][0] and sample[1] >= .965)
+    baseline = [(ms, value) for ms, value in samples if 0. < ms < moving[0][0] and value < .035]
+    measured = baseline[-1:] + moving + [final]
+    times = range(max(-20, int(final[0] - duration - 42)), int(moving[0][0]) + 1)
     assert times, ("clock fit has no feasible endpoint", samples)
     start = min(times, key=lambda offset: sum((value - expected(ms, offset)) ** 2
-                                             for ms, value in moving + [(final, 1.)]))
+                                             for ms, value in measured))
     comparisons = [(ms, value, round(expected(ms, start), 4))
-                   for ms, value in moving + [(final, 1.)]]
+                   for ms, value in measured]
     rms = math.sqrt(sum((actual - target) ** 2 for _, actual, target in comparisons)
                     / len(comparisons))
     assert rms < max_rms, ("curve differs from 0.4.1", start, rms, comparisons, samples)
@@ -230,6 +307,52 @@ def review_dialog(window, at, reduced, binary, folder):
     return {"settledRight": settled_right, "observedAndExpectedEdges": observations}
 
 
+def menu_geometry(samples, opacity, width, height, content_edge, content_top, content_bottom,
+                  anchor_x, *, right_aligned=False):
+    baseline = samples[0][1]
+    side = -1 if right_aligned else 1
+    search_x = sorted((content_edge + 19 * side, content_edge - 5 * side))
+    assert 0 < search_x[0] < search_x[1] <= width and content_bottom + 1 < height, (
+        "menu edges exceed the sample", width, height, content_edge, content_bottom,
+    )
+
+    def strongest_edge(raw, xs, ys, horizontal):
+        def contrast(x, y):
+            offset = 4 * (y * width + x)
+            return raw[offset] - baseline[offset]
+
+        if horizontal:
+            return max(xs, key=lambda x: sum(abs(contrast(x, y) - contrast(x - 1, y)) for y in ys))
+        return max(ys, key=lambda y: sum(abs(contrast(x, y) - contrast(x, y - 1)) for x in xs))
+
+    def edges(raw):
+        # Measure the edge opposite the horizontal anchor and the top edge,
+        # which both move as the popover expands from its bottom corner.
+        side_edge = strongest_edge(raw, range(*search_x), range(44, 52), True)
+        top = strongest_edge(raw, range(44, 100), range(2, content_top + 4), False)
+        bottom = strongest_edge(raw, range(38, 78), range(content_bottom + 1, height), False)
+        return side_edge, top, bottom
+
+    settled_edge, settled_top, settled_bottom = edges(samples[-1][1])
+    assert 7 <= side * (settled_edge - content_edge) <= 15, settled_edge
+    assert content_top - 15 <= settled_top <= content_top - 7, settled_top
+    assert content_bottom + 7 <= settled_bottom <= content_bottom + 15, settled_bottom
+    observed = []
+    for (ms, raw), (_, alpha) in zip(samples, opacity, strict=True):
+        if not .18 < alpha < .72:
+            continue
+        edge, top, _ = edges(raw)
+        target_edge = settled_edge + (anchor_x - settled_edge) * .04 * (1 - alpha)
+        target_top = settled_top + (4 + (settled_bottom - settled_top) * .04) * (1 - alpha)
+        assert abs(edge - target_edge) <= 2 and abs(top - target_top) <= 2.5, (
+            ms, alpha, edge, top, target_edge, target_top,
+        )
+        observed.append((round(ms, 2), alpha, edge, top, round(target_edge, 2), round(target_top, 2)))
+    assert observed, ("no intermediate menu geometry", opacity)
+    return {"settledSide": settled_edge, "settledTop": settled_top,
+            "settledBottom": settled_bottom, "observed": observed}
+
+
 def composer_model(window, at, reduced):
     at.activate(at.named("Planning — Fixture", "button"))
     trigger = at.named("Model, Fixture Model", "button")
@@ -240,6 +363,8 @@ def composer_model(window, at, reduced):
     assert width > 20 and height > 20 and y + height < trigger_y, (x, y, width, height, trigger_y)
     geometry = x11.attributes(window)
     region = (x - geometry.x + 6, y - geometry.y + 4, min(140, width - 6), min(40, height - 4))
+    _, heading_y, _, _ = extents(at, at.named("Model for Next Message", "heading"))
+    _, settings_y, _, settings_height = extents(at, at.named("Model Settings", "button"))
     close = lambda: x11.keys("Escape", delay=0)
     close()
     at.eventually("Chat Models removed from the tree", lambda: not any(
@@ -257,11 +382,158 @@ def composer_model(window, at, reduced):
                                          110, EASE_OUT, reduced, max_rms=.043)
     except (AssertionError, StopIteration) as error:
         result["failure"] = str(error) or "no settled frame"
+    if not reduced:
+        x0, y0 = x - 17, heading_y - 18
+        full = (x0 - geometry.x, y0 - geometry.y, width + 38, trigger_y - y0)
+        try:
+            large = frames(window, full, click, .7)
+            close()
+            alpha = flat_progress(crop_frames(large, full, region), *region[2:])
+            result["geometry"] = menu_geometry(large, alpha, *full[2:], x + width - x0,
+                                               heading_y - y0, settings_y + settings_height - y0,
+                                               x - 12 - x0)
+        except AssertionError as error:
+            result["geometryFailure"] = str(error)
+            result.setdefault("failure", str(error))
     return result
 
 
-def capture_components(window, at, reduced, binary, folder):
+def composer_context(window, at, reduced):
+    at.activate(at.named("Planning — Fixture", "button"))
+    trigger = at.eventually("Context trigger", lambda: next((
+        node for node in at.tree() if node.name.startswith("Context.")
+        and node.getRoleName() == "button"
+    ), None))
+    tx, ty, tw, _ = extents(at, trigger)
+    click = press(at, trigger)
+    click()
+    details = at.named("Context", "dialog")
+    x, y, width, height = extents(at, details)
+    assert y + height + 12 <= ty and abs((x + width + 12) - (tx + tw)) <= 3, (
+        "Context panel must anchor above the right edge", (x, y, width, height), (tx, ty, tw),
+    )
+    geometry = x11.attributes(window)
+    region = (x - geometry.x + 6, y - geometry.y + 3, min(width - 6, 180), height - 4)
+    point = (geometry.x + geometry.width // 2, geometry.y + geometry.height // 2)
+
+    def dismiss():
+        x11.move(*point)
+        x11.button(x11.display, 1, 1, 0)
+        x11.button(x11.display, 1, 0, 0)
+        x11.sync(x11.display, 0)
+
+    def await_dismissal():
+        at.eventually("Context panel dismissed", lambda: not any(
+            node.name == "Context" and node.getRoleName() == "dialog" for node in at.tree()
+        ))
+
+    dismiss()
+    await_dismissal()
+    time.sleep(.3)
+    opening = frames(window, region, click, .65)
+    at.named("Context", "dialog")
+    closing = frames(window, region, dismiss, .55)
+    result = {"panelBottom": y + height + 12, "triggerTop": ty,
+              "panelRight": x + width + 12, "triggerRight": tx + tw}
+    for phase, samples, duration, curve in (
+        ("enter", opening, 150, SMOOTH), ("exit", closing, 110, EASE_OUT),
+    ):
+        result[phase] = capture_component(lambda: assert_progress(
+            paint_progress(samples), duration, curve, reduced,
+        ))
+        if "failure" in result[phase]:
+            result["failure"] = result[phase]["failure"]
+    if not reduced:
+        await_dismissal()
+        x0, y0 = x - 20, y - 18
+        full = (x0 - geometry.x, y0 - geometry.y, width + 38, ty - y0)
+        large = frames(window, full, click, .65)
+        at.named("Context", "dialog")
+        dismiss()
+        result["geometry"] = capture_component(lambda: menu_geometry(
+            large, paint_progress(crop_frames(large, full, region)),
+            *full[2:], x - x0, y - y0, y + height - y0,
+            tx + tw - x0, right_aligned=True,
+        ))
+        if "failure" in result["geometry"]:
+            result.setdefault("failure", result["geometry"]["failure"])
+    return result
+
+
+def picture_toolbar(window, at, reduced):
+    at.activate(at.named("Picture fixture — Fixture", "button"))
+    picture = at.named("Open Motion picture.png", "button")
+    copy = at.named("Copy Picture", "button")
+    px, py, pw, ph = extents(at, picture)
+    x, y, width, height = extents(at, copy)
+    geometry = x11.attributes(window)
+    assert px < x < px + pw and py < y < py + ph, (px, py, pw, ph, x, y)
+    region = (x - geometry.x + 4, y - geometry.y + 4, width - 8, height - 8)
+    away = (geometry.x + 30, geometry.y + 60)
+    x11.move(*away)
+    time.sleep(.3)
+    enter = frames(window, region, lambda: x11.move(px + pw // 2, py + 15), keep_baseline=True)
+    exit = frames(window, region, lambda: x11.move(*away), keep_baseline=True)
+    assert enter[-1][1] == exit[0][1] and enter[0][1] == exit[-1][1]
+    revealed = enter[-1][1]
+    hidden = enter[0][1]
+    assert revealed != hidden
     report = {}
+    for name, frameset in (("reveal", enter), ("hide", exit)):
+        progress = paint_progress(frameset)
+        check = capture_component(lambda: assert_progress(progress, 120, EASE, reduced, max_rms=.06))
+        report[name] = {"samples": progress, **check}
+        if "failure" in check:
+            report["failure"] = check["failure"]
+    try:
+        assert copy.queryComponent().grabFocus()
+        at.eventually("Keyboard focus reveals the picture toolbar", lambda: (
+            at.focused(copy) and pixels(window, *region) != hidden
+        ))
+        report["keyboardReveal"] = True
+    except AssertionError as error:
+        report["failure"] = str(error) or "Could not focus the image action"
+    return report
+
+
+def customize_swatch(window, at, reduced):
+    at.activate(at.named("Customize", "button"))
+    panel = at.named("Customize Connected Folder", "dialog")
+    swatch = at.named("Use Rose Color", "toggle button", panel)
+    x, y, width, height = extents(at, swatch)
+    geometry = x11.attributes(window)
+    region = (x - geometry.x + width - 12, y - geometry.y + 3, 6, 7)
+    away = (geometry.x + 25, geometry.y + 50)
+    x11.move(*away)
+    time.sleep(.25)
+    hover = frames(window, region, lambda: x11.move(x + width - 12, y + height // 2))
+    settle = frames(window, region, lambda: x11.move(*away))
+    at.activate(at.named("Close Customize Connected Folder", "button", panel))
+    return {
+        "enter": assert_progress(paint_progress(hover), 120, EASE, reduced, max_rms=.075),
+        "exit": assert_progress(paint_progress(settle), 120, EASE, reduced, max_rms=.075),
+    }
+
+
+def capture_component(probe):
+    try:
+        return probe()
+    except (AssertionError, StopIteration, subprocess.CalledProcessError) as error:
+        return {"failure": str(error) or "no settled frame"}
+
+
+def capture_components(window, at, reduced, binary, folder, group="all"):
+    report = {}
+
+    if group == "picture":
+        return {"pictureToolbar": capture_component(lambda: picture_toolbar(window, at, reduced))}
+    if group == "menus":
+        report["customizeSwatch"] = capture_component(lambda: customize_swatch(window, at, reduced))
+        x11.keys("Escape")
+        report["composerModelAbove"] = capture_component(lambda: composer_model(window, at, reduced))
+        x11.keys("Escape")
+        report["composerContextAbove"] = capture_component(lambda: composer_context(window, at, reduced))
+        return report
 
     def verify(name, samples, duration, curve, *, measure=paint_progress, **options):
         progress = []
@@ -317,6 +589,21 @@ def capture_components(window, at, reduced, binary, folder):
     credits = at.named("Icon Credits", "button")
     at.activate(credits)
     time.sleep(.45)
+    cx, cy, cw, ch = extents(at, credits)
+    caret_region = (cx - geometry.x + 4, cy - geometry.y + ch // 2 - 10, 21, 20)
+    x11.move(*away)
+    time.sleep(.25)
+    hover = frames(window, caret_region, lambda: x11.move(cx + cw // 2, cy + ch // 2),
+                   keep_baseline=True)
+    verify("settingsDisclosureCaretOpacity", hover, 120, EASE,
+           measure=lambda samples: caret_opacity(samples, caret_region[2]), max_rms=.055)
+    x11.move(cx + cw // 2, cy + ch // 2)
+    time.sleep(.2)
+    caret = frames(window, caret_region, press(at, credits))
+    verify("settingsDisclosureCaret", caret, 180, SMOOTH,
+           measure=lambda samples: caret_progress(samples, *caret_region[2:]), max_rms=.07)
+    at.activate(credits)
+    time.sleep(.35)
     _, cy, _, ch = extents(at, credits)
     # The top line of the disclosure body keeps its position while the
     # opening clip below it grows. Read its opacity on the collapse.
@@ -346,6 +633,8 @@ def capture_components(window, at, reduced, binary, folder):
         "settingsCatalogExit", frames(window, region, lambda: x11.keys("Escape", delay=0)),
         110, EASE_OUT,
     )
+    if group == "settings":
+        return report
     at.activate(at.named("About", "page tab", tabs))
     start = at.named("Take the Tour", "button")
     at.activate(start)
@@ -368,13 +657,14 @@ def capture_components(window, at, reduced, binary, folder):
     at.named("Connected Folders", "dialog")
     verify("tourOutline", outline_samples, 180, EASE_OUT, measure=outline_progress, max_rms=.040)
     at.activate(at.named("Skip", "button"))
-    try:
-        report["versionHistory"] = review_dialog(window, at, reduced, binary, folder)
-    except (AssertionError, StopIteration) as error:
-        report["versionHistory"] = {"failure": str(error) or "no settled frame"}
+    report["customizeSwatch"] = capture_component(lambda: customize_swatch(window, at, reduced))
+    if "failure" in report["customizeSwatch"]:
+        x11.keys("Escape")
+    report["versionHistory"] = capture_component(lambda: review_dialog(window, at, reduced, binary, folder))
     x11.keys("Escape")
-    try:
-        report["composerModelAbove"] = composer_model(window, at, reduced)
-    except (AssertionError, StopIteration) as error:
-        report["composerModelAbove"] = {"failure": str(error) or "no settled frame"}
+    report["composerModelAbove"] = capture_component(lambda: composer_model(window, at, reduced))
+    x11.keys("Escape")
+    report["composerContextAbove"] = capture_component(lambda: composer_context(window, at, reduced))
+    x11.keys("Escape")
+    report["pictureToolbar"] = capture_component(lambda: picture_toolbar(window, at, reduced))
     return report
