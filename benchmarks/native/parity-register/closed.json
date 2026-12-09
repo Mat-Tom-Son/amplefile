@@ -2331,6 +2331,10 @@
   "merge": "9585a53c",
   "note": "Panel and Worker Chat parity, second pass"
  },
+ "FE-PANEL-134": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-PANEL-135": {
   "merge": "1f91827b",
   "note": "Panel and Worker Chat parity, third pass"
@@ -2347,6 +2351,10 @@
   "merge": "10ae4493",
   "note": "Panel and Worker Chat parity, fourth pass"
  },
+ "FE-PANEL-139": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-PANEL-140": {
   "merge": "10ae4493",
   "note": "Panel and Worker Chat parity, fourth pass"
@@ -2362,6 +2370,10 @@
  "FE-SET-003": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-004": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-005": {
   "merge": "6132c33d",
@@ -2463,6 +2475,10 @@
  "FE-SET-034": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
+ },
+ "FE-SET-037": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-038": {
   "merge": "595bb558",
@@ -2765,6 +2781,10 @@
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
  },
+ "FE-SET-118": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-SET-119": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
@@ -2877,6 +2897,10 @@
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
  },
+ "FE-SET-148": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-SET-149": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
@@ -2884,6 +2908,14 @@
  "FE-SET-150": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-151": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
+ "FE-SET-152": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-153": {
   "merge": "6132c33d",
@@ -2905,6 +2937,10 @@
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
  },
+ "FE-SET-158": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
+ },
  "FE-SET-159": {
   "merge": "a1b95bb4",
   "note": "Whole-window text scaling across fixed-pixel and rem layouts",
@@ -2913,6 +2949,10 @@
  "FE-SET-160": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-161": {
+  "merge": "2111c2cd",
+  "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-WIN-001": {
   "merge": "a604dd1c",
