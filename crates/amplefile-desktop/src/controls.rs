@@ -144,11 +144,11 @@ pub(crate) fn icon_button(
         .map(|b| {
             if enabled {
                 b.pointer_tint(selected.then_some(surface))
-                    .transition_feedback(110, press)
             } else {
                 b.opacity(0.45)
             }
         })
+        .transition_feedback(110, press.filter(|_| enabled))
         .child(
             svg()
                 .path(glyph)
