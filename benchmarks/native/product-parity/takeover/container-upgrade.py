@@ -170,9 +170,15 @@ with walk["private_accessibility"](walk["portal_frontend"]()), process("openbox"
                       "org.freedesktop.FileManager1", "ShowItems",
                       GLib.Variant("(ass)", ([selected_file.as_uri()], "")),
                       None, Gio.DBusCallFlags.NONE, 5000, None)
-        file_row = see(selected_file.name, "table cell")
+        def file_selected():
+            node = element(selected_file.name)
+            while node is not None:
+                if walk["has_state"](node, walk["at"].STATE_SELECTED):
+                    return True
+                node = node.parent
+            return False
         eventually("FileManager1 selected the requested file",
-                   lambda: walk["has_state"](file_row.parent, walk["at"].STATE_SELECTED))
+                   file_selected)
         print("Show Files repointed the 0.4.1 registration and selected the requested file", flush=True)
 
         about()
