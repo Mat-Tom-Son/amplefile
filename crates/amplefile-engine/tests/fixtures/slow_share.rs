@@ -80,11 +80,19 @@ pub(super) fn exercise_stop() {
             )
             .unwrap();
         let text = reply["content"][0]["text"].as_str().unwrap();
-        assert!(
-            text.starts_with("Found ") || text.starts_with("No roots"),
-            "{text}"
-        );
-        reply["structuredContent"].clone()
+        let result = &reply["structuredContent"];
+        if let Some(root) = result["roots"].as_array().and_then(|roots| roots.first()) {
+            let reference = root["ref"].as_str().unwrap();
+            assert_eq!(
+                text,
+                format!(
+                    "{reference} shared_screen: Shared screen. Use observe_ui with this exact root. This is a monitor, not an application window."
+                )
+            );
+        } else {
+            assert!(text.starts_with("No roots"), "{text}");
+        }
+        result.clone()
     };
     let automations = amplefile_engine::Automations::open(&state, engine.clone()).unwrap();
     for owner_kind in ["worker", "agent", "automation"] {
