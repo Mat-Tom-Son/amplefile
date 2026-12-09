@@ -347,7 +347,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     sidebar_click("Downloads", "1")?;
     title("Downloads")?;
     xd(&["key", "ctrl+f"])?;
-    click_row(&["All", "Connected", "Folders"], None, "1")?;
+    fs::rename(&missing, home.join("Disconnected"))?;
+    accessibility
+        .find(atspi::Role::Entry, "Search Downloads")?
+        .set_text(&accessibility.bus, "quasar")?;
+    accessibility.activate(atspi::Role::ToggleButton, "All Connected Folders")?;
     wait_until(
         || {
             snapshot().is_some_and(|data| {
@@ -362,9 +366,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "search scope is saved independently in each tab",
     )?;
-    click_row(&["Names", "and", "File", "Text"], None, "1")?;
-    fs::rename(&missing, home.join("Disconnected"))?;
-    xd(&["type", "quasar"])?;
     let best_matches = Some((237, 214, 512, 344));
     let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], best_matches)?;
     let (_, project) = label_position(&id, evidence, &["Project.txt"], best_matches)?;

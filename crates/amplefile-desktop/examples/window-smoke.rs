@@ -1142,15 +1142,16 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&id, evidence, "search.png")?;
     #[cfg(target_os = "linux")]
     {
-        accessibility.activate(atspi::Role::Button, "Close Search")?;
+        accessibility.activate(atspi::Role::Button, "Clear search")?;
         let file = accessibility.find(atspi::Role::ListItem, "DESIGN.md")?;
+        accessibility.activate(atspi::Role::Button, "Search")?;
         file.activate(&accessibility.bus)?;
         wait_until(
             || file.is_selected(&accessibility.bus).unwrap_or(false),
             "selected DESIGN.md",
         )?;
         xd(&["key", "Escape"])?;
-        let entry = "Work in ThinkPad-Desktop";
+        let entry = "Message the Worker";
         let composer = accessibility.find(atspi::Role::Entry, entry)?;
         assert!(!accessibility.visible(atspi::Role::Button, "Remove DESIGN.md")?);
         let center = |item: &atspi::Item| -> Result<(i32, i32)> {
