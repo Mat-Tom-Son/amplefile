@@ -99,6 +99,10 @@ and marks its publication checkout as dirty.
     bypasses the software swapchain's full-window upload on animation-only
     samples. Normal frames and other renderer configurations use the swapchain.
 
+24. [Retained glyph shader pipeline](patches/24-glyph-ramp-pipeline.patch)
+    confines the ramp uniforms and color sampling to the animated glyph
+    rectangles. Ordinary text uses the original monochrome sprite pipeline.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

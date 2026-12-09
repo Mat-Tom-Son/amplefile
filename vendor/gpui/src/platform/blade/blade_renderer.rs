@@ -161,6 +161,16 @@ struct ShaderMonoSpritesData {
     t_sprite: gpu::TextureView,
     s_sprite: gpu::Sampler,
     b_mono_sprites: gpu::BufferPiece,
+}
+
+#[derive(blade_macros::ShaderData)]
+struct ShaderGlyphRampData {
+    globals: GlobalParams,
+    gamma_ratios: [f32; 4],
+    grayscale_enhanced_contrast: f32,
+    t_sprite: gpu::TextureView,
+    s_sprite: gpu::Sampler,
+    b_mono_sprites: gpu::BufferPiece,
     glyph_ramp: GlyphRampParams,
 }
 
@@ -213,6 +223,7 @@ struct BladePipelines {
     paths: gpu::RenderPipeline,
     underlines: gpu::RenderPipeline,
     mono_sprites: gpu::RenderPipeline,
+    glyph_ramp: gpu::RenderPipeline,
     poly_sprites: gpu::RenderPipeline,
     surfaces: gpu::RenderPipeline,
 }
@@ -375,6 +386,20 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            glyph_ramp: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "glyph-ramp",
+                data_layouts: &[&ShaderGlyphRampData::layout()],
+                vertex: shader.at("vs_glyph_ramp"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_glyph_ramp")),
+                color_targets,
+                multisample_state: gpu::MultisampleState::default(),
+            }),
             poly_sprites: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
                 name: "poly-sprites",
                 data_layouts: &[&ShaderPolySpritesData::layout()],
@@ -414,6 +439,7 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.paths);
         gpu.destroy_render_pipeline(&mut self.underlines);
         gpu.destroy_render_pipeline(&mut self.mono_sprites);
+        gpu.destroy_render_pipeline(&mut self.glyph_ramp);
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
         gpu.destroy_render_pipeline(&mut self.surfaces);
     }
@@ -903,8 +929,8 @@ impl BladeRenderer {
         for sprites in group.chunk_by(|a, b| a.tile.texture_id == b.tile.texture_id) {
             let instance_buf = unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
             let tex_info = self.atlas.get_texture_info(sprites[0].tile.texture_id);
-            let mut encoder = pass.with(&self.pipelines.mono_sprites);
-            encoder.bind(0, &ShaderMonoSpritesData {
+            let mut encoder = pass.with(&self.pipelines.glyph_ramp);
+            encoder.bind(0, &ShaderGlyphRampData {
                 globals,
                 gamma_ratios: self.rendering_parameters.gamma_ratios,
                 grayscale_enhanced_contrast: self.rendering_parameters.grayscale_enhanced_contrast,
@@ -1296,7 +1322,6 @@ impl BladeRenderer {
                             t_sprite: tex_info.raw_view,
                             s_sprite: self.atlas_sampler,
                             b_mono_sprites: instance_buf,
-                            glyph_ramp: GlyphRampParams::zeroed(),
                         },
                     );
                     encoder.draw(0, 4, 0, sprites.len() as u32);
