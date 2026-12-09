@@ -151,6 +151,9 @@ receipt lists each dependency, license, download URL, and checksum.
 
 ## Release performance
 
+The first comparison used `7749d207` before the pilot and `97c8dbde` after
+the pilot, before the window-motion merge.
+
 ```sh
 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/design-baseline/amplefile-desktop target/release/amplefile-desktop \
@@ -172,3 +175,28 @@ CPU is a percentage of one logical CPU.
 The paired changes were below the wheel polling interval. The desktop
 and Engine idle medians were equal. All 12 wheel sessions completed.
 [Raw pairs and hashes](measured/performance.json)
+
+## Workspace verification
+
+The final workspace checks ran after the restart in a disposable profile
+with one Cargo job and `RUST_TEST_THREADS=1`. All commands below exited
+successfully. Cargo reported 647 passing tests and 21 ignored tests across
+93 test targets. The Engine's custom harness reported 34 passing protocol
+checks. The workspace tests exercised the release geometry contract and
+the 200,000-entry archive round trip.
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked --offline -j 1
+cargo clippy --workspace --all-targets --locked --offline -j 1 -- -D warnings
+cargo build --locked --offline -j 1 \
+  -p amplefile-desktop -p amplefile-host -p amplefile-cli \
+  --bins --example window-smoke --example accessibility_smoke
+cargo test --workspace --locked --offline -j 1 --no-fail-fast
+python3 scripts/check-ui-geometry.py
+```
+
+The optimized application and gallery also built before the restart and
+passed the four capture modes. The native display checks run after Cargo
+exits using a frozen copy of the optimized application and rebuilt
+window drivers.
