@@ -503,7 +503,7 @@ def child_chats(window, folder, reduced, in_agent):
         (node for node in a11y.tree() if node.name == "Send Message"
          and node.getRoleName() == "button" and a11y.has_state(node, a11y.at.STATE_SENSITIVE)), None))
     a11y.activate(send)
-    child = starts_with("Native researcher · ", "button")
+    starts_with("Native researcher · ", "button")
     evidence = {"errors": []}
 
     def test(name, readings, millis, curve):
@@ -589,6 +589,7 @@ def child_chats(window, folder, reduced, in_agent):
         finally:
             x11.keys("Escape")
 
+    child = starts_with("Native researcher · ", "button")
     hover("childRow", child, a11y.named("Chats" if in_agent else title, "button"))
     original_message = a11y.named(original, "paragraph")
     area = tuple(original_message.queryComponent().getExtents(a11y.at.WINDOW_COORDS))
