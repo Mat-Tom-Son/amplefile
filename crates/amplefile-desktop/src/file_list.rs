@@ -413,7 +413,6 @@ impl FileManager {
             area = area.child(self.header(window, cx))
         }
         let mut list = column()
-            .id("file-contents-drop")
             .key_context("Files")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
@@ -476,15 +475,20 @@ impl FileManager {
             .min_h_0()
             .px(px(8.));
         if self.special.is_none() {
-            list = crate::transfers::destination(
-                list.when(drop_feedback, |list| list.transition_feedback(140, None))
-                    .when(dragging, |list| {
-                        crate::transfers::drop_feedback(list, 2., false)
-                    }),
-                self.path.clone(),
-                cx,
-            )
-            .on_mouse_down(
+            if drop_feedback {
+                // Keep the outline's state out of the virtual list's element IDs.
+                // The folder targets paint above this absolute background layer.
+                let outline = div()
+                    .id("file-contents-drop")
+                    .absolute()
+                    .inset_0()
+                    .transition_feedback(140, None)
+                    .when(dragging, |outline| {
+                        crate::transfers::drop_feedback(outline, 2., false)
+                    });
+                list = list.relative().child(outline);
+            }
+            list = crate::transfers::destination(list, self.path.clone(), cx).on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(|this, event: &gpui::MouseDownEvent, w, cx| {
                     this.open_background_menu(event.position, w, cx);
