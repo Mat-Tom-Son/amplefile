@@ -1,4 +1,6 @@
 //! A one-request helper. No filesystem path or account data is part of its protocol.
+#[path = "../reader/binary_office.rs"]
+mod binary_office;
 #[path = "../reader/contract.rs"]
 mod contract;
 #[path = "../reader/documents.rs"]
@@ -11,6 +13,8 @@ mod office;
 mod pages;
 #[path = "../reader/sandbox.rs"]
 mod sandbox;
+#[path = "../reader/text_report.rs"]
+mod text_report;
 use contract::{Outcome, Report};
 use std::io::{self, Read};
 
@@ -52,6 +56,7 @@ fn run() -> io::Result<Report> {
         return Ok(Report::outcome(Outcome::TooLarge));
     }
     let result = match format.as_str() {
+        "doc" | "ppt" => binary_office::read(&bytes, &format),
         "docx" | "xlsx" | "pptx" => office::read(&bytes, &format),
         "email" | "html" | "rtf" | "xls" => documents::read(&bytes, &format),
         "epub" => office::epub(&bytes),

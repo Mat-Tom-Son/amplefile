@@ -40,6 +40,8 @@ pdf-extract = { version = "0.12", optional = true }
 lopdf = { version = "0.42", default-features = false, optional = true }
 hayro = { version = "0.9", optional = true }
 image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","tiff","webp","bmp"], optional = true }
+cfb = { version = "0.17", optional = true }
+encoding_rs = { version = "0.8", optional = true }
 libloading = { version = "0.9", optional = true }
 libc = { version = "0.2", optional = true }
 
@@ -53,7 +55,7 @@ serde_json = "1"
 tempfile = "3"
 
 [features]
-document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:libloading","dep:libc","dep:seccompiler"]
+document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:cfb", "dep:encoding_rs", "dep:libloading","dep:libc","dep:seccompiler"]
 llama-cpp-2 = ["dep:llama-cpp-2"]
 
 [[bin]]

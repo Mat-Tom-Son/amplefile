@@ -3,7 +3,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_EXPORT: u64 = 128 * 1024 * 1024;
-const READER_VERSION: u32 = 9;
+const READER_VERSION: u32 = 10;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
 const COMPARE_SLICE: usize = 2_000;
@@ -573,7 +573,7 @@ impl Sync<'_, '_> {
             .map(|f| match f {
                 "tiff" => "picture",
                 "xls" => "xlsx",
-                "rtf" | "email" | "epub" | "html" => "document",
+                "doc" | "ppt" | "rtf" | "email" | "epub" | "html" => "document",
                 _ => f,
             })
             .or(path_kind);
@@ -613,7 +613,7 @@ impl Sync<'_, '_> {
                     Some("picture") => format!("{digest}:picture:2"),
                     Some("tiff") => format!("{digest}:tiff:3"),
                     Some("email") => format!("{digest}:email:3"),
-                    Some(f @ ("html" | "rtf" | "epub" | "xls")) => format!("{digest}:{f}:2"),
+                    Some(f @ ("doc" | "ppt" | "html" | "rtf" | "epub" | "xls")) => format!("{digest}:{f}:2"),
                     None if kind == "markdown" => format!("{digest}:markdown:2"),
                     None if partial_export => format!("{digest}:export:1"),
                     _ => {
@@ -664,10 +664,19 @@ impl Sync<'_, '_> {
                             let mut pieces = Vec::new();
                             let mut cut = report.truncated;
                             for p in report.passages {
-                                let (mut next, short) = chunks(&p.text, kind);
+                                let converted =
+                                    p.location.as_object().is_some_and(|map| map.is_empty());
+                                let (mut next, short) =
+                                    chunks(&p.text, if converted { "markdown" } else { kind });
                                 cut |= short;
                                 for chunk in &mut next {
-                                    chunk.location = p.location.clone()
+                                    if converted {
+                                        if let Some(location) = chunk.location.as_object_mut() {
+                                            location.remove("lines");
+                                        }
+                                    } else {
+                                        chunk.location = p.location.clone();
+                                    }
                                 }
                                 let remain = MAX_CHUNKS - pieces.len();
                                 if next.len() > remain {
