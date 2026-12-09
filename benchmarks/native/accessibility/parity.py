@@ -1634,6 +1634,9 @@ def file_window(exe, folder, scratch):
             assert not hidden.getState().contains(at.STATE_CHECKED)
             assert not tab_bar.getState().contains(at.STATE_CHECKED)
             activate(hidden)
+            eventually("View menu closed after toggling hidden files", lambda: not any(
+                node.name == "View" and node.getRoleName() == "menu" for node in tree()
+            ))
             activate(named("View", "menu item", bar))
             view_menu = named("View", "menu")
             hidden = named("Show Hidden Files", "check menu item", view_menu)
