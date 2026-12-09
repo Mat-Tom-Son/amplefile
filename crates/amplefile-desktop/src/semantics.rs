@@ -230,37 +230,9 @@ impl Frame {
         } else if let Some(focus) = self.focus {
             update.focus = focus;
         }
-        let available: Option<HashSet<_>> = self
-            .nodes
-            .iter()
-            .any(|(_, node)| node.active_descendant().is_some() || !node.controls().is_empty())
-            .then(|| {
-                self.nodes
-                    .iter()
-                    .chain(&update.nodes)
-                    .map(|(key, _)| *key)
-                    .collect()
-            });
         for (key, node) in &mut self.nodes {
             if let Some(children) = self.children.remove(key) {
                 node.set_children(children);
-            }
-            if let Some(available) = &available {
-                if node
-                    .active_descendant()
-                    .is_some_and(|active| !available.contains(&active))
-                {
-                    node.clear_active_descendant();
-                }
-                if node.controls().iter().any(|id| !available.contains(id)) {
-                    let controls: Vec<_> = node
-                        .controls()
-                        .iter()
-                        .copied()
-                        .filter(|id| available.contains(id))
-                        .collect();
-                    node.set_controls(controls);
-                }
             }
         }
         for (key, node) in &mut update.nodes {
@@ -271,6 +243,46 @@ impl Frame {
             }
         }
         update.nodes.extend(self.nodes);
+        // A painted child can outlive its explicit parent for one frame.
+        // Publish only the tree under ROOT, including in the modal path.
+        let nodes: HashMap<_, _> = update.nodes.iter().map(|(id, node)| (*id, node)).collect();
+        let mut reachable = HashSet::new();
+        let mut pending = vec![ROOT];
+        while let Some(id) = pending.pop() {
+            if let Some(node) = nodes.get(&id)
+                && reachable.insert(id)
+            {
+                pending.extend(node.children());
+            }
+        }
+        update.nodes.retain_mut(|(id, node)| {
+            if !reachable.contains(id) {
+                return false;
+            }
+            let retained = |ids: &[NodeId]| {
+                ids.iter()
+                    .copied()
+                    .filter(|id| reachable.contains(id))
+                    .collect::<Vec<_>>()
+            };
+            if node.children().iter().any(|id| !reachable.contains(id)) {
+                node.set_children(retained(node.children()));
+            }
+            if node
+                .active_descendant()
+                .is_some_and(|id| !reachable.contains(&id))
+            {
+                node.clear_active_descendant();
+            }
+            if node.controls().iter().any(|id| !reachable.contains(id)) {
+                node.set_controls(retained(node.controls()));
+            }
+            true
+        });
+        if !reachable.contains(&update.focus) {
+            update.focus = ROOT;
+        }
+        self.actions.retain(|id, _| reachable.contains(id));
         *actions = self.actions;
         update
     }
@@ -279,6 +291,49 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_drops_orphan_subtrees_and_their_references() {
+        const MISSING: NodeId = NodeId(80);
+        const ORPHAN: NodeId = NodeId(81);
+        const CHILD: NodeId = NodeId(82);
+        const TRIGGER: NodeId = NodeId(83);
+        let mut trigger = Node::new(Role::Button);
+        trigger.set_controls(vec![ORPHAN]);
+        trigger.set_active_descendant(CHILD);
+        let mut frame = Frame::default();
+        frame.nodes.extend([
+            (TRIGGER, trigger),
+            (ORPHAN, Node::new(Role::Group)),
+            (CHILD, Node::new(Role::Button)),
+        ]);
+        frame.children.extend([
+            (ROOT, vec![TRIGGER]),
+            (MISSING, vec![ORPHAN]),
+            (ORPHAN, vec![CHILD]),
+        ]);
+        frame.focus = Some(CHILD);
+        for node in [TRIGGER, CHILD] {
+            frame.actions.insert(node, Rc::new(|_, _, _| {}));
+        }
+        let base = TreeUpdate {
+            nodes: vec![(ROOT, Node::new(Role::Window))],
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        };
+        let mut actions = HashMap::new();
+        let merged = frame.merge(base, &mut actions);
+        let [(ROOT, root), (TRIGGER, trigger)] = merged.nodes.as_slice() else {
+            panic!("expected only the root and its trigger");
+        };
+        assert_eq!(root.children(), [TRIGGER]);
+        assert!(trigger.controls().is_empty());
+        assert_eq!(trigger.active_descendant(), None);
+        assert_eq!(merged.focus, ROOT);
+        assert!(actions.contains_key(&TRIGGER));
+        assert!(!actions.contains_key(&CHILD));
+    }
 
     #[test]
     fn unchanged_paints_refresh_callbacks_without_rebuilding_or_publishing() {
