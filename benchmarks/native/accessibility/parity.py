@@ -1118,12 +1118,14 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
             key("End")
             named("Work note.txt", "list item")
 
-            def drag(source, destination):
+            def drag(source, destination, *, after):
                 def center(node):
                     x, y, w, h = node.queryComponent().getExtents(at.DESKTOP_COORDS)
                     return x + w // 2, y + h // 2
                 x, y = center(source)
-                destination_x, destination_y = center(destination)
+                dx, dy, dw, dh = destination.queryComponent().getExtents(at.DESKTOP_COORDS)
+                destination_x = dx + dw * (3 if after else 1) // 4
+                destination_y = dy + dh // 2
                 at.Registry.generateMouseEvent(x, y, "b1p")
                 try:
                     at.Registry.generateMouseEvent((x + destination_x) // 2, y, "abs")
@@ -1133,9 +1135,16 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
                 finally:
                     at.Registry.generateMouseEvent(destination_x, destination_y, "b1r")
 
-            drag(work_tab, lab_tab)
-            eventually("tab move is written in the new order", lambda:
-                       json.loads(tabs_file.read_text())["tabs"][0]["location"] == list(os.fsencode(work)))
+            def first_tab():
+                return json.loads(tabs_file.read_text())["tabs"][0]["location"]
+
+            drag(work_tab, lab_tab, after=False)
+            eventually("the left half inserts before the target", lambda:
+                       first_tab() == list(os.fsencode(work)))
+            named("Work note.txt", "list item")
+            drag(work_tab, lab_tab, after=True)
+            eventually("the right half inserts after the target", lambda:
+                       first_tab() == list(os.fsencode(lab)))
             named("Work note.txt", "list item")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=True)
