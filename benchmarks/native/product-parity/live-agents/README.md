@@ -93,3 +93,24 @@ a sign-in in the disposable AmpleFile profile. A hosted Pi check needs a Pi
 provider sign-in. **BE-ENG-121** remains partial in Engine5 for observation
 text and Wayland and macOS action annotations. That Computer Control work
 is outside this harness lane.
+
+## Isolated window tools
+
+The Xvfb picture checks used X11 tools extracted into the disposable build
+area. All five RPM signatures and digests passed Fedora package verification.
+
+| Fedora 44 artifact | License | SHA-256 |
+| --- | --- | --- |
+| [xdotool 3.20211022.1-10](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/x/xdotool-3.20211022.1-10.fc44.x86_64.rpm) | BSD-3-Clause | `3929732cd97c4ee487fba43b8b9b1a3d0a7c5a7d873db5d6eedfc60b6811fe07` |
+| [libxdo 3.20211022.1-10](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/l/libxdo-3.20211022.1-10.fc44.x86_64.rpm) | BSD-3-Clause | `9b29cf648aee5ec31350fb416d1df37d2af55ef63bf77a72097befaa542ca324` |
+| [openbox 3.6.1-30](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/o/openbox-3.6.1-30.fc44.x86_64.rpm) | GPL-2.0-or-later | `a929bae04b9aae5ee262f64329c12afda9a7629cddcb868d483b82d7907f72f8` |
+| [openbox-libs 3.6.1-30](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/o/openbox-libs-3.6.1-30.fc44.x86_64.rpm) | GPL-2.0-or-later | `4036e57e71b2e5ea2424f4c26d6ae3e5809d46a50f18050f945727680e768e32` |
+| [imlib2 1.12.5-2](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/i/imlib2-1.12.5-2.fc44.x86_64.rpm) | Imlib2 | `a014abd7682ffa7d49d047b10537eff151ce1bb82db00662259845c84fecb42a` |
+
+The stored-picture pixel replay opened the Agent window, then timed out
+with zero fixture-color pixels under both the fixture window manager and
+Openbox. The earlier merged window receipt remains the rendering evidence.
+
+The independent accessibility replay stopped on an AT-SPI node that did
+not expose the Action interface. This run did not repeat Add to Folder
+or Show in Files.
