@@ -152,6 +152,7 @@ fn read_installation(parent: &Path) -> Option<(FileIdentity, Value)> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::os::unix::fs::symlink;
 
     #[test]
     fn enrollment_requires_amplefiles_enabled_repository_section() {
@@ -170,6 +171,50 @@ mod tests {
         ] {
             assert_eq!(repository_enabled(entry, "amplefile"), enabled, "{entry}");
         }
+    }
+
+    #[test]
+    fn replaced_desktop_waits_for_the_engine_link_to_select_the_same_release() -> std::io::Result<()>
+    {
+        let scratch = tempfile::tempdir()?;
+        let root = scratch.path();
+        let previous = root.join("releases/0.4.2-1");
+        let next = root.join("releases/0.4.3-1");
+        let names = ["amplefile-desktop", "amplefile-engine"];
+        for folder in [&previous, &next] {
+            fs::create_dir_all(folder)?;
+            for name in names {
+                let binary = folder.join(name);
+                fs::write(&binary, b"executable")?;
+                fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+            }
+        }
+        for name in names {
+            symlink(previous.join(name), root.join(name))?;
+        }
+        let desktop = root.join(names[0]);
+        let mut monitor =
+            Monitor::new(&desktop, &previous.join(names[0]), "0.4.2").expect("running package");
+        fs::write(
+            root.join("installed-update.json"),
+            json!({
+                "version":1, "packageName":PACKAGE, "appId":APP_ID, "applicationVersion":"0.4.3",
+                "files":{"amplefile-desktop":{"bytes":10}, "amplefile-engine":{"bytes":10}}
+            })
+            .to_string(),
+        )?;
+        let switch = |name| -> std::io::Result<()> {
+            let path = root.join(name);
+            fs::remove_file(&path)?;
+            symlink(next.join(name), path)
+        };
+        switch(names[0])?;
+        assert!(monitor.poll().is_none());
+        assert!(monitor.poll().is_none());
+        switch(names[1])?;
+        assert!(monitor.poll().is_none());
+        assert_eq!(monitor.poll().as_deref(), Some("0.4.3"));
+        Ok(())
     }
 
     #[test]
