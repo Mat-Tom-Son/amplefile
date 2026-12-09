@@ -21,6 +21,15 @@ pub(super) struct DriveInventory {
 impl gpui::Global for DriveInventory {}
 
 impl DriveInventory {
+    pub(super) fn mount_roots(cx: &App) -> impl Iterator<Item = &Path> {
+        cx.try_global::<Self>().into_iter().flat_map(|inventory| {
+            inventory
+                .rows
+                .iter()
+                .filter_map(|drive| drive.mount_point.as_deref())
+        })
+    }
+
     pub(super) fn observe(cx: &mut Context<FileManager>) {
         if !cx.has_global::<Self>() {
             let (refresh, events) = async_channel::bounded(1);

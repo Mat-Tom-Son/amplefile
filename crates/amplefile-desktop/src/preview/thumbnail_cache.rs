@@ -165,7 +165,7 @@ pub(super) fn thumbnail(profile: &Path, key: &Fingerprint) -> io::Result<Arc<Ima
     {
         return Ok(image);
     }
-    let image = picture_file(source, key, 1, 160)?;
+    let image = picture_file(source, key, 160)?;
     if image.bytes.len() <= IMAGE_LIMIT
         && let Some(cache) = cache
     {
@@ -177,6 +177,9 @@ pub(super) fn thumbnail(profile: &Path, key: &Fingerprint) -> io::Result<Arc<Ima
 fn cached_path(profile: &Path, source: &Path, metadata: &fs::Metadata) -> PathBuf {
     let mut id = Sha256::new();
     id.update(b"amplefile-thumbnail-160-v1\0");
+    if ext(source) == "pdf" {
+        id.update(b"hayro-0.9\0");
+    }
     id.update(source.as_os_str().as_encoded_bytes());
     for value in [
         metadata.dev(),

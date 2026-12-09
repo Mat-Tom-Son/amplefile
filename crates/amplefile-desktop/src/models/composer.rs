@@ -693,6 +693,7 @@ impl FileManager {
                     .on_click(cx.listener(|v, _, w, cx| v.compact_current_chat(None, None, w, cx))),
             );
         Popover::new("conversation-context-menu")
+            .appearance(false)
             .anchor(gpui::Corner::BottomRight)
             .open(self.chat.models.context_open)
             .trigger(button)
@@ -700,7 +701,7 @@ impl FileManager {
             .child(
                 Description::new("context-details", Role::Dialog, "Context")
                     .identified_by(crate::accessibility::id("context-details"))
-                    .wrap(details),
+                    .wrap(crate::motion::composer_menu(details, cx)),
             )
     }
 

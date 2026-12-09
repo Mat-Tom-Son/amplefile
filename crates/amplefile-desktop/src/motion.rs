@@ -15,7 +15,7 @@ pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
         return 0.;
     }
     let remaining = 1. - (elapsed.as_secs_f32() / DIALOG_EXIT.as_secs_f32()).min(1.);
-    remaining * remaining
+    1. - bezier(1. - remaining, (0., 0.), (0.58, 1.))
 }
 
 /// CSS cubic-bezier(.2, 0, 0, 1). Solve x(t) for the elapsed fraction before
@@ -24,17 +24,140 @@ fn smooth(x: f32) -> f32 {
     if x <= 0. || x >= 1. {
         return x.clamp(0., 1.);
     }
+    bezier(x, (0.2, 0.), (0., 1.))
+}
+
+fn bezier(x: f32, first: (f32, f32), second: (f32, f32)) -> f32 {
+    if x <= 0. || x >= 1. {
+        return x.clamp(0., 1.);
+    }
+    let component = |t: f32, a, b| {
+        let remaining = 1. - t;
+        3. * remaining * remaining * t * a + 3. * remaining * t * t * b + t * t * t
+    };
     let (mut low, mut high) = (0., 1.);
     for _ in 0..12 {
         let t = (low + high) / 2.;
-        if t * (0.6 * (1. - t) * (1. - t) + t * t) < x {
+        if component(t, first.0, second.0) < x {
             low = t;
         } else {
             high = t;
         }
     }
-    let t = (low + high) / 2.;
-    t * t * (3. - 2. * t)
+    component((low + high) / 2., first.1, second.1)
+}
+
+pub fn fraction(started: Instant, millis: u64, window: &Window) -> f32 {
+    let elapsed = started.elapsed().as_secs_f32() * 1000.;
+    if appearance::reduce_motion() || elapsed >= millis as f32 {
+        1.
+    } else {
+        window.request_animation_frame();
+        elapsed / millis as f32
+    }
+}
+
+pub fn activity_pop(t: f32) -> f32 {
+    bezier(t, (0.34, 1.4), (0.64, 1.))
+}
+
+pub fn reply_pop(t: f32) -> (f32, f32, f32) {
+    // Web Animations applies effect easing before interpolating its keyframes.
+    let eased = smooth(t);
+    let pop = if eased <= 0.35 {
+        1. + 0.6 * eased / 0.35
+    } else {
+        1. + 0.6 * (1. - eased) / 0.65
+    };
+    (pop, 1. + 2. * eased, 0.8 * (1. - eased))
+}
+
+pub fn copied_check(since: Instant, window: &Window) -> gpui::Svg {
+    let t = fraction(since, 280, window);
+    let (scale, opacity) = if t <= 0.6 {
+        let first = smooth(t / 0.6);
+        (0.4 + 0.75 * first, first)
+    } else {
+        (1.15 - 0.15 * smooth((t - 0.6) / 0.4), 1.)
+    };
+    gpui::svg()
+        .path("check")
+        .size(px(13.))
+        .text_color(crate::appearance::rgb(Color::TextMuted))
+        .opacity(opacity)
+        .with_transformation(gpui::Transformation::scale(gpui::size(scale, scale)))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FolderSlide {
+    Left,
+    Right,
+    InPlace,
+}
+
+impl FolderSlide {
+    pub fn between(from: &std::path::Path, to: &std::path::Path, same_place: bool) -> Option<Self> {
+        if !same_place {
+            Some(Self::InPlace)
+        } else if from == to {
+            None
+        } else if to.starts_with(from) {
+            Some(Self::Right)
+        } else if from.starts_with(to) {
+            Some(Self::Left)
+        } else {
+            Some(Self::InPlace)
+        }
+    }
+
+    pub fn apply(self, started: Instant, window: &Window, contents: gpui::Div) -> gpui::Div {
+        let (x, y, opacity) = self.position(fraction(started, 220, window));
+        contents.relative().left(px(x)).top(px(y)).opacity(opacity)
+    }
+
+    fn position(self, fraction: f32) -> (f32, f32, f32) {
+        let remaining = 1. - smooth(fraction);
+        let (x, y) = match self {
+            Self::Left => (-14., 0.),
+            Self::Right => (14., 0.),
+            Self::InPlace => (0., 3.),
+        };
+        (x * remaining, y * remaining, 1. - 0.8 * remaining)
+    }
+}
+
+const MENU_ENTRANCE: Duration = Duration::from_millis(150);
+
+fn menu_frame(progress: f32, opens_up: bool) -> (f32, f32) {
+    let opacity = smooth(progress);
+    let from = if opens_up { 4. } else { -4. };
+    (from * (1. - opacity), opacity)
+}
+
+pub fn menu_entrance(started: Instant, window: &Window) -> (f32, f32) {
+    menu_frame(
+        fraction(started, MENU_ENTRANCE.as_millis() as u64, window),
+        false,
+    )
+}
+
+pub fn composer_menu(surface: gpui::Div, cx: &gpui::App) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    use gpui_component::StyledExt;
+    let surface = gpui::div().popover_style(cx).p_3().child(surface);
+    if appearance::reduce_motion() {
+        return surface.into_any_element();
+    }
+    surface
+        .with_animation(
+            "composer-menu-rise",
+            gpui::Animation::new(MENU_ENTRANCE),
+            |surface, t| {
+                let (top, opacity) = menu_frame(t, true);
+                surface.relative().top(px(top)).opacity(opacity)
+            },
+        )
+        .into_any_element()
 }
 
 #[derive(Clone, Copy)]
@@ -244,7 +367,7 @@ impl DialogEntrance {
         *self = Self::Moving(started);
         window.request_animation_frame();
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
-        let alpha = 1. - (1. - backdrop) * (1. - backdrop);
+        let alpha = bezier(backdrop, (0., 0.), (0.58, 1.));
         (alpha, smooth(elapsed.as_secs_f32() / SLOW.as_secs_f32()))
     }
 }
@@ -347,6 +470,64 @@ fn rise<S: Styled + IntoElement + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn near(actual: f32, expected: f32) {
+        assert!((actual - expected).abs() < 0.004, "{actual} != {expected}");
+    }
+
+    #[test]
+    fn folder_slide_matches_release_translation_and_opacity_keyframes() {
+        // Sampled from linux-0.4.1 slideIn, using cubic-bezier(.2,0,0,1).
+        for (slide, (dx, dy)) in [
+            (FolderSlide::Left, (-14., 0.)),
+            (FolderSlide::Right, (14., 0.)),
+            (FolderSlide::InPlace, (0., 3.)),
+        ] {
+            for (progress, remaining, opacity) in [
+                (0.00, 1.000000, 0.200000),
+                (0.10, 0.843750, 0.325000),
+                (0.25, 0.392780, 0.685776),
+                (0.35, 0.248586, 0.801132),
+                (0.50, 0.122166, 0.902267),
+                (0.75, 0.024520, 0.980384),
+                (1.00, 0.000000, 1.000000),
+            ] {
+                let frame = slide.position(progress);
+                near(frame.0, dx * remaining);
+                near(frame.1, dy * remaining);
+                near(frame.2, opacity);
+            }
+        }
+    }
+
+    #[test]
+    fn activity_and_reply_match_release_pop_and_ring_keyframes() {
+        // Sampled from amplefile-dot-in and celebrateFinish in linux-0.4.1.
+        for (t, entrance, reply_scale, ring_scale, ring_opacity) in [
+            (0.00, 0.000000, 1.000000, 1.000000, 0.800000),
+            (0.10, 0.365326, 1.267857, 1.312_5, 0.675000),
+            (0.25, 0.748704, 1.362566, 2.214441, 0.314224),
+            (0.35, 0.907097, 1.229464, 2.502829, 0.198868),
+            (0.50, 1.028337, 1.112769, 2.755667, 0.097733),
+            (0.75, 1.038666, 1.022634, 2.950_96, 0.019616),
+            (1.00, 1.000000, 1.000000, 3.000000, 0.000000),
+        ] {
+            near(activity_pop(t), entrance);
+            let (pop, ring, opacity) = reply_pop(t);
+            near(pop, reply_scale);
+            near(ring, ring_scale);
+            near(opacity, ring_opacity);
+        }
+    }
+
+    #[test]
+    fn composer_menus_rise_from_below_while_downward_menus_enter_from_above() {
+        assert_eq!(MENU_ENTRANCE.as_millis(), 150);
+        assert_eq!(menu_frame(0., true), (4., 0.));
+        assert_eq!(menu_frame(0., false), (-4., 0.));
+        near(menu_frame(0.5, true).0, 0.488666);
+        assert_eq!(menu_frame(1., true), (0., 1.));
+    }
 
     #[test]
     fn dialog_shade_fades_out_within_150_milliseconds_and_skips_reduced_motion() {

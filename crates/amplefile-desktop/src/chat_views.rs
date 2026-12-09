@@ -491,7 +491,13 @@ impl FileManager {
             .children(files)
             .children(landing)
             .when_some(timestamp.filter(|_| !content.is_empty()), |d, time| {
-                let copied = self.chat.copied_message.as_deref() == Some(id.as_str());
+                let copied_at = self
+                    .chat
+                    .copied_message
+                    .as_ref()
+                    .filter(|(copied, _)| copied == &id)
+                    .map(|(_, started)| *started);
+                let copied = copied_at.is_some();
                 let message_id = id.clone();
                 let copy = Button::new(SharedString::from(format!("copy-{id}")))
                     .ghost()
@@ -512,17 +518,21 @@ impl FileManager {
                     .w(px(22.))
                     .h(px(20.))
                     .cursor_default()
-                    .child(icon("copy", 13., MUTED))
+                    .child(copied_at.map_or_else(
+                        || icon("copy", 13., MUTED).into_any_element(),
+                        |started| crate::motion::copied_check(started, window).into_any_element(),
+                    ))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(content.to_string()));
                         let id = message_id.clone();
-                        v.chat.copied_message = Some(id.clone());
+                        let stamp = (id, std::time::Instant::now());
+                        v.chat.copied_message = Some(stamp.clone());
                         cx.spawn(async move |view, cx| {
                             cx.background_executor()
                                 .timer(std::time::Duration::from_millis(1500))
                                 .await;
                             let _ = view.update(cx, |v, cx| {
-                                if v.chat.copied_message.as_deref() == Some(&id) {
+                                if v.chat.copied_message.as_ref() == Some(&stamp) {
                                     v.chat.copied_message = None;
                                     cx.notify();
                                 }
@@ -924,6 +934,7 @@ impl FileManager {
         row()
             .child(
                 Popover::new("chat-models")
+                    .appearance(false)
                     .anchor(gpui::Corner::BottomLeft)
                     .open(picker.open)
                     .track_focus(&picker.focus)
@@ -941,7 +952,12 @@ impl FileManager {
                             v.show_models(false, w, cx);
                         }
                     }))
-                    .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
+                    .when(picker.open, |p| {
+                        p.child(crate::motion::composer_menu(
+                            self.model_picker(cx).w(px(280.)),
+                            cx,
+                        ))
+                    }),
             )
             .when(
                 !self.agent && self.chat.tab == PanelTab::Chat && picker.selected.is_some(),

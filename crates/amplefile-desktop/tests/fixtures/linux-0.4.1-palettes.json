@@ -13,7 +13,10 @@
       "buttonHover": "#f6f6f8",
       "stripe": "#f6f6f8",
       "chrome": "#fafbf8",
-      "chromeBorder": "#dce0d7"
+      "chromeBorder": "#dce0d7",
+      "indexReady": "#1e9e4a",
+      "indexBusy": "#c26a00",
+      "indexProblem": "#d70015"
     },
     "dark": {
       "window": "#1e1e21",
@@ -28,7 +31,10 @@
       "buttonHover": "#47474c",
       "stripe": "#262629",
       "chrome": "#242a2c",
-      "chromeBorder": "#394143"
+      "chromeBorder": "#394143",
+      "indexReady": "#34c262",
+      "indexBusy": "#ffb340",
+      "indexProblem": "#ff453a"
     }
   },
   "paper": {
@@ -45,7 +51,10 @@
       "buttonHover": "#e7e0d3",
       "stripe": "#f0ebe0",
       "chrome": "#faf7f0",
-      "chromeBorder": "#dcd4c6"
+      "chromeBorder": "#dcd4c6",
+      "indexReady": "#1e9e4a",
+      "indexBusy": "#c26a00",
+      "indexProblem": "#d70015"
     },
     "dark": {
       "window": "#24211d",
@@ -60,7 +69,10 @@
       "buttonHover": "#4e483f",
       "stripe": "#2b2824",
       "chrome": "#24211d",
-      "chromeBorder": "#494238"
+      "chromeBorder": "#494238",
+      "indexReady": "#34c262",
+      "indexBusy": "#ffb340",
+      "indexProblem": "#ff453a"
     }
   },
   "neutral": {
@@ -77,7 +89,10 @@
       "buttonHover": "#e3e3e3",
       "stripe": "#ededed",
       "chrome": "#fafafa",
-      "chromeBorder": "#d8d8d8"
+      "chromeBorder": "#d8d8d8",
+      "indexReady": "#1e9e4a",
+      "indexBusy": "#c26a00",
+      "indexProblem": "#d70015"
     },
     "dark": {
       "window": "#202020",
@@ -92,7 +107,10 @@
       "buttonHover": "#4a4a4a",
       "stripe": "#272727",
       "chrome": "#202020",
-      "chromeBorder": "#404040"
+      "chromeBorder": "#404040",
+      "indexReady": "#34c262",
+      "indexBusy": "#ffb340",
+      "indexProblem": "#ff453a"
     }
   },
   "slate": {
@@ -109,7 +127,10 @@
       "buttonHover": "#dbe4eb",
       "stripe": "#e7edf1",
       "chrome": "#f6f9fb",
-      "chromeBorder": "#cdd8e0"
+      "chromeBorder": "#cdd8e0",
+      "indexReady": "#1e9e4a",
+      "indexBusy": "#c26a00",
+      "indexProblem": "#d70015"
     },
     "dark": {
       "window": "#1a272f",
@@ -124,7 +145,10 @@
       "buttonHover": "#415762",
       "stripe": "#212e36",
       "chrome": "#1a272f",
-      "chromeBorder": "#354c5a"
+      "chromeBorder": "#354c5a",
+      "indexReady": "#34c262",
+      "indexBusy": "#ffb340",
+      "indexProblem": "#ff453a"
     }
   },
   "ink": {
@@ -141,7 +165,10 @@
       "buttonHover": "#e0e0e5",
       "stripe": "#ededf0",
       "chrome": "#ffffff",
-      "chromeBorder": "#ceced5"
+      "chromeBorder": "#ceced5",
+      "indexReady": "#1e9e4a",
+      "indexBusy": "#c26a00",
+      "indexProblem": "#d70015"
     },
     "dark": {
       "window": "#0e0e11",
@@ -156,7 +183,10 @@
       "buttonHover": "#3e3e45",
       "stripe": "#161619",
       "chrome": "#0e0e11",
-      "chromeBorder": "#35353f"
+      "chromeBorder": "#35353f",
+      "indexReady": "#34c262",
+      "indexBusy": "#ffb340",
+      "indexProblem": "#ff453a"
     }
   }
 }

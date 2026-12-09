@@ -1491,13 +1491,15 @@ fn scenario(evidence: &Path) -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
-    if Path::new(&env::args_os().next().unwrap_or_default()).file_name()
-        == Some(OsStr::new("claude"))
+    let mut args = env::args_os();
+    let program = args.next().unwrap_or_default();
+    let mode = args.next();
+    // Discovery can run its version probe through the resolved symlink target.
+    if Path::new(&program).file_name() == Some(OsStr::new("claude"))
+        || mode.as_deref() == Some(OsStr::new("--version"))
     {
         return peer();
     }
-    let mut args = env::args_os().skip(1);
-    let mode = args.next();
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--file-navigation-display")) {
         return file_navigation::scenario(&PathBuf::from(

@@ -466,6 +466,13 @@ impl HostClient {
             level,
         })
     }
+    pub fn smart_search_activity(
+        &self,
+        folders: Vec<String>,
+    ) -> io::Result<std::collections::BTreeMap<String, amplefile_core::IndexActivity>> {
+        self.call(Command::SmartSearchActivity { folders })
+    }
+
     pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
         self.window_action_with_id(Uuid::new_v4(), action)
     }

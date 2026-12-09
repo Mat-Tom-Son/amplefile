@@ -182,6 +182,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     label_position(w, evidence, &["Plain", "Text"], panel)?;
     click("Copy")?;
+    locate("Copied")?;
+    fs::copy(
+        evidence.join("locate-control.png"),
+        evidence.join("copied-code.png"),
+    )?;
     wait_until(
         || {
             clipboard
@@ -190,8 +195,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "full fenced source including its indentation, trailing spaces and final empty line",
     )?;
-    locate("Copied")?;
-    capture(w, evidence, "copied-code.png")?;
     // Match the release's original Markdown copy, including the table, fence,
     // image source and reference definition that were transformed for display.
     let (_, last_y) = locate("Diagram")?;
@@ -214,27 +217,33 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "complete original Markdown on the clipboard",
     )?;
-    xd(&[
-        "mousemove",
-        "--window",
+    // The link must be clicked after the narrower panel has taken effect.
+    let divider = atspi::wait_for(&bus, "Resize the panel")?;
+    xd(&["mousemove", "--window", w, "959", "460", "click", "1"])?;
+    wait_until(
+        || divider.is_focused(&bus).unwrap_or(false),
+        "the inspector divider receives focus",
+    )?;
+    xd(&["key", "Home"])?;
+    wait_until(
+        || {
+            fs::read(state.join("native-window/pane-widths.json"))
+                .ok()
+                .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
+                .and_then(|widths| widths["inspector"].as_f64())
+                == Some(270.)
+        },
+        "the inspector reaches its minimum width",
+    )?;
+    // A saved width can precede the frame containing the relocated link.
+    click_label_in(
         w,
-        "959",
-        "460",
-        "mousedown",
+        evidence,
+        &["Forecast"],
+        None,
+        Some((1040, 120, 1277, 691)),
         "1",
-        "sleep",
-        "0.07",
-        "mousemove",
-        "--window",
-        w,
-        "1009",
-        "460",
-        "sleep",
-        "0.07",
-        "mouseup",
-        "1",
-    ])?;
-    click("Forecast")?;
+    )?;
     selected("reports/Plan Notes.md")?;
     locate("Journal")?;
     capture(w, evidence, "table-narrow.png")?;

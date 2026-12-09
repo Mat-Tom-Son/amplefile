@@ -78,7 +78,7 @@ The numbers below use the `FE-WIN-` prefix.
 
 - **013 closed with a two-partition loop disk.** The live UDisks2 journey exercises the busy-filesystem refusal, both sidebar rows leaving, the folder tabs returning Home, and the loop detaching. [Eject evidence](../eject-loop/README.md)
 - **083 partial.** Full Screen was checked in both directions in filewin4. Whole-window Zoom still needs a GPUI content scaling mechanism for pixel-sized layout, text and hit testing together.
-- **114 blocked on PDF rendering.** The release embeds Chromium's PDF viewer. The preview still uses Poppler commands and page image controls. The smallest independent route is a sandboxed rendering process supporting on-demand pages, plus a virtualized scrolling Preview. The existing indexing reader cannot yet serve that Preview contract.
+- **114 follow-up.** The Leftovers lane added continuous PDF Preview and moved Info and icon thumbnails to Hayro. [PDF window timing](../leftovers/README.md#pdf-preview)
 
 ## Original checks
 

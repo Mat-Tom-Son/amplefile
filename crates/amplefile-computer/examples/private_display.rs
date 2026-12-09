@@ -547,7 +547,10 @@ fn main() -> io::Result<()> {
     assert!(escalated["content"][0]["text"]
         .as_str()
         .ok_or_else(|| missing("text"))?
-        .contains("The observation was refreshed to check for more text."));
+        .ends_with(concat!(
+            "Found 0 outline matches; returned 0. ",
+            "Text recognition was run for this search after the outline had no matches.\n",
+        )));
     assert_eq!(
         search_visual(missing_label)?["structuredContent"]["stateId"],
         visual_id

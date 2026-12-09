@@ -101,7 +101,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "Documents window",
     )?;
-    xd(&["windowfocus", &id])?;
+    // A mapped Xvfb window can still be waiting for its first paint.
+    xd(&["windowfocus", &id, "mousemove", "--window", &id, "20", "40"])?;
     let sidebar = Some((0, 80, 229, 660));
     let list = Some((232, 110, 900, 400));
     let title = |name: &str| window_place(&id, evidence, name);

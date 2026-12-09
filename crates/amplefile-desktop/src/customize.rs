@@ -3,7 +3,7 @@ use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
 use amplefile_core::{
-    RoleFields, SmartSearchMode, SmartSearchStatus, read_appearance, smart_search_status,
+    IndexActivity, RoleFields, SmartSearchMode, SmartSearchStatus, read_appearance,
 };
 use amplefile_host::{AppearanceAct, FolderAct, HostClient, Surface, WindowAction};
 use gpui::{FontWeight, div};
@@ -37,6 +37,7 @@ struct Customize {
     search_details: bool,
     search_technical: bool,
     search: Option<SmartSearchStatus>,
+    search_activity: IndexActivity,
     search_error: Option<String>,
     search_revision: u64,
     search_saving: bool,
@@ -657,6 +658,7 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
             search_details: false,
             search_technical: false,
             search: None,
+            search_activity: IndexActivity::default(),
             search_error: None,
             search_revision: 0,
             search_saving: false,

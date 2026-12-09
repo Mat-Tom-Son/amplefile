@@ -272,6 +272,7 @@ def focus_window(title, size=None, expected_size=None):
         _fields_ = [("name", c.c_void_p), ("kind", c.c_void_p)]
     x.XGetClassHint.argtypes = [display_type, xid, c.POINTER(ClassHint)]
     x.XSetInputFocus.argtypes = [display_type, xid, c.c_int, c.c_ulong]
+    x.XClearArea.argtypes = [display_type, xid, c.c_int, c.c_int, c.c_uint, c.c_uint, c.c_int]
     x.XResizeWindow.argtypes = [display_type, xid, c.c_uint, c.c_uint]
     x.XGetGeometry.argtypes = [display_type, xid, c.POINTER(xid), c.POINTER(c.c_int),
                                c.POINTER(c.c_int), *[c.POINTER(c.c_uint)] * 4]
@@ -333,6 +334,8 @@ def focus_window(title, size=None, expected_size=None):
             if size:
                 x.XResizeWindow(display, window, *size)
             x.XSetInputFocus(display, window, 2, 0)
+            # The private display has no WM to expose the mapped window.
+            x.XClearArea(display, window, 0, 0, 0, 0, 1)
             x.XSync(display, 0)
             return window if not errors else None
 
@@ -723,6 +726,7 @@ def search_worker(exe, folder, scratch):
             focus_window("AmpleFile", (1100, 740))
             for target in (folder, child):
                 choose_fixture_worker(exe, ("--connected-folder", target.name))
+            at.Registry.generateMouseEvent(90, 90, "abs")
             sidebar = named("Sidebar", "landmark")
             standard = named("Standard Folders", "panel", sidebar)
             connected = named("Connected Folders", "panel", sidebar)
@@ -905,7 +909,8 @@ def trash_show(exe, folder, scratch):
     assert not item.exists()
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
-            focus_window("AmpleFile", (1100, 740))
+            window = focus_window("AmpleFile", (1100, 740))
+            subprocess.run(["xdotool", "mousemove", "--window", str(window), "20", "40"], check=True)
             activate(named("Trash", "button", named("Sidebar", "landmark")))
             listing = named("Trash contents", "list box")
             activate(named(item.name, "list item", listing))
@@ -1230,6 +1235,7 @@ def listing_details(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             window = focus_window("AmpleFile", (1280, 800))
+            subprocess.run(["xdotool", "mousemove", "--window", str(window), "20", "40"], check=True)
             frame = named(folder.name, "frame")
             listing = named(f"{folder.name} contents", "list box", frame)
             titles = scratch / "window-titles.txt"
@@ -1684,8 +1690,8 @@ def file_window(exe, folder, scratch):
 
             def scrolled():
                 selection = [node.name for node in tree(files) if selected(node)]
-                assert selection == ["Scroll 12.txt"], selection
-                return component.getExtents(at.DESKTOP_COORDS)[1] < y_before
+                return (selection == ["Scroll 12.txt"]
+                        and component.getExtents(at.DESKTOP_COORDS)[1] < y_before)
 
             eventually("AT-SPI moved the file viewport without changing selection", scrolled)
             print("Window menu, title-bar buttons, tabs, New Folder, Search, and selection-preserving scroll passed")
@@ -1938,8 +1944,10 @@ def dialogs(exe, folder, scratch):
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict s"))
             completions = named("Completions", "list box", path_dialog)
             named("Conflict source", "list item", completions)
-            assert has_state(path_field, at.STATE_EXPANDED)
-            assert controls(path_field, completions)
+            eventually(
+                "the expanded path field controls its suggestions",
+                lambda: has_state(path_field, at.STATE_EXPANDED) and controls(path_field, completions),
+            )
 
             def go_to_folder_is_modal():
                 # Read the whole snapshot in one attempt. If a node is retired
@@ -2248,6 +2256,8 @@ def tour_failures(exe, folder, scratch):
     with process(exe, str(folder.parent), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1280, 800))
+            # The mapped file window can still be waiting for its first paint.
+            at.Registry.generateMouseEvent(90, 90, "abs")
             activate(named("Start Tour", "button"))
             documents.chmod(0)
             activate(named("Next", "button"))
@@ -2260,6 +2270,8 @@ def tour_failures(exe, folder, scratch):
     with process(exe, str(folder.parent), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1280, 800))
+            # The mapped file window can still be waiting for its first paint.
+            at.Registry.generateMouseEvent(90, 90, "abs")
             activate(named("Start Tour", "button"))
             activate(named("Next", "button"))
             activate(named("Make the Folder", "button"))

@@ -187,7 +187,7 @@ request_work() {
 controls() (
     local driver=$1 launcher
     mkdir "$evidence"
-    ATSPI_DBUS_IMPLEMENTATION=dbus-daemon /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 &
+    ATSPI_DBUS_IMPLEMENTATION=dbus-daemon /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 --screen-reader=1 &
     launcher=$!
     trap 'kill "$launcher" 2>/dev/null || :; wait "$launcher" 2>/dev/null || :' EXIT
     gdbus wait --session --timeout 5 org.a11y.Bus

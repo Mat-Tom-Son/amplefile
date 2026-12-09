@@ -135,9 +135,9 @@ impl FileManager {
     }
 
     pub(super) fn added_places(cx: &App) -> impl Iterator<Item = &PathBuf> {
-        cx.global::<AddedFolders>()
-            .0
-            .iter()
+        cx.try_global::<AddedFolders>()
+            .into_iter()
+            .flat_map(|folders| folders.0.iter())
             .filter(|path| path.is_absolute())
     }
 
@@ -218,6 +218,7 @@ impl FileManager {
         path: PathBuf,
         label: String,
         kind: PlaceKind<'_>,
+        window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let (active, glyph, activity, parent) = match kind {
@@ -265,7 +266,7 @@ impl FileManager {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
             .child(div().min_w_0().truncate().child(label.clone()))
-            .children(activity.map(|activity| activity.dot(id, self.sidebar_activity.opacity())));
+            .children(self.sidebar_activity.dot(&path, id, activity, window));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                 if let Some(next) = disclosure_key(
@@ -421,6 +422,7 @@ impl FileManager {
                 path.clone(),
                 label.clone(),
                 PlaceKind::Standard { icon, added: false },
+                window,
                 cx,
             ));
         }
@@ -438,6 +440,7 @@ impl FileManager {
                     icon: "folder",
                     added: true,
                 },
+                window,
                 cx,
             ));
             next_id += 1;
@@ -539,6 +542,7 @@ impl FileManager {
                     item: &item,
                     activity: item.activity(&self.folders, &activity),
                 },
+                window,
                 cx,
             ));
             folders = folders.child(row);

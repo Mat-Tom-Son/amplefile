@@ -63,7 +63,7 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         }
     }
     let control = format!(
-        "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: poppler-utils, udisks2, gnome-keyring\nHomepage: https://amplefile.com\nDescription: {PROFILE} file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
+        "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: udisks2, gnome-keyring, libtesseract5, tesseract-ocr-eng\nHomepage: https://amplefile.com\nDescription: {PROFILE} file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
         depends.join(", ")
     );
 
