@@ -708,7 +708,10 @@ def chat_status_order(exe, folder, scratch):
             scope, reply = send(folder, "An unread sidebar reply.")
             cli(exe, "chat", "wait", *scope, "--task", reply, "--timeout", "10")
             send(child, "fixture waiting")
-            send(grandchild, "fixture sidebar question")
+            scope, question = send(grandchild, "fixture sidebar question")
+            waiting = cli(exe, "chat", "wait", *scope, "--task", question,
+                          "--timeout", "35", timeout=40)["data"]
+            assert waiting["waitState"] == "waiting" and waiting["waitingForRuntimeAnswer"], waiting
 
             expected = ["Asked You a Question", "New Reply", "Working"]
             actual = []
