@@ -1,0 +1,1821 @@
+{
+  "baseline": "54f0baa9",
+  "preFixCandidate": "8008bc78",
+  "input": "XTest detent to first changed crop pixels",
+  "display": "1440x900 Xvfb, 1280x800 client, lavapipe",
+  "files": 100000,
+  "fixture": "zero-byte .txt files",
+  "before": {
+    "list": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 41.394,
+          "p50": 47.829,
+          "p90": 59.646,
+          "selectionMedian": 58.955
+        },
+        "candidate": {
+          "p10": 41.432,
+          "p50": 50.347,
+          "p90": 67.868,
+          "selectionMedian": 65.65
+        }
+      },
+      "pairedMedianChangesMs": [
+        2.243,
+        -0.205,
+        8.56,
+        -2.984,
+        2.77
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.711,
+            "wheelMs": [
+              49.634,
+              44.633,
+              46.281,
+              60.63,
+              51.061,
+              42.117,
+              44.036,
+              49.732
+            ],
+            "load": 4.85888671875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 61.729,
+            "wheelMs": [
+              59.503,
+              49.985,
+              50.301,
+              51.936,
+              49.774,
+              49.556,
+              50.099,
+              58.971
+            ],
+            "load": 4.49267578125
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 58.955,
+            "wheelMs": [
+              41.381,
+              41.395,
+              42.357,
+              42.703,
+              42.706,
+              44.742,
+              43.387,
+              33.858
+            ],
+            "load": 4.62158203125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 69.057,
+            "wheelMs": [
+              61.032,
+              50.392,
+              41.332,
+              42.671,
+              41.347,
+              57.597,
+              41.979,
+              41.087
+            ],
+            "load": 4.50146484375
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 74.17,
+            "wheelMs": [
+              50.064,
+              58.069,
+              55.097,
+              64.453,
+              68.834,
+              59.066,
+              49.928,
+              59.416
+            ],
+            "load": 4.23486328125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 82.727,
+            "wheelMs": [
+              67.861,
+              60.742,
+              53.331,
+              66.393,
+              81.057,
+              75.44,
+              60.516,
+              77.901
+            ],
+            "load": 5.22119140625
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 60.876,
+            "wheelMs": [
+              59.309,
+              50.058,
+              44.701,
+              60.818,
+              49.377,
+              44.513,
+              59.537,
+              57.991
+            ],
+            "load": 6.03369140625
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.569,
+            "wheelMs": [
+              49.449,
+              50.81,
+              51.271,
+              67.929,
+              58.223,
+              49.84,
+              58.559,
+              42.195
+            ],
+            "load": 6.119140625
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.557,
+            "wheelMs": [
+              44.197,
+              41.059,
+              41.566,
+              42.199,
+              50.863,
+              51.641,
+              43.992,
+              41.357
+            ],
+            "load": 29.65283203125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 65.65,
+            "wheelMs": [
+              49.586,
+              41.442,
+              41.138,
+              53.414,
+              49.645,
+              41.816,
+              42.201,
+              49.53
+            ],
+            "load": 30.62890625
+          }
+        }
+      ]
+    },
+    "icons": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 43.164,
+          "p50": 51.946,
+          "p90": 66.457,
+          "selectionMedian": 51.198
+        },
+        "candidate": {
+          "p10": 49.575,
+          "p50": 57.739,
+          "p90": 66.142,
+          "selectionMedian": 63.483
+        }
+      },
+      "pairedMedianChangesMs": [
+        7.449,
+        7.745,
+        -3.995,
+        5.55,
+        -0.467
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 57.695,
+            "wheelMs": [
+              49.72,
+              49.777,
+              51.278,
+              83.092,
+              51.579,
+              59.282,
+              50.913,
+              68.196
+            ],
+            "load": 4.29296875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 49.507,
+            "wheelMs": [
+              60.996,
+              50.765,
+              58.788,
+              58.967,
+              60.152,
+              50.698,
+              60.699,
+              57.863
+            ],
+            "load": 3.93994140625
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 51.198,
+            "wheelMs": [
+              50.33,
+              42.195,
+              41.333,
+              60.126,
+              41.399,
+              41.452,
+              50.383,
+              57.774
+            ],
+            "load": 3.82470703125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 49.648,
+            "wheelMs": [
+              58.049,
+              66.143,
+              50.482,
+              66.142,
+              55.61,
+              51.652,
+              49.588,
+              52.405
+            ],
+            "load": 4.07080078125
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 71.205,
+            "wheelMs": [
+              61.955,
+              51.54,
+              63.466,
+              61.735,
+              66.452,
+              59.124,
+              50.981,
+              66.499
+            ],
+            "load": 7.03125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 67.499,
+            "wheelMs": [
+              59.035,
+              49.461,
+              58.504,
+              57.751,
+              57.75,
+              50.24,
+              57.948,
+              66.58
+            ],
+            "load": 6.8681640625
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 49.309,
+            "wheelMs": [
+              52.376,
+              49.794,
+              52.212,
+              59.861,
+              49.767,
+              52.874,
+              58.222,
+              66.182
+            ],
+            "load": 29.01318359375
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 65.735,
+            "wheelMs": [
+              59.295,
+              68.068,
+              53.607,
+              58.879,
+              52.254,
+              50.399,
+              57.651,
+              58.699
+            ],
+            "load": 6.03076171875
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 42.259,
+            "wheelMs": [
+              50.652,
+              51.679,
+              58.331,
+              67.143,
+              43.272,
+              59.945,
+              49.347,
+              49.287
+            ],
+            "load": 31.21923828125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 63.483,
+            "wheelMs": [
+              49.28,
+              41.131,
+              51.551,
+              66.705,
+              49.846,
+              41.164,
+              51.618,
+              57.729
+            ],
+            "load": 31.955078125
+          }
+        }
+      ]
+    }
+  },
+  "firstRevision": {
+    "list": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 49.59,
+          "p50": 59.017,
+          "p90": 69.761,
+          "selectionMedian": 66.159
+        },
+        "candidate": {
+          "p10": 49.57,
+          "p50": 58.909,
+          "p90": 91.018,
+          "selectionMedian": 74.247
+        }
+      },
+      "pairedMedianChangesMs": [
+        1.655,
+        9.516,
+        -14.41,
+        11.74,
+        -9.223
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 66.159,
+            "wheelMs": [
+              62.252,
+              51.053,
+              67.122,
+              52.308,
+              62.749,
+              69.39,
+              60.0,
+              59.049
+            ],
+            "load": 14.41796875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 74.247,
+            "wheelMs": [
+              66.738,
+              58.824,
+              57.62,
+              58.628,
+              106.373,
+              95.389,
+              57.888,
+              102.773
+            ],
+            "load": 11.8232421875
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 66.047,
+            "wheelMs": [
+              69.398,
+              58.149,
+              50.865,
+              49.504,
+              49.942,
+              61.39,
+              49.599,
+              58.117
+            ],
+            "load": 9.591796875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 77.312,
+            "wheelMs": [
+              68.881,
+              67.401,
+              109.225,
+              90.532,
+              58.723,
+              52.377,
+              60.51,
+              60.613
+            ],
+            "load": 8.8095703125
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 83.97,
+            "wheelMs": [
+              59.432,
+              66.975,
+              59.676,
+              52.767,
+              68.5,
+              67.853,
+              61.368,
+              66.784
+            ],
+            "load": 8.96044921875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 61.335,
+            "wheelMs": [
+              49.573,
+              41.275,
+              50.214,
+              49.76,
+              42.643,
+              58.091,
+              57.614,
+              41.517
+            ],
+            "load": 8.36181640625
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.817,
+            "wheelMs": [
+              58.003,
+              50.078,
+              52.0,
+              58.986,
+              49.866,
+              44.324,
+              58.673,
+              50.392
+            ],
+            "load": 8.41259765625
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.65,
+            "wheelMs": [
+              50.779,
+              49.539,
+              57.984,
+              69.656,
+              69.885,
+              50.431,
+              67.889,
+              77.555
+            ],
+            "load": 8.2529296875
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 76.439,
+            "wheelMs": [
+              73.03,
+              76.159,
+              68.85,
+              41.829,
+              45.176,
+              88.235,
+              74.279,
+              58.949
+            ],
+            "load": 9.04150390625
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 76.122,
+            "wheelMs": [
+              66.352,
+              73.84,
+              50.78,
+              59.476,
+              57.886,
+              68.068,
+              58.995,
+              63.958
+            ],
+            "load": 8.94287109375
+          }
+        }
+      ]
+    },
+    "icons": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 50.035,
+          "p50": 62.736,
+          "p90": 77.014,
+          "selectionMedian": 58.689
+        },
+        "candidate": {
+          "p10": 50.92,
+          "p50": 59.269,
+          "p90": 79.813,
+          "selectionMedian": 61.88
+        }
+      },
+      "pairedMedianChangesMs": [
+        -2.575,
+        -0.081,
+        -4.633,
+        -10.043,
+        -3.46
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 49.013,
+            "wheelMs": [
+              49.333,
+              58.838,
+              57.488,
+              66.016,
+              52.543,
+              51.584,
+              49.506,
+              60.32
+            ],
+            "load": 10.392578125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 50.009,
+            "wheelMs": [
+              51.824,
+              53.057,
+              58.244,
+              60.052,
+              42.207,
+              51.774,
+              49.57,
+              75.888
+            ],
+            "load": 9.40283203125
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 68.035,
+            "wheelMs": [
+              50.093,
+              66.488,
+              58.426,
+              66.375,
+              44.069,
+              68.365,
+              61.418,
+              66.604
+            ],
+            "load": 9.578125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 61.88,
+            "wheelMs": [
+              58.192,
+              68.993,
+              79.509,
+              85.782,
+              58.298,
+              58.638,
+              51.006,
+              88.863
+            ],
+            "load": 9.19287109375
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 58.444,
+            "wheelMs": [
+              58.02,
+              49.509,
+              58.898,
+              66.302,
+              67.587,
+              66.693,
+              58.237,
+              82.801
+            ],
+            "load": 7.857421875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 67.029,
+            "wheelMs": [
+              57.969,
+              49.526,
+              51.068,
+              82.799,
+              57.965,
+              50.145,
+              58.786,
+              66.98
+            ],
+            "load": 8.029296875
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 72.313,
+            "wheelMs": [
+              74.285,
+              66.12,
+              70.761,
+              75.571,
+              77.165,
+              59.214,
+              63.713,
+              78.649
+            ],
+            "load": 7.68212890625
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 52.765,
+            "wheelMs": [
+              59.751,
+              61.221,
+              60.139,
+              82.552,
+              63.738,
+              57.9,
+              69.836,
+              78.072
+            ],
+            "load": 8.6201171875
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 58.689,
+            "wheelMs": [
+              58.011,
+              58.919,
+              59.029,
+              66.174,
+              66.698,
+              61.758,
+              76.997,
+              82.162
+            ],
+            "load": 7.759765625
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 66.843,
+            "wheelMs": [
+              61.029,
+              51.612,
+              58.35,
+              66.957,
+              59.984,
+              61.454,
+              58.171,
+              61.575
+            ],
+            "load": 7.70361328125
+          }
+        }
+      ]
+    }
+  },
+  "secondRevision": {
+    "list": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 41.538,
+          "p50": 50.546,
+          "p90": 59.762,
+          "selectionMedian": 58.048
+        },
+        "candidate": {
+          "p10": 41.533,
+          "p50": 49.755,
+          "p90": 59.522,
+          "selectionMedian": 66.661
+        }
+      },
+      "pairedMedianChangesMs": [
+        -4.34,
+        -6.635,
+        -7.578,
+        3.548,
+        -11.533
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 60.052,
+            "wheelMs": [
+              59.472,
+              59.691,
+              50.637,
+              58.204,
+              58.614,
+              51.307,
+              43.003,
+              42.593
+            ],
+            "load": 9.392578125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.686,
+            "wheelMs": [
+              50.186,
+              41.629,
+              50.075,
+              50.721,
+              59.866,
+              60.364,
+              50.645,
+              49.86
+            ],
+            "load": 9.30029296875
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 66.211,
+            "wheelMs": [
+              58.296,
+              62.202,
+              50.454,
+              65.057,
+              53.418,
+              60.404,
+              57.885,
+              49.645
+            ],
+            "load": 7.0341796875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 66.661,
+            "wheelMs": [
+              51.862,
+              57.957,
+              59.484,
+              51.049,
+              42.407,
+              49.857,
+              60.982,
+              41.718
+            ],
+            "load": 7.76025390625
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 49.384,
+            "wheelMs": [
+              49.423,
+              41.479,
+              42.913,
+              51.137,
+              49.34,
+              49.383,
+              50.416,
+              41.453
+            ],
+            "load": 5.79296875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 75.965,
+            "wheelMs": [
+              51.682,
+              41.54,
+              43.565,
+              41.775,
+              41.47,
+              41.56,
+              42.13,
+              41.792
+            ],
+            "load": 5.72900390625
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 49.029,
+            "wheelMs": [
+              59.422,
+              50.825,
+              42.903,
+              41.545,
+              41.048,
+              41.176,
+              42.768,
+              42.036
+            ],
+            "load": 5.0517578125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 67.211,
+            "wheelMs": [
+              42.397,
+              42.129,
+              41.681,
+              49.946,
+              50.286,
+              32.896,
+              51.923,
+              49.503
+            ],
+            "load": 5.59912109375
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 58.048,
+            "wheelMs": [
+              58.689,
+              57.626,
+              67.37,
+              49.417,
+              57.718,
+              58.366,
+              49.409,
+              49.988
+            ],
+            "load": 4.6240234375
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 42.891,
+            "wheelMs": [
+              50.58,
+              42.589,
+              41.726,
+              34.567,
+              41.316,
+              61.055,
+              49.688,
+              49.822
+            ],
+            "load": 4.3740234375
+          }
+        }
+      ]
+    },
+    "icons": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 41.499,
+          "p50": 50.566,
+          "p90": 76.014,
+          "selectionMedian": 57.766
+        },
+        "candidate": {
+          "p10": 42.218,
+          "p50": 51.3,
+          "p90": 70.016,
+          "selectionMedian": 57.428
+        }
+      },
+      "pairedMedianChangesMs": [
+        5.039,
+        -8.536,
+        4.071,
+        -13.159,
+        1.693
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 58.081,
+            "wheelMs": [
+              67.695,
+              50.471,
+              83.671,
+              75.943,
+              66.507,
+              50.66,
+              67.075,
+              60.114
+            ],
+            "load": 8.49755859375
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 57.88,
+            "wheelMs": [
+              77.105,
+              87.019,
+              66.555,
+              83.687,
+              60.569,
+              58.53,
+              59.497,
+              84.199
+            ],
+            "load": 8.6181640625
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 57.766,
+            "wheelMs": [
+              66.511,
+              41.512,
+              49.69,
+              76.653,
+              49.402,
+              77.767,
+              57.88,
+              74.416
+            ],
+            "load": 6.21435546875
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 48.967,
+            "wheelMs": [
+              49.396,
+              57.532,
+              49.297,
+              66.796,
+              61.467,
+              49.439,
+              49.787,
+              66.073
+            ],
+            "load": 6.791015625
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 90.605,
+            "wheelMs": [
+              41.386,
+              42.145,
+              40.851,
+              57.564,
+              49.791,
+              49.268,
+              42.357,
+              50.147
+            ],
+            "load": 5.00146484375
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 51.43,
+            "wheelMs": [
+              50.766,
+              52.003,
+              50.072,
+              49.506,
+              49.694,
+              41.364,
+              41.178,
+              58.584
+            ],
+            "load": 4.9208984375
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 57.25,
+            "wheelMs": [
+              42.09,
+              58.965,
+              66.341,
+              70.613,
+              57.852,
+              50.101,
+              78.154,
+              66.889
+            ],
+            "load": 4.5908203125
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 83.997,
+            "wheelMs": [
+              49.722,
+              41.361,
+              44.176,
+              66.415,
+              42.224,
+              49.497,
+              49.491,
+              52.454
+            ],
+            "load": 4.96728515625
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 43.799,
+            "wheelMs": [
+              49.458,
+              41.101,
+              41.026,
+              58.293,
+              41.531,
+              49.721,
+              49.559,
+              49.303
+            ],
+            "load": 3.89306640625
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 57.428,
+            "wheelMs": [
+              58.191,
+              59.188,
+              50.311,
+              69.228,
+              51.835,
+              50.073,
+              42.164,
+              49.754
+            ],
+            "load": 3.916015625
+          }
+        }
+      ]
+    }
+  },
+  "after": {
+    "list": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 41.314,
+          "p50": 50.623,
+          "p90": 61.654,
+          "selectionMedian": 59.542
+        },
+        "candidate": {
+          "p10": 41.252,
+          "p50": 49.607,
+          "p90": 59.646,
+          "selectionMedian": 57.52
+        }
+      },
+      "pairedMedianChangesMs": [
+        -7.058,
+        -14.047,
+        -0.882,
+        -3.988,
+        18.186
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 67.397,
+            "wheelMs": [
+              52.079,
+              59.706,
+              50.401,
+              58.403,
+              51.381,
+              58.658,
+              59.064,
+              62.277
+            ],
+            "load": 5.46728515625,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 58.263,
+            "wheelMs": [
+              49.891,
+              44.899,
+              61.043,
+              59.13,
+              51.178,
+              51.768,
+              42.784,
+              54.364
+            ],
+            "load": 5.08740234375,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.477,
+            "wheelMs": [
+              42.611,
+              51.888,
+              59.384,
+              50.624,
+              60.631,
+              60.902,
+              49.576,
+              60.109
+            ],
+            "load": 5.01513671875,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 51.62,
+            "wheelMs": [
+              33.322,
+              41.23,
+              45.104,
+              43.004,
+              41.273,
+              41.746,
+              42.551,
+              41.432
+            ],
+            "load": 5.37451171875,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 59.542,
+            "wheelMs": [
+              50.623,
+              44.535,
+              49.533,
+              49.617,
+              65.959,
+              67.521,
+              64.783,
+              50.957
+            ],
+            "load": 5.97412109375,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 58.073,
+            "wheelMs": [
+              52.751,
+              58.943,
+              50.326,
+              49.792,
+              50.024,
+              41.615,
+              41.287,
+              41.254
+            ],
+            "load": 5.89599609375,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 66.045,
+            "wheelMs": [
+              42.158,
+              42.36,
+              61.585,
+              58.064,
+              44.698,
+              51.755,
+              49.87,
+              41.775
+            ],
+            "load": 5.32861328125,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 49.399,
+            "wheelMs": [
+              52.353,
+              50.501,
+              42.653,
+              41.012,
+              43.94,
+              41.095,
+              44.039,
+              41.416
+            ],
+            "load": 4.88525390625,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 52.047,
+            "wheelMs": [
+              49.614,
+              34.217,
+              41.293,
+              41.316,
+              49.705,
+              33.088,
+              41.937,
+              41.159
+            ],
+            "load": 4.17919921875,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 57.52,
+            "wheelMs": [
+              60.655,
+              49.422,
+              59.447,
+              59.534,
+              52.777,
+              78.598,
+              69.537,
+              52.93
+            ],
+            "load": 4.9716796875,
+            "initialTreeReflow": false
+          }
+        }
+      ]
+    },
+    "icons": {
+      "summaryMs": {
+        "baseline": {
+          "p10": 49.851,
+          "p50": 57.901,
+          "p90": 70.263,
+          "selectionMedian": 50.956
+        },
+        "candidate": {
+          "p10": 41.212,
+          "p50": 50.389,
+          "p90": 67.326,
+          "selectionMedian": 58.034
+        }
+      },
+      "pairedMedianChangesMs": [
+        -14.993,
+        6.132,
+        -8.485,
+        -12.252,
+        1.07
+      ],
+      "pairs": [
+        {
+          "pair": 1,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 60.256,
+            "wheelMs": [
+              60.244,
+              49.856,
+              50.027,
+              81.201,
+              61.504,
+              50.873,
+              97.106,
+              106.915
+            ],
+            "load": 5.40087890625,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 49.529,
+            "wheelMs": [
+              49.319,
+              41.093,
+              41.225,
+              49.621,
+              50.989,
+              42.442,
+              41.312,
+              57.854
+            ],
+            "load": 4.79736328125,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 2,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 49.685,
+            "wheelMs": [
+              49.547,
+              57.723,
+              57.456,
+              60.968,
+              56.34,
+              53.625,
+              69.785,
+              67.055
+            ],
+            "load": 5.45849609375,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 58.034,
+            "wheelMs": [
+              60.821,
+              61.034,
+              90.379,
+              80.084,
+              66.409,
+              50.701,
+              58.757,
+              67.141
+            ],
+            "load": 5.6728515625,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 3,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 58.195,
+            "wheelMs": [
+              59.543,
+              49.858,
+              51.573,
+              57.576,
+              50.331,
+              58.345,
+              68.734,
+              74.56
+            ],
+            "load": 5.30322265625,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 58.773,
+            "wheelMs": [
+              42.732,
+              41.088,
+              43.615,
+              49.441,
+              50.605,
+              58.759,
+              49.521,
+              49.509
+            ],
+            "load": 5.03857421875,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 4,
+          "first": "candidate",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 41.372,
+            "wheelMs": [
+              41.261,
+              41.392,
+              52.758,
+              57.258,
+              51.352,
+              58.519,
+              58.17,
+              57.918
+            ],
+            "load": 4.369140625,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 50.864,
+            "wheelMs": [
+              50.174,
+              41.023,
+              42.705,
+              49.385,
+              42.807,
+              41.337,
+              41.079,
+              49.539
+            ],
+            "load": 4.98193359375,
+            "initialTreeReflow": false
+          }
+        },
+        {
+          "pair": 5,
+          "first": "baseline",
+          "baseline": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 50.956,
+            "wheelMs": [
+              49.803,
+              66.642,
+              50.741,
+              66.22,
+              58.152,
+              57.899,
+              58.144,
+              57.903
+            ],
+            "load": 4.7333984375,
+            "initialTreeReflow": false
+          },
+          "candidate": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 66.065,
+            "wheelMs": [
+              58.305,
+              58.638,
+              58.931,
+              71.282,
+              62.317,
+              51.098,
+              59.255,
+              68.987
+            ],
+            "load": 3.69677734375,
+            "initialTreeReflow": true
+          }
+        }
+      ]
+    }
+  },
+  "desktopSha256": {
+    "baseline": "9135d72b444141a6eafd275bc6487b5a64ac71c048acb248658d36b1e8d51f8d",
+    "preFixCandidate": "d025cfb9d809b010d1e1f2180b91a7d396be510e026c8373941fc5aa7df63a03",
+    "firstRevision": "1ad5bdecb975edaf8612afbd26db727d2e86a2c7410f7920341cb0f778920659",
+    "secondRevision": "3bd16bd6d63a40d84466e70d025705b5072c43192ebcb2ccc0a7ab5378516b94",
+    "finalCandidate": "6bc0ac13d93b1f14baa201ae8a9968aeff0566b708ff2ac2292c2223385977b8"
+  },
+  "finalRendererCommit": "06d604d5",
+  "rectangleVerification": {
+    "list": {
+      "files": 100000,
+      "mode": "list",
+      "selectedMs": 49.371,
+      "wheelMs": [
+        50.475,
+        49.866,
+        53.196,
+        59.037,
+        49.808,
+        41.663,
+        41.792,
+        41.324
+      ],
+      "rectangleDrawMs": 48.229,
+      "assertedRectangle": true,
+      "load": 42.21435546875
+    },
+    "icons": {
+      "files": 100000,
+      "mode": "icons",
+      "selectedMs": 49.634,
+      "wheelMs": [
+        54.269,
+        42.879,
+        49.758,
+        57.683,
+        49.728,
+        42.032,
+        60.724,
+        58.67
+      ],
+      "rectangleDrawMs": 53.544,
+      "assertedRectangle": true,
+      "load": 34.34619140625
+    }
+  },
+  "profiles": {
+    "sampleHz": 500,
+    "detents": 100,
+    "views": {
+      "list": {
+        "baseline": {
+          "mainThreadSamples": 1211,
+          "stacks": {
+            "draw": 972,
+            "layout": 428,
+            "accessibility": 665,
+            "entry": 87,
+            "text": 163,
+            "alloc": 8,
+            "display": 44,
+            "filelist": 3,
+            "metadata": 6
+          }
+        },
+        "before": {
+          "mainThreadSamples": 1611,
+          "stacks": {
+            "draw": 1294,
+            "layout": 554,
+            "accessibility": 853,
+            "text": 226,
+            "entry": 114,
+            "display": 76,
+            "alloc": 7,
+            "metadata": 5,
+            "filelist": 4
+          }
+        },
+        "after": {
+          "mainThreadSamples": 1326,
+          "stacks": {
+            "draw": 901,
+            "layout": 408,
+            "accessibility": 580,
+            "text": 141,
+            "entry": 69,
+            "metadata": 6,
+            "display": 34,
+            "alloc": 7,
+            "filelist": 1
+          }
+        }
+      },
+      "icons": {
+        "baseline": {
+          "mainThreadSamples": 2194,
+          "stacks": {
+            "draw": 1764,
+            "layout": 632,
+            "accessibility": 1197,
+            "text": 231,
+            "display": 334,
+            "entry": 204,
+            "alloc": 11,
+            "filelist": 10,
+            "metadata": 7,
+            "thumbnail": 4
+          }
+        },
+        "before": {
+          "mainThreadSamples": 2882,
+          "stacks": {
+            "draw": 2359,
+            "layout": 849,
+            "accessibility": 1629,
+            "entry": 349,
+            "filelist": 25,
+            "display": 344,
+            "text": 482,
+            "alloc": 17,
+            "thumbnail": 8,
+            "metadata": 15,
+            "rectangle": 1
+          }
+        },
+        "after": {
+          "mainThreadSamples": 2176,
+          "stacks": {
+            "draw": 1673,
+            "accessibility": 1159,
+            "layout": 553,
+            "text": 326,
+            "entry": 229,
+            "display": 206,
+            "metadata": 20,
+            "thumbnail": 4,
+            "filelist": 13,
+            "alloc": 14,
+            "rectangle": 1
+          }
+        }
+      }
+    }
+  }
+}
