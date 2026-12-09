@@ -9,6 +9,11 @@ use std::{
 };
 pub(crate) fn format(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "doc" => Some("doc"),
+        "ppt" => Some("ppt"),
+        "pages" => Some("pages"),
+        "numbers" => Some("numbers"),
+        "key" => Some("keynote"),
         "docx" | "docm" | "dotm" | "dotx" => Some("docx"),
         "xlsx" | "xlsm" | "xltx" | "xltm" => Some("xlsx"),
         "pptx" | "pptm" | "potx" | "potm" => Some("pptx"),
@@ -18,7 +23,7 @@ pub(crate) fn format(path: &Path) -> Option<&'static str> {
         "html" | "htm" => Some("html"),
         "epub" => Some("epub"),
         "xls" | "xlsb" => Some("xls"),
-        "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" => Some("picture"),
+        "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" | "avif" => Some("picture"),
         "tiff" | "tif" => Some("tiff"),
         _ => None,
     }
@@ -139,7 +144,28 @@ pub(crate) fn read(
     let mut budget = 300;
     let mut total = 0;
     loop {
-        let report = batch(&binary, format, bytes, pictures, offset, budget, cancelled);
+        let mut report = batch(&binary, format, bytes, pictures, offset, budget, cancelled);
+        if pictures
+            && format == "picture"
+            && report.outcome == Outcome::Read
+            && report.try_labels
+            && !cancelled()
+        {
+            report = batch(
+                &binary,
+                "picture-labels",
+                bytes,
+                false,
+                offset,
+                budget,
+                cancelled,
+            );
+            // The primary reader ran. A failed label model load is a read
+            // failure, so it uses the index's existing bounded retry.
+            if report.outcome == Outcome::Unavailable {
+                report.outcome = Outcome::ReaderEnded;
+            }
+        }
         if report.outcome != Outcome::Read {
             return report;
         }

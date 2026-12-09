@@ -27,6 +27,8 @@ pub struct Report {
     pub next_page: Option<u32>,
     #[serde(default)]
     pub recognized: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub try_labels: bool,
 }
 impl Report {
     pub fn outcome(outcome: Outcome) -> Self {
@@ -36,6 +38,7 @@ impl Report {
             truncated: false,
             next_page: None,
             recognized: 0,
+            try_labels: false,
         }
     }
 }

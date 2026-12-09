@@ -33,3 +33,6 @@ Thumbs.db
 /target/
 /benchmarks/native/target/
 /benchmarks/native/window/target/
+
+# Native reader model weights belong in the verified local cache.
+/resources/reader-models/*.onnx

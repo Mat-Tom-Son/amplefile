@@ -6,47 +6,74 @@ use serde_json::json;
 use std::io::Cursor;
 
 fn picture_text(bytes: &[u8], ocr: &mut Ocr) -> Result<String, Outcome> {
-    let dimensions = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|_| Outcome::Damaged)?
-        .into_dimensions()
-        .map_err(|_| Outcome::Damaged)?;
-    if dimensions.0 as u64 * dimensions.1 as u64 > 32_000_000 {
-        return Err(Outcome::TooLarge);
-    }
-    let mut reader = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|_| Outcome::Damaged)?;
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    limits.max_image_width = Some(16384);
-    limits.max_image_height = Some(16384);
-    reader.limits(limits);
-    let image = reader.decode().map_err(|e| {
-        if matches!(e, image::ImageError::Limits(_)) {
-            Outcome::TooLarge
-        } else {
-            Outcome::Damaged
-        }
-    })?;
-    let scaled = if image.width().max(image.height()) > 2000 {
-        image.thumbnail(2000, 2000)
-    } else {
-        image
-    };
-    let gray = scaled.to_luma8();
+    let gray = image::DynamicImage::ImageRgb8(picture_pixels(bytes)?).into_luma8();
     ocr.recognize(&gray, gray.width() as usize, gray.height() as usize)
         .ok_or(Outcome::Unavailable)
 }
-pub fn picture(bytes: &[u8], ocr: Option<&mut Ocr>) -> Result<Report, Outcome> {
-    let text = picture_text(bytes, ocr.ok_or(Outcome::Unavailable)?)?;
-    let mut report = Report::outcome(Outcome::Read);
-    if !text.trim().is_empty() {
-        report.passages.push(Passage {
-            text,
-            location: json!({"part":1}),
-        });
+
+pub fn picture_pixels(bytes: &[u8]) -> Result<image::RgbImage, Outcome> {
+    let image = if bytes.get(4..8) == Some(b"ftyp") {
+        image::DynamicImage::ImageLuma8(super::avif::read(bytes)?).into_rgb8()
+    } else {
+        let reader = || {
+            image::ImageReader::new(Cursor::new(bytes))
+                .with_guessed_format()
+                .map_err(|_| Outcome::Damaged)
+        };
+        let (width, height) = reader()?.into_dimensions().map_err(|_| Outcome::Damaged)?;
+        if u64::from(width) * u64::from(height) > u64::from(super::avif::PIXELS) {
+            return Err(Outcome::Damaged);
+        }
+        let mut reader = reader()?;
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        limits.max_image_width = Some(32_000_000);
+        limits.max_image_height = Some(32_000_000);
+        reader.limits(limits);
+        let rgba = reader.decode().map_err(|_| Outcome::Damaged)?.into_rgba8();
+        image::RgbImage::from_fn(width, height, |x, y| {
+            let [r, g, b, alpha] = rgba.get_pixel(x, y).0;
+            let alpha = u32::from(alpha);
+            image::Rgb(
+                [r, g, b].map(|c| ((u32::from(c) * alpha + 255 * (255 - alpha)) / 255) as u8),
+            )
+        })
+    };
+    let (w, h) = image.dimensions();
+    let scale = 1_f64
+        .min(2048. / f64::from(w.max(h)))
+        .min((4_000_000. / (f64::from(w) * f64::from(h))).sqrt());
+    if scale >= 1. {
+        return Ok(image);
     }
+    Ok(image::imageops::resize(
+        &image,
+        (f64::from(w) * scale).floor().max(1.) as u32,
+        (f64::from(h) * scale).floor().max(1.) as u32,
+        image::imageops::FilterType::Triangle,
+    ))
+}
+pub fn picture(bytes: &[u8], ocr: Option<&mut Ocr>) -> Result<Report, Outcome> {
+    let ocr = ocr.ok_or(Outcome::Unavailable)?;
+    let pixels = picture_pixels(bytes)?;
+    let (w, h) = pixels.dimensions();
+    let gray = image::DynamicImage::ImageRgb8(pixels).into_luma8();
+    let text = ocr
+        .recognize_picture(&gray, w as usize, h as usize)
+        .ok_or(Outcome::Damaged)?;
+    let mut report = super::text_report::TextReport::default();
+    // Page layout recognizes the invoice or caption as a line. Isolated
+    // glyphs from scenery do not suppress the sparse-lettering pass.
+    for line in text
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.chars().filter(|c| c.is_alphanumeric()).take(2).count() == 2)
+    {
+        report.push(line);
+        report.push("\n");
+    }
+    let mut report = report.finish();
+    report.try_labels = report.passages.is_empty() && w.max(h) >= 48;
     Ok(report)
 }
 /// Locate full-resolution image directories with the TIFF decoder. Each selected
@@ -160,7 +187,9 @@ fn recognize_page(pdf: &hayro::hayro_syntax::Pdf, i: usize, ocr: &mut Ocr) -> Op
     if !w.is_finite() || !h.is_finite() || w <= 0. || h <= 0. {
         return None;
     }
-    let scale = 2.5_f32.min(1999. / w.max(h));
+    // OCRS pads or resizes detection to a fixed input size. Oversampling
+    // the PDF raster also lengthens recognition work on wide scan lines.
+    let scale = 2.5_f32.min(1024. / w.max(h));
     let settings = hayro::PixmapSettings {
         x_scale: scale,
         y_scale: scale,

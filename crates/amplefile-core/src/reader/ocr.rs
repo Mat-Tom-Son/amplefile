@@ -1,105 +1,134 @@
-use libloading::Library;
-use std::{
-    ffi::{CStr, c_char, c_int, c_void},
-    path::PathBuf,
-};
-type Create = unsafe extern "C" fn() -> *mut c_void;
-type Init = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int;
-type Image = unsafe extern "C" fn(*mut c_void, *const u8, c_int, c_int, c_int, c_int);
-type Text = unsafe extern "C" fn(*mut c_void) -> *mut c_char;
-type FreeText = unsafe extern "C" fn(*mut c_char);
-type Delete = unsafe extern "C" fn(*mut c_void);
-pub struct Ocr {
-    _lib: Library,
-    instance: *mut c_void,
-    image: Image,
-    text: Text,
-    free: FreeText,
-    delete: Delete,
+use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
+use rten::Model;
+use rten_imageproc::{RectF, RotatedRect};
+use std::cell::OnceCell;
+
+#[derive(Default)]
+pub struct Ocr(OnceCell<Option<OcrEngine>>);
+
+fn load() -> Option<OcrEngine> {
+    let detection_model = Model::load_static_slice(include_bytes!(concat!(
+        env!("AMPLEFILE_VERIFIED_READER_MODELS"),
+        "/text-detection-ssfbcj81.onnx"
+    )))
+    .ok()?;
+    let recognition_model = Model::load_static_slice(include_bytes!(concat!(
+        env!("AMPLEFILE_VERIFIED_READER_MODELS"),
+        "/text-rec-checkpoint-s52qdbqt.onnx"
+    )))
+    .ok()?;
+    let params = OcrEngineParams {
+        detection_model: Some(detection_model),
+        recognition_model: Some(recognition_model),
+        ..Default::default()
+    };
+    OcrEngine::new(params).ok()
 }
+
 impl Ocr {
-    // The system library and its English data load before untrusted bytes
-    // enter the process. The reader then loses filesystem and network access.
-    pub fn open() -> Option<Self> {
-        let exe = std::env::current_exe().ok()?;
-        let dir = exe.parent()?;
-        #[cfg(target_os = "linux")]
-        let libraries = [
-            dir.join("../lib/amplefile/libtesseract.so.5"),
-            PathBuf::from("/usr/lib64/libtesseract.so.5.5"),
-            PathBuf::from("/usr/lib64/libtesseract.so.5"),
-            PathBuf::from("/usr/lib/x86_64-linux-gnu/libtesseract.so.5"),
-            PathBuf::from("/usr/lib/aarch64-linux-gnu/libtesseract.so.5"),
-        ];
-        #[cfg(target_os = "macos")]
-        let libraries = [dir.join("../Frameworks/libtesseract.5.dylib")];
-        let path = libraries.into_iter().find(|p| p.is_file())?;
-        let candidates = [
-            dir.join("../Resources/tessdata"),
-            dir.join("../share/amplefile/tessdata"),
-            PathBuf::from("/usr/share/tesseract/tessdata"),
-            PathBuf::from("/usr/share/tesseract-ocr/5/tessdata"),
-        ];
-        let data = candidates
-            .into_iter()
-            .find(|p| p.join("eng.traineddata").is_file())?;
-        use std::os::unix::ffi::OsStrExt;
-        let data = std::ffi::CString::new(data.as_os_str().as_bytes()).ok()?;
-        // SAFETY: fixed C signatures are from the public Tesseract 5 C API.
-        // Function pointers remain valid while this instance owns the library.
-        unsafe {
-            let lib = Library::new(path).ok()?;
-            let create: Create = *lib.get(b"TessBaseAPICreate\0").ok()?;
-            let init: Init = *lib.get(b"TessBaseAPIInit3\0").ok()?;
-            let delete: Delete = *lib.get(b"TessBaseAPIDelete\0").ok()?;
-            let image: Image = *lib.get(b"TessBaseAPISetImage\0").ok()?;
-            let text: Text = *lib.get(b"TessBaseAPIGetUTF8Text\0").ok()?;
-            let free: FreeText = *lib.get(b"TessDeleteText\0").ok()?;
-            let instance = create();
-            if instance.is_null() {
-                return None;
-            }
-            if init(instance, data.as_ptr(), c"eng".as_ptr()) != 0 {
-                delete(instance);
-                return None;
-            }
-            Some(Self {
-                _lib: lib,
-                instance,
-                image,
-                text,
-                free,
-                delete,
-            })
-        }
+    pub fn recognize(&self, pixels: &[u8], w: usize, h: usize) -> Option<String> {
+        self.recognize_text(pixels, w, h, false)
     }
-    pub fn recognize(&mut self, pixels: &[u8], w: usize, h: usize) -> Option<String> {
+
+    pub fn recognize_picture(&self, pixels: &[u8], w: usize, h: usize) -> Option<String> {
+        self.recognize_text(pixels, w, h, true)
+    }
+
+    fn recognize_text(
+        &self,
+        pixels: &[u8],
+        w: usize,
+        h: usize,
+        horizontal: bool,
+    ) -> Option<String> {
         if w == 0 || h == 0 || w.checked_mul(h)? != pixels.len() || pixels.len() > 4_000_000 {
             return None;
         }
-        // SAFETY: pixels contains exactly one byte per pixel, remains live for
-        // recognition, and the API's owned text is released before returning.
-        unsafe {
-            (self.image)(
-                self.instance,
-                pixels.as_ptr(),
-                w as i32,
-                h as i32,
-                1,
-                w as i32,
-            );
-            let text = (self.text)(self.instance);
-            if text.is_null() {
-                return None;
-            }
-            let out = CStr::from_ptr(text).to_string_lossy().into_owned();
-            (self.free)(text);
-            Some(out)
+        // The models are embedded. Build the graphs only when this request
+        // needs OCR, once for all its pages, inside the reader sandbox.
+        let engine = self.0.get_or_init(load).as_ref()?;
+        let image = ImageSource::from_bytes(pixels, (w as u32, h as u32)).ok()?;
+        let input = engine.prepare_input(image).ok()?;
+        if !horizontal {
+            return engine.get_text(&input).ok();
         }
+        if let Some(line) = printed_line(pixels, w, h)
+            && let Ok(lines) = engine.recognize_text(&input, &[vec![line]])
+            && let Some(line) = lines.into_iter().next().flatten()
+        {
+            let line = line.to_string();
+            if line
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| word.chars().take(3).count() == 3)
+            {
+                return Some(line);
+            }
+        }
+        let mut words = engine.detect_words(&input).ok()?;
+        words.retain(|rect| {
+            let long_axis = if rect.width() >= rect.height() {
+                rect.up_axis().perpendicular()
+            } else {
+                rect.up_axis()
+            };
+            long_axis.y.abs() <= 0.4
+                || rect.width().max(rect.height()) < 1.4 * rect.width().min(rect.height())
+        });
+        let lines = engine.find_text_lines(&input, &words);
+        Some(
+            engine
+                .recognize_text(&input, &lines)
+                .ok()?
+                .into_iter()
+                .flatten()
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
     }
 }
-impl Drop for Ocr {
-    fn drop(&mut self) {
-        unsafe { (self.delete)(self.instance) }
+
+// A single line of dark print on white needs no word-detection network.
+// Keep the shortcut to short strips with a white margin and a single band
+// of ink. Photos and ambiguous layouts use the usual OCRS detector.
+fn printed_line(pixels: &[u8], w: usize, h: usize) -> Option<RotatedRect> {
+    if h < 24 || w < 4 * h {
+        return None;
     }
+    let rows = pixels.chunks_exact(w);
+    let white = |value: u8| value >= 240;
+    if !pixels[..w]
+        .iter()
+        .chain(&pixels[pixels.len() - w..])
+        .copied()
+        .all(white)
+        || !rows.clone().all(|row| white(row[0]) && white(row[w - 1]))
+    {
+        return None;
+    }
+    let (mut left, mut top, mut right, mut bottom, mut light) = (w, h, 0, 0, 0);
+    for (y, row) in rows.enumerate() {
+        let first = row.iter().position(|&value| value < 128);
+        if let Some(first) = first {
+            if bottom != 0 && y - bottom > 2 {
+                return None;
+            }
+            left = left.min(first);
+            top = top.min(y);
+            right = right.max(row.iter().rposition(|&value| value < 128)? + 1);
+            bottom = y + 1;
+        }
+        light += row.iter().filter(|&&value| white(value)).count();
+    }
+    let width = right.checked_sub(left)?;
+    let height = bottom.checked_sub(top)?;
+    if height < 12 || !(4 * height..=24 * height).contains(&width) || light * 5 < pixels.len() * 4 {
+        return None;
+    }
+    Some(RotatedRect::from_rect(RectF::from_tlbr(
+        top.saturating_sub(3) as f32,
+        left.saturating_sub(3) as f32,
+        (bottom + 3).min(h) as f32,
+        (right + 3).min(w) as f32,
+    )))
 }

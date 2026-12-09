@@ -16,7 +16,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
     // Resolve linked library versions against the target distribution's own
-    // package database. Tesseract and libsecret are loaded dynamically.
+    // package database. libsecret is loaded dynamically.
     put(&work.join("debian/control"), format!("Source: {NAME}\nSection: utils\nPriority: optional\nMaintainer: Mat-Tom-Son <development@localhost>\nStandards-Version: 4.7.0\n\nPackage: {NAME}\nArchitecture: amd64\nDescription: Local AmpleFile development build\n").as_bytes())?;
     let mut scan = Command::new("dpkg-shlibdeps");
     scan.current_dir(work).arg("-O");

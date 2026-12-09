@@ -76,7 +76,7 @@ The numbers below use the `FE-WIN-` prefix.
 
 ## Remaining
 
-- **013 blocked on physical verification.** The Engine already admits a whole-disk eject and refuses when an affected Worker is busy. The disposable drive walk verifies the refusal, the effect and navigation. The platform tests and the former pass cover the sibling partition plan. The acceptance check needs a physical two-partition USB device.
+- **013 closed with a two-partition loop disk.** The live UDisks2 journey exercises the busy-filesystem refusal, both sidebar rows leaving, the folder tabs returning Home, and the loop detaching. [Eject evidence](../eject-loop/README.md)
 - **083 partial.** Full Screen was checked in both directions in filewin4. Whole-window Zoom still needs a GPUI content scaling mechanism for pixel-sized layout, text and hit testing together.
 - **114 follow-up.** The Leftovers lane added continuous PDF Preview and moved Info and icon thumbnails to Hayro. [PDF window timing](../leftovers/README.md#pdf-preview)
 

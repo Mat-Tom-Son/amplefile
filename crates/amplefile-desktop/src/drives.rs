@@ -9,8 +9,10 @@ use std::time::Duration;
 
 pub(super) struct DriveInventory {
     rows: Vec<Drive>,
+    name_order: places::NameCollation,
     space: HashMap<String, String>,
     refresh: Sender<()>,
+    ejecting: bool,
     pending: RefCell<HashMap<(String, PathBuf), bool>>,
     #[cfg(target_os = "linux")]
     _monitors: monitor::Monitors,
@@ -27,8 +29,10 @@ impl DriveInventory {
             let monitors = monitor::Monitors::start(refresh.clone(), cx);
             cx.set_global(Self {
                 rows: Vec::new(),
+                name_order: places::collator(),
                 space: HashMap::new(),
                 refresh: refresh.clone(),
+                ejecting: false,
                 pending: RefCell::new(HashMap::new()),
                 #[cfg(target_os = "linux")]
                 _monitors: monitors,
@@ -73,10 +77,16 @@ impl DriveInventory {
         cx.observe_global::<Self>(|_, cx| cx.notify()).detach();
     }
 
-    fn refresh_rows(rows: Vec<Drive>, cx: &mut App) {
+    fn refresh_rows(mut rows: Vec<Drive>, cx: &mut App) {
         let Some(inventory) = cx.try_global::<Self>() else {
             return;
         };
+        rows.sort_by(|a, b| {
+            (a.id != "filesystem", a.mount_point.is_none())
+                .cmp(&(b.id != "filesystem", b.mount_point.is_none()))
+                .then_with(|| inventory.name_order.compare(&a.name, &b.name))
+                .then_with(|| a.mount_point.cmp(&b.mount_point))
+        });
         // Capacity changes independently. Repaint the inventory only for changed rows.
         if rows.len() != inventory.rows.len()
             || rows.iter().zip(&inventory.rows).any(|(next, previous)| {
@@ -170,6 +180,11 @@ impl DriveInventory {
             let _ = inventory.refresh.try_send(());
         }
     }
+
+    pub(super) fn ejecting(cx: &App) -> bool {
+        cx.try_global::<Self>()
+            .is_some_and(|drives| drives.ejecting)
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -223,7 +238,12 @@ enum DriveAction {
 
 impl FileManager {
     pub fn drive_action(&mut self, drive: Drive, eject: bool, w: &Window, cx: &mut Context<Self>) {
-        if !self.pending_drives.insert(drive.id.clone()) {
+        if eject {
+            if DriveInventory::ejecting(cx) {
+                return;
+            }
+            cx.update_global::<DriveInventory, _>(|drives, _| drives.ejecting = true);
+        } else if !self.pending_drives.insert(drive.id.clone()) {
             return;
         }
         let id = drive.id.clone();
@@ -243,10 +263,19 @@ impl FileManager {
                 amplefile_platform::mount_drive(&id).map(DriveAction::Mounted)
             }
         });
+        let app = cx.to_async();
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
+            let _ = app.update(|cx| {
+                if eject && cx.has_global::<DriveInventory>() {
+                    cx.update_global::<DriveInventory, _>(|drives, _| drives.ejecting = false);
+                }
+                DriveInventory::refresh(cx);
+            });
             let _ = this.update_in(w, |this, w, cx| {
-                this.pending_drives.remove(&drive.id);
+                if !eject {
+                    this.pending_drives.remove(&drive.id);
+                }
                 match result {
                     Ok(DriveAction::Mounted(path)) => this.go(path, w, cx),
                     Ok(DriveAction::Ejected(mounts)) => {
@@ -268,7 +297,6 @@ impl FileManager {
                     }
                     Err(e) => this.error = Some(e.to_string()),
                 }
-                DriveInventory::refresh(cx);
                 cx.notify()
             });
         })

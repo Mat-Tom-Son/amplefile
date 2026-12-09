@@ -1,0 +1,28 @@
+{
+  "source": {
+    "commit": "bc9a7c4f9c1c2d7c848c93bbe2277b680d184201",
+    "dirty": false
+  },
+  "artifact": "amplefile-native-local-0.1.0-1.14ab99a7d106.x86_64.rpm",
+  "artifact_bytes": 294453378,
+  "artifact_sha256": "5f49bad45732833f1288ac6c8f6e01d11abf84415b3be006e9c8a27a56be86eb",
+  "bundle_manifest_sha256": "14ab99a7d10617a7713a7ce4b5423685c6b71cae2c20bcdf2c7c31f38e7b808d",
+  "verified_payload_files": 1950,
+  "reader": {
+    "bytes": 99147000,
+    "sha256": "ac7eacee0e5cd6dd4924df1473dfdd404018cea92fb85664ef1914f8a451b257"
+  },
+  "reader_notices": {
+    "bytes": 52582,
+    "sha256": "a146f941bc1d197d9683aa7d77a7f2cf3eca3a57e07582a219375c703c783977"
+  },
+  "embedded_models": [
+    "text-detection-ssfbcj81.onnx",
+    "text-rec-checkpoint-s52qdbqt.onnx",
+    "ch_PP-OCRv4_det_infer.onnx",
+    "en_PP-OCRv4_rec.onnx"
+  ],
+  "packaged_reader_sequence_text": "Quarterly invoice 4812",
+  "rpm_payload": "w3.zstdio",
+  "verified": true
+}
