@@ -373,6 +373,9 @@ impl FileManager {
         let folder = file.kind == EntryKind::Folder;
         let link = self.entries.link_label(&file.path);
         let is_link = link.is_some();
+        let icon_opacity = (link == Some("Broken Link"))
+            .then_some(0.5)
+            .or(name_opacity);
         let kind = (accessible || !grid && !compact && self.special.is_none())
             .then(|| link.map_or_else(|| kind_label(&file), str::to_owned));
         let modified = file
@@ -445,7 +448,7 @@ impl FileManager {
                     .absolute()
                     .top(px(ART_TOP + (ART_HEIGHT - GLYPH) / 2.))
                     .left(px((selection_rectangle::GRID_WIDTH - GLYPH) / 2.))
-                    .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                    .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
                     .into_any_element()
             } else {
                 let art = match picture {
@@ -461,7 +464,7 @@ impl FileManager {
                     .w(px(ART_WIDTH))
                     .h(px(ART_HEIGHT))
                     .mt(px(ART_TOP))
-                    .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                    .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
                     .child(art)
                     .when(is_link, |icon| icon.relative().child(link_badge(true)))
                     .into_any_element()
@@ -510,7 +513,7 @@ impl FileManager {
                         .w(gpui::relative(0.38))
                         .gap(px(7.))
                         .min_w_0()
-                        .child(self.entry_glyph(&file, 19., name_opacity, false))
+                        .child(self.entry_glyph(&file, 19., icon_opacity, false))
                         .child(
                             div()
                                 .truncate()
@@ -541,7 +544,7 @@ impl FileManager {
                         this.selection_rectangle = None;
                     }),
                 )
-                .child(self.entry_glyph(&file, 19., name_opacity, is_link))
+                .child(self.entry_glyph(&file, 19., icon_opacity, is_link))
                 .child(
                     div()
                         .min_w_0()

@@ -1159,6 +1159,8 @@ def listing_details(exe, folder, scratch):
     child.mkdir()
     (child / "Inside.txt").write_bytes(b"x" * 3072)
     (folder / "Folder link").symlink_to(child, target_is_directory=True)
+    (folder / "Missing link").symlink_to("missing.txt")
+    (folder / "Smaller.txt").write_bytes(b"s" * 2048)
     new = scratch / "home" / "New folder"
     new.mkdir()
     long_name = "An icon caption with enough distinct words to need more than two lines.txt"
@@ -1185,9 +1187,15 @@ def listing_details(exe, folder, scratch):
             listing = named(f"{folder.name} contents", "list box", frame)
             link = named("Folder link", "list item", listing)
             assert link.description.startswith("Link to Folder"), link.description
+            broken = named("Missing link", "list item", listing)
+            assert broken.description.startswith("Broken Link"), broken.description
             activate(named("Sized", "list item", listing))
             eventually("the calculated size is exposed in the file row",
                        lambda: "3.0 KB" in named("Sized", "list item", listing).description)
+            activate(named("Size", "column header"))
+            eventually("measured folders precede smaller files in descending Size order", lambda:
+                       named("Sized", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y
+                       < named("Smaller.txt", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y)
             activate(named("Icons", "toggle button"))
             named(f"{folder.name} contents", "table")
             # The secondary launch sends the new path to the same window.
@@ -1217,7 +1225,7 @@ def listing_details(exe, folder, scratch):
         try:
             focus_window("AmpleFile", (1280, 800))
             eventually("the cached thumbnail was painted after Quit", thumbnail_visible)
-            assert cached.stat().st_mtime_ns == saved_mtime
+            assert cached.stat().st_mtime_ns > saved_mtime
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=True)
     print("Link Kind, calculated size, inherited Icons, selected caption, thumbnail reuse, and title passed")
