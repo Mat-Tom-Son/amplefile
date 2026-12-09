@@ -17,3 +17,8 @@ The ONNX model distribution is by RapidOCR and paddle-ocr-onnx-models.
 The SHA-256 of the [official npm archive](https://registry.npmjs.org/paddle-ocr-onnx-models/-/paddle-ocr-onnx-models-0.2.0.tgz)
 is `c5963af98ab495884b01ed05bd39d35c0ebb5fa7253bdd45c493936affead817`.
 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) · [Model distribution](https://github.com/ocavue/paddle-ocr-onnx-models)
+
+The native AVIF container parser uses the unmodified avif-parse 2.1.0
+crate under the Mozilla Public License 2.0. The exact source archive
+has SHA-256 `048e72663e14be27bfd8a9e01e8a0bf27610511ffd5f74c7955f4e4847ce2530`.
+[Download the source archive from crates.io](https://static.crates.io/crates/avif-parse/avif-parse-2.1.0.crate).

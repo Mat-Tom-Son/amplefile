@@ -127,7 +127,7 @@ fn main() -> Result<()> {
         &resources.join("computer-helper/manifest.json"),
         &serde_json::to_vec_pretty(&json!({"binarySha256":format!("{:x}",sha.finalize())}))?,
     )?;
-    for file in ["index-model", "READER-MODEL-NOTICES.txt"] {
+    for file in ["index-model", "DOCUMENT-READER-NOTICES.txt"] {
         fs::rename(package.join(file), resources.join(file))?;
     }
     fs::rename(

@@ -182,7 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         manifest["files"]["wayland-helper.json"] =
             json!({"sha256":digest(&marker)?,"bytes":fs::metadata(&marker)?.len()});
     }
-    let reader_notices = "READER-MODEL-NOTICES.txt";
+    let reader_notices = "DOCUMENT-READER-NOTICES.txt";
     let notice_path = stage.path().join(reader_notices);
     fs::write(
         &notice_path,
@@ -192,6 +192,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             include_str!("../../../resources/reader-models/OCRS-LICENSE.txt"),
             "\nPaddleOCR license\n\n",
             include_str!("../../../resources/reader-models/PaddleOCR-LICENSE.txt"),
+            "\navif-parse license\n\n",
+            include_str!("../../../resources/reader-models/avif-parse-LICENSE.txt"),
         ),
     )?;
     manifest["files"][reader_notices] =

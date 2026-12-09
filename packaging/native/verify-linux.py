@@ -55,7 +55,7 @@ def unpack_rpm(artifact, root):
     ensure(name == NAME and homepage == "https://amplefile.com" and packager == "Mat-Tom-Son",
            "The RPM identifies a different application.")
     license_terms = set(capture("rpm", "-qp", "--qf", "%{LICENSE}", artifact).split(" AND "))
-    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0", "CC-BY-SA-4.0"},
+    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0", "CC-BY-SA-4.0", "MPL-2.0"},
              "RPM license terms")
     requires(
         names(capture("rpm", "-qp", "--requires", artifact).splitlines()),
@@ -110,7 +110,7 @@ def verify(artifact, bundle, work):
            "Expected a Linux x86_64 native bundle.")
     expected = files["files"]
     required = set(EXECUTABLES) | {
-        "THIRD-PARTY-LICENSES.txt", "READER-MODEL-NOTICES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
+        "THIRD-PARTY-LICENSES.txt", "DOCUMENT-READER-NOTICES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
         "node-runtime/LICENSE", "node-runtime/LICENSE-npm",
         "node-runtime/lib/node_modules/npm/bin/npm-cli.js",
     }
