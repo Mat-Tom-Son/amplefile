@@ -404,7 +404,7 @@ The file window composes the [file list](../crates/amplefile-desktop/src/file_li
 
 GPUI builds the window from Rust elements. The [appearance module](../crates/amplefile-desktop/src/appearance.rs) resolves the palette, typography, and accessibility preferences for both the toolkit and app-drawn controls. [Shared controls](../crates/amplefile-desktop/src/controls.rs) provide command buttons, switch feedback, and hover and press styles for rows. A filled row blends those states with its existing surface so its selection or stripe stays visible. The button adapter keeps the toolkit's focus, selection, disabling, and popover behavior. The asset source supplies the app artwork and the toolkit icons.
 
-The [motion module](../crates/amplefile-desktop/src/motion.rs) owns the timing and reduced-motion behavior of app-drawn panel transitions. Test interactive changes against the [Linux window record](../benchmarks/native/product-parity/README.md) at normal and constrained widths. Check the painted result as well as the action and accessible state.
+The [motion module](../crates/amplefile-desktop/src/motion.rs) owns timing and reduced-motion behavior for panel and folder transitions, dialog fades, common menu entrances, and copy and Worker activity feedback. Test interactive changes against the [Linux window record](../benchmarks/native/product-parity/README.md) at normal and constrained widths. Check the painted result as well as the action and accessible state.
 
 ## Qualification
 
