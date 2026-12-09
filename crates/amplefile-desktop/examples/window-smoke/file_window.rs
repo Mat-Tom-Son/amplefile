@@ -59,8 +59,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     );
 
     let id = app.file_window("^AmpleFile$")?;
-    // A mapped Xvfb window can still be waiting for its first paint.
-    xd(&["windowfocus", &id, "mousemove", "--window", &id, "20", "40"])?;
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     window_place(&id, evidence, "Workspace")?;
     let find = |label: &[&str], region| label_position(&id, evidence, label, region);
     let click = |label: &[&str], region| click_label_in(&id, evidence, label, None, region, "1");

@@ -186,8 +186,8 @@ pub fn scenario(dir: &Path, output: &Path) -> Result<()> {
         "943",
         "946",
     ])?;
-    wait_until(|| ready.is_file(), "first reference folder row")?;
     wait_for_first_paint(&id)?;
+    wait_until(|| ready.is_file(), "first reference folder row")?;
     let geometry = xd(&["getwindowgeometry", &id])?;
     if !geometry.contains("1776x1113") {
         return Err(format!("Unexpected window geometry: {geometry}").into());

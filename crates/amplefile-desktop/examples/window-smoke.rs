@@ -755,22 +755,9 @@ fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?)
     };
     let mut process = WindowProcess(launch(&[&sample])?, profile.clone());
-    let mut id = String::new();
-    wait_until(
-        || {
-            id = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                "^(AmpleFile|ThinkPad-Desktop)$",
-            ])
-            .unwrap_or_default();
-            !id.is_empty()
-        },
-        "the AmpleFile window",
-    )?;
+    let id = process.file_window("^(AmpleFile|ThinkPad-Desktop)$")?;
     xd(&["windowfocus", &id])?;
-    xd(&["mousemove", "--window", &id, "400", "270"])?;
+    wait_for_first_paint(&id)?;
     wait_until(
         || {
             fs::read(&ready)
