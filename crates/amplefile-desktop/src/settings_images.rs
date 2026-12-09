@@ -291,6 +291,10 @@ impl Settings {
             );
             if editing {
                 provider_row = provider_row
+                    .when(provider["previousReleaseKeyRetained"] == true, |row| {
+                        let message = "If you go back to AmpleFile 0.4.1, it will still use the API key saved there.";
+                        row.child(semantics::text(("image-key-downgrade", i), message, note(message)))
+                    })
                     .child(
                         note(if saved { "New API Key" } else { "API Key" })
                             .text_size(px(crate::appearance::text_size() - 1.)),

@@ -187,12 +187,17 @@ request_work() {
 controls() (
     local driver=$1 launcher
     mkdir "$evidence"
-    ATSPI_DBUS_IMPLEMENTATION=dbus-daemon /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 &
+    ATSPI_DBUS_IMPLEMENTATION=dbus-daemon /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 --screen-reader=1 &
     launcher=$!
     trap 'kill "$launcher" 2>/dev/null || :; wait "$launcher" 2>/dev/null || :' EXIT
     gdbus wait --session --timeout 5 org.a11y.Bus
     /usr/bin/python3 "$native/$driver/private.py" "$build" "$evidence" "$smoke" "$(command -v xdotool)"
 )
+
+linux_drag() {
+    fixture "$evidence" session 1440x900 /usr/bin/python3 \
+        "$native/window/linux-drag/journey.py" "$build/amplefile-desktop" "$evidence" "$1"
+}
 
 harness_fixture() {
     # Ask Cargo for the artifact path so old test executables cannot be selected.
@@ -409,6 +414,18 @@ journey launch-paths-native 1280x900 launch_paths "$build/amplefile-desktop" nat
 journey launch-paths-release 1280x900 launch_paths "$release" released
 journey terminal-window self terminal_window
 journey appimage-activation self /usr/bin/python3 "$parity/appimage-activation.py" "${AMPLEFILE_JOURNEY_APPIMAGE:-}"
+journey window-drag-outbound self linux_drag outbound
+journey window-drag-links self linux_drag links
+journey window-drag-chrome self linux_drag chrome
+journey window-drag-nautilus self linux_drag nautilus
+journey window-content-zoom self linux_drag zoom
+journey window-agent-popover self linux_drag popover
+for compositor in mutter niri; do
+    journey "window-wayland-$compositor" 1440x900 /usr/bin/python3 \
+        "$native/window/linux-drag/wayland-journey.py" "$build/amplefile-desktop" '{evidence}' "$compositor"
+done
+journey window-drag-terminal 1440x900 /usr/bin/python3 \
+    "$native/window/linux-drag/wayland-journey.py" "$build/amplefile-desktop" '{evidence}' niri --terminal
 journey clipboard-x11 self /usr/bin/python3 "$native/window/clipboard/nautilus-x11.py" "$build/amplefile-desktop" '{evidence}'
 journey clipboard-wayland self bash "$native/window/qualify-wayland-clipboard.sh" "$build" '{evidence}'
 
@@ -423,6 +440,8 @@ journey worker-permissions 1280x800 /usr/bin/python3 -B "$native/engine/worker-p
 journey engine4-tool-contract 1280x800 /usr/bin/python3 "$native/engine/engine4-tool-contract.py" "$build" '{evidence}'
 journey linux-wayland 1280x800 cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
 journey harness_protocols 1280x800 cargo test --locked --offline -j 3 -p amplefile-engine --test harness_protocols
+journey native-vendor-gpui self python3 "$root/scripts/check-gpui-vendor.py"
+journey native-vendor-accesskit self python3 "$root/scripts/check-accesskit-vendor.py"
 
 if [[ $filter == --list ]]; then exit 0; fi
 if (( ${#names[@]} == 0 )); then

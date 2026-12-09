@@ -1,4 +1,7 @@
+mod pdf;
 mod thumbnail_cache;
+
+pub(crate) use pdf::{RENDER_ARGUMENT, run_render_worker};
 
 use super::*;
 use crate::appearance::rgb;
@@ -9,20 +12,37 @@ use rustix::fs::{Mode, OFlags};
 use std::{
     fs::File,
     io::{self, Cursor, Read},
-    process::{Command, Stdio},
     sync::Arc,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, SystemTime},
 };
 
 actions!(
     preview,
-    [PreviewFile, ClosePreview, NextPreview, PreviousPreview]
+    [
+        PreviewFile,
+        ClosePreview,
+        NextPreview,
+        PreviousPreview,
+        PdfDown,
+        PdfUp,
+        PdfPageDown,
+        PdfPageUp
+    ]
 );
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("space", PreviewFile, Some("Files")),
         KeyBinding::new("space", ClosePreview, Some("FilePreview")),
         KeyBinding::new("escape", ClosePreview, Some("FilePreview")),
+        KeyBinding::new("space", PdfPageDown, Some("PdfPreview")),
+        KeyBinding::new("pagedown", PdfPageDown, Some("PdfPreview")),
+        KeyBinding::new("shift-space", PdfPageUp, Some("PdfPreview")),
+        KeyBinding::new("pageup", PdfPageUp, Some("PdfPreview")),
+        KeyBinding::new("down", PdfDown, Some("PdfPreview")),
+        KeyBinding::new("right", PdfDown, Some("PdfPreview")),
+        KeyBinding::new("up", PdfUp, Some("PdfPreview")),
+        KeyBinding::new("left", PdfUp, Some("PdfPreview")),
+        KeyBinding::new("escape", ClosePreview, Some("PdfPreview")),
         KeyBinding::new("right", NextPreview, Some("FilePreview")),
         KeyBinding::new("down", NextPreview, Some("FilePreview")),
         KeyBinding::new("left", PreviousPreview, Some("FilePreview")),
@@ -44,10 +64,11 @@ impl From<&FileEntry> for Fingerprint {
         }
     }
 }
-pub enum Body {
+enum Body {
     Loading,
     Text(Vec<SharedString>, bool),
     Picture(Arc<Image>),
+    Pdf(Entity<pdf::PdfPreview>),
     Unsupported,
     Message(String),
 }
@@ -55,11 +76,20 @@ pub struct Preview {
     key: Fingerprint,
     kind: amplefile_core::EntryKind,
     kind_label: String,
-    page: u32,
     version: u64,
-    pub body: Body,
+    read: Option<gpui::Task<()>>,
+    body: Body,
+    opening_pdf: Option<Arc<pdf::Cancellation>>,
     focus: FocusHandle,
 }
+impl Drop for Preview {
+    fn drop(&mut self) {
+        if let Some(opening) = self.opening_pdf.take() {
+            opening.cancel();
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Thumbnails {
     rows: std::collections::VecDeque<(Fingerprint, Option<Arc<Image>>)>,
@@ -99,75 +129,10 @@ fn open_file(key: &Fingerprint) -> io::Result<File> {
     }
     Ok(file)
 }
-fn pdf(file: File, page: u32, side: u32) -> io::Result<Vec<u8>> {
-    if file.metadata()?.len() > 200 * 1024 * 1024 {
-        return Err(invalid("This PDF is too large to preview."));
-    }
-    let mut child = Command::new("pdftoppm")
-        .args([
-            "-f",
-            &page.to_string(),
-            "-l",
-            &page.to_string(),
-            "-singlefile",
-            "-scale-to",
-            &side.to_string(),
-            "-png",
-            "-",
-        ])
-        .stdin(Stdio::from(file))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| {
-            if e.kind() == io::ErrorKind::NotFound {
-                invalid("PDF Preview needs Poppler. Open the file in its default app.")
-            } else {
-                e
-            }
-        })?;
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(invalid("Could not read the PDF page."));
-    };
-    std::thread::scope(|scope| {
-        let pipe = scope.spawn(move || {
-            let mut result = vec![];
-            stdout
-                .take(12 * 1024 * 1024 + 1)
-                .read_to_end(&mut result)
-                .map(|_| result)
-        });
-        let start = Instant::now();
-        let status = loop {
-            if let Some(s) = child.try_wait()? {
-                break s;
-            }
-            if start.elapsed() > Duration::from_secs(10) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(invalid("PDF Preview timed out."));
-            }
-            std::thread::sleep(Duration::from_millis(16))
-        };
-        let bytes = pipe
-            .join()
-            .map_err(|_| invalid("Could not read the PDF page."))??;
-        if !status.success() || bytes.len() > 12 * 1024 * 1024 || !bytes.starts_with(b"\x89PNG") {
-            return Err(invalid("This PDF page could not be displayed."));
-        }
-        Ok(bytes)
-    })
-}
-fn picture(key: &Fingerprint, page: u32, side: u32) -> io::Result<Arc<Image>> {
-    picture_file(open_file(key)?, key, page, side)
-}
-
-fn picture_file(file: File, key: &Fingerprint, page: u32, side: u32) -> io::Result<Arc<Image>> {
+fn picture_file(file: File, key: &Fingerprint, side: u32) -> io::Result<Arc<Image>> {
     let kind = ext(&key.path);
     let png = if kind == "pdf" {
-        pdf(file, page, side)?
+        pdf::thumbnail(file, side)?
     } else {
         let mut source = vec![];
         file.take((12 << 20) + 1).read_to_end(&mut source)?;
@@ -215,12 +180,12 @@ pub(super) fn raster_thumbnail(source: Vec<u8>, side: u32) -> io::Result<Arc<Ima
         bytes.into_inner(),
     )))
 }
-fn load(key: &Fingerprint, page: u32) -> io::Result<Body> {
+fn load(key: &Fingerprint) -> io::Result<Body> {
     let ext = ext(&key.path);
-    if image_kind(&ext) || ext == "pdf" {
-        return picture(key, page, 1200).map(Body::Picture);
-    }
     let f = open_file(key)?;
+    if image_kind(&ext) {
+        return picture_file(f, key, 1200).map(Body::Picture);
+    }
     let mut bytes = Vec::new();
     f.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
     let truncated = bytes.len() > 256 * 1024;
@@ -240,6 +205,11 @@ fn load(key: &Fingerprint, page: u32) -> io::Result<Body> {
         truncated,
     ))
 }
+enum Loaded {
+    Pdf(pdf::Document, pdf::Layout),
+    Other(Body),
+}
+
 impl FileManager {
     pub fn show_preview(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.cursor else { return };
@@ -253,15 +223,17 @@ impl FileManager {
         let kind = file.kind;
         let kind_label = places::kind_label(file);
         let regular = file.kind == amplefile_core::EntryKind::File;
-        if self.preview.as_ref().is_none_or(|p| p.key != key) {
+        let different = self.preview.as_ref().is_none_or(|p| p.key != key);
+        if different {
             self.select(i, false, false, window, cx);
             let focus = cx.focus_handle();
             self.preview = Some(Preview {
                 key,
                 kind,
                 kind_label,
-                page: 1,
                 version: 0,
+                read: None,
+                opening_pdf: None,
                 focus,
                 body: Body::Loading,
             });
@@ -270,24 +242,47 @@ impl FileManager {
             p.focus.focus(window);
         }
         if regular {
-            self.read_preview(cx)
+            if different {
+                self.read_preview(window, cx);
+            }
         } else if let Some(p) = &mut self.preview {
             p.body = Body::Unsupported;
             cx.notify()
         }
     }
-    pub fn read_preview(&mut self, cx: &mut Context<Self>) {
+    fn scroll_pdf(&mut self, direction: f32, page: bool, cx: &mut Context<Self>) {
+        if let Some(Preview {
+            body: Body::Pdf(view),
+            ..
+        }) = &self.preview
+        {
+            view.update(cx, |pdf, cx| pdf.scroll(direction, page, cx));
+        }
+    }
+
+    pub fn read_preview(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(p) = &mut self.preview else { return };
         p.version += 1;
         p.body = Body::Loading;
         let key = p.key.clone();
-        let page = p.page;
         let version = p.version;
         let target = key.clone();
-        let read = cx
-            .background_executor()
-            .spawn(async move { load(&target, page) });
-        cx.spawn(async move |this, cx| {
+        let layout = pdf::Layout::for_window(window);
+        if let Some(opening) = p.opening_pdf.take() {
+            opening.cancel();
+        }
+        p.opening_pdf =
+            (ext(&target.path) == "pdf").then(|| Arc::new(pdf::Cancellation::default()));
+        let opening = p.opening_pdf.clone();
+        let read = cx.background_executor().spawn(async move {
+            if let Some(opening) = opening {
+                return open_file(&target)
+                    .and_then(|file| pdf::Document::open(file, &opening))
+                    .map(|document| Loaded::Pdf(document, layout));
+            }
+            load(&target).map(Loaded::Other)
+        });
+        let task = cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this
@@ -295,12 +290,19 @@ impl FileManager {
                     .as_mut()
                     .filter(|p| p.key == key && p.version == version)
                 {
-                    p.body = result.unwrap_or_else(|e| Body::Message(e.to_string()));
+                    p.opening_pdf = None;
+                    p.body = match result {
+                        Ok(Loaded::Pdf(document, layout)) => {
+                            Body::Pdf(cx.new(|cx| pdf::PdfPreview::new(document, layout, cx)))
+                        }
+                        Ok(Loaded::Other(body)) => body,
+                        Err(error) => Body::Message(error.to_string()),
+                    };
                     cx.notify()
                 }
             });
-        })
-        .detach();
+        });
+        p.read = Some(task);
         cx.notify()
     }
 }
@@ -359,40 +361,18 @@ impl FileManager {
         let p = self.preview.as_ref()?;
         let path = p.key.path.clone();
         let title = format!("Preview of {}", places::folder_name(&path));
-        let mut bar = div().flex().w_full().gap(px(6.)).items_center().child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(places::folder_name(&path)),
-        );
-        if ext(&path) == "pdf" {
-            if p.page > 1 {
-                bar = bar.child(
-                    Button::new("prev-page")
-                        .accessible()
-                        .label("Previous Page")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(p) = &mut this.preview {
-                                p.page = p.page.saturating_sub(1).max(1);
-                                this.read_preview(cx)
-                            }
-                        })),
-                );
-            }
-            bar = bar.child(format!("Page {}", p.page)).child(
-                Button::new("next-page")
-                    .accessible()
-                    .label("Next Page")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(p) = &mut this.preview {
-                            p.page = p.page.saturating_add(1);
-                            this.read_preview(cx)
-                        }
-                    })),
-            );
-        }
-        bar = bar
+        let bar = div()
+            .flex()
+            .w_full()
+            .gap(px(6.))
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(places::folder_name(&path)),
+            )
             .child(
                 Button::new("open-preview-file")
                     .accessible()
@@ -412,7 +392,11 @@ impl FileManager {
         let mut panel = div()
             .id("preview-body")
             .track_focus(&p.focus)
-            .key_context("FilePreview")
+            .key_context(if ext(&p.key.path) == "pdf" {
+                "PdfPreview"
+            } else {
+                "FilePreview"
+            })
             .absolute()
             .inset_0()
             .m(px(38.))
@@ -430,6 +414,10 @@ impl FileManager {
                 this.focus.focus(w);
                 cx.notify()
             }))
+            .on_action(cx.listener(|this, _: &PdfDown, _, cx| this.scroll_pdf(1., false, cx)))
+            .on_action(cx.listener(|this, _: &PdfUp, _, cx| this.scroll_pdf(-1., false, cx)))
+            .on_action(cx.listener(|this, _: &PdfPageDown, _, cx| this.scroll_pdf(1., true, cx)))
+            .on_action(cx.listener(|this, _: &PdfPageUp, _, cx| this.scroll_pdf(-1., true, cx)))
             .on_action(cx.listener(|this, _: &NextPreview, w, cx| this.show_preview(1, w, cx)))
             .on_action(cx.listener(|this, _: &PreviousPreview, w, cx| this.show_preview(-1, w, cx)))
             .child(bar);
@@ -443,6 +431,7 @@ impl FileManager {
                         .child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain)),
                 )
             }
+            Body::Pdf(view) => panel = panel.child(view.clone()),
             Body::Unsupported => {
                 panel = panel.child(
                     div()
@@ -466,7 +455,7 @@ impl FileManager {
                     Button::new("retry-preview")
                         .accessible()
                         .label("Try Again")
-                        .on_click(cx.listener(|this, _, _, cx| this.read_preview(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.read_preview(window, cx))),
                 )
             }
             Body::Text(lines, truncated) => {
@@ -537,9 +526,9 @@ mod tests {
             size: None,
             modified: None,
         };
-        assert!(matches!(load(&key(doc), 1)?, Body::Unsupported));
+        assert!(matches!(load(&key(doc))?, Body::Unsupported));
         assert!(!thumbnail_kind(&ext(&svg)));
-        assert!(matches!(load(&key(svg), 1)?, Body::Picture(_)));
+        assert!(matches!(load(&key(svg))?, Body::Picture(_)));
         Ok(())
     }
 }

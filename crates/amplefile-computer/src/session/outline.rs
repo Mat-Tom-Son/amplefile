@@ -24,7 +24,7 @@ pub(super) struct Node {
     offscreen: bool,
     picture_only: bool,
     pub(super) value_readable: bool,
-    depth: usize,
+    pub(super) depth: usize,
     pub(super) parent: Option<usize>,
     pub(super) end: usize,
     pub(super) focused: bool,
@@ -248,8 +248,7 @@ impl Data {
             root.title,
             nodes.len()
         );
-        if let Some(reason) = reason.filter(|_| image.is_some() || mode == ObservationMode::Visual)
-        {
+        if let Some(reason) = reason {
             text.push_str("\n\n");
             text.push_str(reason);
         }
@@ -533,8 +532,17 @@ impl Capture {
         }
     }
 
-    pub(super) fn search(&self, args: &Value) -> Result<Value> {
+    pub(super) fn search(&self, args: &Value, escalated: bool) -> Result<Value> {
         let mut response = self.inspect("search_ui", args)?;
+        if let Some((summary, matches)) = response["content"][0]["text"]
+            .as_str()
+            .filter(|_| escalated)
+            .and_then(|text| text.split_once('\n'))
+        {
+            response["content"][0]["text"] = format!(
+                "{summary} Text recognition was run for this search after the outline had no matches.\n{matches}"
+            ).into();
+        }
         if let Some(text) = response["content"][0]["text"].as_str() {
             response["content"][0]["text"] =
                 format!("{}\n\n{text}", self.note.render(&self.root)).into();
@@ -759,7 +767,10 @@ impl Capture {
                 format!(
                     "{} {} {} [{}{score}]\n  path: {}",
                     row["ref"].as_str().unwrap_or(""),
-                    row["role"].as_str().unwrap_or("Unknown"),
+                    row["role"]
+                        .as_str()
+                        .filter(|role| !role.is_empty())
+                        .unwrap_or("Unknown"),
                     json!(label),
                     row["matchReason"].as_str().unwrap_or(""),
                     row["path"].as_str().unwrap_or("")
@@ -776,10 +787,8 @@ impl Capture {
             text.push(' ');
             text.push_str(detail);
         }
-        if !lines.is_empty() {
-            text.push('\n');
-            text.push_str(&lines.join("\n"));
-        }
+        text.push('\n');
+        text.push_str(&lines.join("\n"));
         Ok(
             json!({"content":[{"type":"text","text":text}],"structuredContent":structured,"isError":false}),
         )
@@ -794,25 +803,34 @@ impl Capture {
             parent = ancestor.parent;
         }
         path.reverse();
-        path.join(" > ")
+        path.join(" ▸ ")
     }
 }
 
 pub(super) fn label(node: &Node) -> &str {
-    [&node.name, &node.text, &node.value]
+    [&node.name, &node.text, &node.value, &node.identifier]
         .into_iter()
-        .find(|value| !value.trim().is_empty())
+        .find(|value| !value.is_empty())
         .map(String::as_str)
         .unwrap_or("")
 }
 
 fn node_path_segment(node: &Node) -> String {
     let label = label(node);
-    if label.is_empty() {
-        node.role.clone()
+    let mut role = if node.role.is_empty() {
+        "AXUnknown".to_owned()
     } else {
-        format!("{} {}", node.role, json!(label))
+        node.role.clone()
+    };
+    if !node.subrole.is_empty() {
+        role.push('/');
+        role.push_str(&node.subrole);
     }
+    if !label.is_empty() {
+        role.push(' ');
+        role.push_str(&json!(label).to_string());
+    }
+    role
 }
 
 #[cfg(test)]

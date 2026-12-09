@@ -2,7 +2,8 @@
 use std::{
     collections::HashMap,
     io,
-    path::PathBuf,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 use zbus::{
@@ -13,11 +14,43 @@ use zbus::{
 };
 
 pub fn choose_json_file(title: &str) -> io::Result<Option<PathBuf>> {
+    let filter = ("JSON Files", vec![(0_u32, "*.json")]);
+    choose(
+        title,
+        "",
+        HashMap::from([("filters", Value::from(vec![filter]))]),
+    )
+}
+
+pub fn choose_folder(
+    title: &str,
+    label: &str,
+    parent: &str,
+    initial: &Path,
+) -> io::Result<Option<PathBuf>> {
+    let mut folder = initial.as_os_str().as_bytes().to_vec();
+    folder.push(0);
+    choose(
+        title,
+        parent,
+        HashMap::from([
+            ("directory", Value::from(true)),
+            ("accept_label", Value::from(label)),
+            ("current_folder", Value::from(folder)),
+        ]),
+    )
+}
+
+fn choose<'a>(
+    title: &str,
+    parent: &str,
+    mut options: HashMap<&'a str, Value<'a>>,
+) -> io::Result<Option<PathBuf>> {
     const SERVICE: &str = "org.freedesktop.portal.Desktop";
     const ROOT: &str = "/org/freedesktop/portal/desktop";
     static NEXT_REQUEST: AtomicU64 = AtomicU64::new(0);
     let token = format!(
-        "amplefile_json_{}_{}",
+        "amplefile_chooser_{}_{}",
         std::process::id(),
         NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
     );
@@ -40,19 +73,16 @@ pub fn choose_json_file(title: &str) -> io::Result<Option<PathBuf>> {
         .build();
     let mut responses =
         MessageIterator::for_match_rule(rule, &connection, Some(1)).map_err(io::Error::other)?;
-    let filter = ("JSON Files", vec![(0_u32, "*.json")]);
-    let options = HashMap::from([
-        ("handle_token", Value::from(token.as_str())),
-        ("modal", Value::from(true)),
-        ("filters", Value::from(vec![filter])),
-    ]);
+    options.insert("modal", Value::from(true));
+    let mut options: HashMap<_, _> = options.into_iter().collect();
+    options.insert("handle_token", Value::from(token.as_str()));
     let request = connection
         .call_method(
             Some(SERVICE),
             ROOT,
             Some("org.freedesktop.portal.FileChooser"),
             "OpenFile",
-            &("", title, options),
+            &(parent, title, options),
         )
         .map_err(io::Error::other)?;
     let handle: OwnedObjectPath = request.body().deserialize().map_err(io::Error::other)?;
@@ -83,5 +113,5 @@ pub fn choose_json_file(title: &str) -> io::Result<Option<PathBuf>> {
         .and_then(|uri| url::Url::parse(uri).ok())
         .and_then(|uri| uri.to_file_path().ok());
     path.map(Some)
-        .ok_or_else(|| io::Error::other("Choose a local JSON file."))
+        .ok_or_else(|| io::Error::other("Choose a local item."))
 }

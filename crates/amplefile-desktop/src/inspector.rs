@@ -823,9 +823,10 @@ impl FileManager {
     }
 
     pub(super) fn smart_search_tile(&self, cx: &Context<Self>) -> Button {
-        let phase = crate::panel_search::Phase::for_status(
+        let phase = crate::panel_search::Phase::with_activity(
             self.smart.status.as_ref(),
             self.smart.error.is_some(),
+            &self.smart.activity,
         );
         Button::new("smart-search")
             .flex_1()
@@ -844,7 +845,7 @@ impl FileManager {
                 column()
                     .items_center()
                     .gap(px(2.))
-                    .child(phase.mark())
+                    .child(phase.mark("info-search-ring"))
                     .child(caption(phase.tile())),
             )
             .on_click(cx.listener(|view, _, _, cx| view.open_smart_search(cx)))

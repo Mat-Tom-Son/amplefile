@@ -19,6 +19,43 @@ pub enum Location {
     Folder(PathBuf),
     Special(SpecialPlace),
 }
+#[derive(Clone, Copy)]
+pub(super) enum Navigation {
+    Push,
+    Back,
+    Forward,
+}
+
+fn navigation_slide(
+    from: &Location,
+    to: &Location,
+    same_place: bool,
+    mode: Navigation,
+) -> Option<motion::FolderSlide> {
+    use motion::FolderSlide;
+    if from == to {
+        return None;
+    }
+    match (from, to, mode) {
+        (_, Location::Special(_), _) => None,
+        (Location::Special(_), Location::Folder(_), _) => Some(FolderSlide::InPlace),
+        (_, _, Navigation::Back) => Some(FolderSlide::Left),
+        (_, _, Navigation::Forward) => Some(FolderSlide::Right),
+        (Location::Folder(from), Location::Folder(to), Navigation::Push) => {
+            FolderSlide::between(from, to, same_place)
+        }
+    }
+}
+
+fn containing_place<'a>(
+    path: &Path,
+    roots: impl Iterator<Item = (&'a Path, bool)>,
+) -> Option<(&'a Path, bool)> {
+    roots
+        .filter(|(root, _)| path.starts_with(root))
+        .max_by_key(|(root, connected)| (root.components().count(), *connected))
+}
+
 impl FileManager {
     pub(super) fn recent_location(&self, file: &Path) -> String {
         let Some(parent) = file.parent() else {
@@ -79,7 +116,45 @@ impl FileManager {
         self.forward.clear();
         self.show_location(Location::Special(place), w, cx)
     }
-    pub fn show_location(&mut self, place: Location, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_location(
+        &mut self,
+        place: Location,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.navigate_location(place, Navigation::Push, w, cx);
+    }
+
+    pub(super) fn navigate_location(
+        &mut self,
+        place: Location,
+        mode: Navigation,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let from = self.location();
+        let same_place = match (&from, &place) {
+            (Location::Folder(from), Location::Folder(to)) => {
+                let key = |path: &Path| {
+                    let connected = self
+                        .folders
+                        .iter()
+                        .map(|folder| (folder.root.as_path(), true));
+                    let standard = self
+                        .standard
+                        .iter()
+                        .map(|(root, _, _)| root.as_path())
+                        .chain(Self::added_places(cx).map(PathBuf::as_path))
+                        .chain(drives::DriveInventory::mount_roots(cx))
+                        .map(|root| (root, false));
+                    containing_place(path, connected.chain(standard))
+                };
+                key(from) == key(to)
+            }
+            _ => false,
+        };
+        self.folder_slide =
+            navigation_slide(&from, &place, same_place, mode).map(|direction| (direction, None));
         let path = match place {
             Location::Folder(path) => {
                 self.special = None;
@@ -163,4 +238,98 @@ fn same_recent_rows(before: &[FileEntry], after: &[FileEntry]) -> bool {
             .iter()
             .zip(after)
             .all(|(a, b)| a.path == b.path && a.name == b.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use motion::FolderSlide;
+
+    #[test]
+    fn navigation_uses_place_keys_and_settles_in_place_when_leaving_special_places() {
+        let folder = |path: &str| Location::Folder(path.into());
+        let home = folder("/home");
+        let documents = folder("/home/Documents");
+        let child = folder("/home/Documents/Child");
+        let sibling = folder("/home/Documents/Sibling");
+        let roots = [
+            (Path::new("/home"), true),
+            (Path::new("/home/Documents"), true),
+            (Path::new("/home/Documents"), false),
+            (Path::new("/home/Documents/Projects"), false),
+        ];
+        for (path, expected) in [
+            ("/home/Documents/Child", roots[1]),
+            ("/home/Documents-Old", roots[0]),
+            ("/home/Documents/Projects/Drafts", roots[3]),
+        ] {
+            assert_eq!(
+                containing_place(Path::new(path), roots.into_iter()),
+                Some(expected)
+            );
+        }
+
+        for (from, to, same_place, history, expected) in [
+            (
+                &home,
+                &documents,
+                false,
+                Navigation::Push,
+                Some(FolderSlide::InPlace),
+            ),
+            (
+                &documents,
+                &home,
+                false,
+                Navigation::Push,
+                Some(FolderSlide::InPlace),
+            ),
+            (
+                &documents,
+                &child,
+                true,
+                Navigation::Push,
+                Some(FolderSlide::Right),
+            ),
+            (
+                &child,
+                &documents,
+                true,
+                Navigation::Push,
+                Some(FolderSlide::Left),
+            ),
+            (
+                &child,
+                &sibling,
+                true,
+                Navigation::Push,
+                Some(FolderSlide::InPlace),
+            ),
+            (&child, &child, true, Navigation::Push, None),
+            (
+                &documents,
+                &home,
+                false,
+                Navigation::Back,
+                Some(FolderSlide::Left),
+            ),
+            (
+                &home,
+                &documents,
+                false,
+                Navigation::Forward,
+                Some(FolderSlide::Right),
+            ),
+        ] {
+            assert_eq!(navigation_slide(from, to, same_place, history), expected);
+        }
+        for mode in [Navigation::Push, Navigation::Back, Navigation::Forward] {
+            for special in [SpecialPlace::Recents, SpecialPlace::Trash] {
+                assert_eq!(
+                    navigation_slide(&Location::Special(special), &documents, false, mode),
+                    Some(FolderSlide::InPlace)
+                );
+            }
+        }
+    }
 }

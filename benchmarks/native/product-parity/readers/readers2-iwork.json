@@ -1,0 +1,78 @@
+{
+  "reference": "linux-0.4.1",
+  "baselineCommit": "424e4256",
+  "comparison": "Passage text after trimming the release converter's terminal newline.",
+  "register": "BE-DOM-080",
+  "fixtures": [
+    {
+      "file": "legacy.pages",
+      "sha256": "cdf3935c47c106fe4f2ce8e87afb5f0811df861efb6749b3458db310373fc45f",
+      "releaseText": "Quercus & willow Annual field notes\n\nQuercus & willow\n\nAnnual field notes",
+      "rustText": "Quercus & willow Annual field notes\n\nQuercus & willow\n\nAnnual field notes",
+      "baselineOutcome": "read",
+      "baselineText": [
+        "Quercus & willow\n\n Annual   field notes \n\nQuercus & willow"
+      ]
+    },
+    {
+      "file": "chart.pages",
+      "sha256": "5d002768cb60d58e79d0f483d8dc14ac62e009507e6e639c581cb6cde1830cf2",
+      "releaseText": "*donut2D chart*\n\n|  | Southern \\| basin | Northern ridge |\n| --- | --- | --- |\n| Sandstone | 23.5 | 2001-01-02T00:00:00.500Z |\n| Basalt | 120s |  |",
+      "rustText": "*donut2D chart*\n\n|  | Southern \\| basin | Northern ridge |\n| --- | --- | --- |\n| Sandstone | 23.5 | 2001-01-02T00:00:00.500Z |\n| Basalt | 120s |  |",
+      "baselineOutcome": "read",
+      "baselineText": []
+    },
+    {
+      "file": "legacy.numbers",
+      "sha256": "00d8ae1c8b4b1b856dcf1b06dfe69d33cb5523f418cdb904c434c75ac90ce4c6",
+      "releaseText": "## Copper clematis\n\nBramble",
+      "rustText": "## Copper clematis\n\nBramble",
+      "baselineOutcome": "read",
+      "baselineText": [
+        "123"
+      ]
+    },
+    {
+      "file": "chart.numbers",
+      "sha256": "6bcf4379df38631f53a20fd2a7472031cf8867c9d27cd997e84a18452ef7f2ce",
+      "releaseText": "# Quarterly\n\n*donut2D chart*\n\n|  | Southern \\| basin | Northern ridge |\n| --- | --- | --- |\n| Sandstone | 23.5 | 2001-01-02T00:00:00.500Z |\n| Basalt | 120s |  |",
+      "rustText": "# Quarterly\n\n*donut2D chart*\n\n|  | Southern \\| basin | Northern ridge |\n| --- | --- | --- |\n| Sandstone | 23.5 | 2001-01-02T00:00:00.500Z |\n| Basalt | 120s |  |",
+      "baselineOutcome": "read",
+      "baselineText": [
+        "# Quarterly"
+      ]
+    },
+    {
+      "file": "legacy.key",
+      "sha256": "54c0940ebd15963c267fb215b84636467c73e3d5bb86b7275f8c0e1f172d8c4c",
+      "releaseText": "## Terrain passage\n\nLarch grove",
+      "rustText": "## Terrain passage\n\nLarch grove",
+      "baselineOutcome": "damaged",
+      "baselineText": []
+    },
+    {
+      "file": "chart.key",
+      "sha256": "266473b85731b8a6d94c78c67d2517b8084e09c595096a40d12992d5e0c97671",
+      "releaseText": "*donut2D chart*\n\n|  | Southern \\| basin | Northern ridge |\n| --- | --- | --- |\n| Sandstone | 23.5 | 2001-01-02T00:00:00.500Z |\n| Basalt | 120s |  |",
+      "rustText": "*donut2D chart*\n\n|  | Southern \\| basin | Northern ridge |\n| --- | --- | --- |\n| Sandstone | 23.5 | 2001-01-02T00:00:00.500Z |\n| Basalt | 120s |  |",
+      "baselineOutcome": "read",
+      "baselineText": []
+    },
+    {
+      "file": "package.numbers/index.xml",
+      "sha256": "3369fece7348540f5bef7096596da7ab9e0fbef9dd77d990a735138a54aef8c7",
+      "releaseEquivalent": "legacy.numbers/index.xml",
+      "rustText": "## Copper clematis\n\nBramble"
+    },
+    {
+      "file": "literal.pages",
+      "sha256": "2e553e0e839e082bd74794c0daedc7399e0f32f2018a34200d798c75a3122416",
+      "releaseText": "1\\. list \\*herbs* &amp;#text \\_foo_ \\<a>\n\n\\# headline\n\nhttps://a \\[one]",
+      "rustText": "1\\. list \\*herbs* &amp;#text \\_foo_ \\<a>\n\n\\# headline\n\nhttps://a \\[one]",
+      "baselineOutcome": "read",
+      "baselineText": [
+        "1. list *herbs* &#text _foo_ <a>\n\n# headline\n\nhttps://a [one]"
+      ]
+    }
+  ]
+}

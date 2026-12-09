@@ -8,6 +8,8 @@ struct SavedWindow {
     id: String,
     bounds: Option<[f32; 4]>,
     maximized: bool,
+    #[serde(skip)]
+    released_slot: Option<u32>,
 }
 impl SavedWindow {
     fn from_window(id: &str, w: &Window) -> Self {
@@ -22,6 +24,7 @@ impl SavedWindow {
                 b.size.height.into(),
             ]),
             maximized: matches!(kind, WindowBounds::Maximized(_)),
+            released_slot: None,
         }
     }
     fn bounds(&self, cx: &App) -> WindowBounds {
@@ -44,6 +47,64 @@ struct Saved {
     windows: Vec<SavedWindow>,
     front: String,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReleasedWindow {
+    slot: Option<u32>,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    #[serde(default)]
+    is_maximized: bool,
+}
+
+fn released_windows(state: &Path) -> Saved {
+    let mut placements = std::collections::BTreeMap::new();
+    if let Ok(Some(record)) =
+        preferences::read::<serde_json::Value>(&state.join("window-state.json"))
+        && let Some(windows) = record["windows"].as_array()
+    {
+        for (index, value) in windows.iter().enumerate() {
+            let Ok(window) = serde_json::from_value::<ReleasedWindow>(value.clone()) else {
+                continue;
+            };
+            let slot = window
+                .slot
+                .filter(|slot| *slot > 0)
+                .unwrap_or(index as u32 + 1);
+            placements.entry(slot).or_insert(window);
+        }
+    }
+    let windows: Vec<_> = placements
+        .into_iter()
+        .take(12)
+        .enumerate()
+        .map(|(index, (slot, window))| SavedWindow {
+            id: if index == 0 {
+                "primary".into()
+            } else {
+                Uuid::new_v4().to_string()
+            },
+            bounds: Some([
+                window.x.round(),
+                window.y.round(),
+                window.width.round().max(1.),
+                window.height.round().max(1.),
+            ]),
+            maximized: window.is_maximized,
+            released_slot: Some(slot),
+        })
+        .collect();
+    Saved {
+        front: windows
+            .last()
+            .map(|window| window.id.clone())
+            .unwrap_or_default(),
+        windows,
+    }
+}
+
 struct Active {
     handle: AnyWindowHandle,
     tabs: WeakEntity<tabs::FileTabs>,
@@ -82,7 +143,13 @@ pub fn start(
     let mut saved = preferences::read::<Saved>(&state.join("native-window/windows.json"))
         .ok()
         .flatten()
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            if amplefile_core::identity::RELEASED_LINUX {
+                released_windows(&state)
+            } else {
+                Saved::default()
+            }
+        });
     let mut seen = BTreeSet::new();
     saved.windows.retain(|w| {
         (w.id == "primary" || Uuid::parse_str(&w.id).is_ok()) && seen.insert(w.id.clone())
@@ -90,6 +157,7 @@ pub fn start(
     if saved.windows.is_empty() {
         saved.windows.push(SavedWindow {
             id: "primary".into(),
+            released_slot: amplefile_core::identity::RELEASED_LINUX.then_some(1),
             ..Default::default()
         })
     }
@@ -159,6 +227,7 @@ fn new_target(target: OpenTarget, cx: &mut App) {
         id: Uuid::new_v4().to_string(),
         bounds: cascade_from_front(cx),
         maximized: false,
+        released_slot: None,
     };
     open(target, saved, true, false, cx);
 }
@@ -247,8 +316,17 @@ fn cascade_bounds(
 
 fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mut App) {
     let state = cx.global::<Book>().state.clone();
+    let bounds = s.bounds(cx);
+    #[cfg(target_os = "linux")]
+    let x11_position = (amplefile_core::identity::RELEASED_LINUX
+        && cx.global::<Book>().restoring
+        && s.bounds.is_some()
+        && !s.maximized
+        && cx.compositor_name() == "X11")
+        .then(crate::linux_picker::X11Window::watch)
+        .flatten();
     let options = WindowOptions {
-        window_bounds: Some(s.bounds(cx)),
+        window_bounds: Some(bounds),
         #[cfg(target_os = "linux")]
         window_decorations: Some(gpui::WindowDecorations::Client),
         window_min_size: Some(size(px(740.), px(420.))),
@@ -256,12 +334,22 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
             title: Some("AmpleFile".into()),
             ..Default::default()
         }),
-        app_id: Some(amplefile_core::identity::APP_ID.into()),
+        app_id: Some(amplefile_core::identity::WINDOW_APP_ID.into()),
         ..Default::default()
     };
     let id = s.id.clone();
     let options_id = id.clone();
     let result = cx.open_window(options, move |w, cx| {
+        #[cfg(target_os = "linux")]
+        if let Some(window) = x11_position {
+            window.restore_position(
+                bounds.get_bounds().origin,
+                w.scale_factor(),
+                cx.background_executor(),
+            );
+        }
+        #[cfg(target_os = "linux")]
+        crate::application_menu::apply_zoom(w, cx);
         crate::file_clipboard::install(w, cx);
         let session_file = state.join("native-window").join(if id == "primary" {
             "tabs.json".into()
@@ -269,6 +357,9 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
             format!("tabs-{id}.json")
         });
         let view = cx.new(|cx| {
+            if let Some(slot) = s.released_slot {
+                tabs::release::seed(&state, &session_file, slot);
+            }
             tabs::FileTabs::new(target, state, session_file, explicit, mark_ready, w, cx)
         });
         let book = cx.global_mut::<Book>();

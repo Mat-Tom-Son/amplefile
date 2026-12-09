@@ -5,7 +5,7 @@ fn watch(
     read: impl Fn() -> Result<Vec<u8>>,
     send: impl FnOnce() -> Result<()> + Send,
 ) -> Result<Vec<(u128, Vec<u8>)>> {
-    let mut frames = vec![(0, read()?)];
+    let mut frames = vec![(0, settled(&read)?)];
     std::thread::scope(|scope| {
         let start = Instant::now();
         let input = scope.spawn(|| send().map_err(|error| error.to_string()));
@@ -53,7 +53,7 @@ fn summary(frames: &[(u128, Vec<u8>)]) -> Value {
     )
 }
 
-fn settled(read: impl Fn() -> Result<Vec<u8>>) -> Result<()> {
+fn settled(read: impl Fn() -> Result<Vec<u8>>) -> Result<Vec<u8>> {
     let mut previous = read()?;
     let mut last_change = Instant::now();
     wait(
@@ -66,7 +66,8 @@ fn settled(read: impl Fn() -> Result<Vec<u8>>) -> Result<()> {
             Ok(last_change.elapsed() >= Duration::from_millis(300))
         },
         "the baseline dialog sample area to settle",
-    )
+    )?;
+    Ok(previous)
 }
 
 fn expect_entrance(
@@ -120,7 +121,7 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
             "the Chat menu item paint",
         )?;
         d.point_at(id, x + width / 2, y + height / 2)?;
-        settled(backdrop)
+        Ok(())
     };
     open_menu("Original title", "Rename…")?;
     d.press(true)?;
@@ -252,7 +253,6 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     // Exclude the path entry so focus and suggestions cannot alter the sample.
     let pixels = Display::open()?;
     let sheet_edge = || pixels.dialog_strip(id, 410, 68, 15);
-    settled(sheet_edge)?;
     for keyboard in [true, false] {
         let opening = watch(sheet_edge, || d.chord(&open))?;
         expect_entrance(&opening, "Go to Folder", mode, reduced)?;

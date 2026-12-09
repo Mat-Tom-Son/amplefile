@@ -2414,7 +2414,7 @@ fn pi_fixture_supports_a_direct_engine_probe() -> io::Result<()> {
 }
 
 #[test]
-fn preview_additions_are_discoverable_in_help_and_skill() -> io::Result<()> {
+fn additional_commands_are_discoverable_in_help_and_skill() -> io::Result<()> {
     let profile = Profile::new()?;
     for (family, verb) in [("requests", "checklist"), ("automations", "restore")] {
         let help = profile.success(&["help", family, verb])?;
@@ -2422,18 +2422,32 @@ fn preview_additions_are_discoverable_in_help_and_skill() -> io::Result<()> {
     }
     let terminal = profile.scratch.join("home/.local/bin");
     fs::create_dir_all(&terminal)?;
-    std::os::unix::fs::symlink(
-        env!("CARGO_BIN_EXE_amplefile"),
-        terminal.join("amplefile-native"),
-    )?;
+    let command = amplefile_core::identity::CLI_COMMAND;
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_amplefile"), terminal.join(command))?;
     let skill = profile.success(&["skill"])?;
     let skill = field(&skill, "text");
-    for verb in ["requests checklist", "automations restore"] {
+    for (verb, purpose) in [
+        (
+            "requests checklist --task",
+            "updates your live task's checklist",
+        ),
+        (
+            "automations restore --receipt",
+            "restores a deleted Automation",
+        ),
+    ] {
+        let arguments = format!(" {verb} ");
         assert!(
-            skill
-                .lines()
-                .any(|line| line.contains("Preview addition:") && line.contains(verb))
+            skill.lines().any(|line| {
+                line.contains(purpose)
+                    && line
+                        .split('`')
+                        .nth(1)
+                        .is_some_and(|example| example.contains(&arguments))
+            }),
+            "The Skill should show how to use {verb}"
         );
     }
+    assert!(!skill.contains("Preview addition:"));
     Ok(())
 }

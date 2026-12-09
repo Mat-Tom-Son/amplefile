@@ -6,13 +6,67 @@ use accesskit::Role;
 use gpui::{Div, WeakEntity, div};
 use std::sync::{Arc, Mutex};
 
-actions!(application_menu, [CloseWindow, ToggleFullscreen]);
+actions!(
+    application_menu,
+    [CloseWindow, ToggleFullscreen, ActualSize, ZoomIn, ZoomOut]
+);
+
+// Electron's menu roles take half a Chromium zoom level per invocation.
+const MIN_ZOOM_STEP: i8 = -16;
+const MAX_ZOOM_STEP: i8 = 18;
+const MIN_ZOOM: f32 = 0.25;
+const MAX_ZOOM: f32 = 5.0;
+
+#[derive(Clone, Copy, Default)]
+struct ZoomLevel(i8);
+
+impl gpui::Global for ZoomLevel {}
+
+impl ZoomLevel {
+    fn stepped(self, step: i8) -> Self {
+        Self((self.0 + step).clamp(MIN_ZOOM_STEP, MAX_ZOOM_STEP))
+    }
+
+    fn scale(self) -> f32 {
+        1.2_f64
+            .powf(f64::from(self.0) / 2.)
+            .clamp(f64::from(MIN_ZOOM), f64::from(MAX_ZOOM)) as f32
+    }
+}
+
+pub(super) fn apply_zoom(window: &mut Window, cx: &App) {
+    window.set_content_scale(
+        cx.try_global::<ZoomLevel>()
+            .copied()
+            .unwrap_or_default()
+            .scale(),
+    );
+}
+
+fn zoom(window: &mut Window, cx: &mut App, delta: Option<i8>) {
+    let level = delta.map_or_else(ZoomLevel::default, |step| {
+        cx.try_global::<ZoomLevel>()
+            .copied()
+            .unwrap_or_default()
+            .stepped(step)
+    });
+    cx.set_global(level);
+    let current = window.window_handle();
+    window.set_content_scale(level.scale());
+    for handle in cx.windows().into_iter().filter(|handle| *handle != current) {
+        let _ = handle.update(cx, |_, other, _| other.set_content_scale(level.scale()));
+    }
+}
 
 pub(super) fn bind(state: &Path, cx: &mut App) {
     RecentFolders::install(state, cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-w", CloseWindow, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
+        KeyBinding::new("ctrl-0", ActualSize, None),
+        KeyBinding::new("ctrl-+", ZoomIn, None),
+        KeyBinding::new("ctrl-=", ZoomIn, None),
+        KeyBinding::new("ctrl--", ZoomOut, None),
         KeyBinding::new("ctrl-shift-v", gpui_component::input::Paste, Some("Input")),
     ]);
 }
@@ -38,13 +92,17 @@ pub(super) fn bar(
             .command("Show Previous Tab", Box::new(tabs::PriorTab))
             .command("Show Next Tab", Box::new(tabs::NextTab))
             .separator()
+            .command("Actual Size", Box::new(ActualSize))
+            .command("Zoom In", Box::new(ZoomIn))
+            .command("Zoom Out", Box::new(ZoomOut))
+            .separator()
             .command("Toggle Full Screen", Box::new(ToggleFullscreen))
     });
     let help = MenuButton::application("Help", focus, |menu, _, _| {
         menu.command("Shortcut Keys", Box::new(settings::ShowShortcuts))
             .separator()
             .command(
-                concat!("About AmpleFile ", env!("CARGO_PKG_VERSION")),
+                format!("About AmpleFile {}", amplefile_core::identity::VERSION),
                 Box::new(settings::AboutAmpleFile),
             )
     });
@@ -242,15 +300,19 @@ impl gpui::Global for RecentFolders {}
 
 impl RecentFolders {
     fn install(state: &Path, cx: &mut App) {
-        let path = state.join("native-window/recent-connected-folders.json");
+        let released = amplefile_core::identity::RELEASED_LINUX;
+        let path = state.join(if released {
+            "recent-connected-folders.json"
+        } else {
+            "native-window/recent-connected-folders.json"
+        });
         let (changes, queue) = async_channel::unbounded();
         let saved = Arc::new(Mutex::new(Vec::new()));
         let snapshot = saved.clone();
         let (finished, done) = async_channel::bounded(1);
         cx.background_executor()
             .spawn(async move {
-                let mut ids: Vec<String> =
-                    preferences::read(&path).ok().flatten().unwrap_or_default();
+                let mut ids = read_recent(&path, released);
                 publish_recent(&snapshot, &ids);
                 while let Ok(change) = queue.recv().await {
                     let next = match &change {
@@ -261,7 +323,16 @@ impl RecentFolders {
                             .collect(),
                         RecentChange::Clear(_) => Vec::new(),
                     };
-                    let result = preferences::write(&path, &next);
+                    let result = if released {
+                        preferences::write(
+                            &path,
+                            &serde_json::json!({
+                                "version": 1, "connectedFolderIds": next,
+                            }),
+                        )
+                    } else {
+                        preferences::write(&path, &next)
+                    };
                     if result.is_ok() {
                         ids = next;
                         publish_recent(&snapshot, &ids);
@@ -306,6 +377,26 @@ impl RecentFolders {
     }
 }
 
+fn read_recent(path: &Path, released: bool) -> Vec<String> {
+    if !released {
+        return preferences::read(path).ok().flatten().unwrap_or_default();
+    }
+    let Some(record) = preferences::read::<serde_json::Value>(path).ok().flatten() else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    record["connectedFolderIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty() && id.len() <= 512 && !id.contains(['\0', '\n', '\r']))
+        .filter(|id| seen.insert(*id))
+        .take(10)
+        .map(str::to_owned)
+        .collect()
+}
+
 fn publish_recent(snapshot: &Mutex<Vec<String>>, ids: &[String]) {
     *snapshot.lock().unwrap_or_else(|error| error.into_inner()) = ids.to_vec();
 }
@@ -340,11 +431,36 @@ fn recent_entries(ids: &[String], registry: &[ConnectedFolder]) -> Vec<(String, 
 pub(super) fn window_actions(body: Div) -> Div {
     body.on_action(|_: &CloseWindow, w, _| w.remove_window())
         .on_action(|_: &ToggleFullscreen, w, _| w.toggle_fullscreen())
+        .on_action(|_: &ActualSize, w, cx| zoom(w, cx, None))
+        .on_action(|_: &ZoomIn, w, cx| zoom(w, cx, Some(1)))
+        .on_action(|_: &ZoomOut, w, cx| zoom(w, cx, Some(-1)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn half_levels_saturate_and_return_exactly_to_actual_size() {
+        let mut zoom = ZoomLevel::default();
+        assert_eq!(zoom.stepped(1).scale(), (1.2_f64.sqrt()) as f32);
+        for _ in 0..100 {
+            zoom = zoom.stepped(1);
+        }
+        assert_eq!(zoom.scale(), 5.);
+        for _ in 0..18 {
+            zoom = zoom.stepped(-1);
+        }
+        assert_eq!(zoom.scale(), 1.);
+        for _ in 0..100 {
+            zoom = zoom.stepped(-1);
+        }
+        assert_eq!(zoom.scale(), 0.25);
+        for _ in 0..16 {
+            zoom = zoom.stepped(1);
+        }
+        assert_eq!(zoom.scale(), 1.);
+    }
 
     #[test]
     fn edit_menu_matches_the_linux_application_roles() -> Result<(), serde_json::Error> {

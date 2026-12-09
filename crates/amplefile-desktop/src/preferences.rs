@@ -76,7 +76,51 @@ pub(super) fn folder_view(
     if let Some(view) = read(&view_file(state, path, folder))? {
         return Ok(view);
     }
-    Ok(read(&state.join(LAST_VIEW))?.unwrap_or_default())
+    let last_view = read(&state.join(LAST_VIEW))?;
+    if !amplefile_core::identity::RELEASED_LINUX {
+        return Ok(last_view.unwrap_or_default());
+    }
+    let previous = |key| crate::appearance::legacy::value(state, key).ok().flatten();
+    let key = match folder.and_then(|folder| {
+        path.strip_prefix(&folder.root)
+            .ok()
+            .map(|rel| (folder, rel))
+    }) {
+        Some((folder, relative)) => {
+            format!("connected-folder:{}\0{}", folder.id, relative.display())
+        }
+        None => format!("path:{}", path.display()),
+    };
+    let saved = crate::appearance::legacy::value_at(state, "folder-views", Some(&key))
+        .ok()
+        .flatten();
+    if saved.is_none()
+        && let Some(last_view) = last_view
+    {
+        return Ok(last_view);
+    }
+    let mode = saved
+        .as_ref()
+        .and_then(|value| value.get("view").cloned())
+        .or_else(|| previous("folder-view"));
+    let sort = saved
+        .as_ref()
+        .and_then(|value| value.get("sort").cloned())
+        .or_else(|| previous("folder-sort"));
+    Ok(FolderView {
+        mode: if mode.as_ref().and_then(serde_json::Value::as_str) == Some("icons") {
+            ViewMode::Icons
+        } else {
+            ViewMode::List
+        },
+        sort: match sort.as_ref().and_then(|value| value["key"].as_str()) {
+            Some("modified") => Sort::Modified,
+            Some("size") => Sort::Size,
+            Some("kind") => Sort::Kind,
+            _ => Sort::Name,
+        },
+        descending: sort.as_ref().and_then(|value| value["ascending"].as_bool()) == Some(false),
+    })
 }
 
 fn record_view(

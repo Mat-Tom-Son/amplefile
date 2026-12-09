@@ -1,9 +1,92 @@
 use super::*;
-use gpui::{Pixels, Point, WindowKind, point};
+use gpui::{Pixels, Point, Task, WindowKind, point};
+use std::time::Duration;
+
+// The source gets keyboard focus on the press that starts a drag. Wayland
+// sends the data offer only when the pointer reaches our surface.
+const DRAG_ARRIVAL_GRACE: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+pub(super) struct Dismissal {
+    focused_once: bool,
+    receiving_drag: bool,
+    pending: Option<Task<()>>,
+}
+
+pub(super) fn observe_dismissal(wayland: bool, w: &mut Window, cx: &mut Context<FileManager>) {
+    if w.is_anchored_popup() {
+        return;
+    }
+    cx.observe_window_activation(w, move |agent, w, cx| {
+        let dismissal = &mut agent.agent_state.dismissal;
+        if w.is_window_active() {
+            dismissal.focused_once = true;
+            dismissal.pending = None;
+        } else if wayland {
+            agent.dismiss_after_drag_grace(w, cx);
+        } else if dismissal.focused_once {
+            agent.dismiss_agent(w, cx);
+        }
+    })
+    .detach();
+    if wayland {
+        let agent = cx.weak_entity();
+        w.on_external_drag_target_changed(cx, move |targeted, w, cx| {
+            let _ = agent.update(cx, |agent, cx| {
+                let dismissal = &mut agent.agent_state.dismissal;
+                dismissal.receiving_drag = targeted;
+                dismissal.pending = None;
+                if !targeted && dismissal.focused_once && !w.is_window_active() {
+                    agent.dismiss_agent(w, cx);
+                }
+            });
+        });
+    }
+}
+
+impl FileManager {
+    fn dismiss_after_drag_grace(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let dismissal = &mut self.agent_state.dismissal;
+        dismissal.pending = None;
+        if w.is_window_active() || !dismissal.focused_once || dismissal.receiving_drag {
+            return;
+        }
+        let delay = cx.background_executor().timer(DRAG_ARRIVAL_GRACE);
+        dismissal.pending = Some(cx.spawn_in(w, async move |agent, w| {
+            delay.await;
+            let _ = agent.update_in(w, |agent, w, cx| {
+                if !w.is_window_active() && !agent.agent_state.dismissal.receiving_drag {
+                    agent.dismiss_agent(w, cx);
+                }
+            });
+        }));
+    }
+}
+
+pub(super) struct Invocation {
+    bounds: Bounds<Pixels>,
+    popup: gpui::AnchoredPopup,
+}
+
+impl Invocation {
+    pub(super) fn new(window: &Window) -> Self {
+        let inner = window.inner_window_bounds().get_bounds().size;
+        Self {
+            bounds: window.window_bounds().get_bounds(),
+            popup: gpui::AnchoredPopup {
+                parent: window.window_handle(),
+                anchor: Bounds::new(
+                    point((inner.width - px(13.)).max(px(0.)), px(0.)),
+                    size(px(1.), inner.height.min(px(46.))),
+                ),
+            },
+        }
+    }
+}
 
 pub(super) fn options(
     anchor: Option<(i32, i32)>,
-    source: Option<Bounds<Pixels>>,
+    source: Option<Invocation>,
     cx: &mut App,
 ) -> WindowOptions {
     #[cfg(target_os = "linux")]
@@ -17,7 +100,7 @@ pub(super) fn options(
         #[cfg(not(target_os = "linux"))]
         None
     });
-    let invoking = source.or_else(|| {
+    let invoking = source.as_ref().map(|source| source.bounds).or_else(|| {
         if anchor.is_some() {
             return None;
         }
@@ -58,6 +141,7 @@ pub(super) fn options(
         bounds = place(screen, area, invoking, cursor);
     }
     WindowOptions {
+        anchored_popup: source.map(|source| source.popup),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id: display.map(|display| display.id()),
         titlebar: Some(TitlebarOptions {
@@ -71,7 +155,7 @@ pub(super) fn options(
         is_resizable: false,
         is_minimizable: false,
         window_min_size: Some(bounds.size),
-        app_id: Some(amplefile_core::identity::APP_ID.into()),
+        app_id: Some(amplefile_core::identity::WINDOW_APP_ID.into()),
         ..Default::default()
     }
 }

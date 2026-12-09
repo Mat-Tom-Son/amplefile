@@ -62,16 +62,91 @@ fn disclosure_keys_only_consume_a_change() {
 #[derive(Default)]
 pub(super) struct AddedFolders(Vec<PathBuf>);
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ReleasedSidebar {
+    version: u32,
+    folders: Vec<serde_json::Value>,
+}
+
+impl ReleasedSidebar {
+    fn paths(self) -> Vec<PathBuf> {
+        if self.version != 1 {
+            return Vec::new();
+        }
+        self.folders
+            .into_iter()
+            .filter_map(|folder| {
+                let id = folder["id"].as_str()?.strip_prefix("added-")?;
+                if id.len() != 16
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                {
+                    return None;
+                }
+                folder["name"].as_str()?;
+                let root = PathBuf::from(folder["root"].as_str()?);
+                root.is_absolute().then_some(root)
+            })
+            .collect()
+    }
+}
+
 impl gpui::Global for AddedFolders {}
 
 impl AddedFolders {
     fn file(state: &Path) -> PathBuf {
-        state.join("native-window/sidebar-folders.json")
+        state.join(if amplefile_core::identity::RELEASED_LINUX {
+            "sidebar-folders.json"
+        } else {
+            "native-window/sidebar-folders.json"
+        })
     }
 
     fn load(state: &Path) -> io::Result<Self> {
-        let paths: Option<Vec<PathBuf>> = preferences::read(&Self::file(state))?;
-        Ok(Self(paths.unwrap_or_default()))
+        let file = Self::file(state);
+        if amplefile_core::identity::RELEASED_LINUX {
+            return Ok(Self(
+                preferences::read::<ReleasedSidebar>(&file)?
+                    .map(ReleasedSidebar::paths)
+                    .unwrap_or_default(),
+            ));
+        }
+        Ok(Self(preferences::read(&file)?.unwrap_or_default()))
+    }
+
+    pub(super) fn released_place(state: &Path, id: &str) -> Option<PathBuf> {
+        preferences::read::<ReleasedSidebar>(&state.join("sidebar-folders.json"))
+            .ok()
+            .flatten()?
+            .folders
+            .into_iter()
+            .find(|folder| folder["id"] == id)
+            .and_then(|folder| folder["root"].as_str().map(PathBuf::from))
+            .filter(|path| path.is_absolute())
+    }
+
+    fn save(&self, state: &Path) -> io::Result<()> {
+        let file = Self::file(state);
+        if !amplefile_core::identity::RELEASED_LINUX {
+            return preferences::write(&file, &self.0);
+        }
+        use sha2::{Digest, Sha256};
+        let folders = self.0.iter().map(|root| {
+            let path = root.to_str().ok_or_else(|| io::Error::other(
+                "AmpleFile cannot save a sidebar folder whose path is not UTF-8."
+            ))?;
+            let id = format!("{:x}", Sha256::digest(path.trim_end_matches('/').as_bytes()));
+            let name = root.file_name().and_then(|part| part.to_str()).unwrap_or(path);
+            Ok(serde_json::json!({"id": format!("added-{}", &id[..16]), "root": path, "name": name}))
+        }).collect::<io::Result<Vec<_>>>()?;
+        preferences::write(
+            &file,
+            &ReleasedSidebar {
+                version: 1,
+                folders,
+            },
+        )
     }
 
     pub(super) fn observe(state: &Path, cx: &mut Context<FileManager>) {
@@ -91,14 +166,14 @@ impl AddedFolders {
             return Ok(Some(next));
         }
         next.0.push(path);
-        preferences::write(&Self::file(state), &next.0)?;
+        next.save(state)?;
         Ok(Some(next))
     }
 
     fn remove(state: &Path, path: &Path) -> io::Result<Self> {
         let mut next = Self::load(state)?;
         next.0.retain(|saved| saved != path);
-        preferences::write(&Self::file(state), &next.0)?;
+        next.save(state)?;
         Ok(next)
     }
 }
@@ -135,26 +210,19 @@ impl FileManager {
     }
 
     pub(super) fn added_places(cx: &App) -> impl Iterator<Item = &PathBuf> {
-        cx.global::<AddedFolders>()
-            .0
-            .iter()
+        cx.try_global::<AddedFolders>()
+            .into_iter()
+            .flat_map(|folders| folders.0.iter())
             .filter(|path| path.is_absolute())
     }
 
     pub(super) fn pick_sidebar_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Add".into()),
-        });
+        let prompt =
+            crate::folder_prompt::choose(&self.state, ADD_STANDARD_FOLDER, "Add", window, cx);
         let background = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, window| {
             let result = match prompt.await {
-                Ok(Ok(Some(paths))) => {
-                    let Some(path) = paths.into_iter().next() else {
-                        return;
-                    };
+                Ok(Some(path)) => {
                     background
                         .spawn(async move {
                             let path = std::fs::canonicalize(path)?;
@@ -166,7 +234,7 @@ impl FileManager {
                         })
                         .await
                 }
-                Ok(Err(error)) => Err(io::Error::other(error)),
+                Err(error) => Err(error),
                 _ => return,
             };
             let _ = this.update_in(window, |this, window, cx| {
@@ -218,6 +286,7 @@ impl FileManager {
         path: PathBuf,
         label: String,
         kind: PlaceKind<'_>,
+        window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let (active, glyph, activity, parent) = match kind {
@@ -265,7 +334,7 @@ impl FileManager {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
             .child(div().min_w_0().truncate().child(label.clone()))
-            .children(activity.map(|activity| activity.dot(id, self.sidebar_activity.opacity())));
+            .children(self.sidebar_activity.dot(&path, id, activity, window));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                 if let Some(next) = disclosure_key(
@@ -421,6 +490,7 @@ impl FileManager {
                 path.clone(),
                 label.clone(),
                 PlaceKind::Standard { icon, added: false },
+                window,
                 cx,
             ));
         }
@@ -438,6 +508,7 @@ impl FileManager {
                     icon: "folder",
                     added: true,
                 },
+                window,
                 cx,
             ));
             next_id += 1;
@@ -539,6 +610,7 @@ impl FileManager {
                     item: &item,
                     activity: item.activity(&self.folders, &activity),
                 },
+                window,
                 cx,
             ));
             folders = folders.child(row);

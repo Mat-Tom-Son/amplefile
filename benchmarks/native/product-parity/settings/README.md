@@ -109,8 +109,8 @@ implementation or verification gap.
 | 003 | **Partial** | `30851f1a`. The window routes Model Settings to the Connected Folder row by id. Verify keyboard focus with a ready provider and several Connected Folders. [Model row](../../../../crates/amplefile-desktop/src/settings_models.rs) |
 | 013 | **Closed** | `5bea9e0`. The Engine renders both the clipboard invocation and its own launch script from the same resolved program and PATH. The test runs both against an isolated vendor executable. [Invocation](../../../../crates/amplefile-engine/src/setup/terminal.rs) |
 | 017 | **Partial** | `8710fa60`. Shared, requesting, blocked, and other-user guidance has a table test. The native permission prompts and cancellation while a Wayland portal request is pending still need a compositor run. [Guidance](../../../../crates/amplefile-desktop/src/settings_computer.rs#L13) |
-| 020 | **Blocked** | The index refresh exposes a lease and committed database counts. Add transient per-pass phase and work counters alongside the lease, then base totals and ETA on those counters. [Index refresh](../../../../crates/amplefile-core/src/index_sync.rs#L474) |
-| 021 | **Partial** | `2c78aed2`. The Search pane labels the existing index states. The Engine needs to expose walking, extraction, settling, and failure phases to match the full release sequence. [Status mapping](../../../../crates/amplefile-desktop/src/settings_search.rs#L179) |
+| 020 | **Closed** | The Search pane shows file counts and the preparation estimate from live progress. The Search index journey checks the real pane through the end of the pass. [Search verification](../leftovers/README.md#search) |
+| 021 | **Closed** | `7f797b46`, `1c0701bc`. Search uses the Engine's current phase and queue, reservation, battery and watcher signals, plus the recorded reader diagnosis. [Search phases](../leftovers/README.md#search) |
 | 022 | **Closed** | `2c78aed2`. The index test checks paging and real stored file diagnoses. Search's Technical Details renders the results and can reveal a file in the owning window. [Index reader](../../../../crates/amplefile-desktop/src/settings_search.rs#L100) |
 | 026, 027, 028, 029 | **Closed** | `278f8841` and `3bad929`. The Engine test checks catch-up with a real changed file and consumes a one-time schedule. The inspector test covers named suspension, last-run outcome, a pinned model, handoff bounds and the standing residual. [Inspector test](../../../../crates/amplefile-desktop/src/settings_automation_detail.rs#L85) |
 | 037 | **Partial** | The Settings pane shows the waiting, elsewhere and give-back states. The Show Files row observes the release's service. Changes to that service belong in the released app. The preview's separate Open Folders switch names the prior handler and is disabled when the release owns the default. [Isolation test](../../../../crates/amplefile-platform/tests/file_manager_bus.rs) |
@@ -184,11 +184,10 @@ left for the latter value.
 | --- | --- |
 | FE-SET-004 | Induce failed reads on the other Settings pages and verify their existing data remains visible. |
 | FE-SET-017 | Exercise Wayland permission prompts, cancellation, and the different sharing owners. The private X11 display has no PipeWire. |
-| FE-SET-021 | Exercise the remaining Search phases, including waiting and failure, with corresponding Engine inputs. |
 | FE-SET-033 | Hold individual Automation actions long enough to verify every in-progress label in its row. The fixture verifies the resulting changes. |
 | FE-SET-097 | Check white text on the focused selected row and the grey transition after clicking away. The device driver samples the focused blue fill. |
 | FE-SET-098 | Sample the remaining Original palette surfaces and their shadows in both modes. |
-| FE-SET-104 | Keep an inert card on screen during the closing fade. |
+| FE-SET-104 | An inert card during the closing fade needs a paint-only subtree or snapshot API. [Motion scope](../leftovers/README.md#motion) |
 
 ## Reproduction
 
@@ -293,9 +292,9 @@ backdrop. [Dialog motion](../../../../docs/visual-design.md#motion)
 
 Search and Info share the phase descriptions from the published index
 status. The private Search fixture reads 12 files, reports an embedding
-estimate and clears its live work. The Engine status still lacks separate
-signals for battery pause, queue and reservation waits, unavailable
-readers, and watcher failure.
+estimate and clears its live work. The Leftovers lane added live signals for
+battery pause, queue and reservation waits, unavailable readers, and watcher
+failure to Settings. [Search phases](../leftovers/README.md#search)
 
 Computer Control's guidance tests cover idle, requesting, stopping and
 active sharing with restricted permissions. The existing GNOME fixture

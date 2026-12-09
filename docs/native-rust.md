@@ -1,6 +1,6 @@
 # Native Rust development
 
-The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. The preview keeps its own profile, package, desktop id, command and outside-agent Skill alongside the release. Linux parity is measured against 0.4.1. The in-app Browser pane is deferred. The Electron source and its fixtures remain in this checkout as the Linux reference.
+The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. Linux distribution builds use the released package, desktop entry, CLI and profile. Local development keeps its own profile, app ID and command. Linux parity is measured against 0.4.1. The in-app Browser pane is deferred. The Electron source and its fixtures remain in this checkout as the Linux reference.
 
 In a Connected Folder, Info uses the saved Worker model to suggest up to four requests and matching ready-made Automations. It considers the visible folder’s items, short text excerpts allowed by its ignore rules, recent Chat titles and requests, its Role and Worker instructions. Selecting a suggested request sends it to a new Worker Chat. Enabling an Automation creates its normal declaration. Existing Automations remain available when the model recommends other templates. A folder without a usable model offers the standard requests and templates.
 
@@ -24,7 +24,7 @@ target/debug/amplefile connected-folders register --path "$scratch/Test folder" 
 target/debug/amplefile connected-folders list --json
 ```
 
-The window starts the Engine for that profile. Closing the last file window on Linux releases the window process and keeps the Engine available. The first close that leaves no AmpleFile windows shows **AmpleFile is still running** through the desktop notification service, including on desktops without a visible tray. Opening AmpleFile again brings back a window and reattaches to that Engine. File → Quit saves the desktop session and gives the Engine up to three seconds to acknowledge Quit and retire. The Linux desktop uses that path for SIGTERM, logind’s shutdown notification and a committed GNOME logout. The desktop can finish quitting while a busy Engine settles accepted work. A cancelled GNOME logout leaves the session running. A normal Quit unregisters the desktop from the GNOME Session Manager. While a turn is running, the Engine asks logind for a sleep inhibitor for AmpleFile Rust Development and releases the descriptor when the work ends. After a crash, the Engine finishes accepted work and then exits when idle. [Last-window notice checks](../benchmarks/native/product-parity/still-running/README.md) [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `amplefile-native receipts show --id` looks up an act in the current preview profile. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+The window starts the Engine for that profile. Closing the last file window on Linux releases the window process and keeps the Engine available. The first close that leaves no AmpleFile windows shows **AmpleFile is still running** through the desktop notification service, including on desktops without a visible tray. Opening AmpleFile again brings back a window and reattaches to that Engine. File → Quit saves the desktop session and gives the Engine up to three seconds to acknowledge Quit and retire. The Linux desktop uses that path for SIGTERM, logind’s shutdown notification and a committed GNOME logout. The desktop can finish quitting while a busy Engine settles accepted work. A cancelled GNOME logout leaves the session running. A normal Quit unregisters the desktop from the GNOME Session Manager. While a turn is running, the Engine asks logind for a sleep inhibitor for the running AmpleFile installation and releases the descriptor when the work ends. After a crash, the Engine finishes accepted work and then exits when idle. [Last-window notice checks](../benchmarks/native/product-parity/still-running/README.md) [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `amplefile-native receipts show --id` looks up an act in the current preview profile. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
 
 
 Pass a path or a local file URI to the desktop to open it in the front
@@ -70,6 +70,12 @@ move between enabled commands.
 Escape returns focus to the trigger. The Linux AccessKit bridge publishes
 popup, expansion and autocomplete states through AT-SPI. Go to Folder
 also emits an active-descendant event when its highlighted suggestion changes.
+**View → Actual Size**, **Zoom In**, and **Zoom Out** adjust the shared
+content scale of Linux file windows and the Agent. New windows open at
+the current scale. Ctrl+0 resets it to exactly 100%. Ctrl+Plus and
+Ctrl+Minus adjust it by half a Chromium zoom level between 25% and 500%.
+Layout, pointer targets, and accessibility geometry use the same scale.
+
 The [AccessKit patch record](../vendor/accesskit_atspi_common/PATCHES.md)
 pins the upstream source and documents the check for unrecorded changes.
 
@@ -83,7 +89,9 @@ Mount button for a mountable volume. The row waits for the device command
 to settle before it offers another action.
 
 **Choose Files in Other Apps** uses the preview's portal backend and its own
-Connected Folder registry. The chooser lists Places and Connected Folders
+Connected Folder registry. An exported Wayland parent remains attached for both modal and non-modal
+requests. Where the compositor advertises xdg-dialog-v1, the chooser sends
+the modality hint for modal requests. The chooser lists Places and Connected Folders
 beside sortable Name, Date Modified, Size, and Kind columns. The path field
 accepts an absolute path or a path starting with `~`. In the listing,
 Return opens a highlighted folder. Ctrl+Return accepts that folder in a
@@ -92,26 +100,25 @@ hidden files. The file grid exposes its focused row when the arrow keys move.
 Escape closes an open file-type or option dropdown and returns to the
 chooser. When the Save name is selected, Escape cancels the request. A Save
 request asks for confirmation before returning an existing filename to the
-calling app. X11 choosers use the preview app ID from their first map.
+calling app. X11 choosers use the build's app ID from their first map.
 Caret-only frames reuse the chooser’s sidebar,
 header, and file grid layout and paint. Focus, scrolling and listing changes
 refresh the relevant layout and accessibility state.
 
-**Settings → File Manager** shows the released AmpleFile's **Show Files from
-Other Apps** status. It reads the current session bus owner and service entries
-to name the active, system, or replaced file manager. While the status is
-unknown, the rows show **Checking** and the read error appears under
-**Show Files from Other Apps**. Change this setting in the
-released AmpleFile. **Open Folders with This Preview** can restore the previous
-folder handler and is unavailable while the release owns that default.
+**Settings → File Manager** shows **Show Files from Other Apps** status. It
+reads the current session bus owner and service entries to identify the
+active file manager. A packaged build uses **Open Folders with AmpleFile**
+and restores the previously selected handler when turned off. The development
+build offers **Open Folders with This Preview** and leaves a folder default
+owned by the packaged app to that app.
 
 [Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
 
 ### Command Line and outside agents
 
-**Settings → Command Line** recognizes the preview package’s `/usr/bin/amplefile-native`. The preview installs side by side with the release, with its own app id and **AmpleFile Rust Development** profile. For a development bundle or AppImage, **Add to Terminal** creates `~/.local/bin/amplefile-native`. Settings identifies an existing `~/.local/bin/amplefile` that can take precedence over the released `/usr/bin/amplefile`.
+**Settings → Command Line** recognizes the installed Linux package’s `/usr/bin/amplefile`. **Add to Terminal** can link an AppImage from a stable path. Local development uses `amplefile-native` and the **AmpleFile Rust Development** profile.
 
-The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected agent's configuration directory. It gives the absolute path to this copy's command. Add an unpackaged bundle or AppImage to Terminal first so its Skill can use the preview alias. The installed release keeps its own `skills/amplefile/SKILL.md`. **Show Skill**, **Copy Skill**, and the native CLI's `skill` command render the same instructions. [Command Line checks](../benchmarks/native/product-parity/compat/command-line.md)
+The installed outside-agent Skill lives in `skills/amplefile/SKILL.md` under the selected agent’s configuration directory. It gives the absolute path to this copy’s command. Local development uses `skills/amplefile-native/SKILL.md`. **Show Skill**, **Copy Skill**, and the CLI's `skill` command render the same instructions.
 
 ### AI Providers and AI Models
 
@@ -121,24 +128,9 @@ and **Settings → AI Providers** still offers the current update.
 
 Settings opens over its file window. The AmpleFile Agent brings its file window to the front or restores the saved file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
-An explicitly selected copy of a 0.4.1 profile can import image-provider keys
-using Secret Service or KWallet. Normal side-by-side use stores new keys in
-the preview’s own keyring service, with each account bound to its profile
-directory. Renaming a profile in the same filesystem or using a symlink keeps
-its keys accessible. Copies and older opaque accounts without a directory
-binding require re-entry. Older path-derived accounts keep working at their
-original path and bind to the directory on the next explicit save.
+The packaged Linux app reads inherited 0.4.1 image-provider keys in place using Electron’s Secret Service or KWallet password. It leaves the password, encrypted files and backup available for rollback. An explicit new key is stored in the Rust per-profile keyring. A missing password or locked keyring leaves the released records available for a later retry.
 
-If the released Safe Storage password is missing or its keyring is locked,
-the preview leaves the copied records in place so it can retry. When
-decryption with an available password fails for both the primary and backup,
-AI Providers asks for the key again and keeps the old ciphertext in
-`.unreadable-…` files. Keys entered or removed in the preview apply to its
-own service. If another Settings window replaces or removes an image-provider
-key, the older editor offers Reload. The Engine checks the saved credential's
-revision before applying either a save or a removal. The complete Linux Engine tests run this
-qualification on a private D-Bus session with Xvfb, GNOME Keyring,
-`secret-tool`, and OpenSSL. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+Development accounts are bound to the profile directory, so renames on the same filesystem preserve access. The Engine checks the current revision before a Settings window can replace or remove a key. [Profile compatibility](linux-build.md#profile-continuity) [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
 On Linux, the desktop reads its appearance preferences from the Settings
 portal and applies changes while the window is open. The portal supplies
@@ -160,7 +152,10 @@ the merged preview. It records each command's output under `target/`, prints
 the result table and exits with `1` for failures or `77` when a dependency
 blocks a journey and every executed check passes. Each case uses
 a private Xvfb display, D-Bus session and disposable profile. The Wayland
-clipboard journey starts its own nested compositor.
+clipboard journey starts its own nested compositor. The GPUI journeys also
+exercise window behavior in private Mutter and Niri sessions. GPUI 0.2.2
+is pinned in the repository with reproducible patches for Linux window
+integration. [GPUI patch record](../vendor/gpui/PATCHES.md)
 
 ```sh
 cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli \
@@ -175,6 +170,7 @@ benchmarks/native/run-all-journeys.sh --list
 benchmarks/native/run-all-journeys.sh window-smoke
 benchmarks/native/run-all-journeys.sh 'window-*'
 benchmarks/native/run-all-journeys.sh 'accessibility-*'
+benchmarks/native/run-all-journeys.sh 'native-vendor-*'
 benchmarks/native/run-all-journeys.sh
 ```
 
@@ -213,7 +209,7 @@ Info measures a selected folder automatically. **Calculate Size** starts measure
 
 In **List** and **Icons**, drag from empty space to select the items the rectangle touches. In **List**, a drag outside a row’s icon and name also starts a rectangle. Hold Shift or Ctrl to add to the selection. Holding the pointer near a vertical edge scrolls while keeping the rectangle anchored in the folder. The selection and Info update during the drag. Icon names end with an ellipsis when they exceed two lines. Selected names expand within the scrolling area with a fitted background. Links have a corner arrow, and the Kind column describes their destination. Broken Link icons are dimmed. A measured folder shows its size in the Size column and sorts by that size. Partial measurements use ≥.
 
-The file window displays up to 200,000 items and says when it omits the rest. A folder without a saved view inherits the last choice of Icons or List and its sort. The preview profile prunes old folder views in the background and keeps the 400 most recently set views. Icon thumbnails persist across launches. The separate disk cache evicts the least recently used images above 256 MiB and expires images unused for 30 days. Reading an image from disk renews its age. On Linux, PDF Preview still uses `pdftoppm` and moves one page at a time.
+The file window displays up to 200,000 items and says when it omits the rest. A folder without a saved view inherits the last choice of Icons or List and its sort. The preview profile prunes old folder views in the background and keeps the 400 most recently set views. Icon thumbnails persist across launches. The separate disk cache evicts the least recently used images above 256 MiB and expires images unused for 30 days. Reading an image from disk renews its age. PDF Preview scrolls continuously with the wheel, Space, Page Up, Page Down and the arrow keys. Its Hayro helper renders visible pages at display resolution, prepares adjacent pages and refines visible details. The helper memory-maps the opened file and has a 512 MiB address-space cap and an eight-second deadline for metadata and each page. Closing Preview cancels active work. When a page scrolls out of view, the viewer cancels its pending render and starts a fresh helper when needed. The display cache retains 12 pages. Info and icon thumbnails use the same Rust renderer and request only the first page.
 
 The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home, keeps their Back and Forward locations outside the removed place, and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. When the parent row has focus, Left folds an open parent and Right opens a closed parent. The window remembers disclosure across launches and reveals the parents of a nested Connected Folder when you open it. A blue dot pulses while a Worker runs. A green dot marks an unread reply in an active Chat. A collapsed parent shows activity from its nested folders. Mounted drive rows offer **Open in New Tab** and **Open in New Window**.
 
@@ -294,19 +290,25 @@ The [Linux file window and Chat parity inventory](../benchmarks/native/product-p
 400 × 560 AmpleFile Agent popover. On X11 it opens near the invoking
 window's top-right corner or beside the tray pointer. With neither
 anchor it uses the work-area corner nearest the desktop panel. The
-popover requests exclusion from the taskbar and pager. Wayland gives GPUI a floating
-toplevel whose position and taskbar treatment are controlled by the
-compositor. StatusNotifier does not expose the tray icon rectangle. The Agent menu
-entry uses the current pointer on X11. Clicking the tray item itself
-brings the file manager forward. **Open AmpleFile** and **Quit AmpleFile**
-are in the same menu. When the system replaces the installed preview package,
+popover requests exclusion from the taskbar and pager. On Wayland, a
+gesture in the file window can open an xdg-shell popup below the title bar.
+When a launch has no eligible Wayland gesture, the compositor places a
+frameless, fixed-size window. StatusNotifier supplies no tray icon rectangle.
+Click the tray icon to open the menu, then choose **AmpleFile Agent**,
+**Open AmpleFile**, or **Quit AmpleFile**. The Agent menu entry uses the
+current pointer on X11. When the system replaces the installed preview package,
 **Settings → About** and the sidebar offer **Restart to Update**. The
 confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
 the windows, lets the Engine settle its work, and opens the installed preview
-again. The release package and its profile are separate.
+again. The Rust packages share the 0.4.1 package and profile identity. [Linux upgrade and rollback](linux-build.md)
 
-The popover closes on focus loss or Escape. Escape first closes any open
-Chat actions or clears the **Search Chats** field, then returns from **Chats**
+The X11 popover closes on focus loss or Escape. The Wayland compositor
+dismisses the anchored popup. The floating Wayland Agent closes after
+focus moves away. It briefly waits for a drag offer and stays open
+while an external drag is over it. GNOME includes that window in its
+window switcher, as it does for the 0.4.1 tray window.
+Escape first closes
+any open Chat actions or clears the **Search Chats** field, then returns from **Chats**
 to the current Chat. Dismissing the popover keeps the Chats search and an
 in-progress rename. **New Chat** and Ctrl+N are available after the host
 confirms a send. In **Chats**, search saved titles, browse date groups, and
@@ -330,8 +332,8 @@ not be saved, including if the popover closed while the send was in progress.
 The composer supports `@` Worker
 mentions with Role purposes. Drop files or folders on the popover, or
 paste a single HTTP or HTTPS link into its empty message box, to stage a
-reference. GPUI's Linux drop event provides local file paths. Browser
-link drags need a GPUI text or URI drop event. During a supported running
+reference. The Linux popover can also stage HTTP and HTTPS links from a browser's
+plain-text or URI-list drop. During a supported running
 turn, Return steers if the composer has no staged references. The request view shows **Delegated
 Work** and **Files and Connected Folders** when the request records them.
 
@@ -409,7 +411,7 @@ The file window composes the [file list](../crates/amplefile-desktop/src/file_li
 
 GPUI builds the window from Rust elements. The [appearance module](../crates/amplefile-desktop/src/appearance.rs) resolves the palette, typography, and accessibility preferences for both the toolkit and app-drawn controls. [Shared controls](../crates/amplefile-desktop/src/controls.rs) provide command buttons, switch feedback, and hover and press styles for rows. A filled row blends those states with its existing surface so its selection or stripe stays visible. The button adapter keeps the toolkit's focus, selection, disabling, and popover behavior. The asset source supplies the app artwork and the toolkit icons.
 
-The [motion module](../crates/amplefile-desktop/src/motion.rs) owns the timing and reduced-motion behavior of app-drawn panel and dialog transitions. With ordinary motion, a dialog paints a visible intermediate state in its first draw. With Reduce Motion, its first draw uses the settled state. Test interactive changes against the [Linux window record](../benchmarks/native/product-parity/README.md) at normal and constrained widths. Check the painted result as well as the action and accessible state.
+The [motion module](../crates/amplefile-desktop/src/motion.rs) owns timing and reduced-motion behavior for panel and folder transitions, dialog fades, common menu entrances, and copy and Worker activity feedback. With ordinary motion, a dialog paints a visible intermediate state in its first draw. With Reduce Motion, its first draw uses the settled state. Test interactive changes against the [Linux window record](../benchmarks/native/product-parity/README.md) at normal and constrained widths. Check the painted result as well as the action and accessible state.
 
 ## Qualification
 
@@ -499,22 +501,22 @@ Computer Control tools refuse fields outside their advertised schema so a misspe
 
 ## Build a complete local Fedora bundle
 
-See the [Linux package and installation guide](native-linux.md) for prerequisites and the side-by-side identities.
+See the [Linux package and installation guide](native-linux.md) for prerequisites and the release build identity.
 
-The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The isolated document reader uses Rust decoders and embedded OCR models. The embedding worker links the upstream inference library. The desktop discovers both helpers and the pinned Granite model beside the Engine. The reader indexes binary Word and PowerPoint, iWork, and AVIF. Offline picture OCR can check sparse or turned lettering in a second disposable reader, using the packaged PaddleOCR models. The RPM and DEB declare libsecret for image-provider secure storage, a Mesa Vulkan driver for software rendering and XDG Desktop Portal for integration.
+The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The isolated document reader uses Rust decoders and embedded OCR models. The embedding worker links the upstream inference library. The desktop discovers both helpers and the pinned Granite model beside the Engine. The reader indexes binary Word and PowerPoint, modern iWork text and charts, earlier iWork XML archives and package folders, and AVIF pictures including tiled grids. Offline picture OCR can check sparse or turned lettering in a second disposable reader, using the packaged PaddleOCR models. The RPM and DEB declare libsecret for image-provider secure storage, a Mesa Vulkan driver for software rendering and XDG Desktop Portal for integration.
 
 The default workspace build includes the document reader. Run the fetch command to populate the verified model cache in `$XDG_CACHE_HOME/amplefile-build/reader-models`. The cache uses `$HOME/.cache` when `XDG_CACHE_HOME` is unset. Set `AMPLEFILE_READER_MODEL_CACHE` for both the fetch and the build to use a different location. Cargo checks the pinned sizes and digests and builds offline. The package embeds the verified models and includes their notices. [Reader model manifest](../resources/reader-models/manifest.json)
 
 ```sh
 python3 scripts/fetch-reader-models.py
-cargo build --release --locked --workspace
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked --workspace
 cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml --target-dir target --bin amplefile-wayland
-cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
-cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
-target/release/examples/local_candidate target/release /opt/AmpleFile/resources/index-model out/native /opt/AmpleFile/resources/engine
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
+target/release/examples/local_candidate target/release "$RELEASE_MODEL_DIR" out/native "$RELEASE_ENGINE_DIR"
 ```
 
-The last command prints the immutable bundle directory. Launch its `amplefile-desktop` with an ordinary directory argument. To build a local Fedora RPM, pass that bundle directory and an output directory to `target/release/examples/local_rpm`. The development package installs to `/opt/amplefile-native-local`, supplies `/usr/bin/amplefile-native`, and has its own desktop identity and profile. Two native preview revisions have been installed and upgraded with Fedora RPM in an isolated package root. A historical upgrade fixture ran a file-writing Worker turn against a disposable copy of a released profile. Supply a higher positive revision after the output directory to build an RPM upgrade. [RPM verification](../benchmarks/native/linux-rpm.json)
+The last command prints the immutable bundle directory. Pass it and an output directory to `target/release/examples/local_rpm`. RPM, DEB and AppImage use the release metadata recorded by the same build. The distribution reuses `/opt/AmpleFile` and the 0.4.1 desktop entry and command. Verify the artifacts by extraction. [Linux release formats](linux-build.md)
 
 A historical disposable profile fixture completed a release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
 
@@ -536,7 +538,7 @@ The Linux CLI comparison checks released read, refusal and mutation responses, i
 
 ### Reversing file-window changes
 
-On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. [Wayland qualification](../benchmarks/native/window/qualify-wayland-clipboard.sh) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
+On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. On Wayland, file selections and drops share the window toolkit's seat data device. [GNOME qualification](../benchmarks/native/product-parity/live-gnome/README.md) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
 
 On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → Undo File Change and Redo File Change use the corresponding Command shortcuts. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
 

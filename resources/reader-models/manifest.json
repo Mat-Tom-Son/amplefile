@@ -5,6 +5,7 @@
       "version": "df0edd170279ab971b53e094c627255a87e1a503",
       "url": "https://huggingface.co/robertknight/ocrs/resolve/df0edd170279ab971b53e094c627255a87e1a503/text-detection-ssfbcj81.onnx",
       "sha256": "c15df092060abe9417929b04eaf552b98946e15144036b3c83b09a3bf4d5d5a7",
+      "headerHex": "080812077079746f7263681a05322e312e323af3d899010a",
       "license": "CC-BY-SA-4.0",
       "bytes": 2518158
     },
@@ -13,6 +14,7 @@
       "version": "df0edd170279ab971b53e094c627255a87e1a503",
       "url": "https://huggingface.co/robertknight/ocrs/resolve/df0edd170279ab971b53e094c627255a87e1a503/text-rec-checkpoint-s52qdbqt.onnx",
       "sha256": "3774cdfe8ba082a17c181d5ab0698f3ff2fd0def07cd2b9134faec9b1a191919",
+      "headerHex": "080812077079746f7263681a05322e312e323ae0f0d0040a",
       "license": "CC-BY-SA-4.0",
       "bytes": 9713787
     },
@@ -21,6 +23,7 @@
       "version": "0.2.0",
       "url": "https://registry.npmjs.org/paddle-ocr-onnx-models/-/paddle-ocr-onnx-models-0.2.0.tgz",
       "sha256": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+      "headerHex": "08083aa0d2a1020a8601121262617463685f6e6f726d3264",
       "license": "Apache-2.0",
       "archive_sha256": "c5963af98ab495884b01ed05bd39d35c0ebb5fa7253bdd45c493936affead817",
       "member": "package/models/ch_PP-OCRv4_det_infer.onnx",
@@ -32,6 +35,7 @@
       "version": "0.2.0",
       "url": "https://registry.npmjs.org/paddle-ocr-onnx-models/-/paddle-ocr-onnx-models-0.2.0.tgz",
       "sha256": "870d81b658bb0ba59ae4a2aecf21f879e4921002be29d208cdcdb977af6e0959",
+      "headerHex": "08083ad4f6d3030a8601121262617463685f6e6f726d3264",
       "license": "Apache-2.0",
       "archive_sha256": "c5963af98ab495884b01ed05bd39d35c0ebb5fa7253bdd45c493936affead817",
       "member": "package/models/en_PP-OCRv4_rec.onnx",

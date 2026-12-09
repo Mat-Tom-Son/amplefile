@@ -199,7 +199,7 @@ impl Dragged {
             files: Default::default(),
         }
     }
-    pub fn begin(&self, cx: &mut App) -> Entity<DragLabel> {
+    pub fn begin(&self, window: &Window, cx: &mut App) -> Entity<DragLabel> {
         let paths = self
             .manager
             .upgrade()
@@ -212,6 +212,28 @@ impl Dragged {
         } else {
             format!("{} items", paths.len())
         };
+        #[cfg(target_os = "linux")]
+        let label = {
+            static ICON: std::sync::OnceLock<Option<gpui::FileDragImage>> =
+                std::sync::OnceLock::new();
+            let icon = ICON.get_or_init(|| {
+                let png = include_bytes!("../../../desktop/assets/icon-32.png");
+                let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+                    .ok()?
+                    .into_rgba8();
+                gpui::FileDragImage::new(image)
+            });
+            if window.start_file_drag(&paths, icon.as_ref()) {
+                None
+            } else {
+                Some(label)
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
+        let label = {
+            let _ = window;
+            Some(label)
+        };
         self.files.replace(paths);
         cx.new(|_| DragLabel(label))
     }
@@ -219,16 +241,18 @@ impl Dragged {
         self.files.borrow().clone()
     }
 }
-pub struct DragLabel(String);
+pub struct DragLabel(Option<String>);
 impl Render for DragLabel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .bg(rgb(Color::ActiveSelection))
-            .text_color(rgb(Color::Text))
-            .px(px(8.))
-            .py(px(4.))
-            .rounded_md()
-            .child(self.0.clone())
+        div().children(self.0.as_ref().map(|label| {
+            div()
+                .bg(rgb(Color::ActiveSelection))
+                .text_color(rgb(Color::Text))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded_md()
+                .child(label.clone())
+        }))
     }
 }
 pub fn destination<E: gpui::InteractiveElement>(

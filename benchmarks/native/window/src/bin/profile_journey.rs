@@ -92,6 +92,8 @@ impl App {
             "FUSERMOUNT_PROG",
             "XDG_RUNTIME_DIR",
             "DBUS_SESSION_BUS_ADDRESS",
+            "GVFS_DISABLE_FUSE",
+            "GIO_USE_VFS",
         ] {
             if let Some(v) = env::var_os(k) {
                 cmd.env(k, v);

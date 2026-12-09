@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{fs, io, path::Path};
 
 use super::show_files::{FILE_MANAGER_BUS, REPLACED_MARK};
-const PICKER_BUS: &str = "org.freedesktop.impl.portal.desktop.amplefile";
+use crate::identity::RELEASE_PICKER_BUS as PICKER_BUS;
 const FILE_MANAGER_MARK: &str = "# Written by AmpleFile for Settings → File Manager → Show Files from Other Apps.\n# Turning that off restores the previous service.\n";
 const PICKER_MARK: &str = "# Installed by AmpleFile\n";
 pub(super) const PICKER_COPIED: &str = "# Copied by AmpleFile\n";

@@ -1596,12 +1596,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
-    let mut args = env::args_os().skip(1);
+    let mut args = env::args_os();
+    let program = args.next().unwrap_or_default();
     let mode = args.next();
-    // The Engine canonicalizes the harness path for its version inventory.
-    // Its probe can therefore reach this executable under its driver name.
-    if Path::new(&env::args_os().next().unwrap_or_default()).file_name()
-        == Some(OsStr::new("claude"))
+    // Discovery can run its version probe through the resolved symlink target.
+    if Path::new(&program).file_name() == Some(OsStr::new("claude"))
         || mode.as_deref() == Some(OsStr::new("--version"))
     {
         return peer();

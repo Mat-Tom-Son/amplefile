@@ -342,7 +342,19 @@ impl Sync<'_, '_> {
             match ty {
                 DiskType::Directory if depth < 64 => {
                     if let Ok(child) = self.policy.child(dir, name) {
-                        self.walk(&child, &path, git, depth + 1)?
+                        if reader::package_format(&path).is_some()
+                            && let Some(member) = reader::package_member(&child).ok()
+                        {
+                            if self.files >= 50_000 {
+                                self.complete = false;
+                                self.walk_stopped_by = Some("files");
+                                break;
+                            }
+                            (self.monitor)(&self.policy.scope.path.join(&path));
+                            self.observe_file(&path, Some(member))?;
+                        } else {
+                            self.walk(&child, &path, git, depth + 1)?;
+                        }
                     }
                 }
                 DiskType::Directory => {
@@ -355,31 +367,18 @@ impl Sync<'_, '_> {
                     break;
                 }
                 DiskType::RegularFile => {
-                    self.files += 1;
-                    let name_in_index = path_text(&path)?;
                     #[cfg(target_os = "macos")]
                     let online_only = stat.st_flags & 0x40000000 != 0;
                     #[cfg(not(target_os = "macos"))]
                     let online_only = false;
-                    let (id, size, mtime) = if online_only {
-                        (None, None, None)
-                    } else if let Ok(file) = file_at(dir, name) {
-                        let info = file.metadata()?;
-                        (
-                            Some(identity(&info)),
-                            Some(info.len() as i64),
-                            Some(info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6),
-                        )
+                    let file = if online_only {
+                        None
                     } else {
-                        self.complete = false;
-                        (None, None, None)
+                        let file = file_at(dir, name).ok();
+                        self.complete &= file.is_some();
+                        file
                     };
-                    self.db
-                        .prepare_cached(
-                            "INSERT INTO scan.seen_files(path,identity,size,mtime) VALUES (?,?,?,?)",
-                        )
-                        .and_then(|mut stmt| stmt.execute(params![name_in_index, id, size, mtime]))
-                        .map_err(sql)?;
+                    self.observe_file(&path, file)?;
                 }
                 _ => {}
             }
@@ -389,6 +388,28 @@ impl Sync<'_, '_> {
         }
         Ok(())
     }
+    fn observe_file(&mut self, path: &Path, file: Option<File>) -> io::Result<()> {
+        self.files += 1;
+        let (id, size, mtime) = if let Some(file) = file {
+            let info = file.metadata()?;
+            (
+                Some(identity(&info)),
+                Some(info.len() as i64),
+                Some(info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6),
+            )
+        } else {
+            (None, None, None)
+        };
+        let name = path_text(path)?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO scan.seen_files(path,identity,size,mtime) VALUES (?,?,?,?)",
+            )
+            .and_then(|mut stmt| stmt.execute(params![name, id, size, mtime]))
+            .map_err(sql)?;
+        Ok(())
+    }
+
     fn compare_files(&mut self) -> io::Result<usize> {
         let mut to_read = 0;
         let mut offset = 0i64;
@@ -469,9 +490,9 @@ impl Sync<'_, '_> {
             let path: String = row.get(0).map_err(sql)?;
             let id: String = row.get(1).map_err(sql)?;
             let tries: u32 = row.get(2).map_err(sql)?;
-            match self.policy.file(Path::new(&path)) {
-                Ok(file) => {
-                    self.file(file, &path, &id, tries)?;
+            match self.policy.open_file(Path::new(&path)) {
+                Ok((file, package)) => {
+                    self.file(file, &path, &id, tries, package)?;
                     if self.transaction.is_some() {
                         self.commit()?;
                     }
@@ -499,12 +520,19 @@ impl Sync<'_, '_> {
             })
             .optional()
             .map_err(sql)?;
+        let path = Path::new(path);
+        let revision = reader::revision(path);
+        let version = revision.unwrap_or(READER_VERSION);
         if previous.as_ref().is_some_and(|p| {
             (p.0 == "indexed"
-                && ((INDEXED_CONTENT_READER_VERSION..=READER_VERSION).contains(&p.1)
-                    || (kind(Path::new(path)) != Some("markdown")
-                        && reader::format(Path::new(path)) != Some("picture"))))
-                || (p.1 == READER_VERSION
+                && if revision.is_some() {
+                    p.1 == version
+                } else {
+                    (INDEXED_CONTENT_READER_VERSION..=version).contains(&p.1)
+                        || (kind(path) != Some("markdown")
+                            && reader::format(path) != Some("picture"))
+                })
+                || (p.1 == version
                     && matches!(
                         p.0.as_str(),
                         "unreadable" | "binary" | "too-large" | "unsupported"
@@ -512,9 +540,9 @@ impl Sync<'_, '_> {
         }) {
             return Ok(None);
         }
-        Ok(Some(previous.map_or(0, |p| {
-            if p.1 == READER_VERSION { p.2 } else { 0 }
-        })))
+        Ok(Some(
+            previous.map_or(0, |p| if p.1 == version { p.2 } else { 0 }),
+        ))
     }
     fn write_file_content(
         &mut self,
@@ -549,13 +577,21 @@ impl Sync<'_, '_> {
         Ok(true)
     }
 
-    fn file(&mut self, mut file: File, path: &str, id: &str, mut tries: u32) -> io::Result<()> {
+    fn file(
+        &mut self,
+        mut file: File,
+        path: &str,
+        id: &str,
+        mut tries: u32,
+        package: Option<&str>,
+    ) -> io::Result<()> {
         let info = file.metadata()?;
         if identity(&info) != id {
             self.complete = false;
             return Ok(());
         }
         let format = reader::format(Path::new(path));
+        let revision = reader::revision(Path::new(path));
         let path_kind = kind(Path::new(path));
         let export = Path::new(path)
             .extension()
@@ -613,6 +649,13 @@ impl Sync<'_, '_> {
                 }
                 let digest = format!("{:x}", digest.finalize());
                 let sha = match format {
+                    Some(f) if revision.is_some() => {
+                        format!(
+                            "{digest}:{}:{}",
+                            package.unwrap_or(f),
+                            revision.unwrap_or(READER_VERSION)
+                        )
+                    }
                     Some("pdf") => format!(
                         "{digest}:pdf:{}",
                         if self.pictures { "ocr6" } else { "text" }
@@ -662,7 +705,7 @@ impl Sync<'_, '_> {
                     }
                 } else if let Some(format) = format {
                     let report = reader::read(
-                        format,
+                        package.unwrap_or(format),
                         &bytes,
                         self.pictures && matches!(format, "pdf" | "picture" | "tiff"),
                         self.cancelled,
@@ -701,7 +744,10 @@ impl Sync<'_, '_> {
                             content = Some((pieces, cut));
                         }
                         TooLarge => status = "too-large",
-                        Unavailable => status = "pending",
+                        Unavailable => {
+                            status = "pending";
+                            reason = Some("reader-unavailable");
+                        }
                         outcome => {
                             let retry = matches!(outcome, TimedOut | ReaderEnded);
                             tries = if retry {
@@ -742,7 +788,16 @@ impl Sync<'_, '_> {
                         reason = Some("content-key-collision");
                     }
                 }
-                if identity(&file.metadata()?) != id {
+                if identity(&file.metadata()?) != id
+                    || (package.is_some()
+                        && !self
+                            .policy
+                            .open_file(Path::new(path))
+                            .is_ok_and(|(file, format)| {
+                                format == package
+                                    && file.metadata().is_ok_and(|info| identity(&info) == id)
+                            }))
+                {
                     self.transaction.take();
                     return Ok(());
                 }
@@ -765,7 +820,7 @@ impl Sync<'_, '_> {
             .and_then(|mut stmt| {
                 stmt.execute(params![
                     path, info.len() as i64, ms, id, key, status, self.now, reason,
-                    READER_VERSION, tries
+                    revision.unwrap_or(READER_VERSION), tries
                 ])
             })
             .map_err(sql)?;

@@ -55,6 +55,8 @@ pub struct SmartSearchStatus {
     #[serde(skip)]
     pub unread_files: usize,
     #[serde(skip)]
+    pub reader_unavailable: bool,
+    #[serde(skip)]
     pub progress: Option<IndexProgress>,
 }
 
@@ -352,6 +354,7 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
         last_sync_at: None,
         attention: 0,
         unread_files: 0,
+        reader_unavailable: false,
     };
     if result.enabled
         && let Some(db) = open_db(scope, state, false)?
@@ -372,6 +375,14 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
         .map_err(sql)?;
         result.unread_files =
             count(&db, "SELECT count(*) FROM files WHERE status='pending'").map_err(sql)?;
+        result.reader_unavailable = result.unread_files > 0
+            && db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM files WHERE status='pending' AND reason='reader-unavailable')",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
         result.chunks = Some(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?);
         result.chat_messages = Some(count(&db, "SELECT count(*) FROM chat_messages").map_err(sql)?);
         if semantic::ready()
@@ -455,6 +466,10 @@ impl<'a> Policy<'a> {
         Ok(dir)
     }
     fn file(&self, path: &Path) -> io::Result<File> {
+        self.open_file(path).map(|(file, _)| file)
+    }
+
+    fn open_file(&self, path: &Path) -> io::Result<(File, Option<&'static str>)> {
         relative(path)?;
         let mut rel = PathBuf::new();
         let mut dir = rustix::io::dup(&self.scope.root)?;
@@ -469,7 +484,15 @@ impl<'a> Policy<'a> {
                 break;
             }
             if rel == path {
-                return file_at(&dir, name);
+                let file = file_at(&dir, name);
+                if file.is_err()
+                    && let Some(format) = reader::package_format(path)
+                    && !self.index_excluded(path, true, &git)
+                {
+                    return reader::package_member(&self.child(&dir, name)?)
+                        .map(|file| (file, Some(format)));
+                }
+                return file.map(|file| (file, None));
             }
             dir = self.child(&dir, name)?;
         }
@@ -486,4 +509,4 @@ pub use sync::refresh_smart_search;
 
 #[path = "index_service.rs"]
 mod service;
-pub use service::SmartSearchService;
+pub use service::{IndexActivity, IndexWork, SmartSearchService};

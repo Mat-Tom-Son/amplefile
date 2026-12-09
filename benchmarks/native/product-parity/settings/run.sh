@@ -29,7 +29,7 @@ env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
   dbus-run-session -- xvfb-run -a -n "$display" -s '-noreset -screen 0 1280x800x24' \
   bash -eu -c '
     dbus-update-activation-environment DISPLAY XAUTHORITY
-    if [[ $3 != native ]]; then
+    if [[ $3 != native && $3 != native-index ]]; then
         exec python3 "$@"
     fi
     # Run the registry directly on a private bus so the headless session

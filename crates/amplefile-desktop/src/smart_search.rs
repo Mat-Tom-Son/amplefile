@@ -1,5 +1,6 @@
 use super::*;
-use amplefile_core::{SmartSearchStatus, smart_search_status};
+use crate::panel_search::{poll_interval, read_folder};
+use amplefile_core::{IndexActivity, SmartSearchStatus};
 use amplefile_host::{FolderAct, HostClient, Surface};
 
 #[derive(Default)]
@@ -18,6 +19,7 @@ pub fn observe(cx: &mut Context<FileManager>) {
 #[derive(Default)]
 pub struct SmartSearch {
     pub status: Option<SmartSearchStatus>,
+    pub activity: IndexActivity,
     pub busy: bool,
     pub error: Option<String>,
     folder: Option<String>,
@@ -32,45 +34,61 @@ impl FileManager {
         }
         self.smart.version += 1;
         let version = self.smart.version;
-        self.smart.error = None;
         self.smart.busy = false;
         let new_id = folder.as_ref().map(|f| f.id.clone());
         if new_id != self.smart.folder {
             self.smart.status = None;
+            self.smart.error = None;
+            self.smart.activity = IndexActivity::default();
         }
         self.smart.folder = new_id;
         let Some(folder) = folder else { return };
         let state = self.state.clone();
         let read = cx
             .background_executor()
-            .spawn(async move { smart_search_status(&state, &folder) });
+            .spawn(async move { read_folder(&state, &folder) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
-            let active = this.update(cx, |this, cx| {
+            let interval = this.update(cx, |this, cx| {
                 if this.smart.version != version {
-                    return false;
+                    return None;
                 }
                 match result {
-                    Ok(status) => {
+                    Ok((status, activity)) => {
                         let changed = this.smart.status.as_ref() != Some(&status);
-                        this.smart.status = Some(status);
-                        if changed {
-                            this.read_related(cx);
+                        let previous_error = this.smart.error.take();
+                        if changed || this.smart.activity != activity || previous_error.is_some() {
+                            this.smart.status = Some(status);
+                            this.smart.activity = activity;
+                            if changed {
+                                this.read_related(cx);
+                            }
+                            cx.notify();
                         }
                     }
-                    Err(e) => this.smart.error = Some(e.to_string()),
+                    Err(error) => {
+                        let message = error.to_string();
+                        if this.smart.error.as_ref() != Some(&message) {
+                            this.smart.error = Some(message);
+                            cx.notify();
+                        }
+                    }
                 }
-                cx.notify();
-                this.smart.status.as_ref().is_some_and(|s| {
-                    s.master_enabled
-                        && s.mode == "on"
-                        && (s.indexing_now || s.unread_files > 0 || s.files.is_none())
-                }) && this.smart.error.is_none()
+                if this.smart.error.is_none()
+                    && this.front_tab
+                    && this.panel
+                    && this.chat.tab == crate::chat::PanelTab::Info
+                {
+                    this.smart
+                        .status
+                        .as_ref()
+                        .and_then(|s| poll_interval(s, &this.smart.activity))
+                } else {
+                    None
+                }
             });
-            if matches!(active, Ok(true)) {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(750))
-                    .await;
+            if let Ok(Some(interval)) = interval {
+                cx.background_executor().timer(interval).await;
                 let _ = this.update(cx, |this, cx| {
                     if this.smart.version == version
                         && this.front_tab

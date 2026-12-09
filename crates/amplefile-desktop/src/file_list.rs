@@ -313,7 +313,7 @@ impl FileManager {
             - if self.panel { self.panel_width(w) } else { 0. }
             < 535.
     }
-    pub(super) fn files(&self, window: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn files(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let columns = self.columns(window);
         let grid = self.mode == ViewMode::Icons && self.special.is_none();
         let mut area = column().flex_1().min_w_0().h_full().child(self.toolbar(cx));
@@ -539,6 +539,18 @@ impl FileManager {
         } else {
             format!("{} contents", self.place_name())
         };
+        if !self.loading
+            && let Some((direction, started)) = &mut self.folder_slide
+        {
+            let start = *started.get_or_insert_with(std::time::Instant::now);
+            if start.elapsed() >= std::time::Duration::from_millis(220)
+                || crate::appearance::reduce_motion()
+            {
+                self.folder_slide = None;
+            } else {
+                list = direction.apply(start, window, list);
+            }
+        }
         let listing = Description::new(
             "file-contents",
             if grid { Role::Grid } else { Role::ListBox },
@@ -593,7 +605,7 @@ impl FileManager {
                     self.focus.clone(),
                 )),
         );
-        area = area.child(listing);
+        area = area.child(column().flex_1().min_h_0().overflow_hidden().child(listing));
         if self.entries.truncated {
             let note = "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once.";
             area = area.child(

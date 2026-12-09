@@ -201,6 +201,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     label_position(w, evidence, &["Plain", "Text"], panel)?;
     click("Copy")?;
+    locate("Copied")?;
+    fs::copy(
+        evidence.join("locate-control.png"),
+        evidence.join("copied-code.png"),
+    )?;
     wait_until(
         || {
             clipboard
@@ -209,8 +214,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "full fenced source including its indentation, trailing spaces and final empty line",
     )?;
-    locate("Copied")?;
-    capture(w, evidence, "copied-code.png")?;
     // Match the release's original Markdown copy, including the table, fence,
     // image source and reference definition that were transformed for display.
     let (_, last_y) = locate("Diagram")?;
@@ -241,7 +244,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         );
     }
     let start = x + width / 2;
-    let end = start + 50;
+    let end = start + 25;
     let y = (y + height / 2).to_string();
     xd(&[
         "mousemove",
@@ -255,14 +258,45 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "mouseup",
         "1",
     ])?;
+    let panel_width = || {
+        fs::read(state.join("native-window/pane-widths.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|widths| widths["inspector"].as_f64())
+    };
+    wait_until(
+        || panel_width() == Some(295.),
+        "the dragged panel width was saved",
+    )?;
     wait_until(
         || {
-            fs::read(state.join("native-window/pane-widths.json"))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .is_some_and(|widths| widths["inspector"].as_f64() == Some(270.))
+            divider
+                .screen_bounds(&bus)
+                .is_ok_and(|(new_x, _, _, _)| new_x == x + 25)
         },
-        "the released panel width was saved",
+        "the dragged panel reached its new bounds",
+    )?;
+    let (new_x, new_y, new_width, new_height) = accessibility.bounds_when(
+        atspi::Role::Separator,
+        "Resize the panel",
+        atspi::in_active_window,
+    )?;
+    xd(&[
+        "mousemove",
+        &(new_x + new_width / 2).to_string(),
+        &(new_y + new_height / 2).to_string(),
+        "click",
+        "1",
+    ])?;
+    accessibility.find_when(
+        atspi::Role::Separator,
+        "Resize the panel",
+        atspi::is_focused,
+    )?;
+    xd(&["key", "Home"])?;
+    wait_until(
+        || panel_width() == Some(270.),
+        "the inspector reaches its minimum width",
     )?;
     wait_until(
         || {

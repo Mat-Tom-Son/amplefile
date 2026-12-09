@@ -25,7 +25,7 @@ pub(super) fn region_ancestor<'a>(nodes: &'a [Node], mut node: &'a Node) -> &'a 
 }
 
 fn normalized_label(node: &Node) -> String {
-    let text = [label(node), &node.identifier, &node.role, &node.id]
+    let text = [label(node), &node.role, &node.id]
         .into_iter()
         .find(|text| !text.trim().is_empty())
         .unwrap_or("");
@@ -36,10 +36,15 @@ fn normalized_label(node: &Node) -> String {
 }
 
 pub(super) fn region_key(node: &Node) -> String {
-    if node.identifier.is_empty() {
-        format!("{}:{}", node.role, normalized_label(node))
+    let role = if node.role.is_empty() {
+        "AXUnknown"
     } else {
-        format!("{}:{}", node.role, node.identifier)
+        node.role.as_str()
+    };
+    if node.identifier.is_empty() {
+        format!("{role}:{}", normalized_label(node))
+    } else {
+        format!("{role}:{}", node.identifier)
     }
 }
 
@@ -48,8 +53,6 @@ impl WindowNote {
         let pairing = match look["window"]["metadata"]["pairing"]["confidence"].as_str() {
             Some("exact") => "exact",
             Some("high") => "high",
-            // The Linux helper identifies a correlated native X11 window by ID.
-            None if look["window"]["windowId"].is_u64() => "exact",
             _ => "low",
         };
         let mut regions: Vec<_> = nodes
@@ -74,7 +77,10 @@ impl WindowNote {
                 }
             }
         }
-        for node in nodes {
+        let mut frontier = nodes.iter().collect::<Vec<_>>();
+        // The released outline indexes nodes breadth first.
+        frontier.sort_by_key(|node| node.depth);
+        for node in frontier {
             let ancestor = region_ancestor(nodes, node);
             let mut add_frontier = |kind, detail| {
                 regions.push(Region {
@@ -92,7 +98,9 @@ impl WindowNote {
             }
         }
         let mut unique = HashSet::new();
-        regions.retain(|region| unique.insert(region.clone()));
+        regions.retain(|region| {
+            unique.insert((region.key.clone(), region.status, region.detail.clone()))
+        });
         // Captures are bounded. Limit the history of disappeared regions, too.
         regions.truncate(1024);
         Self { pairing, regions }
@@ -143,5 +151,74 @@ impl WindowNote {
             text.push_str("\n… note byte budget reached");
         }
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::outline::{flatten, Capture};
+
+    #[test]
+    fn semantic_search_uses_release_note_paths_and_empty_result_text() -> std::io::Result<()> {
+        let mut nodes = Vec::new();
+        let look = json!({"window":{"metadata":{"pairing":{"confidence":"exact"}}}});
+        flatten(
+            &json!({
+                "ref": "window", "role": "AXWindow", "title": "Fixture",
+                "children": [
+                    {"ref":"group", "role":"AXGroup", "title":"Document Tools",
+                     "children":[{"ref":"save", "role":"AXButton","title":"Save","canPress":true}]}
+                ],
+            }),
+            None,
+            0,
+            &mut nodes,
+        );
+        let root = Window {
+            id: "@r1".into(),
+            wire: "window".into(),
+            pid: 1,
+            title: "Fixture".into(),
+            app: "Fixture".into(),
+        };
+        assert_eq!(
+            WindowNote::observe(&nodes, &json!({"window":{"windowId":11}}), None).render(&root),
+            "note @r1 \"Fixture\" (pairing low, looked just now)\n  document tools seen",
+        );
+        let note = WindowNote::observe(&nodes, &look, None);
+        let capture = Capture {
+            id: "state-id".into(),
+            look: "look-id".into(),
+            root,
+            note,
+            nodes,
+            epoch: 0,
+            time: std::time::Instant::now(),
+            image_size: None,
+            text_search_allowed: false,
+            last_element_id: 3,
+        };
+        let search = |text, escalated| capture.search(&json!({"text":text}), escalated);
+        assert_eq!(
+            search("Save", false)?["content"][0]["text"],
+            concat!(
+                "note @r1 \"Fixture\" (pairing exact, looked just now)\n",
+                "  document tools seen\n\n",
+                "Found 1 outline match; returned 1.\n",
+                "@e3 AXButton \"Save\" [exact]\n",
+                "  path: AXWindow \"Fixture\" ▸ AXGroup \"Document Tools\" ▸ AXButton \"Save\"",
+            )
+        );
+        assert_eq!(
+            search("Icelandic summer", true)?["content"][0]["text"],
+            concat!(
+                "note @r1 \"Fixture\" (pairing exact, looked just now)\n",
+                "  document tools seen\n\n",
+                "Found 0 outline matches; returned 0. ",
+                "Text recognition was run for this search after the outline had no matches.\n",
+            )
+        );
+        Ok(())
     }
 }

@@ -1,0 +1,11 @@
+# 0.4.1 created this link from a maintainer script. Preserve anything it did
+# not own before the package manager takes ownership of the command.
+if [ -e '@CLI_PATH@' ] || [ -L '@CLI_PATH@' ]; then
+    case "$(readlink '@CLI_PATH@' || true)" in
+        '@RELEASE_SHIM_TARGET@'|'@INSTALLED_CLI@') ;;
+        *)
+            echo 'AmpleFile: @CLI_PATH@ belongs to another installation. Move it before upgrading.' >&2
+            exit 1
+            ;;
+    esac
+fi

@@ -333,7 +333,9 @@ other surface.
   other folder that needs the desktop app, which knows where they are.
   Nothing drops into itself or a folder inside itself, nothing drops into a
   link, and a nested Connected Folder never drags. A link drags as the link
-  itself. A drop whose names are taken asks first, as a paste does.
+  itself. A drop whose names are taken asks first, as a paste does. On Linux,
+  an outbound drag offers the selected local paths to the receiving app.
+  The receiving app controls the accepted action.
 - **Show Hidden Files:** the View menu's **Show Hidden Files** (⇧⌘.)
   shows what Finder hides (names starting with a period, Finder's
   custom-icon file, the home folder's Library, and at the disk's top the
@@ -1178,7 +1180,7 @@ Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
 
-**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Settings lists folders with an index. **Pause All** appears while work is running or scheduled, and **Resume All** appears for indexes the person paused. Turning the switch off removes this computer’s search indexes. Ordinary name and file-text search stays available.
+**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Settings lists folders with an index and shows the phase of each folder’s work. During a pass it shows how many files have been read and, while preparing results by meaning, an estimate once enough work has finished to calculate one. **Pause All** appears while work is running or scheduled, and **Resume All** appears for indexes the person paused. Turning the switch off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
 **AI Providers** is what can run a Chat and what can make a picture.
 **AI Agent Apps** lists Claude Code, Codex, Antigravity, GitHub Copilot, and Pi, one

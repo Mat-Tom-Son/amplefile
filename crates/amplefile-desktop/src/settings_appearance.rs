@@ -2,6 +2,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::appearance::{self as app, Appearance, Palette, Preset};
 use crate::menus::PopupMenuItem;
+use gpui::PathPromptOptions;
 use std::{collections::VecDeque, io};
 pub(super) struct Controls {
     pub name: Entity<InputState>,

@@ -274,3 +274,178 @@ exec "${0%/*}/real" "$@"
         "attempt\nattempt\n"
     );
 }
+
+const LEGACY_PAGES: &str = include_str!("../fixtures/reader/legacy-pages.xml");
+const LEGACY_NUMBERS: &str = include_str!("../fixtures/reader/legacy-numbers.xml");
+const LEGACY_KEYNOTE: &str = include_str!("../fixtures/reader/legacy-keynote.apxl");
+
+#[test]
+fn legacy_iwork_archives_match_the_release_converter() {
+    for (format, member, xml, expected) in [
+        (
+            "pages",
+            "index.xml",
+            LEGACY_PAGES,
+            "Quercus & willow Annual field notes\n\nQuercus & willow\n\nAnnual field notes",
+        ),
+        (
+            "numbers",
+            "index.xml",
+            LEGACY_NUMBERS,
+            "## Copper clematis\n\nBramble",
+        ),
+        (
+            "keynote",
+            "index.apxl",
+            LEGACY_KEYNOTE,
+            "## Terrain passage\n\nLarch grove",
+        ),
+    ] {
+        let archive = zip(&[
+            (member, xml.as_bytes()),
+            ("QuickLook/preview.xml", b"Preview bait"),
+        ]);
+        let report = read(format, &archive, false);
+        assert_eq!(report["outcome"], "read", "{format}: {report}");
+        assert_eq!(report["passages"][0]["text"], expected, "{format}");
+    }
+    let literal = zip(&[(
+        "index.xml",
+        br"<document><p>1. list *herbs* &amp;#text _foo_ &lt;a&gt;</p><p># headline</p><p>https://a [one]</p></document>",
+    )]);
+    assert_eq!(
+        read("pages", &literal, false)["passages"][0]["text"],
+        "1\\. list \\*herbs* &amp;#text \\_foo_ \\<a>\n\n\\# headline\n\nhttps://a \\[one]"
+    );
+    let wrapped = zip(&[("Trail.pages/index.xml", LEGACY_PAGES.as_bytes())]);
+    assert!(
+        read("pages", &wrapped, false)["passages"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Quercus & willow")
+    );
+    let nested = format!(
+        "<document>{}text{}</document>",
+        "<text>".repeat(257),
+        "</text>".repeat(257)
+    );
+    assert_eq!(
+        read("pages", &zip(&[("index.xml", nested.as_bytes())]), false)["outcome"],
+        "too-large"
+    );
+    assert_eq!(
+        read("pages-xml", b"<document><p></document>", false)["outcome"],
+        "damaged"
+    );
+}
+
+#[test]
+fn legacy_iwork_package_members_are_recalled_at_the_package_path() {
+    use amplefile_core::{Registry, refresh_smart_search, set_smart_search_enabled, smart_search};
+    use std::{fs, process::Command};
+    const NAME: &str = "crafted::legacy_iwork_package_members_are_recalled_at_the_package_path";
+    if std::env::var_os("AMPLEFILE_READER_INTEGRATION_CHILD").is_none() {
+        assert!(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAME])
+                .env("AMPLEFILE_DOCUMENT_READER", super::WORKER)
+                .env("AMPLEFILE_READER_INTEGRATION_CHILD", "1")
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("folder");
+    let state = temp.path().join("profile");
+    fs::create_dir(&root).unwrap();
+    let packages = [
+        ("report.pages", "index.xml", LEGACY_PAGES, "quercus"),
+        ("charts.numbers", "index.xml", LEGACY_NUMBERS, "clematis"),
+        ("meeting.key", "index.apxl", LEGACY_KEYNOTE, "terrain"),
+    ];
+    for (name, member, xml, _) in packages {
+        let package = root.join(name);
+        fs::create_dir(&package).unwrap();
+        fs::write(package.join(member), xml).unwrap();
+        fs::write(package.join("preview.txt"), "preview bait").unwrap();
+    }
+    let folder = Registry::connect(&state, &root).unwrap();
+    set_smart_search_enabled(&state, &folder, true).unwrap();
+    assert_eq!(
+        refresh_smart_search(&state, &folder).unwrap().files,
+        Some(packages.len())
+    );
+    let query = |term| smart_search(&state, &folder, term, 10).unwrap();
+    for (name, _, _, term) in packages {
+        assert!(
+            query(term)
+                .hits
+                .iter()
+                .any(|hit| hit.path.as_deref() == Some(name) && hit.fresh),
+            "{term} was missing at {name}"
+        );
+    }
+    assert!(query("bait").hits.is_empty());
+
+    let package = root.join("charts.numbers");
+    fs::write(
+        package.join("next"),
+        LEGACY_NUMBERS.replace("Copper   clematis", "Purple nasturtium"),
+    )
+    .unwrap();
+    fs::rename(package.join("next"), package.join("index.xml")).unwrap();
+    refresh_smart_search(&state, &folder).unwrap();
+    assert!(
+        query("nasturtium")
+            .hits
+            .iter()
+            .any(|hit| hit.path.as_deref() == Some("charts.numbers") && hit.fresh)
+    );
+    assert!(query("clematis").hits.is_empty());
+}
+
+#[test]
+fn modern_iwork_chart_series_match_the_release_converter() {
+    let expected = "*donut2D chart*\n\n|  | Southern \\| basin | Northern ridge |\n| --- | --- | --- |\n| Sandstone | 23.5 | 2001-01-02T00:00:00.500Z |\n| Basalt | 120s |  |";
+    for (format, data, prefix) in [
+        (
+            "pages",
+            include_bytes!("../fixtures/reader/chart.pages").as_slice(),
+            "",
+        ),
+        (
+            "numbers",
+            include_bytes!("../fixtures/reader/chart.numbers").as_slice(),
+            "# Quarterly\n\n",
+        ),
+        (
+            "keynote",
+            include_bytes!("../fixtures/reader/chart.key").as_slice(),
+            "",
+        ),
+    ] {
+        let report = read(format, data, false);
+        assert_eq!(
+            report["passages"][0]["text"],
+            format!("{prefix}{expected}"),
+            "{format}: {report}"
+        );
+    }
+}
+
+#[test]
+fn modern_iwork_charts_charge_padded_cells_to_one_document_limit() {
+    let grid = [bytes(2, b"category").repeat(500), bytes(3, &[]).repeat(208)].concat();
+    let chart = bytes(10_000, &bytes(7, &grid));
+    let document = iwa(&[
+        (1, 10000, vec![]),
+        (2, 5021, chart.clone()),
+        (3, 5021, chart),
+    ]);
+    assert_eq!(
+        read("pages", &zip(&[("Index/Document.iwa", &document)]), false)["outcome"],
+        "too-large"
+    );
+}

@@ -1,0 +1,605 @@
+diff --git a/src/app.rs b/src/app.rs
+index d4bd7798..14e1bb46 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -1054,6 +1054,11 @@ impl App {
+         self.platform.read_from_clipboard()
+     }
+ 
++    /// Access the platform's MIME clipboard when supported.
++    pub fn mime_clipboard(&self) -> Option<&dyn crate::MimeClipboard> {
++        self.platform.mime_clipboard()
++    }
++
+     /// Writes credentials to the platform keychain.
+     pub fn write_credentials(
+         &self,
+diff --git a/src/platform.rs b/src/platform.rs
+index 31d1fcbe..6342b34b 100644
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -266,6 +266,9 @@ pub(crate) trait Platform: 'static {
+     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+     fn read_from_primary(&self) -> Option<ClipboardItem>;
+     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
++    fn mime_clipboard(&self) -> Option<&dyn MimeClipboard> {
++        None
++    }
+ 
+     fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>>;
+     fn read_credentials(&self, url: &str) -> Task<Result<Option<(String, Vec<u8>)>>>;
+@@ -276,6 +279,51 @@ pub(crate) trait Platform: 'static {
+     fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>);
+ }
+ 
++/// An advertised clipboard MIME type and its bytes.
++pub type ClipboardFormat = (&'static str, Arc<[u8]>);
++
++/// The identity checked before clearing a clipboard selection.
++pub enum ClipboardSelection<'a> {
++    /// A token supplied by this client when publishing the selection.
++    Owner(&'a str),
++    /// The generation obtained when reading the selection.
++    Generation(u64),
++}
++
++type ReadClipboardFormat = dyn Fn(&str) -> std::io::Result<Option<Vec<u8>>> + Send;
++
++/// A selection snapshot for bounded reads on a background thread.
++pub struct ClipboardFormatReader {
++    pub(crate) generation: u64,
++    pub(crate) read: Box<ReadClipboardFormat>,
++}
++
++impl ClipboardFormatReader {
++    /// The generation used to compare or clear this selection.
++    pub fn generation(&self) -> u64 {
++        self.generation
++    }
++
++    /// Read one advertised format, failing if the selection changed.
++    pub fn read(&self, mime_type: &str) -> std::io::Result<Option<Vec<u8>>> {
++        (self.read)(mime_type)
++    }
++}
++
++/// Clipboard format negotiation using the application's existing data device.
++pub trait MimeClipboard {
++    /// Publish the formats and optional owner token from a focused window.
++    fn write(&self, formats: Vec<ClipboardFormat>, owner: Option<String>) -> std::io::Result<()>;
++    /// Capture the focused selection for reading off the UI thread.
++    fn reader(
++        &self,
++        byte_limit: usize,
++        timeout: Duration,
++    ) -> std::io::Result<ClipboardFormatReader>;
++    /// Clear the selection if its identity still matches.
++    fn clear(&self, selection: ClipboardSelection<'_>) -> std::io::Result<()>;
++}
++
+ /// A handle to a platform's display, e.g. a monitor or laptop screen.
+ pub trait PlatformDisplay: Send + Sync + Debug {
+     /// Get the ID for this display
+diff --git a/src/platform/linux/platform.rs b/src/platform/linux/platform.rs
+index 322f5d76..116b3f7f 100644
+--- a/src/platform/linux/platform.rs
++++ b/src/platform/linux/platform.rs
+@@ -70,6 +70,9 @@ pub trait LinuxClient {
+     fn write_to_clipboard(&self, item: ClipboardItem);
+     fn read_from_primary(&self) -> Option<ClipboardItem>;
+     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
++    fn mime_clipboard(&self) -> Option<&dyn crate::MimeClipboard> {
++        None
++    }
+     fn active_window(&self) -> Option<AnyWindowHandle>;
+     fn window_stack(&self) -> Option<Vec<AnyWindowHandle>>;
+     fn run(&self);
+@@ -589,6 +592,10 @@ impl<P: LinuxClient + 'static> Platform for P {
+         self.read_from_clipboard()
+     }
+ 
++    fn mime_clipboard(&self) -> Option<&dyn crate::MimeClipboard> {
++        LinuxClient::mime_clipboard(self)
++    }
++
+     fn add_recent_document(&self, _path: &Path) {}
+ }
+ 
+diff --git a/src/platform/linux/wayland/client.rs b/src/platform/linux/wayland/client.rs
+index 38dde05f..9c517d40 100644
+--- a/src/platform/linux/wayland/client.rs
++++ b/src/platform/linux/wayland/client.rs
+@@ -2,9 +2,11 @@
+ use std::{
+     cell::{RefCell, RefMut},
+     hash::Hash,
++    io,
+     os::fd::{AsFd, OwnedFd},
+     path::PathBuf,
+     rc::{Rc, Weak},
++    sync::Arc,
+     time::{Duration, Instant},
+ };
+ 
+@@ -81,12 +83,15 @@ use crate::{
+     Size, TouchPhase, WindowParams, point, px, size,
+ };
+ use crate::{
+-    SharedString,
++    ClipboardFormat, ClipboardFormatReader, ClipboardSelection, MimeClipboard, SharedString,
+     platform::linux::{
+         LinuxClient, get_xkb_compose_state, is_within_click_distance, open_uri_internal,
+         reveal_path_internal,
+         wayland::{
+-            clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
++            clipboard::{
++                Clipboard, DataOffer, FILE_LIST_MIME_TYPE, FormatSelection, TEXT_MIME_TYPES,
++                read_offer,
++            },
+             cursor::Cursor,
+             serial::{SerialKind, SerialTracker},
+             window::WaylandWindow,
+@@ -990,6 +995,10 @@ impl LinuxClient for WaylandClient {
+         self.0.borrow_mut().clipboard.read()
+     }
+ 
++    fn mime_clipboard(&self) -> Option<&dyn MimeClipboard> {
++        Some(self)
++    }
++
+     fn active_window(&self) -> Option<AnyWindowHandle> {
+         self.0
+             .borrow_mut()
+@@ -1021,6 +1030,62 @@ impl LinuxClient for WaylandClient {
+     }
+ }
+ 
++fn clipboard_serial(state: &WaylandClientState) -> io::Result<u32> {
++    let serial = state.serial_tracker.get(SerialKind::Clipboard);
++    if state.keyboard_focused_window.is_none() || serial == 0 {
++        return Err(io::Error::other(
++            "Focus the window before using the clipboard.",
++        ));
++    }
++    Ok(serial)
++}
++
++impl MimeClipboard for WaylandClient {
++    fn write(&self, formats: Vec<ClipboardFormat>, owner: Option<String>) -> io::Result<()> {
++        let mut state = self.0.borrow_mut();
++        let serial = clipboard_serial(&state)?;
++        let (Some(manager), Some(device)) = (
++            state.globals.data_device_manager.as_ref(),
++            state.data_device.as_ref(),
++        ) else {
++            return Err(io::Error::other("The Wayland clipboard is unavailable."));
++        };
++        let formats = Arc::new(formats);
++        let source = manager.create_data_source(&state.globals.qh, formats.clone());
++        for (mime, _) in formats.iter() {
++            source.offer((*mime).into());
++        }
++        source.offer(state.clipboard.self_mime());
++        device.set_selection(Some(&source), serial);
++        state.clipboard.set_formats(FormatSelection {
++            source,
++            formats,
++            owner,
++        });
++        Ok(())
++    }
++
++    fn reader(&self, byte_limit: usize, timeout: Duration) -> io::Result<ClipboardFormatReader> {
++        let state = self.0.borrow();
++        clipboard_serial(&state)?;
++        Ok(state.clipboard.reader(byte_limit, timeout))
++    }
++
++    fn clear(&self, selection: ClipboardSelection<'_>) -> io::Result<()> {
++        let mut state = self.0.borrow_mut();
++        let Ok(serial) = clipboard_serial(&state) else {
++            return Ok(());
++        };
++        if state.clipboard.matches(selection)
++            && let Some(device) = &state.data_device
++        {
++            device.set_selection(None, serial);
++            state.clipboard.clear_formats();
++        }
++        Ok(())
++    }
++}
++
+ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStatePtr {
+     fn event(
+         this: &mut Self,
+@@ -1392,8 +1457,11 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
+ 
+                 this.handle_keyboard_layout_change();
+             }
+-            wl_keyboard::Event::Enter { surface, .. } => {
++            wl_keyboard::Event::Enter {
++                surface, serial, ..
++            } => {
+                 state.keyboard_focused_window = get_window(&mut state, &surface.id());
++                state.serial_tracker.update(SerialKind::Clipboard, serial);
+                 state.enter_token = Some(());
+ 
+                 if let Some(window) = state.keyboard_focused_window.clone() {
+@@ -1460,6 +1528,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
+                     return;
+                 };
+ 
++                state.serial_tracker.update(SerialKind::Clipboard, serial);
+                 let keymap_state = state.keymap_state.as_ref().unwrap();
+                 let keycode = Keycode::from(key + MIN_KEYCODE);
+                 let keysym = keymap_state.key_get_one_sym(keycode);
+@@ -1773,6 +1842,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+                 state: WEnum::Value(button_state),
+                 ..
+             } => {
++                if state.keyboard_focused_window.is_some() {
++                    state.serial_tracker.update(SerialKind::Clipboard, serial);
++                }
+                 if button_state == wl_pointer::ButtonState::Pressed && state.file_drag.is_some() {
+                     drop(state);
+                     this.finish_file_drag(None);
+@@ -2039,28 +2111,6 @@ impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ObjectId>
+     }
+ }
+ 
+-async fn read_drop(fd: OwnedFd) -> anyhow::Result<Vec<u8>> {
+-    use super::super::incoming_drop::MAX_DROP_BYTES;
+-    use futures::{AsyncReadExt as _, future, pin_mut};
+-
+-    let stream = smol::Async::new(std::fs::File::from(fd))?;
+-    let mut bytes = Vec::new();
+-    let mut reader = stream.take((MAX_DROP_BYTES + 1) as u64);
+-    let read = reader.read_to_end(&mut bytes);
+-    let timeout = smol::Timer::after(Duration::from_secs(3));
+-    pin_mut!(read, timeout);
+-    match future::select(read, timeout).await {
+-        future::Either::Left((result, _)) => {
+-            anyhow::ensure!(
+-                result? <= MAX_DROP_BYTES,
+-                "drag data exceeded its size limit"
+-            );
+-        }
+-        future::Either::Right(_) => anyhow::bail!("drag data timed out"),
+-    }
+-    Ok(bytes)
+-}
+-
+ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+     fn event(
+         this: &mut Self,
+@@ -2156,7 +2206,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                     .common
+                     .foreground_executor
+                     .spawn(async move {
+-                        let payload = read_drop(OwnedFd::from(reader)).await.log_err();
++                        let payload = read_offer(
++                            OwnedFd::from(reader),
++                            super::super::incoming_drop::MAX_DROP_BYTES,
++                            Duration::from_secs(3),
++                        )
++                        .await
++                        .log_err();
+                         let client = this.get_client();
+                         let mut state = client.borrow_mut();
+                         let Some(drag) = state.drag.as_mut().filter(|drag| drag.offer == offer)
+@@ -2325,6 +2381,45 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
+     }
+ }
+ 
++impl Dispatch<wl_data_source::WlDataSource, Arc<Vec<ClipboardFormat>>> for WaylandClientStatePtr {
++    fn event(
++        this: &mut Self,
++        source: &wl_data_source::WlDataSource,
++        event: wl_data_source::Event,
++        formats: &Arc<Vec<ClipboardFormat>>,
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        let client = this.get_client();
++        let mut state = client.borrow_mut();
++        match event {
++            wl_data_source::Event::Send { mime_type, fd } => {
++                if let Some((_, bytes)) = formats.iter().find(|(mime, _)| *mime == mime_type) {
++                    let Some(slot) = state.clipboard.format_write_slot() else {
++                        return;
++                    };
++                    let bytes = bytes.clone();
++                    state
++                        .common
++                        .background_executor
++                        .spawn(async move {
++                            let _slot = slot;
++                            super::drag_io::write_drop(fd, &bytes, Duration::from_secs(5))
++                                .await
++                                .log_err();
++                        })
++                        .detach();
++                }
++            }
++            wl_data_source::Event::Cancelled => {
++                state.clipboard.cancel_formats(source);
++                source.destroy();
++            }
++            _ => {}
++        }
++    }
++}
++
+ impl Dispatch<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, ()>
+     for WaylandClientStatePtr
+ {
+diff --git a/src/platform/linux/wayland/clipboard.rs b/src/platform/linux/wayland/clipboard.rs
+index 8adbc79c..4304fd7a 100644
+--- a/src/platform/linux/wayland/clipboard.rs
++++ b/src/platform/linux/wayland/clipboard.rs
+@@ -1,19 +1,27 @@
+ // Modified by AmpleFile. See PATCHES.md.
+ use std::{
+     fs::File,
+-    io::{ErrorKind, Write},
++    io::{self, ErrorKind, Write},
+     os::fd::{AsRawFd, BorrowedFd, OwnedFd},
++    sync::{
++        Arc,
++        atomic::{AtomicU64, Ordering},
++    },
++    time::{Duration, Instant},
+ };
+ 
+ use calloop::{LoopHandle, PostAction};
+ use filedescriptor::Pipe;
+ use strum::IntoEnumIterator;
+-use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
++use wayland_client::{
++    Connection,
++    protocol::{wl_data_offer::WlDataOffer, wl_data_source::WlDataSource},
++};
+ use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
+ 
+ use crate::{
+-    ClipboardEntry, ClipboardItem, Image, ImageFormat, WaylandClientStatePtr, hash,
+-    platform::linux::platform::read_fd,
++    ClipboardEntry, ClipboardFormat, ClipboardFormatReader, ClipboardItem, ClipboardSelection,
++    Image, ImageFormat, WaylandClientStatePtr, hash, platform::linux::platform::read_fd,
+ };
+ 
+ /// Text mime types that we'll offer to other programs.
+@@ -31,15 +39,24 @@ pub(crate) struct Clipboard {
+ 
+     // Internal clipboard
+     contents: Option<ClipboardItem>,
++    formats: Option<FormatSelection>,
++    format_writes: Arc<smol::lock::Semaphore>,
+     primary_contents: Option<ClipboardItem>,
+ 
+     // External clipboard
+     cached_read: Option<ClipboardItem>,
+     current_offer: Option<DataOffer<WlDataOffer>>,
++    generation: Arc<AtomicU64>,
+     cached_primary_read: Option<ClipboardItem>,
+     current_primary_offer: Option<DataOffer<ZwpPrimarySelectionOfferV1>>,
+ }
+ 
++pub(super) struct FormatSelection {
++    pub source: WlDataSource,
++    pub formats: Arc<Vec<ClipboardFormat>>,
++    pub owner: Option<String>,
++}
++
+ pub(crate) trait ReceiveData {
+     fn receive_data(&self, mime_type: String, fd: BorrowedFd<'_>);
+ }
+@@ -149,10 +166,13 @@ impl Clipboard {
+             self_mime: format!("pid/{}", std::process::id()),
+ 
+             contents: None,
++            formats: None,
++            format_writes: Arc::new(smol::lock::Semaphore::new(16)),
+             primary_contents: None,
+ 
+             cached_read: None,
+             current_offer: None,
++            generation: Arc::new(AtomicU64::new(0)),
+             cached_primary_read: None,
+             current_primary_offer: None,
+         }
+@@ -160,6 +180,102 @@ impl Clipboard {
+ 
+     pub fn set(&mut self, item: ClipboardItem) {
+         self.contents = Some(item);
++        self.formats = None;
++        self.generation.fetch_add(1, Ordering::Release);
++    }
++
++    pub fn set_formats(&mut self, selection: FormatSelection) {
++        self.contents = None;
++        self.formats = Some(selection);
++        self.generation.fetch_add(1, Ordering::Release);
++    }
++
++    pub fn cancel_formats(&mut self, source: &WlDataSource) {
++        if self
++            .formats
++            .as_ref()
++            .is_some_and(|item| &item.source == source)
++        {
++            self.formats = None;
++            self.generation.fetch_add(1, Ordering::Release);
++        }
++    }
++
++    pub fn matches(&self, selection: ClipboardSelection<'_>) -> bool {
++        match selection {
++            ClipboardSelection::Owner(token) => {
++                self.formats.as_ref().and_then(|item| item.owner.as_deref()) == Some(token)
++                    && self
++                        .current_offer
++                        .as_ref()
++                        .is_some_and(|offer| offer.has_mime_type(&self.self_mime))
++            }
++            ClipboardSelection::Generation(generation) => {
++                self.generation.load(Ordering::Acquire) == generation
++            }
++        }
++    }
++
++    pub fn clear_formats(&mut self) {
++        self.formats = None;
++        self.contents = None;
++        self.set_offer(None);
++    }
++
++    pub fn format_write_slot(&self) -> Option<smol::lock::SemaphoreGuardArc> {
++        self.format_writes.try_acquire_arc()
++    }
++
++    pub fn reader(&self, byte_limit: usize, timeout: Duration) -> ClipboardFormatReader {
++        let current = self.generation.clone();
++        let generation = current.load(Ordering::Acquire);
++        let connection = self.connection.clone();
++        let offer = self.current_offer.clone();
++        let local = offer
++            .as_ref()
++            .filter(|offer| offer.has_mime_type(&self.self_mime))
++            .and_then(|_| self.formats.as_ref().map(|item| item.formats.clone()));
++        let deadline = Instant::now() + timeout;
++        let unchanged = move || {
++            if current.load(Ordering::Acquire) != generation {
++                return Err(io::Error::other(
++                    "The clipboard changed while reading files.",
++                ));
++            }
++            Ok(())
++        };
++        ClipboardFormatReader {
++            generation,
++            read: Box::new(move |mime| {
++                unchanged()?;
++                if let Some(formats) = &local {
++                    return formats
++                        .iter()
++                        .find(|(name, _)| *name == mime)
++                        .map(|(_, bytes)| {
++                            check_offer_size(bytes.len(), byte_limit)?;
++                            Ok(bytes.to_vec())
++                        })
++                        .transpose();
++                }
++                let Some(offer) = offer.as_ref().filter(|offer| offer.has_mime_type(mime)) else {
++                    return Ok(None);
++                };
++                let (pipe, writer) = io::pipe()?;
++                offer
++                    .inner
++                    .receive(mime.into(), std::os::fd::AsFd::as_fd(&writer));
++                drop(writer);
++                connection.flush().map_err(io::Error::other)?;
++                let bytes = smol::block_on(read_offer(
++                    pipe.into(),
++                    byte_limit,
++                    deadline.saturating_duration_since(Instant::now()),
++                ))?;
++                unchanged()?;
++                Ok(Some(bytes))
++            }),
++        }
+     }
+ 
+     pub fn set_primary(&mut self, item: ClipboardItem) {
+@@ -169,6 +285,7 @@ impl Clipboard {
+     pub fn set_offer(&mut self, data_offer: Option<DataOffer<WlDataOffer>>) {
+         self.cached_read = None;
+         self.current_offer = data_offer;
++        self.generation.fetch_add(1, Ordering::Release);
+     }
+ 
+     pub fn set_primary_offer(&mut self, data_offer: Option<DataOffer<ZwpPrimarySelectionOfferV1>>) {
+@@ -203,7 +320,30 @@ impl Clipboard {
+         }
+ 
+         if offer.has_mime_type(&self.self_mime) {
+-            return self.contents.clone();
++            return if let Some(selection) = &self.formats {
++                let bytes_for = |mime| {
++                    selection
++                        .formats
++                        .iter()
++                        .find(|(name, _)| *name == mime)
++                        .map(|(_, bytes)| bytes.as_ref())
++                };
++                TEXT_MIME_TYPES
++                    .iter()
++                    .find_map(|mime| std::str::from_utf8(bytes_for(*mime)?).ok())
++                    .map(|text| ClipboardItem::new_string(text.to_owned()))
++                    .or_else(|| {
++                        ImageFormat::iter().find_map(|format| {
++                            let bytes = bytes_for(format.mime_type())?;
++                            Some(ClipboardItem::new_image(&Image::from_bytes(
++                                format,
++                                bytes.to_vec(),
++                            )))
++                        })
++                    })
++            } else {
++                self.contents.clone()
++            };
+         }
+ 
+         let item = offer
+@@ -261,3 +401,38 @@ impl Clipboard {
+             .unwrap();
+     }
+ }
++
++fn check_offer_size(size: usize, limit: usize) -> io::Result<()> {
++    if size > limit {
++        return Err(io::Error::new(
++            ErrorKind::InvalidData,
++            "Wayland data exceeded its size limit.",
++        ));
++    }
++    Ok(())
++}
++
++pub(super) async fn read_offer(
++    fd: OwnedFd,
++    limit: usize,
++    timeout: Duration,
++) -> io::Result<Vec<u8>> {
++    use futures::{AsyncReadExt as _, future, pin_mut};
++
++    let stream = smol::Async::new(File::from(fd))?;
++    let mut bytes = Vec::new();
++    let mut reader = stream.take((limit as u64).saturating_add(1));
++    let read = reader.read_to_end(&mut bytes);
++    let timeout = smol::Timer::after(timeout);
++    pin_mut!(read, timeout);
++    match future::select(read, timeout).await {
++        future::Either::Left((result, _)) => check_offer_size(result?, limit)?,
++        future::Either::Right(_) => {
++            return Err(io::Error::new(
++                ErrorKind::TimedOut,
++                "Wayland data read timed out.",
++            ));
++        }
++    }
++    Ok(bytes)
++}
+diff --git a/src/platform/linux/wayland/serial.rs b/src/platform/linux/wayland/serial.rs
+index e02079b2..cbcd4add 100644
+--- a/src/platform/linux/wayland/serial.rs
++++ b/src/platform/linux/wayland/serial.rs
+@@ -7,6 +7,7 @@ pub(crate) enum SerialKind {
+     MouseEnter,
+     MousePress,
+     KeyPress,
++    Clipboard,
+ }
+ 
+ #[derive(Debug)]

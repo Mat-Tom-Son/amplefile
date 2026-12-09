@@ -537,12 +537,8 @@ impl FileManager {
             }
             C::Browse => {
                 let ticket = self.tour.serial;
-                let pick = cx.prompt_for_paths(PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: Some("Choose a Folder".into()),
-                });
+                let pick =
+                    crate::folder_prompt::choose(&self.state, "Choose a Folder", "Choose", w, cx);
                 cx.spawn_in(w, async move |v, w| {
                     let result = pick.await;
                     let _ = v.update_in(w, |v, w, cx| {
@@ -550,12 +546,12 @@ impl FileManager {
                             return;
                         }
                         match result {
-                            Ok(Ok(Some(p))) if !p.is_empty() => {
-                                v.tour.target = Some(p[0].clone());
-                                v.go(p[0].clone(), w, cx);
+                            Ok(Some(path)) => {
+                                v.tour.target = Some(path.clone());
+                                v.go(path, w, cx);
                                 v.tour_step(Connect, w, cx);
                             }
-                            Ok(Err(_)) => {
+                            Err(_) => {
                                 v.tour.error = Some("AmpleFile couldn’t open that folder.".into());
                                 cx.notify();
                             }

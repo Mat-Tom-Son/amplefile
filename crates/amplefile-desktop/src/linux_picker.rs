@@ -4,6 +4,7 @@
 mod listing;
 #[path = "picker_parent.rs"]
 mod picker_parent;
+pub(crate) use picker_parent::{X11Window, active_x11_identifier};
 #[path = "linux_picker/view.rs"]
 mod view;
 
@@ -178,6 +179,9 @@ impl Dialog {
         let parent = (cx.compositor_name() == "Wayland")
             .then(|| picker_parent::WaylandParent::attach(w, &request.parent_window))
             .flatten();
+        if parent.is_some() && request.modal {
+            w.set_modal(true);
+        }
         if let Some(parent) = x11_parent {
             parent.attach(w, cx);
         }

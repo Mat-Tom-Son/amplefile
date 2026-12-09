@@ -59,7 +59,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     );
 
     let id = app.file_window("^AmpleFile$")?;
-    xd(&["windowfocus", &id])?;
+    // A mapped Xvfb window can still be waiting for its first paint.
+    xd(&["windowfocus", &id, "mousemove", "--window", &id, "20", "40"])?;
     window_place(&id, evidence, "Workspace")?;
     let find = |label: &[&str], region| label_position(&id, evidence, label, region);
     let click = |label: &[&str], region| click_label_in(&id, evidence, label, None, region, "1");
@@ -307,7 +308,20 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "Ctrl-double-click opened an adjacent foreground tab",
     )?;
     window_place(&id, evidence, "Collected")?;
-    xd(&["mousemove", "--window", &id, "110", "56", "click", "3"])?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        "110",
+        "56",
+        "click",
+        "3",
+        "mousemove",
+        "--window",
+        &id,
+        "154",
+        "105",
+    ])?;
     accessibility.find_when(atspi::Role::MenuItem, "Close Tab", |item| {
         atspi::inside(item, "Context Menu")
     })?;

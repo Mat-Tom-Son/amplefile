@@ -9,6 +9,7 @@ import subprocess
 
 TAG = "linux-0.4.1"
 TOKENS = "web-local/src/components/file-manager/file-manager-tokens.css"
+INDEX = "web-local/src/components/file-manager/file-manager-index.css"
 GROUNDS = "src/shared/application-appearance.ts"
 FIXTURE = "crates/amplefile-desktop/tests/fixtures/linux-0.4.1-palettes.json"
 
@@ -88,6 +89,15 @@ def fixture(repo):
                           r'light: \{([^}]+)\},\s*dark: \{([^}]+)\}', source)
     if len(palettes) != 5:
         raise ValueError("The release must supply five palette pairs")
+    index_css = read_tagged(repo, INDEX)
+    index_rules = {
+        mode: dict(re.findall(r"(--fm-index-[\w-]+): (#[\da-f]{6});", declarations))
+        for mode, declarations in zip(
+            ("light", "dark"),
+            re.findall(r"\.fm-index-mark \{([^{}]+)\}", index_css),
+            strict=True,
+        )
+    }
     result = {}
     for name, *modes in palettes:
         result[name] = {}
@@ -99,11 +109,17 @@ def fixture(repo):
                         or ':not(' in selector and name == "original"):
                     continue
                 tokens.update(values)
+            tokens.update(index_rules[mode])
             window = rgb(resolve("--fm-window", tokens, None))
             result[name][mode] = {
                 **{key: resolve(f"--fm-{token}", tokens, window) for key, token in ROLES.items()},
                 "chrome": ground["surface"],
                 "chromeBorder": ground["border"],
+                **{key: resolve(f"--fm-{token}", tokens, window) for key, token in {
+                    "indexReady": "index-ready",
+                    "indexBusy": "index-busy",
+                    "indexProblem": "index-problem",
+                }.items()},
             }
     return result
 
