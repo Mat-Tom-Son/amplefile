@@ -81,7 +81,7 @@ LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/
 
 The additional release CPU workload compares frozen pre-review and fixed builds. It opens Go to Folder and verifies the input's focus and changing caret pixels before and after a 30-second sample. It uses the same private system and session buses as the 100,000-file and waiting Worker trials.
 
-The fixed release at `1e04560b` completed five interleaved pairs against `1be0b782` under the original performance brief. CPU percentages use one logical CPU as the denominator. The last column is the median of the paired differences.
+The release at `1e04560b` completed five interleaved pairs against `1be0b782` under the original performance brief. This measurement preceded the pointer-cancellation follow-up. CPU percentages use one logical CPU as the denominator. The last column is the median of the paired differences.
 
 | Workload | Baseline median | Fixed median | Median paired change |
 | --- | ---: | ---: | ---: |
@@ -96,6 +96,43 @@ In five additional pairs against the pre-review release, median desktop CPU with
 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/motion-qualify/tip-bin/amplefile-desktop \
   target/motion-review/fixed-bin/amplefile-desktop target/motion-review/dialog-pairs --mode dialog
+```
+
+### Pointer-cancellation follow-up
+
+The window sweep detected a row that stayed pressed after a cancelled click. The rapid-pointer probe queues mouse-down, movement outside, and mouse-up together. On the pre-review release and the first review release, two of three attempts left the white resting row gray at (212, 212, 213). At `08d79930`, all three returned to white. GPUI clears the active style using the existing mouse-up handler even when no paint ran after mouse-down.
+
+The optimized follow-up passed the clipped paint, kernel margin, cached replay, both press scales, and menu-to-dialog probes. Reduce Motion passed. Cold Settings passed on the second fresh launch. The recorder measured (1079, 82) at shade progress 0.914, within half a pixel of the tagged curves. The first launch skipped the qualifying range.
+
+```sh
+LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh \
+  target/motion-final/final-bin/amplefile-desktop --rapid-pointer
+```
+
+Five fresh interleaved pairs compared the pointer-cancellation release with
+`1be0b782`. The wheel differences were below the probe's 8 ms polling interval.
+The stationary desktop CPU median paired difference was one CPU tick in 30
+seconds. Stationary and Worker CPU moved in both directions across trials.
+
+| Workload | Baseline median | Final median | Median paired change |
+| --- | ---: | ---: | ---: |
+| Wheel to first filename pixels, List | 25.123 ms | 25.202 ms | +0.024 ms |
+| Wheel to first filename pixels, Icons | 25.029 ms | 25.140 ms | +0.046 ms |
+| Stationary desktop CPU | 0.367% | 0.467% | +0.033 pp |
+| Desktop CPU during a waiting Worker turn | 18.733% | 18.766% | −0.133 pp |
+
+In the five final dialog pairs, pre-review desktop CPU had a median of 14.700%
+and the final release had a median of 14.933%. The median paired difference was
+−0.033 percentage points. The five paired differences ranged from −1.200 to
++1.500 percentage points. [Final readings and frame captures](final-review-qualification.json)
+
+```sh
+/usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  target/motion-qualify/base-bin/amplefile-desktop \
+  target/motion-final/final-bin/amplefile-desktop target/motion-final/performance-pairs
+/usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  target/motion-qualify/tip-bin/amplefile-desktop \
+  target/motion-final/final-bin/amplefile-desktop target/motion-final/dialog-pairs --mode dialog
 ```
 
 ## Local verification tools
@@ -134,7 +171,7 @@ cargo fmt --all --check
 cargo check --workspace --all-targets --locked --offline -j 3
 cargo test --locked --offline -j 2 -p amplefile-desktop --no-fail-fast
 cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 2 --no-fail-fast
-cargo build --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example window-smoke --example accessibility_smoke
+cargo build --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example motion-paint --example window-smoke --example accessibility_smoke
 cargo build --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 2 --bins
 python3 scripts/check-gpui-vendor.py
 python3 scripts/check-accesskit-vendor.py
@@ -150,6 +187,10 @@ All 27 AT-SPI walks passed on the frozen merged release build using `benchmarks/
 The merged `benchmarks/native/run-all-journeys.sh 'window-*'` sweep passed 45 of 46 journeys. The recorder timed out waiting for keyboard focus on AI Models. A fresh `benchmarks/native/run-all-journeys.sh window-recorder` run passed all nine recorder scenarios, bringing the merged total to 46 of 46 across both runs. The merged sweep passed Dialog Motion, Panel Motion, Pointer Feedback, Mutter, and Niri. The lane had no mounts left after the sessions ended.
 
 The standalone GPUI test command was `cargo test --manifest-path vendor/gpui/Cargo.toml --target-dir target/motion-gpui-test-artifacts --locked --offline -j 2 --no-fail-fast`. Its pinned `backtrace` dependency was absent from the offline cache.
+
+Review verification repeated the workspace, desktop, benchmark and vendor checks. The desktop suite again passed 133 tests with one ignored, and the benchmark crate built all three test binaries. Standalone GPUI was still blocked at offline resolution of `backtrace`. All 27 AT-SPI walks passed on the fixed release. Drive Menu retried once in a fresh session after its initial tree did not arrive.
+
+After the pointer-cancellation fix, the workspace check, 133 desktop tests and both vendor checks passed again. All 27 AT-SPI walks passed across the sweep and a fresh Chooser rerun after its original AT-SPI session disappeared. The full review sweep passed 44 window journeys on its first run. Window Smoke passed its fresh session after a Settings focus timeout, and Pointer Feedback passed after the cancellation fix. Targeted rechecks on the final code also passed Dialog Motion, Panel Motion, Mutter and Niri. File Navigation missed its keyboard selection checkpoint in two debug runs and passed the same journey on both frozen release builds.
 
 ## Remaining parity
 
