@@ -75,7 +75,7 @@ Xvfb, X11, AT-SPI, the cached OCR models, and Mesa came from the existing test m
 | [Fedora imlib2 1.12.5-2](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/i/imlib2-1.12.5-2.fc44.x86_64.rpm) | Imlib2 | `a014abd7682ffa7d49d047b10537eff151ce1bb82db00662259845c84fecb42a` |
 | [Fedora foot 1.26.1-1](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/f/foot-1.26.1-1.fc44.x86_64.rpm) | MIT and CC-BY-SA-4.0 | `9ad86a78e3b8bdeee4227f18c2d4c249366abfbb6810c9507f671bfce0eeebcd` |
 
-## Recorded results
+## Pre-merge results
 
 The release Settings capture observed intermediate changes on open and close. Reduce Motion reached the settled backdrop and card geometry directly in both builds. The cold Rust Settings capture saw an early shade change and then a settled frame. A warm capture recorded six opening and four closing samples, including intermediate shade and card geometry. The Rust timing tests passed at the release curve's sampled fractions. The Cancel button measured 69 px before pressing and 67 px while held. Release inside its original hitbox dismissed the dialog. The file-list probe saw the 14 px horizontal and 3 px vertical starting offsets, and the Reduce Motion listing stayed at its settled coordinates. [Raw samples](samples.json)
 
@@ -109,6 +109,8 @@ The accessibility sweep uses `benchmarks/native/accessibility/run-parity.sh targ
 The pre-merge desktop suite ran 129 passing tests with one ignored. On the merged tree, formatting and the workspace check passed, and the desktop suite ran 133 passing tests with one ignored. All three benchmark binaries built. The benchmark crate has no registered unit tests and is exercised through the real window journeys. Both vendor drift checks passed on the merged tree.
 
 All 27 AT-SPI walks passed on the frozen merged release build using `benchmarks/native/accessibility/run-parity.sh target/motion-qualify/tip-bin/amplefile-desktop all`. The driver retried four walks in fresh sessions when the initial tree did not arrive.
+
+The merged `benchmarks/native/run-all-journeys.sh 'window-*'` sweep passed 45 of 46 journeys. The recorder timed out waiting for keyboard focus on AI Models. A fresh `benchmarks/native/run-all-journeys.sh window-recorder` run passed all nine recorder scenarios, bringing the merged total to 46 of 46 across both runs. The merged sweep passed Dialog Motion, Panel Motion, Pointer Feedback, Mutter, and Niri. The lane had no mounts left after the sessions ended.
 
 The standalone GPUI test command was `cargo test --manifest-path vendor/gpui/Cargo.toml --target-dir target/motion-gpui-test-artifacts --locked --offline -j 2 --no-fail-fast`. Its pinned `backtrace` dependency was absent from the offline cache.
 
