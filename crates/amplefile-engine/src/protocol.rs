@@ -36,6 +36,7 @@ pub fn codex(
     record: &TurnRecord,
     standing: &str,
     pictures: &[crate::attachments::Picture],
+    amplefile_tools: bool,
 ) -> io::Result<()> {
     // Codex gates its granular approval policy behind this capability.
     codex_initialize(wire, true)?;
@@ -172,6 +173,10 @@ pub fn codex(
             }
         }
         let params = &event["params"];
+        if amplefile_tools && codex_amplefile_approval(&event, thread_id, &turn_id) {
+            wire.send(json!({"id":event["id"],"result":{"action":"accept","content":{}}}))?;
+            continue;
+        }
         if let Some(child) = children.iter().find(|c| {
             params["threadId"] == c.id
                 && c.ended.is_none()
@@ -325,6 +330,52 @@ pub fn codex(
     }
 }
 
+fn codex_amplefile_approval(event: &Value, thread: &str, turn: &str) -> bool {
+    let params = &event["params"];
+    // Codex also uses elicitation for arbitrary forms and OAuth. This is the
+    // one-call grant for our own turn-scoped MCP server, which still checks
+    // the active turn, tool arguments, and receipt before admitting an act.
+    event["method"] == "mcpServer/elicitation/request"
+        && (event["id"].is_string() || event["id"].is_number())
+        && params["threadId"] == thread
+        && (params["turnId"].is_null() || params["turnId"] == turn)
+        && params["serverName"] == "amplefile"
+        && params["mode"] == "form"
+        && params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+}
+
+#[cfg(test)]
+#[test]
+fn codex_grants_only_the_active_chats_amplefile_tool_call() {
+    let event = json!({
+        "id": "mcp_tool_call_approval_fixture",
+        "method": "mcpServer/elicitation/request",
+        "params": {
+            "threadId": "chat",
+            "turnId": "turn",
+            "serverName": "amplefile",
+            "mode": "form",
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"]}
+        }
+    });
+    assert!(codex_amplefile_approval(&event, "chat", "turn"));
+    for (path, value) in [
+        ("/params/threadId", json!("foreign-chat")),
+        ("/params/turnId", json!("old-turn")),
+        ("/params/serverName", json!("other-server")),
+        ("/params/mode", json!("url")),
+        ("/params/_meta/codex_approval_kind", Value::Null),
+        ("/id", Value::Null),
+    ] {
+        let mut foreign = event.clone();
+        *foreign.pointer_mut(path).unwrap() = value;
+        assert!(
+            !codex_amplefile_approval(&foreign, "chat", "turn"),
+            "{path}"
+        );
+    }
+}
+
 #[derive(Default)]
 struct CodexMessages {
     items: Vec<(String, String)>,
@@ -426,7 +477,7 @@ pub fn claude(
         if held_deadline.is_some() && !wire.steer_pending() {
             held_deadline = None;
         }
-        let (message, finalizing) = match background.next(wire, held_deadline) {
+        let (message, finalizing) = match background.next(wire, sink, held_deadline) {
             Ok(Some(v)) => (v, false),
             Ok(None) => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::TimedOut && held_result.is_some() => {
@@ -434,7 +485,11 @@ pub fn claude(
             }
             Err(e) => return Err(e),
         };
-        crate::background_wait::observe(wire, crate::Harness::ClaudeCode, &message);
+        if let Some(completion) =
+            crate::background_wait::observe(wire, crate::Harness::ClaudeCode, &message)
+        {
+            completion.record(sink, "")?;
+        }
         if matches!(message["type"].as_str(), Some("user" | "assistant")) {
             let previous = children.clone();
             crate::native_children::claude(&mut children, &message);
@@ -819,7 +874,7 @@ pub fn acp(
     let mut first = None;
     let mut background = crate::background_wait::Drain::default();
     loop {
-        let Some(event) = background.next(wire, None)? else {
+        let Some(event) = background.next(wire, sink, None)? else {
             return Ok(());
         };
         if event["method"] == "session/request_permission"
@@ -886,14 +941,6 @@ pub fn acp(
         }
         if event["method"] == "session/update" && event["params"]["sessionId"] == session {
             let update = &event["params"]["update"];
-            if record.request.harness == crate::Harness::Antigravity
-                && matches!(
-                    update["sessionUpdate"].as_str(),
-                    Some("tool_call" | "tool_call_update")
-                )
-            {
-                crate::background_wait::observe(wire, crate::Harness::Antigravity, update);
-            }
             if update["sessionUpdate"] == "usage_update" {
                 sink.context_usage(update["used"].as_u64(), update["size"].as_u64())?;
             }
@@ -928,7 +975,14 @@ pub fn acp(
                 let tool = update["_meta"]["toolName"].as_str().unwrap_or(title);
                 sink.bind_picture_call(call, tool, &update["rawInput"])?;
                 sink.bind_picture_result(call, &update["rawOutput"])?;
-                sink.tool(call, title, status)?;
+                if record.request.harness == crate::Harness::Antigravity
+                    && let Some(completion) =
+                        crate::background_wait::observe(wire, crate::Harness::Antigravity, update)
+                {
+                    completion.record(sink, title)?;
+                } else {
+                    sink.tool(call, title, status)?;
+                }
             }
             if update["sessionUpdate"] == "agent_message_chunk"
                 && update["content"]["type"] == "text"

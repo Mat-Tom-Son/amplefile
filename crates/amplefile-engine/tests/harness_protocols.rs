@@ -3041,6 +3041,30 @@ fn native_background_wait_suite() {
         fs::write(work.join("finish-background"), []).unwrap();
         let completed = wait(&engine, task, |record| record.status.is_terminal());
         assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
+        let (step_id, status, result) = match (harness, detached) {
+            (Harness::ClaudeCode, true) => (
+                "fixture-bash",
+                "complete",
+                "The background process exited. The harness did not report its output or exit status.",
+            ),
+            (Harness::ClaudeCode, false) => (
+                "fixture-bash",
+                "succeeded",
+                "Fixture shell finished with code 0",
+            ),
+            _ => (
+                "fixture-shell",
+                "succeeded",
+                "Exit code 0\nFixture command output",
+            ),
+        };
+        let step = completed
+            .tools
+            .iter()
+            .find(|step| step.id == step_id)
+            .unwrap();
+        assert_eq!(step.detail.as_deref(), Some(result));
+        assert_eq!(step.status, status);
         if detached {
             assert!(work.join("provider-returning").is_file());
             assert!(work.join("detached-finished").is_file());
@@ -3048,6 +3072,43 @@ fn native_background_wait_suite() {
         assert!(call(json!({"taskIds":["fixture-shell"]})).is_err());
         engine.shutdown();
     }
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let work = scratch.path().join("work");
+    fs::create_dir(&work).unwrap();
+    let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+    let harness = Harness::ClaudeCode;
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(harness, env::current_exe().unwrap())]),
+    )
+    .unwrap();
+    let task = engine
+        .start_worker(
+            request(&work, harness, "verify opaque background disconnect"),
+            &folder.id,
+        )
+        .unwrap()
+        .request
+        .id;
+    wait(&engine, task, |record| {
+        record.reply == "Background work started"
+    });
+    engine
+        .harness_tool(
+            task,
+            Uuid::new_v4(),
+            "amplefile_engine_background_wait".into(),
+            json!({"taskIds":["fixture-shell"]}),
+        )
+        .unwrap();
+    fs::write(work.join("return-from-prompt"), []).unwrap();
+    let completed = wait(&engine, task, |record| record.status.is_terminal());
+    assert_eq!(completed.status, TurnStatus::Failed);
+    assert!(completed.error.as_deref().is_some_and(|error| {
+        error.contains("disconnected before confirming that its background work ended")
+    }));
+    engine.shutdown();
     println!(
         "PASS Claude Code and Antigravity retain a Worker turn while its native background command is awaited."
     );
