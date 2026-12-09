@@ -10,6 +10,9 @@ mod show_files;
 use crate::identity::CLI_COMMAND as PICKER_ID;
 pub use crate::identity::DESKTOP_ENTRY as DESKTOP_ID;
 pub use crate::identity::PICKER_BUS;
+use crate::identity::{
+    RELEASE_CLI_COMMAND as RELEASE_PICKER_ID, RELEASE_DESKTOP_ENTRY as RELEASE_DESKTOP_ID,
+};
 use serde::{Deserialize, Serialize};
 pub use show_files::{ShowFiles, ShowFilesState};
 use std::{
@@ -17,8 +20,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-const RELEASE_PICKER_ID: &str = "amplefile";
-const RELEASE_DESKTOP_ID: &str = "amplefile-desktop.desktop";
 const CHOOSER: &str = "org.freedesktop.impl.portal.FileChooser";
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Setting {
@@ -59,7 +60,13 @@ impl LinuxFileManager {
         for cleanup in [
             legacy::file_manager(&this.0.paths.data, &this.0.launcher),
             legacy::private_file_reveal(&this.0.paths.data),
-            legacy::picker(&this.0.paths, &this.0.launcher),
+            if crate::identity::RELEASED_LINUX {
+                this.0
+                    .paths
+                    .retire_released_picker_overrides(&this.0.launcher)
+            } else {
+                legacy::picker(&this.0.paths, &this.0.launcher)
+            },
         ] {
             match cleanup {
                 Ok(true) => {
@@ -108,7 +115,7 @@ impl LinuxFileManager {
         match setting {
             Setting::OpenFolders => self.0.paths.folder(enabled)?,
             Setting::FilePicker => {
-                if !enabled {
+                if !enabled && !crate::identity::RELEASED_LINUX {
                     legacy::picker(&self.0.paths, &self.0.launcher)?;
                 }
                 self.0.paths.picker(enabled, &self.0.launcher)?;

@@ -214,6 +214,13 @@ fn set_folder_handler(id: &str) -> io::Result<()> {
     .map(drop)
 }
 
+fn values_without(entries: &str, remove: &str) -> String {
+    entries
+        .split_inclusive(';')
+        .filter(|entry| entry.trim_end_matches(';').trim() != remove)
+        .collect()
+}
+
 fn first_choice(value: Option<&str>) -> Option<&str> {
     value?.split(';').map(str::trim).find(|id| !id.is_empty())
 }
@@ -329,18 +336,22 @@ impl Paths {
     pub fn can_set_folder_default(&self, effective: Option<&str>) -> io::Result<bool> {
         let mime = text(&self.user_mime())?.unwrap_or_default();
         Ok(self.entry_path(DESKTOP_ID).is_some()
-            && effective != Some(RELEASE_DESKTOP_ID)
-            && first_choice(setting(&mime, "Default Applications", "inode/directory"))
-                != Some(RELEASE_DESKTOP_ID))
+            && (crate::identity::RELEASED_LINUX
+                || (effective != Some(RELEASE_DESKTOP_ID)
+                    && first_choice(setting(&mime, "Default Applications", "inode/directory"))
+                        != Some(RELEASE_DESKTOP_ID))))
     }
     fn folder_state(&self) -> PathBuf {
-        self.profile
-            .join("native-platform")
-            .join(format!("{DESKTOP_ID}.json"))
+        if crate::identity::RELEASED_LINUX {
+            self.profile.join("file-manager-integration.json")
+        } else {
+            self.profile
+                .join("native-platform")
+                .join(format!("{DESKTOP_ID}.json"))
+        }
     }
     fn saved_folder_state(&self) -> io::Result<Option<String>> {
-        Ok(text(&self.folder_state())?
-            .or(text(&self.profile.join("file-manager-integration.json"))?))
+        text(&self.folder_state())
     }
     pub fn handler_name(&self, id: &str) -> Option<String> {
         if !super::desktop_entry::valid_id(id) {
@@ -407,10 +418,17 @@ impl Paths {
                 && first_choice(setting(&updated, DEFAULT_APPLICATIONS, FOLDER_MIME))
                     == Some(DESKTOP_ID)
             {
-                let prior = saved.user_entry.as_deref().filter(|v| {
-                    !v.contains(['\n', '\r']) && first_choice(Some(v)) != Some(DESKTOP_ID)
-                });
-                updated = replace(&updated, DEFAULT_APPLICATIONS, FOLDER_MIME, prior);
+                let prior = saved
+                    .user_entry
+                    .as_deref()
+                    .filter(|v| !v.contains(['\n', '\r']));
+                let prior = prior.map(|value| values_without(value, DESKTOP_ID));
+                updated = replace(
+                    &updated,
+                    DEFAULT_APPLICATIONS,
+                    FOLDER_MIME,
+                    prior.as_deref().filter(|value| !value.is_empty()),
+                );
             }
             if let Some(entries) = &saved.associations {
                 for (group, prior) in ASSOCIATION_GROUPS.into_iter().zip(&entries[index]) {
@@ -440,7 +458,7 @@ impl Paths {
             }
             if !self.can_set_folder_default(effective.as_deref())? {
                 return Err(problem(
-                    "The preview cannot become the folder default while the released AmpleFile owns it or the preview entry is unavailable.",
+                    "AmpleFile’s desktop entry is unavailable or another AmpleFile installation owns the folder default.",
                 ));
             }
             // Reconcile any journal left after another app replaced our
@@ -558,13 +576,68 @@ impl Paths {
         lock.lock()?;
         Ok(lock)
     }
-    fn picker_resources(&self) -> [PathBuf; 2] {
+    fn picker_resources_at(base: &Path) -> [PathBuf; 2] {
         [
-            self.data
-                .join(format!("dbus-1/services/{PICKER_BUS}.service")),
-            self.data
-                .join(format!("xdg-desktop-portal/portals/{PICKER_ID}.portal")),
+            base.join(format!("dbus-1/services/{PICKER_BUS}.service")),
+            base.join(format!("xdg-desktop-portal/portals/{PICKER_ID}.portal")),
         ]
+    }
+
+    fn picker_resources(&self) -> [PathBuf; 2] {
+        Self::picker_resources_at(&self.data)
+    }
+
+    fn system_picker(&self, launcher: &Path) -> io::Result<bool> {
+        if !crate::identity::RELEASED_LINUX
+            || launcher != Path::new(crate::identity::INSTALLED_DESKTOP)
+        {
+            return Ok(false);
+        }
+        let command = format!(
+            "{} --file-picker-portal",
+            crate::identity::INSTALLED_DESKTOP
+        );
+        for base in &self.data_dirs {
+            let [service, portal] = Self::picker_resources_at(base);
+            if let (Some(service), Some(portal)) = (regular_text(&service)?, regular_text(&portal)?)
+                && setting(&service, "D-BUS Service", "Exec") == Some(&command)
+                && setting(&portal, "portal", "DBusName") == Some(PICKER_BUS)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn retire_released_picker_overrides(&self, launcher: &Path) -> io::Result<bool> {
+        if !self.system_picker(launcher)? {
+            return Ok(false);
+        }
+        let _lock = self.picker_lock()?;
+        let [service, portal] = self.picker_resources();
+        let Some(old) = regular_text(&service)? else {
+            return Ok(false);
+        };
+        let command = format!(
+            "/usr/bin/python3 {}/resources/file-picker/portal.py",
+            crate::identity::INSTALL_PREFIX
+        );
+        if !old.starts_with("# Installed by AmpleFile\n")
+            || setting(&old, "D-BUS Service", "Name") != Some(PICKER_BUS)
+            || setting(&old, "D-BUS Service", "Exec") != Some(&command)
+        {
+            return Ok(false);
+        }
+        // The system package supplies both resources under the same names on
+        // upgrade and rollback. Preserve the person's existing backend choice.
+        fs::remove_file(&service)?;
+        if regular_text(&portal)?.is_some_and(|body| {
+            body.starts_with("# Installed by AmpleFile\n")
+                && setting(&body, "portal", "DBusName") == Some(PICKER_BUS)
+        }) {
+            fs::remove_file(portal)?;
+        }
+        Ok(true)
     }
     pub fn picker_status(&self, launcher: &Path) -> io::Result<PickerStatus> {
         let (path, inherited) = self.portal_config();
@@ -584,19 +657,23 @@ impl Paths {
             && [service.as_deref(), portal.as_deref()]
                 .into_iter()
                 .all(|body| body.is_none_or(|body| body.starts_with(PICKER_OWN)));
-        let enabled = available
-            && service
-                .as_deref()
-                .is_some_and(|body| body.lines().any(|line| Some(line) == command.as_deref()))
+        let local_ready = service
+            .as_deref()
+            .is_some_and(|body| body.lines().any(|line| Some(line) == command.as_deref()))
             && portal.as_deref().is_some_and(|body| {
                 body.lines()
                     .any(|line| line.strip_prefix("DBusName=") == Some(PICKER_BUS))
-            })
+            });
+        let system_ready = service.is_none() && portal.is_none() && self.system_picker(launcher)?;
+        let enabled = available
+            && (local_ready || system_ready)
             && chooser.is_some_and(|value| value.split(';').any(|id| id.trim() == PICKER_ID));
         Ok(PickerStatus {
             enabled,
             available,
-            behind_release: enabled && first_choice(chooser) == Some(RELEASE_PICKER_ID),
+            behind_release: !crate::identity::RELEASED_LINUX
+                && enabled
+                && first_choice(chooser) == Some(RELEASE_PICKER_ID),
         })
     }
     pub fn remove_legacy_picker_preference(&self) -> io::Result<()> {
