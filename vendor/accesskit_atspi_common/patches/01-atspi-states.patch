@@ -1,6 +1,14 @@
 --- a/src/node.rs
 +++ b/src/node.rs
-@@ -342,6 +342,16 @@
+@@ -2,6 +2,7 @@
+ // Licensed under the Apache License, Version 2.0 (found in
+ // the LICENSE-APACHE file) or the MIT license (found in
+ // the LICENSE-MIT file), at your option.
++// Modified by AmpleFile: expose popup, expansion, and autocomplete states through AT-SPI.
+
+ // Derived from Chromium's accessibility abstraction.
+ // Copyright 2017 The Chromium Authors. All rights reserved.
+@@ -342,6 +343,16 @@
          if state.is_modal() {
              atspi_state.insert(State::Modal);
          }

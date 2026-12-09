@@ -20,6 +20,10 @@ Apply these patches in order.
    exposed active descendant changes. Comboboxes can announce the
    highlighted suggestion while text input keeps keyboard focus.
 
+Both changes are candidates for upstream AccessKit. Drop the vendored copy
+at the next AccessKit update and verify these states and events with the
+AT-SPI walks.
+
 Run `python3 scripts/check-accesskit-vendor.py` from the repository root.
 It checks the archive checksum, reapplies the patches, and verifies every
 retained source and license file. It reads the archive from the local Cargo

@@ -1,6 +1,14 @@
 --- a/src/adapter.rs
 +++ b/src/adapter.rs
-@@ -533,15 +533,32 @@
+@@ -2,6 +2,7 @@
+ // Licensed under the Apache License, Version 2.0 (found in
+ // the LICENSE-APACHE file) or the MIT license (found in
+ // the LICENSE-MIT file), at your option.
++// Modified by AmpleFile: emit AT-SPI active-descendant changes from the focused owner.
+
+ // Derived from Chromium's accessibility abstraction.
+ // Copyright 2017 The Chromium Authors. All rights reserved.
+@@ -533,15 +534,32 @@
      pub fn update(&mut self, update: TreeUpdate) {
          let mut handler = AdapterChangeHandler::new(self);
          let mut tree = self.context.tree.write().unwrap();
@@ -33,17 +41,17 @@
      }
 
      fn window_created(&self, adapter_index: usize, window: FullNodeId) {
-@@ -594,6 +611,13 @@
-     pub fn wrapped_action_handler(&self) -> Arc<dyn ActionHandlerNoMut + Send + Sync> {
-         Arc::clone(&self.context.action_handler)
+@@ -596,6 +614,13 @@
      }
-+}
-+
+ }
+
 +fn active_descendant(state: &TreeState) -> Option<(FullNodeId, FullNodeId)> {
 +    let owner = state.node_by_id(state.focus_id()?)?;
 +    let descendant = owner.active_descendant()?;
 +    (filter(&owner) == FilterResult::Include && filter(&descendant) == FilterResult::Include)
 +        .then_some((owner.id(), descendant.id()))
- }
-
++}
++
  fn root_window(current_state: &TreeState) -> Option<NodeRef<'_>> {
+     const WINDOW_ROLES: &[Role] = &[Role::AlertDialog, Role::Dialog, Role::Window];
+     let root = current_state.root();
