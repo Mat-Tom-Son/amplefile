@@ -143,7 +143,7 @@ def compositor(name, evidence):
         yield driver
 
 
-def pointer_position(trace, move, coordinate, timeout=12):
+def pointer_position(trace, move, coordinate, timeout=12, expected=None):
     offset = trace.stat().st_size
     move(*coordinate)
 
@@ -155,20 +155,28 @@ def pointer_position(trace, move, coordinate, timeout=12):
             rb"wl_pointer#\d+\.(?:motion|enter)\([^\r\n]*, ([-\d.]+), ([-\d.]+)\)",
             recent,
         )
-        return events[-1] if events else None
+        for event in reversed(events):
+            position = tuple(map(float, event))
+            if expected is None or all(abs(a - b) < 1.5 for a, b in zip(position, expected)):
+                return position
+        return None
 
-    return tuple(map(float, at.eventually("pointer coordinates in the Wayland surface", motion,
-                                          timeout=timeout)))
+    return at.eventually("pointer coordinates in the Wayland surface", motion, timeout=timeout)
 
 
 def exposed_point(driver, trace, points):
     for point in points:
         try:
             x, y = pointer_position(trace, driver.move, point, timeout=.24)
+            if x < 25 or y < 65:
+                continue
+            # Layout changes can leave a motion event for an earlier point in
+            # flight. Confirm this surface receives the expected local delta.
+            inside = point[0] + 8, point[1] + 6
+            pointer_position(trace, driver.move, inside, timeout=.24, expected=(x + 8, y + 6))
         except AssertionError:
             continue
-        if x >= 25 and y >= 65:
-            return point
+        return inside
     raise AssertionError(f"No exposed content from {trace.name} at {points}")
 
 
@@ -206,7 +214,7 @@ def floating_link_drop(desktop, evidence, driver, mode, link):
                 source = exposed_point(driver, peer_trace, points)
                 farthest = sorted(points, key=lambda p: abs(p[0] - source[0]), reverse=True)
                 destination = exposed_point(driver, agent_trace, farthest)
-                driver.move(*source)
+                pointer_position(peer_trace, driver.move, source)
                 driver.button(True)
                 try:
                     time.sleep(.13)
