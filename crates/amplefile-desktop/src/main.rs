@@ -192,6 +192,7 @@ struct FileManager {
     focus: FocusHandle,
     revision: u64,
     loading: bool,
+    folder_slide: Option<(motion::FolderSlide, Option<std::time::Instant>)>,
     folder_unavailable: bool,
     error: Option<String>,
     operation_notice: Option<OperationNotice>,
@@ -283,6 +284,7 @@ impl FileManager {
             focus,
             revision: 0,
             loading: true,
+            folder_slide: None,
             folder_unavailable: false,
             error: None,
             operation_notice: None,
@@ -685,13 +687,13 @@ impl FileManager {
     fn history_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.direction.pop() {
             self.forward.push(self.location());
-            self.show_location(path, window, cx)
+            self.navigate_location(path, recents::Navigation::Back, window, cx);
         }
     }
     fn history_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.forward.pop() {
             self.direction.push(self.location());
-            self.show_location(path, window, cx)
+            self.navigate_location(path, recents::Navigation::Forward, window, cx);
         }
     }
 }
@@ -793,6 +795,9 @@ fn main() {
 
     let mut argv = args.into_iter();
     let first = argv.next();
+    if first.as_deref() == Some(std::ffi::OsStr::new(preview::RENDER_ARGUMENT)) {
+        return preview::run_render_worker();
+    }
     let intent = match first.as_deref().and_then(|s| s.to_str()) {
         Some("--agent") => {
             let coords = argv

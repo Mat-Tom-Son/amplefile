@@ -36,7 +36,8 @@ EXECUTABLES = (
     "amplefile-wayland", "amplefile-document-reader", "amplefile-index-worker",
 )
 COMMON_REQUIRES = {"mesa-vulkan-drivers", "xdg-desktop-portal", "xdg-utils"}
-COMMON_RECOMMENDS = {"gnome-keyring", "poppler-utils", "udisks2"}
+COMMON_RECOMMENDS = {"gnome-keyring", "udisks2"}
+READER_MODELS = ROOT / "resources/reader-models"
 
 
 def ensure(condition, message):
@@ -61,6 +62,24 @@ def requires(actual, expected, label):
     ensure(not expected - actual, f"Missing {label}: {', '.join(sorted(expected - actual))}")
 
 
+def verify_reader_models(binary, notices):
+    manifest = (READER_MODELS / "manifest.json").read_bytes()
+    notice_text = notices.read_bytes()
+    ensure(manifest in notice_text, "The reader notices omit the pinned model manifest.")
+    for name in ("NOTICE.md", "OCRS-LICENSE.txt", "PaddleOCR-LICENSE.txt", "avif-parse-LICENSE.txt"):
+        ensure((READER_MODELS / name).read_bytes() in notice_text, f"The reader notices omit {name}.")
+    executable = binary.read_bytes()
+    for model in json.loads(manifest)["models"]:
+        # The pinned header locates the unmodified ONNX bytes in stripped
+        # binaries. The size and full digest verify the model itself.
+        header = bytes.fromhex(model["headerHex"])
+        offset = executable.find(header)
+        ensure(offset >= 0, f"The document reader is missing {model['name']}.")
+        content = executable[offset:offset + model["bytes"]]
+        ensure(hashlib.sha256(content).hexdigest() == model["sha256"],
+               f"The embedded reader model differs: {model['name']}.")
+
+
 def unpack_rpm(artifact, root, version, rpm_release):
     subprocess.run(["rpm", "-K", "--nosignature", artifact], stdout=subprocess.DEVNULL, check=True)
     name, homepage, packager = capture("rpm", "-qp", "--qf", "%{NAME}\n%{URL}\n%{PACKAGER}", artifact).splitlines()
@@ -79,14 +98,12 @@ def unpack_rpm(artifact, root, version, rpm_release):
     license_terms = set(capture("rpm", "-qp", "--qf", "%{LICENSE}", artifact).split(" AND "))
     requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0", "CC-BY-SA-4.0", "MPL-2.0"},
              "RPM license terms")
-    requires(
-        names(capture("rpm", "-qp", "--requires", artifact).splitlines()),
-        COMMON_REQUIRES | {"vulkan-loader", "libsecret"}, "RPM dependencies",
-    )
-    requires(
-        names(capture("rpm", "-qp", "--recommends", artifact).splitlines()),
-        COMMON_RECOMMENDS, "RPM recommendations",
-    )
+    dependencies = names(capture("rpm", "-qp", "--requires", artifact).splitlines())
+    recommendations = names(capture("rpm", "-qp", "--recommends", artifact).splitlines())
+    ensure("poppler-utils" not in dependencies | recommendations, "The RPM still declares Poppler.")
+    requires(dependencies, COMMON_REQUIRES | {"vulkan-loader", "libsecret"}, "RPM dependencies")
+    requires(recommendations, COMMON_RECOMMENDS | {"tesseract-libs", "tesseract-langpack-eng"},
+             "RPM recommendations")
     ensure("xdg-mime" not in capture("rpm", "-qp", "--scripts", artifact),
            "The RPM changes desktop defaults.")
     with subprocess.Popen(["rpm2cpio", artifact], stdout=subprocess.PIPE) as payload:
@@ -104,10 +121,16 @@ def unpack_deb(artifact, root, version):
     ensure(field("Version") == version and artifact.name == f"{PRODUCT}-{version}-linux-amd64.deb",
            "The DEB version or artifact name differs.")
     ensure(field("Maintainer").startswith("Mat-Tom-Son "), "The DEB omits the maintainer.")
-    requires(names(field("Depends").split(",")),
-             COMMON_REQUIRES | {"libvulkan1", "libsecret-1-0"}, "DEB dependencies")
-    requires(names(field("Recommends").split(",")),
-             COMMON_RECOMMENDS, "DEB recommendations")
+    dependencies = field("Depends")
+    recommendations = field("Recommends")
+    ensure("poppler-utils" not in dependencies and "poppler-utils" not in recommendations,
+           "The DEB still declares Poppler.")
+    requires(names(dependencies.split(",")),
+             COMMON_REQUIRES | {"libvulkan1", "libsecret-1-0", "libfontconfig1",
+                                "gstreamer1.0-pipewire", "gstreamer1.0-plugins-base", "libc6"},
+             "DEB dependencies")
+    requires(names(recommendations.split(",")),
+             COMMON_RECOMMENDS | {"libtesseract5", "tesseract-ocr-eng"}, "DEB recommendations")
     subprocess.run(["dpkg-deb", "--raw-extract", artifact, root], check=True)
     ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst"}, "The DEB has unexpected maintainer scripts.")
 
@@ -140,13 +163,18 @@ def verify(artifact, bundle, work):
     ensure(type(rpm_release) is int and 1 <= rpm_release <= 999999,
            "The bundle must record its RPM release number.")
     expected = files["files"]
+    embedding = json.loads((ROOT / "src/shared/index-embedding-model.json").read_bytes())
+    model = f"index-model/{embedding['file']}"
     required = set(EXECUTABLES) | {
         "THIRD-PARTY-LICENSES.txt", "DOCUMENT-READER-NOTICES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
         "node-runtime/LICENSE", "node-runtime/LICENSE-npm",
         "node-runtime/lib/node_modules/npm/bin/npm-cli.js",
-        "installed-update.json", "resources/app.asar",
+        "installed-update.json", "resources/app.asar", "wayland-helper.json",
+        model, "index-model/NOTICE.md", "index-model/LICENSE",
     }
     ensure(required <= expected.keys(), "The bundle lacks binaries, the runtime, or licenses.")
+    ensure(expected[model] == {key: embedding[key] for key in ("bytes", "sha256")},
+           "The embedding model differs from the pinned release model.")
     with tempfile.TemporaryDirectory(prefix="inspect-", dir=work) as scratch:
         root = Path(scratch)
         image = artifact.suffix.lower() == ".appimage"
@@ -171,6 +199,7 @@ def verify(artifact, bundle, work):
                    f"Payload digest or size differs: {filename}")
         for name in EXECUTABLES:
             ensure((prefix / name).stat().st_mode & stat.S_IXUSR, f"{name} is not executable.")
+        verify_reader_models(prefix / "amplefile-document-reader", prefix / "DOCUMENT-READER-NOTICES.txt")
         ensure(os.readlink(prefix / "bin" / CLI) == f"../{CLI}", "The old CLI target does not resolve.")
         for path, target in [(ALIAS, CLI), (LAUNCHER, NAME)]:
             alias = f"../../{PREFIX}/{target}" if image else f"/{PREFIX}/{target}"

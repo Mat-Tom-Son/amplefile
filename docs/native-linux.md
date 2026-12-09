@@ -24,7 +24,7 @@ build's complete bundle and companion helpers together. The RPM and DEB declare 
 
 Pass `AMPLEFILE_LINUX_RELEASE_TAG="$TAG"` inline on the bundle and packager build commands, with `TAG` set to the owner’s Linux tag. Build against the oldest supported DEB distribution and verify dependencies against that distribution. The package identifies its minimum glibc requirement from the binaries supplied. The package owns both `/usr/bin/amplefile-desktop` and `/usr/bin/amplefile`.
 
-Inspect each package with `packaging/native/verify-linux.py` before using it. From a clean checkout at the bundle’s recorded revision, assemble an offline handoff with `packaging/native/record-linux-release.py BUNDLE NEW_DIRECTORY ARTIFACT...`. It extracts each installer and writes source and build records and `SHA256SUMS`. [Release handoff](linux-build.md)
+Inspect each package with `packaging/native/verify-linux.py` before using it. The verifier checks the embedded OCR models against their pinned sizes and digests, checks their license notices, and checks the RPM and DEB dependency metadata. PDF previews use the bundled Rust renderer. From a clean checkout at the bundle’s recorded revision, assemble an offline handoff with `packaging/native/record-linux-release.py BUNDLE NEW_DIRECTORY ARTIFACT...`. It extracts each installer and writes source and build records and `SHA256SUMS`. [Release handoff](linux-build.md)
 
 When a system package replaces the running app, **Settings → About** and
 the sidebar offer **Restart to Update**. This also applies to a replacement

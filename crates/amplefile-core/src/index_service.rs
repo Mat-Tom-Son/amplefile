@@ -58,6 +58,21 @@ impl Watch {
         }
     }
 }
+/// Live coordinator state that is not part of the committed search index.
+#[derive(Default, Debug, PartialEq, Eq, Clone, Deserialize, Serialize)]
+pub struct IndexActivity {
+    pub work: Option<IndexWork>,
+    pub watch_unavailable: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Deserialize, Serialize)]
+pub enum IndexWork {
+    Scheduled,
+    Queued,
+    Reserved,
+    Battery,
+}
+
 #[derive(Default)]
 struct Pending {
     reconcile: bool,
@@ -67,9 +82,38 @@ struct Pending {
     started: Option<Instant>,
     watches: BTreeMap<PathBuf, Watch>,
     paused: BTreeMap<String, usize>,
+    battery: BTreeSet<String>,
+    watch_unavailable: BTreeSet<String>,
+    watching_failed: bool,
     scan: Option<(String, Arc<AtomicBool>)>,
 }
 impl Pending {
+    fn activity(&self, id: &str) -> IndexActivity {
+        let scheduled = self.reconcile
+            || self.dispatching_reconcile
+            || self.working.contains(id)
+            || self.dirty.contains(id);
+        let work = if self.battery.contains(id) {
+            Some(IndexWork::Battery)
+        } else if self.paused.contains_key(id) {
+            Some(IndexWork::Reserved)
+        } else if scheduled {
+            Some(
+                if self.scan.as_ref().is_some_and(|(active, _)| active != id) {
+                    IndexWork::Queued
+                } else {
+                    IndexWork::Scheduled
+                },
+            )
+        } else {
+            None
+        };
+        IndexActivity {
+            work,
+            watch_unavailable: self.watching_failed || self.watch_unavailable.contains(id),
+        }
+    }
+
     fn dispatch(&mut self, due: bool) -> (bool, BTreeSet<String>) {
         self.dispatching_reconcile = std::mem::take(&mut self.reconcile) || due;
         let dirty = std::mem::take(&mut self.dirty);
@@ -302,19 +346,19 @@ impl DirectoryWatches {
         });
     }
 
-    fn install(&mut self, path: &Path, kind: Watch, seen: &mut BTreeSet<PathBuf>) {
+    fn install(&mut self, path: &Path, kind: Watch, seen: &mut BTreeSet<PathBuf>) -> bool {
         let Some(backend) = self.backend.as_mut() else {
-            return;
+            return false;
         };
         let allowance = self.allowances.get(kind.id()).copied().unwrap_or(0);
         let mut pending = self.signals.pending();
         if pending.watches.get(path) == Some(&kind) {
             seen.insert(path.into());
-            return;
+            return true;
         }
         if seen.len() >= allowance || pending.watches.contains_key(path) {
             self.degraded = true;
-            return;
+            return false;
         }
         // A watch from the previous walk can occupy this folder's slot. Replace
         // an unvisited path before installing another kernel watch.
@@ -334,21 +378,23 @@ impl DirectoryWatches {
                 pending = self.signals.pending();
             } else {
                 self.degraded = true;
-                return;
+                return false;
             }
         }
         if pending.watches.len() >= self.capacity {
             self.degraded = true;
-            return;
+            return false;
         }
         pending.watches.insert(path.into(), kind);
         drop(pending);
         if backend.watch(path, RecursiveMode::NonRecursive).is_ok() {
             *count += 1;
             seen.insert(path.into());
+            true
         } else {
             self.signals.pending().watches.remove(path);
             self.degraded = true;
+            false
         }
     }
     fn retain(&mut self, mut keep: impl FnMut(&Path, &Watch) -> bool) {
@@ -411,6 +457,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             w.watch(&state, RecursiveMode::NonRecursive).ok()?;
             Some(w)
         });
+    signals.pending().watching_failed = backend.is_none();
     let mut watches = DirectoryWatches {
         degraded: backend.is_none(),
         backend,
@@ -465,6 +512,10 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 .cloned()
                 .chain(agent_enabled.then(|| AGENT_INDEX_SCOPE.to_owned()))
                 .collect();
+            signals
+                .pending()
+                .watch_unavailable
+                .retain(|id| opted.contains_key(id));
             watches.rebalance(scopes.iter().cloned());
             dirty.extend(scopes);
         }
@@ -485,13 +536,19 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             }
             let folder = opted.get(&id);
             if folder.is_none() && !(id == AGENT_INDEX_SCOPE && agent_enabled) {
-                signals.pending().working.remove(&id);
+                let mut pending = signals.pending();
+                pending.working.remove(&id);
+                pending.battery.remove(&id);
                 continue;
             }
             if power.paused() {
+                signals.pending().battery.insert(id.clone());
                 parked.insert(id);
                 continue;
             }
+            // The power sample applies to every parked folder. They become
+            // queued as soon as the first scan resumes.
+            signals.pending().battery.clear();
             let Some(scan) = signals.begin_scan(&id) else {
                 continue;
             };
@@ -504,6 +561,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             let agent_record = records.join(AGENT_INDEX_SCOPE);
             let agent_index = agent_record.join("index");
             let mut seen = BTreeSet::new();
+            let mut watch_unavailable = false;
             let mut subscribe = |path: &Path| {
                 let rule = if path == meta {
                     Watch::Portable(id.clone())
@@ -519,7 +577,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                     Watch::Content(id.clone())
                 };
                 // The walk opened this directory under its pinned root before requesting the watch.
-                watches.install(path, rule, &mut seen)
+                watch_unavailable |= !watches.install(path, rule, &mut seen);
             };
             let outcome = if let Some(folder) = folder {
                 sync::refresh_watching(&state, folder, &mut subscribe, &scan_cancelled)
@@ -533,7 +591,14 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                         let settings = state
                             .join("state/connected-folders")
                             .join(state_key(&folder.root));
-                        watches.install(&settings, Watch::State(id.clone()), &mut seen);
+                        watch_unavailable |=
+                            !watches.install(&settings, Watch::State(id.clone()), &mut seen);
+                        let mut pending = signals.pending();
+                        if watch_unavailable {
+                            pending.watch_unavailable.insert(id.clone());
+                        } else {
+                            pending.watch_unavailable.remove(&id);
+                        }
                     }
                     watches.retain(|path, w| w.id() != id || seen.contains(path));
                     if more {
@@ -541,7 +606,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                     }
                 }
                 Err(_) if power.paused() => {
-                    signals.pending().working.insert(id.clone());
+                    let mut pending = signals.pending();
+                    pending.working.insert(id.clone());
+                    pending.battery.insert(id.clone());
                     parked.insert(id);
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock && !scan_cancelled() => {
@@ -553,7 +620,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 Err(_) => {}
             }
         }
-        signals.pending().working = parked.clone();
+        let mut pending = signals.pending();
+        pending.working = parked.clone();
+        pending.battery.clone_from(&parked);
     }
 }
 /// The interactive host owns this lease. A fresh profile waits on configuration
@@ -613,6 +682,20 @@ impl SmartSearchService {
             worker: Mutex::new(Some(worker)),
         })
     }
+    pub fn activity(
+        &self,
+        folders: impl IntoIterator<Item = String>,
+    ) -> BTreeMap<String, IndexActivity> {
+        let pending = self.signals.pending();
+        folders
+            .into_iter()
+            .map(|id| {
+                let activity = pending.activity(&id);
+                (id, activity)
+            })
+            .collect()
+    }
+
     pub fn folder_changed(&self, id: &str) {
         self.signals.dirty(id.to_owned());
     }
@@ -772,6 +855,10 @@ mod tests {
             );
         }
         assert_eq!(smart_search_status(&state, &folder)?.last_sync_at, None);
+        assert_eq!(
+            service.activity([folder.id.clone()])[&folder.id].work,
+            Some(IndexWork::Battery)
+        );
         let waiting = smart_search(&state, &folder, "telescope", 2)?;
         assert!(waiting.hits.is_empty());
         assert_eq!(
@@ -821,6 +908,10 @@ mod tests {
             drop(scan);
             let guard = pause.join().unwrap().expect("pending read finished");
             assert!(service.signals.begin_scan(&folders[0]).is_none());
+            assert_eq!(
+                service.activity(folders.clone())[&folders[0]].work,
+                Some(IndexWork::Reserved)
+            );
             assert!(service.signals.begin_scan("other").is_some());
             drop(guard);
             assert!(service.signals.begin_scan(&folders[0]).is_some());

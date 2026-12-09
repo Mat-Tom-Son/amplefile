@@ -8,7 +8,40 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const TABLE_MODEL: u64 = 6001;
 const MAX_CELLS: usize = 200_000;
 
-pub fn write(objects: &Objects<'_>, id: u64, text: &mut TextReport) -> Result<(), Outcome> {
+pub struct Tables {
+    seen: HashSet<u64>,
+    remaining: usize,
+}
+
+impl Default for Tables {
+    fn default() -> Self {
+        Self {
+            seen: HashSet::new(),
+            remaining: MAX_CELLS,
+        }
+    }
+}
+
+impl Tables {
+    pub fn write(
+        &mut self,
+        objects: &Objects<'_>,
+        id: u64,
+        text: &mut TextReport,
+    ) -> Result<(), Outcome> {
+        if text.truncated() || !self.seen.insert(id) {
+            return Ok(());
+        }
+        write(objects, id, text, &mut self.remaining)
+    }
+}
+
+fn write(
+    objects: &Objects<'_>,
+    id: u64,
+    text: &mut TextReport,
+    remaining: &mut usize,
+) -> Result<(), Outcome> {
     let Some(model) = objects.get(&id).filter(|obj| obj.kind == TABLE_MODEL) else {
         return Ok(());
     };
@@ -29,8 +62,8 @@ pub fn write(objects: &Objects<'_>, id: u64, text: &mut TextReport) -> Result<()
         .number(7)
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(0);
+    let tile_size = tiles.number(2).unwrap_or(256);
     let mut rows = BTreeMap::new();
-    let mut cells = 0;
     let mut visited = HashSet::new();
     for entry in tiles.parts(1) {
         let entry = Message::new(entry)?;
@@ -40,7 +73,6 @@ pub fn write(objects: &Objects<'_>, id: u64, text: &mut TextReport) -> Result<()
         let Some(tile) = objects.get(&id).filter(|obj| obj.kind == 6002) else {
             continue;
         };
-        let tile_size = tiles.number(2).unwrap_or(256);
         let start = entry.number(1).unwrap_or(0).saturating_mul(tile_size);
         for row in tile.payload.parts(5) {
             let row = Message::new(row)?;
@@ -83,10 +115,7 @@ pub fn write(objects: &Objects<'_>, id: u64, text: &mut TextReport) -> Result<()
                 if column >= columns {
                     continue;
                 }
-                cells += 1;
-                if cells > MAX_CELLS {
-                    return Err(Outcome::TooLarge);
-                }
+                *remaining = remaining.checked_sub(1).ok_or(Outcome::TooLarge)?;
                 let to = ranges.get(i + 1).map_or(buffer.len(), |entry| entry.1);
                 let cell = buffer.get(from..to).ok_or(Outcome::Damaged)?;
                 let value = if legacy {

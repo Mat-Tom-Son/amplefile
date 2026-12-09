@@ -42,7 +42,16 @@ struct Subscriber {
     changes: Pending,
     wake: async_channel::Sender<()>,
 }
-type Subscribers = Arc<Mutex<HashMap<PathBuf, HashMap<Uuid, Subscriber>>>>;
+type Registry = HashMap<PathBuf, HashMap<Uuid, Subscriber>>;
+type Subscribers = Arc<Mutex<Registry>>;
+
+fn subscriptions(registry: &Mutex<Registry>) -> std::sync::MutexGuard<'_, Registry> {
+    registry.lock().unwrap_or_else(|poisoned| {
+        let registry_guard = poisoned.into_inner();
+        registry.clear_poison();
+        registry_guard
+    })
+}
 enum ChangeWatch {
     Add {
         folder: PathBuf,
@@ -68,14 +77,7 @@ fn run_watcher(
                 subscriber,
                 connected,
             } => {
-                let first = match subs.lock() {
-                    Ok(subs) => !subs.contains_key(&folder),
-                    Err(_) => {
-                        let _ =
-                            connected.send(Err(io::Error::other("Folder watch registry failed")));
-                        continue;
-                    }
-                };
+                let first = !subscriptions(&subs).contains_key(&folder);
                 // The OS backend may run its event callback while watch() waits.
                 let result = if first {
                     watcher
@@ -84,29 +86,17 @@ fn run_watcher(
                 } else {
                     Ok(())
                 };
-                let result = result.and_then(|()| match subs.lock() {
-                    Ok(mut subs) => {
-                        subs.entry(folder).or_default().insert(id, subscriber);
-                        Ok(())
-                    }
-                    Err(_) => {
-                        if first {
-                            let _ = watcher.unwatch(&folder);
-                        }
-                        Err(io::Error::other("Folder watch registry failed"))
-                    }
-                });
+                if result.is_ok() {
+                    subscriptions(&subs)
+                        .entry(folder)
+                        .or_default()
+                        .insert(id, subscriber);
+                }
                 let _ = connected.send(result);
             }
             ChangeWatch::Remove(folder, id) => {
                 let empty = {
-                    let Ok(mut subs) = subs.lock() else {
-                        eprintln!(
-                            "Could not remove watch for {}: folder watch registry failed",
-                            folder.display()
-                        );
-                        break;
-                    };
+                    let mut subs = subscriptions(&subs);
                     let Some(clients) = subs.get_mut(&folder) else {
                         continue;
                     };
@@ -130,9 +120,7 @@ fn service() -> io::Result<&'static Hub> {
         let subscribers = Subscribers::default();
         let dispatch = subscribers.clone();
         let watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
-            let Ok(subscriptions) = dispatch.lock() else {
-                return;
-            };
+            let subscriptions = subscriptions(&dispatch);
             let event = result.as_ref().ok();
             if event.is_some_and(|e| {
                 matches!(
@@ -538,5 +526,63 @@ impl FileManager {
             self.refresh_item_info(cx);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_watch_worker_processes_add_and_remove_after_registry_poison() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let folder = fixture.path().to_owned();
+        let registry = Subscribers::default();
+        let poison = || {
+            assert!(
+                std::thread::scope(|scope| scope
+                    .spawn(|| {
+                        let _registry = registry.lock().unwrap();
+                        panic!("interrupt the watch registry holder");
+                    })
+                    .join())
+                .is_err()
+            );
+        };
+        let watcher = notify::recommended_watcher(|_| {}).map_err(io::Error::other)?;
+        let (commands, rx) = mpsc::channel();
+        let (connected, result) = mpsc::channel();
+        let (wake, _) = async_channel::bounded(1);
+        let id = Uuid::new_v4();
+        let subscriber = Subscriber {
+            names: WatchedNames::Role,
+            changes: Pending::default(),
+            wake,
+        };
+
+        poison();
+        std::thread::scope(|scope| {
+            let worker_registry = registry.clone();
+            let worker = scope.spawn(move || run_watcher(watcher, worker_registry, rx));
+            commands
+                .send(ChangeWatch::Add {
+                    folder: folder.clone(),
+                    id,
+                    subscriber,
+                    connected,
+                })
+                .unwrap();
+            let outcome = result.recv_timeout(Duration::from_secs(5));
+            if matches!(outcome, Ok(Ok(()))) {
+                assert!(registry.lock().unwrap()[&folder].contains_key(&id));
+                poison();
+                commands.send(ChangeWatch::Remove(folder, id)).unwrap();
+            }
+            drop(commands);
+            worker.join().unwrap();
+            outcome.map_err(io::Error::other)?
+        })?;
+        assert!(registry.lock().unwrap().is_empty());
+        Ok(())
     }
 }

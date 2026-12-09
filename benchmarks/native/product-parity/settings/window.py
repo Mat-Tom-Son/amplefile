@@ -101,10 +101,10 @@ def command(*args):
 
 
 def accessible_control(operation, role, name):
-    subprocess.run(
+    return subprocess.run(
         [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name],
-        check=True,
-    )
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout
 
 def saved_tabs():
     return json.loads((STATE / "native-window" / "tabs.json").read_text())
@@ -180,10 +180,13 @@ def watch(folder):
 
 
 def enter_path(name):
+    field = "Folder or file path"
     keys("Control_L+Shift_L+g")
-    time.sleep(0.3)
-    symbols = {".": "period", "/": "slash", "-": "minus"}
-    keys(*(f"Shift_L+{char.lower()}" if char.isupper() else symbols.get(char, char) for char in name))
+    accessible_control("--focused", "combo box", field)
+    keys("Control_L+a")
+    subprocess.run(["xdotool", "type", "--clearmodifiers", name], check=True)
+    settle(lambda: accessible_control("--text", "combo box", field) == name,
+           f"Could not enter {name}")
 
 
 def prepare_transfer(scratch):
@@ -202,16 +205,28 @@ def transfer_journey(win, scratch):
         entries = list(destination.iterdir())
         return len(entries) == count and all(path.is_file() for path in entries)
 
-    def go(name):
-        enter_path(name)
+    def go(location):
+        field = "Folder or file path"
+        keys("Control_L+Shift_L+g")
+        accessible_control("--focused", "combo box", field)
+        keys("Control_L+a")
+        subprocess.run(["xdotool", "type", "--clearmodifiers", str(location)], check=True)
+        settle(lambda: accessible_control("--text", "combo box", field) == str(location),
+               f"Could not enter {location.name}")
         keys("Return")
-        time.sleep(0.6)
+        settle(lambda: showing(location), f"Could not navigate to {location.name}")
+        accessible_control("--wait", "list box", f"{location.name} contents")
+        accessible_control("--wait", "list item", "0.txt")
 
-    go("z-incoming/")
-    # Focus a painted file row before issuing file-window clipboard shortcuts.
+    incoming = scratch / "z-incoming"
+    go(incoming)
+    # Confirm the incoming listing owns the shortcuts. A retained clipboard
+    # payload from an earlier journey can otherwise paste unrelated files.
     click(310, 135)
+    accessible_control("--focused", "list item", "0.txt")
     keys("Control_L+a", "Control_L+c")
-    go("../z-destination/")
+    go(destination)
+    accessible_control("--focus", "list box", "z-destination contents")
     file_view = center_pixels()
     keys("Control_L+v")
     time.sleep(0.7)
@@ -256,7 +271,9 @@ def transfer_journey(win, scratch):
 
 
 def tab_journey(folder):
+    previous_tabs = len(saved_tabs()["tabs"])
     keys("Control_L+t")
+    settle(lambda: len(saved_tabs()["tabs"]) == previous_tabs + 1, "The second tab did not open")
     enter_path("Inbox/")
     keys("Return")
     settle(lambda: showing(folder / "Inbox"), "Could not open the second tab at Inbox")
@@ -453,15 +470,23 @@ def exercise_native():
         time.sleep(.35)
         capture(win, "native-icon-credits")
         click(286, 278)
-        time.sleep(0.7)
-        click(460, 230)
+
+        def select_automation(title):
+            bounds = accessible_control("--bounds", "list item", title)
+            x, y, width, height = map(int, bounds.split())
+            click(x + width // 2, y + height // 2)
+            accessible_control("--selected", "list item", title)
+
+        select_automation("Scheduled Review")
         time.sleep(0.6)
         capture(win, "native-automation-pointer")
-        click(460, 145)
+        select_automation("Review New Notes")
         keys("Down")
+        accessible_control("--selected", "list item", "Scheduled Review")
         time.sleep(0.6)
         capture(win, "native-automation-next")
         keys("Up")
+        accessible_control("--selected", "list item", "Review New Notes")
         time.sleep(0.6)
         capture(win, "native-watching")
         def inspector_pixels(name):
@@ -506,9 +531,11 @@ def exercise_native():
         click(63, 242)
         time.sleep(0.5)
         transfer_journey(win, scratch)
-        file_view = center_pixels()
+        x, y, width, height = map(int, accessible_control("--bounds", "list item", "0.txt").split())
+        click(x + width // 2, y + height // 2)
+        accessible_control("--focused", "list item", "0.txt")
         keys("Control_L+Alt_L+n")
-        settle(lambda: center_pixels() != file_view, "New Connected Folder did not open")
+        accessible_control("--focused", "entry", "Name")
         keys(*(["x"] * 81), delay=.012)
         capture(win, "native-new-connected-folder-limit")
         keys("Return")
@@ -587,15 +614,15 @@ for line in sys.stdin:
         click(284, 132 + 29 * PAGES.index("search"))
         settle(lambda: work("readingFiles", lambda s: 0 < s["done"] < s["total"] == 12),
                "The file reader did not report intermediate progress")
-        time.sleep(1.3)
+        accessible_control("--wait", "progress bar", "Reading Files")
         capture(win, "native-search-progress")
         settle(lambda: work("meaning", lambda s: s["secondsLeft"] is not None),
                "The embedder did not produce an estimate", timeout=20)
-        time.sleep(1.2)
+        accessible_control("--wait", "progress bar", "Getting Ready for Smart Search")
         capture(win, "native-search-eta")
         settle(lambda: not list(STATE.glob("state/connected-folders/*/index-progress.json")),
                "The finished pass left a progress record")
-        time.sleep(1.2)
+        accessible_control("--wait", "status", "Search Is Up to Date")
         capture(win, "native-search-finished")
         print("Search read 12 files, reported an embedding estimate, and cleared live work", flush=True)
     finally:

@@ -16,6 +16,25 @@ publish = false
 [profile.dev]
 debug = 0
 
+# Keep PDF decoding and rasterization responsive in development builds.
+[profile.dev.package]
+flate2 = { opt-level = 3 }
+hayro = { opt-level = 3 }
+hayro-ccitt = { opt-level = 3 }
+hayro-cmap = { opt-level = 3 }
+hayro-font = { opt-level = 3 }
+hayro-interpret = { opt-level = 3 }
+hayro-jbig2 = { opt-level = 3 }
+hayro-jpeg2000 = { opt-level = 3 }
+hayro-postscript = { opt-level = 3 }
+hayro-syntax = { opt-level = 3 }
+pic-scale = { opt-level = 3 }
+vello_common = { opt-level = 3 }
+vello_cpu = { opt-level = 3 }
+zlib-rs = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+
 [profile.test]
 debug = 0
 

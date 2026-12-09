@@ -5,9 +5,24 @@ impl FileManager {
     pub(super) fn sidebar_drives(&self, cx: &Context<Self>) -> impl IntoElement {
         let mut drives = column().child(section("Drives"));
         use crate::drives::DriveInventory;
-        for drive in DriveInventory::rows(cx).iter().cloned() {
+        let ejecting = DriveInventory::ejecting(cx);
+        let rows = DriveInventory::rows(cx);
+        let current = (self.special.is_none() && self.folder.is_none())
+            .then(|| {
+                rows.iter()
+                    .filter_map(|drive| drive.mount_point.as_ref().map(|path| (drive, path)))
+                    .filter(|(_, path)| {
+                        self.path.starts_with(path)
+                            && (path.as_path() != Path::new("/") || self.path == **path)
+                    })
+                    .max_by_key(|(_, path)| path.components().count())
+                    .map(|(drive, _)| drive.id.as_str())
+            })
+            .flatten();
+        for drive in rows.iter().cloned() {
             let mounted = drive.mount_point.is_some();
             let pending = self.pending_drives.contains(&drive.id);
+            let active = current == Some(drive.id.as_str());
             let key = gpui::SharedString::from(format!("drive:{}", drive.id));
             let name = if !mounted && drive.mountable {
                 format!("Mount {}", drive.name)
@@ -16,6 +31,7 @@ impl FileManager {
             };
             let capacity = DriveInventory::space(&drive.id, cx).map(str::to_owned);
             let desc = Description::new(key.clone(), Role::Button, name).properties(|node| {
+                node.set_selected(active);
                 if let Some(space) = &capacity {
                     node.set_description(space.clone());
                 }
@@ -51,7 +67,7 @@ impl FileManager {
                     .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx));
                 let eject = Description::new(id, Role::Button, format!("Eject {}", drive.name));
                 let target = drive.clone();
-                if pending {
+                if pending || ejecting {
                     eject
                         .properties(|node| node.set_disabled())
                         .wrap(button)
@@ -95,7 +111,14 @@ impl FileManager {
                 )
                 .into_any_element()
             };
-            drives = drives.child(row().w_full().child(entry).children(eject));
+            drives = drives.child(
+                row()
+                    .w_full()
+                    .rounded(px(6.))
+                    .when(active, |row| row.bg(rgb(selection_marker(true))))
+                    .child(entry)
+                    .children(eject),
+            );
         }
         Description::new("sidebar-drives", Role::Group, "Drives").wrap(drives)
     }

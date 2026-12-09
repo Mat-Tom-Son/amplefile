@@ -111,7 +111,7 @@
   ],
   "search": [
     {
-      "reason": "FE-SET-020/021 and open Search states. The native indexer does not expose all release progress or renders these details as different lines.",
+      "reason": "Open Search details. The native indexer renders these diagnostics in different lines.",
       "strings": [
         ", on the graphics processor",
         ", on the processor",
@@ -137,7 +137,6 @@
         "file was",
         "files were",
         "Finds words in photos, screenshots, and scanned PDFs.",
-        "Folder Changes Couldn’t Be Watched",
         "Holds only some of the words, or ones common here: not clearly a match.",
         "Index unavailable",
         "Index unavailable. Ranked results may be incomplete.",
@@ -156,7 +155,6 @@
         "Paragraph",
         "Paragraphs",
         "Part {}",
-        "Paused to Save Battery",
         "Possibly related",
         "Ranked by words and meaning with the {}{}",
         "Ranked by words only",
@@ -164,7 +162,6 @@
         "Read Text in Pictures and Scans",
         "Reading Folder Indexes…",
         "Related",
-        "Reopen AmpleFile to Read the Remaining Files",
         "searchable.",
         "Sheet “{}”{}",
         "Slide {}",
@@ -180,9 +177,7 @@
         "Some text can only be found by its exact words.",
         "Text in Picture",
         "The folder is larger than the index reads, so some files were not seen",
-        "This file has changed since it was indexed. Open it to see what it says now.",
-        "Waiting for Another Folder to Finish",
-        "Waiting for This Folder to Finish Another Task"
+        "This file has changed since it was indexed. Open it to see what it says now."
       ]
     }
   ],

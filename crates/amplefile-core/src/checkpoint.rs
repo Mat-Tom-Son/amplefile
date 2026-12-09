@@ -1229,11 +1229,12 @@ fn checkpoint_file_delta(
 #[path = "smart_search.rs"]
 mod smart_search;
 pub use smart_search::{
-    AcrossRecallResult, ChatExclusion, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase,
-    IndexProgress, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, folder_suggestion_context, order_across_hits, refresh_smart_search,
-    related_files, set_smart_search_enabled, smart_search, smart_search_agent_chats,
-    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
+    AcrossRecallResult, ChatExclusion, INDEX_ATTENTION_PAGE_SIZE, IndexActivity, IndexAttention,
+    IndexPhase, IndexProgress, IndexWork, RecallGroup, RecallHit, RecallOptions, RecallResult,
+    SmartSearchService, SmartSearchStatus, folder_suggestion_context, order_across_hits,
+    refresh_smart_search, related_files, set_smart_search_enabled, smart_search,
+    smart_search_agent_chats, smart_search_attention, smart_search_everywhere, smart_search_scoped,
+    smart_search_status,
 };
 
 #[path = "recents.rs"]
