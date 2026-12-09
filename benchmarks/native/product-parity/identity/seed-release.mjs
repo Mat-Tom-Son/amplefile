@@ -1,10 +1,8 @@
 // Add desktop settings to a synthetic profile made by linux-installed-smoke.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { releaseModules } from "./release-types.mjs";
 
 const [source, fixture] = process.argv.slice(2).map(path => resolve(path));
 const state = join(fixture, "state");
@@ -14,18 +12,7 @@ assert.equal(receipt.schema, "amplefile.linux-installed-fixture.v1");
 assert.equal(receipt.complete, true);
 assert.equal(receipt.version.version, "0.4.1");
 
-registerHooks({
-  resolve(specifier, context, next) {
-    if (context.parentURL?.startsWith(pathToFileURL(source).href + "/") &&
-        specifier.startsWith(".") && specifier.endsWith(".js")) {
-      const ts = new URL(specifier.replace(/\.js$/, ".ts"), context.parentURL);
-      if (existsSync(fileURLToPath(ts))) return next(ts.href, context);
-    }
-    return next(specifier, context);
-  },
-});
-
-const legacy = name => import(pathToFileURL(join(source, name)));
+const legacy = releaseModules(source);
 const side = join(fixture, "Picker Start", "Sidebar Place");
 await mkdir(side, { recursive: true });
 const { addSidebarFolder } = await legacy("src/local/standard-folders.ts");
