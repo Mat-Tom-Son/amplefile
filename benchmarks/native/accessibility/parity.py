@@ -2014,6 +2014,7 @@ def dialogs(exe, folder, scratch):
 
             note = eventually("Watcher updated a single row through the folder alias", updated_row_is_unique)
             assert note.queryComponent().grabFocus()
+            eventually("updated file row has keyboard focus", lambda: focused(note))
             key("F10", "Shift_L")
             named("Context Menu", "menu", window)
             key("Escape")
