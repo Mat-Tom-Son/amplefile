@@ -86,3 +86,51 @@ both builds. Neither sweep logged inotify exhaustion.
 | `window-file-undo` | FAIL (1) | PASS |
 | `window-file-undo-burst` | PASS | PASS |
 | `window-appearance` | PASS | PASS |
+
+## Final checks
+
+The workspace and pilot checks and both drift checks passed. The
+workspace test run used a disposable Xvfb and D-Bus session and included
+the custom `harness_protocols` suite.
+
+```sh
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+cargo test --workspace --locked --offline -j 2 --no-fail-fast
+cargo clippy --manifest-path benchmarks/native/window/Cargo.toml --target-dir "$PWD/target" --all-targets --locked --offline -j 2 -- -D warnings
+cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir "$PWD/target" --locked --offline -j 2
+python3 scripts/check-gpui-vendor.py
+python3 scripts/check-accesskit-vendor.py
+```
+
+The AT-SPI aggregate ran all 27 walks with `AMPLEFILE_WINDOW_CPU_SAMPLER`
+pointing to `target/debug/profile_journey`. It passed 25. Folder Activity
+failed to publish its initial window in three private sessions. Chat
+Status Order advanced past startup and observed `New Reply`, `Working`,
+and `Working` at the assertion. The separate `accessibility-smoke`
+journey passed.
+
+The focused Folder Activity recheck passed. Chat Status Order reproduced
+its ordering failure in the first focused recheck, then passed on both
+base and tip in a back-to-back run with the same runner and tools.
+
+```sh
+AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey" \
+  benchmarks/native/accessibility/run-parity.sh "$PWD/target/debug/amplefile-desktop" all
+benchmarks/native/run-all-journeys.sh accessibility-smoke
+benchmarks/native/run-all-journeys.sh 'window-wayland-*'
+benchmarks/native/run-all-journeys.sh 'window-drag-*'
+benchmarks/native/run-all-journeys.sh window-content-zoom
+benchmarks/native/run-all-journeys.sh window-agent-popover
+```
+
+All five drag journeys, zoom, and the X11 Agent journey passed. Mutter
+passed its first run. In the first Niri run a delayed pointer event made
+the fixture press the Agent surface before the source drag. The fixture
+now verifies a second movement reaches the actual source. Both Wayland
+journeys passed the repeat, with the same drop assertions.
+
+`codex/rust-rebuild` advanced to the readers merge `062243d7` after the
+paired run started. The comparison covers the requested `654f44ae` base
+and this GPUI branch.
