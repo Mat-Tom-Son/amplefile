@@ -326,7 +326,7 @@ def button_trial(window, at, file_manager):
             "referenceScale": scale, "releasedFromStableHitbox": True, "samples": changes}
 
 
-def paint_primitive_trial(binary, output):
+def paint_primitive_trial(binary, output, reduced=False):
     points = {
         "translatedInside": (90, 36), "translatedOutside": (110, 36),
         "nestedClipInside": (90, 60), "nestedClipOutside": (110, 60),
@@ -354,7 +354,10 @@ def paint_primitive_trial(binary, output):
 
     black, red, green, blue = (0, 0, 0), (255, 0, 0), (0, 255, 0), (0, 0, 255)
     with (output / "desktop.log").open("w") as log:
-        app = subprocess.Popen([binary], start_new_session=True, stdout=log, stderr=log)
+        env = os.environ.copy()
+        if reduced:
+            env["AMPLEFILE_PROBE_REDUCED"] = "1"
+        app = subprocess.Popen([binary], env=env, start_new_session=True, stdout=log, stderr=log)
         try:
             window = x11.wait_window("Motion Paint Probe", app.pid)
             x11.front(window, resize=True)
@@ -364,6 +367,19 @@ def paint_primitive_trial(binary, output):
             assert 0 < first["secondBlur"][0] < first["firstBlur"][0] < 255, first
             assert abs(first["firstBlur"][0] - first["firstBlurEdge"][0]) <= 1, first
             assert first["aboveBlur"] == black and first["whiteOutsideBlur"] == (255, 255, 255), first
+            from dialog_lane import EASE_OUT, assert_progress, frames, paint_progress
+            # Read both sides of the same box in one X11 request, then isolate
+            # the settled child fill and the new shadow from those frames.
+            x11.move(30, 150)
+            time.sleep(.2)
+            capture = frames(window, (86, 168, 20, 6), lambda: x11.move(145, 177))
+            def split(left, width):
+                return [(ms, b"".join(raw[(row * 20 + left) * 4:(row * 20 + left + width) * 4]
+                                     for row in range(6))) for ms, raw in capture]
+            shadow = assert_progress(paint_progress(split(0, 3)), 110, EASE_OUT, reduced)
+            brightness = assert_progress(paint_progress(split(15, 4)), 110, EASE_OUT, reduced)
+            x11.move(30, 150)
+            time.sleep(.2)
             x11.click(10, 10)
             selected = wait_for(window, "phaseMarker", lambda color: color == blue)
             assert selected["row"] == blue and selected["captured"] == green, selected
@@ -374,7 +390,8 @@ def paint_primitive_trial(binary, output):
             assert replay["firstBlur"] == replay["secondBlur"] == black, replay
         finally:
             stop(app)
-    return {"initial": first, "cachedPaint": selected, "exit": replay}
+    return {"initial": first, "cachedPaint": selected, "exit": replay,
+            "controlShadow": shadow, "controlBrightness": brightness}
 
 
 def menu_dialog_trial(window, at, reduced, warm):
@@ -543,6 +560,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--reduced", action="store_true")
+    parser.add_argument("--system-reduced", action="store_true")
+    parser.add_argument("--dialog-components", action="store_true")
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")
     parser.add_argument("--press", action="store_true")
@@ -555,12 +574,34 @@ def main():
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
     assert state.is_dir() and state.parent == args.output
     if args.paint_primitives:
-        result = paint_primitive_trial(args.binary.resolve(), args.output)
+        result = paint_primitive_trial(args.binary.resolve(), args.output, args.reduced)
         (args.output / "paint-primitives.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result))
         return
+    reduced = args.reduced or args.system_reduced
+    flags = ["--disable-gpu"] if args.release else []
+    if args.release and reduced:
+        flags.append("--force-prefers-reduced-motion")
+    accessibility = nullcontext()
+    if (args.press or args.file_manager_press or args.menu_dialog or args.rapid_pointer
+            or args.dialog_components or (args.system_reduced and not args.release)):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
+        import parity as at
+        if args.system_reduced:
+            portal = at.PortalSettings({
+                "org.gnome.desktop.interface": {
+                    "enable-animations": at.GLib.Variant("b", False),
+                },
+            })
+            accessibility = at.private_accessibility(portal.bus)
+        else:
+            accessibility = at.private_accessibility(at.portal_frontend())
     folder = args.output / "Fixture"
-    folder.mkdir()
+    if args.dialog_components:
+        from dialog_lane import seed_components
+        seed_components(at, folder, state)
+    else:
+        folder.mkdir()
     if args.performance:
         for index in range(100_000):
             (folder / f"Item-{index:06d}.txt").touch()
@@ -568,19 +609,11 @@ def main():
         (folder / "Reference.txt").write_text("Motion fixture\n")
     if not args.release:
         preferences = state / "native-window"
-        preferences.mkdir()
+        preferences.mkdir(exist_ok=True)
         (preferences / "tour-done.json").write_text("true")
         (preferences / "appearance.json").write_text(json.dumps({
             "version": 1, "mode": "light", "motion": "reduce" if args.reduced else "system",
         }))
-    flags = ["--disable-gpu"] if args.release else []
-    if args.release and args.reduced:
-        flags.append("--force-prefers-reduced-motion")
-    accessibility = nullcontext()
-    if args.press or args.file_manager_press or args.menu_dialog or args.rapid_pointer:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
-        import parity as at
-        accessibility = at.private_accessibility(at.portal_frontend())
     with accessibility, (args.output / "desktop.log").open("w") as log:
         app = subprocess.Popen(
             [args.binary.resolve(), *flags, folder], start_new_session=True,
@@ -593,7 +626,20 @@ def main():
             if args.release:
                 x11.click(668, 457)
                 x11.keys("Escape")
+            if args.system_reduced and not args.release:
+                def device_preference_read():
+                    portal.dispatch()
+                    return portal.reads
+                at.eventually("the app read the system Reduce Motion preference", device_preference_read)
+                time.sleep(0.2)
             x11.move(1225, 740)
+            if args.dialog_components:
+                from dialog_lane import capture_components
+                report = capture_components(window, at, reduced, args.binary.resolve(), folder)
+                (args.output / "dialog-components.json").write_text(json.dumps(report, indent=2) + "\n")
+                failures = {key: value["failure"] for key, value in report.items() if "failure" in value}
+                assert not failures, failures
+                return
             if args.performance:
                 result = profile(window, app.pid)
                 (args.output / "performance.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -605,10 +651,10 @@ def main():
                 print(json.dumps(result))
                 return
             if args.menu_dialog:
-                result = menu_dialog_trial(window, at, args.reduced, args.warm)
+                result = menu_dialog_trial(window, at, reduced, args.warm)
                 (args.output / "menu-dialog.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result))
-                assert bool(result["overlap"]) != args.reduced, result
+                assert bool(result["overlap"]) != reduced, result
                 return
             if args.rapid_pointer:
                 result = rapid_pointer_trial(window, at)
@@ -619,7 +665,7 @@ def main():
             if args.menu:
                 result = menu_trial(window, args.warm)
                 (args.output / "menu-frames.json").write_text(json.dumps(result, indent=2) + "\n")
-                assert_menu_frames(result, args.reduced)
+                assert_menu_frames(result, reduced)
                 for kind, samples in result.items():
                     print(f"menu {kind}: {len(samples)} paint samples")
                 return
@@ -633,13 +679,13 @@ def main():
             closing = describe(capture(window, lambda: x11.keys("Escape", delay=0)))
             geometry = dialog_geometry(opening)
             (args.output / "frames.json").write_text(json.dumps({
-                "width": 1280, "height": 800, "reduced": args.reduced,
+                "width": 1280, "height": 800, "reduced": reduced,
                 "opening": opening, "closing": closing, "openingGeometry": geometry,
             }, indent=2) + "\n")
-            if not args.reduced:
+            if not reduced:
                 assert_dialog_entrance(geometry)
             for kind, samples in (("opening", opening), ("closing", closing)):
-                if args.reduced:
+                if reduced:
                     assert all(
                         min(abs(sample["shadeProgress"]), abs(1. - sample["shadeProgress"])) <= 0.02
                         for sample in samples
