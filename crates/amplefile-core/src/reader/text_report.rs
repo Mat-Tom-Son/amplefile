@@ -19,6 +19,10 @@ impl TextReport {
         self.truncated
     }
 
+    pub fn mark_truncated(&mut self) {
+        self.truncated = true;
+    }
+
     pub fn paragraph(&mut self) {
         if !self.text.is_empty() && !self.text.ends_with("\n\n") {
             self.push(if self.text.ends_with('\n') {

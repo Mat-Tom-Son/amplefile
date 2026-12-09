@@ -1,8 +1,9 @@
 use super::{
     contract::{Outcome, Report},
     iwork_archive::{self, Message, Object, Objects},
-    iwork_table::Tables,
-    office::{Archive, Xml},
+    iwork_table::Tabular,
+    iwork_xml,
+    office::Archive,
     text_report::TextReport,
 };
 use std::collections::HashSet;
@@ -10,6 +11,7 @@ use std::collections::HashSet;
 const STORAGE: u64 = 2001;
 const SHAPE: u64 = 2011;
 const TABLE: u64 = 6000;
+const CHART: u64 = 5021;
 
 pub fn read(bytes: &[u8], format: &str) -> Result<Report, Outcome> {
     let mut archive = Archive::new(bytes)?;
@@ -21,14 +23,38 @@ pub fn read(bytes: &[u8], format: &str) -> Result<Report, Outcome> {
         return Err(Outcome::Locked);
     }
     let components = archive
-        .names
-        .iter()
+        .member_names()
         .filter(|name| name.starts_with("Index/") && name.ends_with(".iwa"))
-        .cloned()
+        .map(str::to_owned)
         .collect::<Vec<_>>();
     let mut text = TextReport::default();
     if components.is_empty() {
-        read_xml(&mut archive, &mut text)?;
+        let name = super::iwork_package::MEMBERS
+            .into_iter()
+            .find_map(|name| {
+                archive.names.get(name).or_else(|| {
+                    // A ZIP created from a package folder may retain its outer directory.
+                    archive
+                        .names
+                        .iter()
+                        .filter(|path| {
+                            path.split_once('/').is_some_and(|(outer, inner)| {
+                                inner == name
+                                    && outer.rsplit_once('.').is_some_and(|(_, ext)| {
+                                        ext.eq_ignore_ascii_case(if format == "keynote" {
+                                            "key"
+                                        } else {
+                                            format
+                                        })
+                                    })
+                            })
+                        })
+                        .min()
+                })
+            })
+            .ok_or(Outcome::Damaged)?
+            .clone();
+        iwork_xml::read(&archive.member(&name)?, format, &mut text)?;
     } else {
         let components = iwork_archive::components(&mut archive, components)?;
         let objects = iwork_archive::objects(&components)?;
@@ -92,7 +118,7 @@ fn shape_text(shape: Object<'_>) -> Option<u64> {
 }
 
 fn table(
-    tables: &mut Tables,
+    tables: &mut Tabular,
     objects: &Objects<'_>,
     object: Object<'_>,
     text: &mut TextReport,
@@ -100,7 +126,7 @@ fn table(
     if object.kind == TABLE
         && let Some(model) = object.payload.reference(2)
     {
-        tables.write(objects, model, text)?;
+        tables.write_table(objects, model, text)?;
     }
     Ok(())
 }
@@ -114,7 +140,7 @@ fn pages(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> Res
     // boxes and header/footnote storages, rather than style or metadata strings.
     let mut records = objects.iter().collect::<Vec<_>>();
     records.sort_unstable_by_key(|(id, _)| *id);
-    let mut tables = Tables::default();
+    let mut tables = Tabular::default();
     for (&id, &object) in records {
         if text.truncated() {
             break;
@@ -127,11 +153,42 @@ fn pages(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> Res
         }
         table(&mut tables, objects, object, text)?;
     }
+    document_charts(objects, &mut tables, text)
+}
+
+fn document_charts(
+    objects: &Objects<'_>,
+    tables: &mut Tabular,
+    text: &mut TextReport,
+) -> Result<(), Outcome> {
+    if text.truncated() {
+        return Ok(());
+    }
+    let mut charts = objects
+        .iter()
+        .filter(|(_, obj)| obj.kind == CHART)
+        .map(|(&id, &obj)| (id, obj))
+        .collect::<Vec<_>>();
+    charts.sort_unstable_by_key(|(_, obj)| obj.order);
+    write_charts(tables, charts.into_iter(), text)
+}
+
+fn write_charts<'a>(
+    tabular: &mut Tabular,
+    records: impl Iterator<Item = (u64, Object<'a>)>,
+    text: &mut TextReport,
+) -> Result<(), Outcome> {
+    for (id, object) in records {
+        if text.truncated() {
+            break;
+        }
+        tabular.write_chart(id, object, text)?;
+    }
     Ok(())
 }
 
 fn numbers(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> Result<(), Outcome> {
-    let mut tables = Tables::default();
+    let mut tables = Tabular::default();
     let mut sheets = HashSet::new();
     let mut visited = HashSet::new();
     for (i, sheet) in root
@@ -151,17 +208,23 @@ fn numbers(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> R
         } else {
             text.push(&format!("Sheet {}", i + 1));
         }
-        for drawable in sheet
+        let mut charts = Vec::new();
+        for (id, drawable) in sheet
             .payload
             .refs(2)
             .filter(|id| visited.insert(*id))
-            .filter_map(|id| objects.get(&id))
+            .filter_map(|id| Some((id, *objects.get(&id)?)))
         {
-            table(&mut tables, objects, *drawable, text)?;
+            if drawable.kind == CHART {
+                charts.push((id, drawable));
+            } else {
+                table(&mut tables, objects, drawable, text)?;
+            }
             if text.truncated() {
                 break;
             }
         }
+        write_charts(&mut tables, charts.into_iter(), text)?;
     }
     Ok(())
 }
@@ -170,19 +233,20 @@ fn keynote(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> R
     let show = target(objects, root, 2)
         .filter(|obj| obj.kind == 2)
         .ok_or(Outcome::Damaged)?;
-    let Some(tree) = show.payload.child(3) else {
-        return Ok(());
-    };
-    let mut pending = tree.refs(2).collect::<Vec<_>>();
+    let tree = show.payload.child(3);
+    let mut pending = tree
+        .into_iter()
+        .flat_map(|tree| tree.refs(2))
+        .collect::<Vec<_>>();
     if pending.is_empty()
-        && let Some(root) = target(objects, tree, 1)
+        && let Some(root) = tree.and_then(|tree| target(objects, tree, 1))
     {
         pending.extend(root.payload.refs(1));
     }
     pending.reverse();
     let mut visited = HashSet::new();
     let mut slides = HashSet::new();
-    let mut tables = Tables::default();
+    let mut tables = Tabular::default();
     let mut index = 0;
     while let Some(id) = pending.pop() {
         if !visited.insert(id) {
@@ -205,11 +269,11 @@ fn keynote(objects: &Objects<'_>, root: Message<'_>, text: &mut TextReport) -> R
             break;
         }
     }
-    Ok(())
+    document_charts(objects, &mut tables, text)
 }
 
 fn keynote_slide(
-    tables: &mut Tables,
+    tables: &mut Tabular,
     objects: &Objects<'_>,
     slide: Message<'_>,
     number: usize,
@@ -253,50 +317,8 @@ fn keynote_slide(
     Ok(())
 }
 
-fn read_xml(archive: &mut Archive<'_>, text: &mut TextReport) -> Result<(), Outcome> {
-    let name = ["index.xml", "index.apxl", "presentation.apxl"]
-        .into_iter()
-        .find(|name| archive.names.contains(*name))
-        .ok_or(Outcome::Damaged)?;
-    let mut nesting = 0usize;
-    let mut root = false;
-    archive.parse(name, |event| match event {
-        Xml::Open(tag, attributes) => {
-            let local = tag.rsplit(':').next().unwrap_or(tag);
-            if matches!(
-                local,
-                "document" | "presentation" | "publication" | "spreadsheet"
-            ) {
-                root = true;
-            }
-            if matches!(local, "p" | "paragraph" | "text-run") {
-                nesting += 1;
-            }
-            if matches!(
-                local,
-                "sheet" | "table" | "s" | "n" | "b" | "d" | "t" | "ct"
-            ) && let Some(value) = attributes.iter().find_map(|(key, value)| {
-                matches!(key.rsplit(':').next()?, "name" | "v" | "value").then_some(value)
-            }) {
-                text.paragraph();
-                text.push(value);
-                text.paragraph();
-            }
-        }
-        Xml::Close(tag) => {
-            let local = tag.rsplit(':').next().unwrap_or(tag);
-            if matches!(local, "p" | "paragraph" | "text-run") {
-                nesting = nesting.saturating_sub(1);
-                if nesting == 0 {
-                    text.paragraph();
-                }
-            }
-        }
-        Xml::Text(value) if nesting > 0 => text.push(value),
-        _ => {}
-    })?;
-    if !root {
-        return Err(Outcome::Damaged);
-    }
-    Ok(())
+pub fn read_package(bytes: &[u8], format: &str) -> Result<Report, Outcome> {
+    let mut text = TextReport::default();
+    iwork_xml::read(bytes, format, &mut text)?;
+    Ok(text.finish())
 }

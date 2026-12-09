@@ -1,0 +1,55 @@
+{
+  "baselineCommit": "424e4256",
+  "profile": "dev",
+  "repeats": 7,
+  "controls": {
+    "markdown": {
+      "files": 1000,
+      "baselineMs": [
+        816.514,
+        885.302,
+        1039.032,
+        995.784,
+        1012.717,
+        960.932,
+        1092.425
+      ],
+      "candidateMs": [
+        927.056,
+        842.443,
+        992.968,
+        986.1,
+        1055.518,
+        988.791,
+        922.394
+      ],
+      "baselineMedianMs": 995.784,
+      "candidateMedianMs": 986.1,
+      "changePercent": -0.97
+    },
+    "png-xls": {
+      "files": 1002,
+      "baselineMs": [
+        938.86,
+        950.069,
+        947.774,
+        1075.935,
+        949.776,
+        1001.962,
+        931.953
+      ],
+      "candidateMs": [
+        967.246,
+        969.978,
+        952.517,
+        1004.295,
+        946.564,
+        951.727,
+        926.173
+      ],
+      "baselineMedianMs": 949.776,
+      "candidateMedianMs": 952.517,
+      "changePercent": 0.29
+    }
+  }
+}

@@ -1,5 +1,6 @@
 //! Only opaque bytes and the requested reader mode cross into the helper.
 mod contract;
+mod iwork_package;
 pub(crate) use contract::{DOCUMENT_BYTES, Outcome, PDF_BYTES, Report};
 use std::{
     io::{Read, Write},
@@ -28,6 +29,33 @@ pub(crate) fn format(path: &Path) -> Option<&'static str> {
         _ => None,
     }
 }
+pub(crate) fn package_format(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("pages") {
+        Some("pages-xml")
+    } else if ext.eq_ignore_ascii_case("numbers") {
+        Some("numbers-xml")
+    } else if ext.eq_ignore_ascii_case("key") {
+        Some("keynote-xml")
+    } else {
+        None
+    }
+}
+
+/// Only the byte stream of a fixed member crosses the reader boundary.
+pub(crate) fn package_member(dir: &std::os::fd::OwnedFd) -> std::io::Result<std::fs::File> {
+    for name in iwork_package::MEMBERS {
+        if let Some(file) = crate::portable::optional(crate::portable::file_at(dir, name))? {
+            return Ok(file);
+        }
+    }
+    Err(std::io::ErrorKind::NotFound.into())
+}
+
+pub(crate) fn revision(path: &Path) -> Option<u32> {
+    (package_format(path).is_some() || path.extension()?.eq_ignore_ascii_case("avif")).then_some(13)
+}
+
 fn worker() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("AMPLEFILE_DOCUMENT_READER") {
         let p = PathBuf::from(p);
