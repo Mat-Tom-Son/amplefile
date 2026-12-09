@@ -1,0 +1,76 @@
+# Window journey synchronization
+
+The diagnostics started from rebuild `7d83b884`. The product change is
+limited to capturing the file list's selection drag before the next paint.
+
+| Journey | Failure observed | Driver check |
+| --- | --- | --- |
+| File Navigation | OCR could miss or add punctuation to short sidebar labels. The sweep also missed the tab menu’s first command while reading adjacent commands. | Find the exact sidebar buttons and contextual Close Tab menu item through AT-SPI. Send the original pointer gestures to the measured bounds. The search case checks its scoped entry and persisted active folder before Return. |
+| Rich Links | The failed tree listed Plan Notes.md as a Chat control, while the file list still showed the previous folder. The last successful captures were from before the panel resize. A diagnostic drag saved the correct width only on release. | Release the pointer before waiting for both the saved width and the new accessible divider position. Click the link at its current bounds. Wait for the exact selected List Item inside the destination listing and for the same full location in the saved tab. |
+| Dialog Motion | A supporting-window lookup could return BadWindow while the private window manager was changing. The driver could also start from a mapped black window or sample the settled backdrop after input dispatch. A heavily loaded sweep recorded no pixel change after attempting Rename. | Observe first paint, the listed fixture row, the painted menu item and stable pixels before input. Sample the RGB strip on a separate X11 connection before releasing the pressed menu command. Check the same intermediate frames in ordinary motion, single change in reduced motion, focus traversal and exact saved title. |
+| Folder Activity | The registry showed the application with no frame children. A direct D-Bus GetChildren returned an empty array and the X11 patch was all black. Moving the pointer produced both the first paint and the expected tree in the original process. | Focus the mapped window, drive foreground motion until the first paint and wait for the unread dot color. The aggregate runner starts one session per walk. |
+| Listing Details | The walk also encountered black mapped windows. One loaded attempt reached the correct descending Size order and ended with only the first row selected. The file list installed its drag handlers in the frame after mouse-down, leaving a gap in which the motion could be lost. | Keep the drag handlers mounted while the file list accepts a selection rectangle. Send the press and the one motion without a sleep. Require both exact rows to be selected and the “2 Items Selected” heading to appear. Wait for the measured size, both unselected caption lines and the reused thumbnail timestamp. |
+
+The same first-paint gate covers other journeys that saw a mapped black
+surface during the sweep. The Claude fixture answers the Engine's
+canonical-path version probe and stays at its release gate until the
+driver advances the turn or the session supervisor stops it.
+The recorder uses the exact accessible folder and tab names when it
+restores overlapping windows. The Child Chat journey resolves the named
+action again if D-Bus reports that its former object disappeared before
+dispatch.
+The notice-stack walk pauses the first card and copies the selected file's
+path through AT-SPI. The separate expiry walk still checks hover pause and
+automatic dismissal. The released Eject fixture uses a short private
+temporary directory for Chromium's SingletonSocket.
+The Panel Motion pilot also samples during input dispatch. Its pixel
+travel, frame count, elapsed time and idle-paint checks are unchanged.
+
+## Reproduction
+
+Use a private X11 session, Openbox, lavapipe, Xdotool and Tesseract as listed
+in the [eject-loop qualification](eject-loop/README.md#window-sweep-tools).
+The run used those six cached Fedora RPMs with their recorded SHA-256
+digests. They were extracted into the disposable tool directory. Run
+Openbox with the extracted `etc/xdg/openbox/rc.xml` and add the extracted
+`usr/share` to its `XDG_DATA_DIRS`.
+
+```sh
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+export MESA_VK_WSI_PRESENT_MODE=immediate LP_NUM_THREADS=2 OMP_THREAD_LIMIT=1
+export GIO_USE_VFS=local GVFS_DISABLE_FUSE=1 ATSPI_DBUS_IMPLEMENTATION=dbus-daemon
+export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey"
+benchmarks/native/run-all-journeys.sh 'window-*'
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop all
+```
+
+Raw run output and concurrent Cargo observations are under
+`target/journey-flakes/`.
+
+One aggregate passed all 27 walks while the `leftovers` lane was building.
+A later aggregate failed after D-Bus and the desktop reported inotify
+initialization errors. The full window attempt reached the recorder after
+26 passes and hit the same error. The machine's shared
+`fs.inotify.max_user_instances` was 128. The runner left that setting
+alone and stopped overlapping diagnostic sessions. The following AT-SPI
+aggregate with local GIO passed all 27 walks in one session each.
+
+The next attempt ran both suites concurrently while the Identity, Live
+GNOME and Motion lanes compiled. The one-minute load average reached
+39.54 and system I/O stalls affected all non-idle tasks for over 40% of
+the sampled 10-second window. The recorder journal showed exactly one
+continuation accepted and still running at the driver deadline. Several
+other walks timed out starting or quitting a desktop or running a CLI
+command. The recorder now records the Engine's turn statuses on timeout.
+
+| Run | Result | Log under `target/journey-flakes/` |
+| --- | --- | --- |
+| AT-SPI 1–3 | 27/27 each, with one session per walk. These preceded the selection-drag product change. | `streak-atspi-{1,2,3}.log` |
+| AT-SPI 4 | 15/27, including Folder Activity. Listing Details exposed the drag issue in a live window. | `streak-atspi-4.log` |
+| Window sweep with three other builds | 29/37. File Navigation and Rich Links passed. Dialog Motion, Panel Motion, four recorder modes and both Undo journeys failed. | `streak-window-1.log` |
+| Focused Folder Activity and Listing Details | Five consecutive single-session passes per walk before the drag change and the heavily loaded attempt. | `fixed-{folder-activity,listing-details}-{1..5}.log` |
+
+The build monitor records timestamps, load averages and the lanes with
+active Cargo and compiler processes in `build-load.log`. The window
+runner kept the seven executables identified by `window-bundle.sha256`
+fixed for the 29/37 attempt.
