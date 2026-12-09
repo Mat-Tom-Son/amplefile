@@ -251,17 +251,17 @@ impl Settings {
                         .rounded_md(),
                 );
             let button = Button::new(("appearance-preset", i))
+                .feedback_timing(150, crate::motion::ease)
+                .without_press_scale()
                 .w_full()
                 .h(px(75.))
                 .p_2()
+                .border_0()
+                .shadow_none()
                 .bg(gpui::rgb(canvas))
                 .child(sample)
                 .accessible_as(Role::RadioButton, label)
                 .accessible_properties(move |node| node.set_toggled(selected.into()))
-                .when(selected, |b| {
-                    b.border_2()
-                        .border_color(crate::appearance::rgb(Color::AccentText))
-                })
                 .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)));
             presets = presets.child(
                 col()
@@ -269,7 +269,25 @@ impl Settings {
                     .flex_1()
                     .items_center()
                     .gap_1()
-                    .child(button)
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .child(button)
+                            .when(selected, |preview| {
+                                preview.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(-5.))
+                                        .right(px(-5.))
+                                        .bottom(px(-5.))
+                                        .left(px(-5.))
+                                        .rounded(px(11.))
+                                        .border_2()
+                                        .border_color(crate::appearance::rgb(Color::AccentText)),
+                                )
+                            }),
+                    )
                     .child(note(label).text_size(px(11.))),
             );
         }

@@ -414,12 +414,22 @@ impl Track {
     }
 
     pub fn switch(&mut self, checked: bool, window: &Window) -> f32 {
+        self.control(checked, 200, ease, window)
+    }
+
+    pub(crate) fn control(
+        &mut self,
+        target: bool,
+        millis: u64,
+        curve: fn(f32) -> f32,
+        window: &Window,
+    ) -> f32 {
         let fraction = self.sample_with(
-            checked,
-            Duration::from_millis(200),
+            target,
+            Duration::from_millis(millis),
             Instant::now(),
             !appearance::reduce_motion(),
-            ease,
+            curve,
         );
         if self.travel.is_some() {
             window.request_animation_frame();

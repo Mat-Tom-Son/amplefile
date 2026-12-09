@@ -551,28 +551,18 @@ impl Settings {
                 list = list.child(self.setup_controls(h, cx));
             }
             if let Some(pi) = self.catalog.iter().find(|h| harness_setup::other(h)) {
+                let open = self.setup.other_open;
                 list = list.child(
-                    Button::new("other-agent-apps")
-                        .ghost()
-                        .xsmall()
-                        .h(px(34.))
-                        .px(px(14.))
-                        .justify_start()
-                        .accessible_as(Role::Button, "Other AI Agent Apps")
-                        .accessible_properties({
-                            let open = self.setup.other_open;
-                            move |node| node.set_expanded(open)
-                        })
-                        .child(div().text_size(px(13.)).child(if self.setup.other_open {
-                            "⌄   Other AI Agent Apps"
-                        } else {
-                            "›   Other AI Agent Apps"
-                        }))
-                        .on_click(cx.listener(|s, _, _, cx| s.toggle_other_apps(cx))),
+                    crate::controls::Disclosure::new(
+                        "other-agent-apps",
+                        "Other AI Agent Apps",
+                        open,
+                        cx.listener(|s, _, _, cx| s.toggle_other_apps(cx)),
+                    )
+                    .when(open, |disclosure| {
+                        disclosure.body(self.setup_controls(pi, cx))
+                    }),
                 );
-                if self.setup.other_open {
-                    list = list.child(self.setup_controls(pi, cx));
-                }
             }
             section = section.child(list);
         }

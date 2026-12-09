@@ -418,25 +418,28 @@ impl Settings {
                 let open = self.automation_expanded.contains(id);
                 let id = id.to_owned();
                 let title = progress::title(run);
-                history = history.child(
-                    Button::new(("automation-run-history", i))
-                        .label(format!("{} {title}", if open { "▾" } else { "▸" }))
-                        .accessible_as(Role::Button, title)
-                        .accessible_properties(move |node| node.set_expanded(open))
-                        .on_click(cx.listener(move |s, _, _, cx| s.expand_automation_run(&id, cx))),
+                let disclosure = crate::controls::Disclosure::new(
+                    SharedString::from(format!("automation-run-{id}")),
+                    title,
+                    open,
+                    cx.listener(move |s, _, _, cx| s.expand_automation_run(&id, cx)),
                 );
-                if open {
-                    for (row, line) in progress::lines(run, &self.data["connectedFolders"])
-                        .into_iter()
-                        .enumerate()
-                    {
-                        history = history.child(semantics::text(
-                            (SharedString::from(format!("run-detail-{i}")), row),
-                            line.clone(),
-                            note(line),
-                        ));
-                    }
-                }
+                history = history.child(disclosure.when(open, |disclosure| {
+                    disclosure.body(
+                        col().gap_2().children(
+                            progress::lines(run, &self.data["connectedFolders"])
+                                .into_iter()
+                                .enumerate()
+                                .map(|(row, line)| {
+                                    semantics::text(
+                                        (SharedString::from(format!("run-detail-{i}")), row),
+                                        line.clone(),
+                                        note(line),
+                                    )
+                                }),
+                        ),
+                    )
+                }));
             }
             inspector = inspector.child(history);
         }
