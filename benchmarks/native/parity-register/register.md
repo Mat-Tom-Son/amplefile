@@ -8,17 +8,17 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 
 | Slice | P0 | P1 | P2 | P3 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FE-WIN | 0 | 0 | 0 | 1 | 1 |
-| FE-PANEL | 0 | 2 | 0 | 0 | 2 |
-| FE-SET | 0 | 0 | 2 | 4 | 6 |
+| FE-WIN | 0 | 0 | 0 | 0 | 0 |
+| FE-PANEL | 0 | 1 | 0 | 0 | 1 |
+| FE-SET | 0 | 0 | 1 | 4 | 5 |
 | BE-ENG | 0 | 1 | 1 | 1 | 3 |
 | BE-DOM | 0 | 0 | 1 | 1 | 2 |
 | BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **3** | **4** | **7** | **14** |
+| **All** | **0** | **2** | **3** | **6** | **11** |
 
-Kinds: missing 9, different 5.
+Kinds: missing 6, different 5.
 
-**Progress:** 822 closed, 18 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 827 closed, 16 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -29,7 +29,6 @@ Kinds: missing 9, different 5.
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
 | FE-PANEL-001 | AmpleFile Agent | different | The AmpleFile Agent opens as an ordinary 510×720 titled window, not a popover | A frameless, non-resizable 400×560 popover that skips the taskbar, stays on top, and on Linux is placed inside the requesting window's top-right corner under the title bar, at the tray icon, or at the pointer on X11. | A decorated, resizable window titled 'AmpleFile Agent', 510×720 (minimum 340×340), centered on screen or on the tray click point; it shows in the taskbar and is not always on top. | Opening the Agent shows a frameless 400×560 surface anchored to the window corner or tray, absent from the taskbar. |
-| FE-PANEL-015 | AmpleFile Agent | missing | Dropping files, folders or links on the Agent surface is disabled | Dragging over the popover shows 'Drop to Add — Files, folders, or links'; drops stage inert reference chips and focus the composer. | The composer drop target is wired only when not in the Agent window (`.when(!self.agent, …)`). | Dropping a file on the Agent surface stages a reference chip and shows the drop overlay. |
 | BE-ENG-006 | Install and setup | different | Pi and GitHub Copilot need Node and npm installed on the computer | The Engine ships its own Node and npm. Pi is installed with the Engine's npm into engine/tools/pi, Copilot through the Engine's ACP registry preparation, and both run on the Engine's Node. The terminal sign-in runs a JavaScript bin with the Engine's Node as well. | The rebuild bundles no Node. Installing Pi or Copilot fails with 'This vendor's package requires npm on this computer.' when npm is not on PATH, and both JavaScript harnesses need a system node to run. | On a computer with no Node or npm, Install for Pi and for GitHub Copilot in Settings → AI Models succeeds and a Chat runs on each. |
 
 ## P2: partial, secondary paths, edge cases
@@ -37,7 +36,6 @@ Kinds: missing 9, different 5.
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
 | FE-SET-017 | Settings — Computer Control | missing | Computer Control on Linux lacks the screen-sharing guidance text | Wayland sharing section explains state: 'Share your screen with a Chat.' / 'Shared with all Chats and the AmpleFile Agent.', 'Choose Allow interaction to enable clicks and typing.', 'Full control is off. Share again with Allow interaction.', '{Worker\|AmpleFile Agent} is using your screen.', 'Choose a screen in the Linux dialog.', 'Stopping sharing…', and on niri the explanation that locking the screen ends access. | Shows a readiness title, 'Check Linux accessibility in this desktop session.' or the host detail, and Share Screen… / Stop Sharing buttons; none of the per-state guidance. | Each sharing state shows the same guidance sentence as 0.4.1. |
-| FE-SET-071 | File chooser | missing | The portal 'modal' option is ignored | The chooser window is modal unless the request passes modal=false (default true). | The option is never read; the window is an ordinary top-level window whatever the request asks. | A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one. |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
 | BE-DOM-080 | Smart Search extraction | missing | Pages, Numbers and Keynote files are not indexed | Cupertino-files reads Pages, Numbers and Keynote archives in the document reader. | pages/numbers/key are mapped to None (unsupported). | A .pages document's text is returned by recall. |
 
@@ -45,7 +43,6 @@ Kinds: missing 9, different 5.
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| FE-WIN-083 | Menus | missing | No zoom or full-screen commands | View offers Actual Size, Zoom In, Zoom Out and Toggle Full Screen. | Not present. | View offers zoom and full screen. |
 | FE-SET-072 | File chooser | different | Chooser window carries a development app id instead of the AmpleFile icon | The chooser sets the window icon name 'amplefile-desktop' and the program name 'amplefile-desktop', so the dialog shows AmpleFile's icon in the window switcher. | No app id on Wayland; on X11 the window is given 'com.amplefile.desktop.rust-development' after parenting, which matches no installed desktop entry. | The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11. |
 | FE-SET-104 | Visual design | different | Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade | A dialog's backdrop fades in over 180ms while the window rises 8px and scales up from 97% over 260ms on the smooth curve; on close it settles back as it fades in 150ms. | Dialogs sample a single 250ms cubic-bezier(0.32, 0.72, 0, 1) entrance; there is no exit animation. | Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms. |
 | FE-SET-105 | Visual design | missing | Menus and popovers appear without the grow-in and fade-out | Context menus, the file manager's menus, the composer menus and the model popover grow from the side of their button (scale 96%, 4px rise) in 150ms and fade out in 110ms. | Menus appear and vanish instantly; the only animations in the desktop crate are the motion module's panel/rise helpers and the Settings page fade. | Opening a file's context menu visibly grows it from the pointer side within 150ms. |
@@ -64,10 +61,12 @@ Kinds: missing 9, different 5.
 | FE-WIN-031 | P1 | No menu on the empty folder background | closed | 00aeb483 | Folder background menu and empty-state New Folder match 0.4.1 |
 | FE-WIN-033 | P1 | No Open With chooser | closed | 00aeb483 | Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch |
 | FE-WIN-095 | P1 | No search scope bar | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
+| FE-WIN-110 | P1 | Files cannot be dragged out to other apps | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | FE-PANEL-004 | P1 | Ctrl+J does not toggle the AmpleFile Agent on Linux; Ctrl+Shift+A only opens it | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-009 | P1 | Agent Chats list has no search, day grouping, status or attention dots | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-010 | P1 | Agent Chats cannot be renamed | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-011 | P1 | Agent Chats cannot be deleted to Recently Deleted | closed | cca6f877 | AmpleFile Agent popover parity |
+| FE-PANEL-015 | P1 | Dropping files, folders or links on the Agent surface is disabled | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | FE-PANEL-017 | P1 | Agent composer has no @ mentions to address Connected Folder Workers | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-021 | P1 | No Delegated Work or Files and Connected Folders trail under Agent replies | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-027 | P1 | No @ mention menu for addressing Connected Folder Workers | closed |  | Workers picker and keyboard selection |
@@ -259,6 +258,7 @@ Kinds: missing 9, different 5.
 | FE-SET-066 | P2 | Chooser file-type filter is a cycling button instead of a dropdown | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-067 | P2 | Chooser choices render as cycling buttons instead of selects and checkboxes | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-068 | P2 | Save overwrite confirmation is an inline message and relabelled button instead of a modal Replace dialog | closed | a1b95bb4 | Accessibility and file chooser parity |
+| FE-SET-071 | P2 | The portal 'modal' option is ignored | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | FE-SET-073 | P2 | Chooser is always dark instead of following the desktop's light or dark preference | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-077 | P2 | Chooser has no Ctrl+H (hidden files) or Ctrl+L (path field) shortcuts | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-078 | P2 | Chooser list lacks Home/End, Space, Ctrl+A and type-to-select keys | closed | a1b95bb4 | Accessibility and file chooser parity |
@@ -287,6 +287,7 @@ Kinds: missing 9, different 5.
 | FE-SET-148 | P2 | Turn steps, working state and tool activity are skipped in the transcript tree | closed | 2111c2cd | Settings, panel and Agent, fifth pass |
 | FE-SET-149 | P2 | Files a reply names are not exposed as openable items | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-155 | P2 | Customize window does not close on Escape | closed | f331f470 | Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs) |
+| FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | BE-ENG-022 | P2 | Codex turns opt in to MCP elicitations and show them as permission cards | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-023 | P2 | Claude Code falls back to Auto or Default permission mode when its settings disable bypass | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-025 | P2 | AmpleFile tool calls carry no amplefileCall identity, so retries are not deduplicated | closed | e2ec5623 | Engine parity, third pass |
@@ -517,6 +518,7 @@ Kinds: missing 9, different 5.
 | FE-WIN-079 | P3 | File menu lacks Get Info and Ctrl+I works only with the list focused | closed | f331f470 | Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs) |
 | FE-WIN-080 | P3 | No Close Window command | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
 | FE-WIN-081 | P3 | View menu lacks Show Previous Tab and Show Next Tab | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
+| FE-WIN-083 | P3 | No zoom or full-screen commands | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | FE-WIN-084 | P3 | Edit menu lacks Select All | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
 | FE-WIN-085 | P3 | Help menu wording and contents differ | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-086 | P3 | File menu adds Open Folder… | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
@@ -879,7 +881,6 @@ Kinds: missing 9, different 5.
 | BE-PLAT-218 | P3 | Desktop appearance and icon-theme reading are untested | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-219 | P3 | AppImage CLI dispatch is untested | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-220 | P3 | Linux clipboard tests cover far less than the reference | closed | af370a63 | Packaging and platform, fifth pass |
-| FE-WIN-110 | P1 | Files cannot be dragged out to other apps | blocked | 00aeb483 | GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag |
 | BE-ENG-007 | P1 | Workers have no browser page management tools (browser_tabs, browser_open, browser_navigate, browser_close) | blocked | 847924a9 | Browser tools: declared scope cut |
 | BE-ENG-008 | P1 | Workers have no browser page reading tools (browser_read, browser_screenshot, browser_evaluate, browser_wait) | blocked | 847924a9 | Browser tools: declared scope cut |
 | BE-ENG-009 | P1 | Workers have no browser page input tools (browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll) | blocked | 847924a9 | Browser tools: declared scope cut |
@@ -891,7 +892,6 @@ Kinds: missing 9, different 5.
 | FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
-| FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | blocked | a1b95bb4 | Whole-window text scaling across fixed-pixel and rem layouts |
 | BE-ENG-041 | P2 | Steering a Copilot turn is refused | invalid |  | 0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release |
 | BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
