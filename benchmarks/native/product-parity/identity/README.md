@@ -38,6 +38,20 @@ under `target/`, a private session bus and an isolated X display. Set
    with `IDENTITY_KEY_STEP=read`. Run the release's
    `linux-installed-smoke.mjs --phase verify` for the complete profile
    readback in a separate private session.
+7. Run `launch-extracted.py EXTRACTED_RPM SCRATCH RECEIPT.json` on a fresh
+   private bus and display, with the extracted tree under `SCRATCH`.
+   It uses the existing desktop entry ID through Gio and the extracted
+   `/usr/bin/amplefile-desktop` link. A private mount namespace supplies
+   the new `/opt/AmpleFile` while the host package stays in place.
+8. Run the public 0.4.1 RPM's extracted `bin/amplefile` against the Rust
+   executable with `AMPLEFILE_CLI_APP` and disposable `AMPLEFILE_CLI_STATE_DIR`
+   and `AMPLEFILE_DESKTOP_STATE_DIR` pointing at the same directory. The old
+   `connected-folders list --json` command should exit 6 with `unavailable`
+   on stdout and leave the Rust Engine stopped.
+9. Run `check-electron-update.mjs SOURCE OLD_ASAR RUST_BUNDLE SCRATCH` with
+   Node 24. Use the old ASAR from the public extracted RPM. The test runs
+   0.4.1's watcher and records the order of its restart callbacks after
+   replacing the watched ASAR in the scratch directory.
 
 ## Downloaded qualification inputs
 
@@ -53,6 +67,7 @@ isolated app observation and synthetic fixture writers.
 | [AppImage x86-64 runtime](https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64) | 20251108, MIT with upstream bundled notices | `2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d` |
 | [Squashfs tools](https://github.com/plougher/squashfs-tools/archive/refs/tags/4.7.4.tar.gz) | 4.7.4, GPL-2.0 | `91c49f9a1ed972ad00688a38222119e2baf49ba74cf5fda05729a79d7d59d335` |
 | [Electron x64](https://github.com/electron/electron/releases/download/v43.9.1/electron-v43.9.1-linux-x64.zip) | 43.9.1, MIT with bundled notices | `e533f1e5c5444359f13a01d0f622b03eb3605e8153fe75deec529511841c591b` |
+| [Published Electron checksums](https://github.com/electron/electron/releases/download/v43.9.1/SHASUMS256.txt) | 43.9.1 checksums | `4372fea3cfddc9bb4b4b428f5e8788977f5098ad3e7cb9113ee8c534d050d930` |
 | [dpkg](https://deb.debian.org/debian/pool/main/d/dpkg/dpkg_1.22.22_amd64.deb) | 1.22.22, GPL-2.0-or-later | `3e800c6d75e8e709007ed1c356e5fa8509a75c1694fb0a1183709abc9cfdc1f3` |
 | [xdotool](https://deb.debian.org/debian/pool/main/x/xdotool/xdotool_3.20160805.1-5.1_amd64.deb) | 3.20160805.1-5.1, BSD-3-Clause | `98ac8681533b01020c7288fb2e9de403d586747dab48cfd58e04cb00d0c44fb1` |
 | [libxdo3](https://deb.debian.org/debian/pool/main/x/xdotool/libxdo3_3.20160805.1-5.1_amd64.deb) | 3.20160805.1-5.1, BSD-3-Clause | `d634e25d2b50af140ee9f44bab507fcfb665f3556fd483faefdb56e85598cc12` |
