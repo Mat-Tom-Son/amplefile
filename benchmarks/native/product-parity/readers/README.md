@@ -105,3 +105,25 @@ The new work includes AVIF OCR and the extra process for the sparse label.
 The numbers measure the first-index cost of the added coverage in a dev build.
 The existing 10,001-file benchmark and its historical samples are unchanged.
 [Mixed-folder samples](first-index.json) · [Existing benchmark](../backend-polish/index-perf.json)
+
+## Qualification
+
+The full workspace suite ran with the document-reader feature enabled,
+including 34 harness protocol scenarios. The eight document-reader tests
+passed, including the malformed fixture sweep, picture-reading preference
+changes, and recall of the fallback label. The tests used a disposable HOME,
+XDG folders, and session bus with GVFS FUSE disabled.
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --features amplefile-core/document-reader --locked --offline -j 2
+cargo clippy --workspace --all-targets --features amplefile-core/document-reader --locked --offline -j 2 -- -D warnings
+cargo test --no-fail-fast --workspace --features amplefile-core/document-reader --locked --offline -j 2
+python3 vendor/rav1d/check.py PATH_TO_RAV1D_1.1.0_CRATE
+```
+
+Run the [window driver](window.py) in a disposable X11 and D-Bus session
+at 1280 × 800 with the fresh scratch folder and candidate binary folder
+as its arguments. Set `GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`, as for
+the workspace tests. The native window's results list found each fixture by
+a term from its contents. [Window result](window.json)
