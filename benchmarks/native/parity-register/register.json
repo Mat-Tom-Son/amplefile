@@ -150,9 +150,8 @@
       },
       "closeWhen": "An OpenAI or Google key saved by 0.4.1 on a KWallet desktop makes a picture in the rebuild without being entered again.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-ENG",
-      "deferredBecause": "migrating the released app's image keys only matters when taking over its profile"
+      "status": "open",
+      "slice": "BE-ENG"
     },
     {
       "id": "BE-ENG-002",
@@ -176,9 +175,8 @@
       },
       "closeWhen": "On GNOME, a key saved by the 0.4.1 desktop is migrated and used by the rebuild, run against an actual 0.4.1 profile.",
       "confidence": "unverified",
-      "status": "deferred",
-      "slice": "BE-ENG",
-      "deferredBecause": "migrating the released app's image keys only matters when taking over its profile"
+      "status": "open",
+      "slice": "BE-ENG"
     },
     {
       "id": "BE-DOM-001",
@@ -269,9 +267,8 @@
       },
       "closeWhen": "A fresh install over a 0.4.1 profile opens with that profile's Connected Folders and Chats without any environment variable.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "side-by-side preview keeps its own profile"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-002",
@@ -296,9 +293,8 @@
       },
       "closeWhen": "On a computer with amplefile-desktop-0.4.1-1, `dnf upgrade` from the published repository installs the rebuild and leaves one AmpleFile package and one launcher.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "side-by-side preview keeps its own package name"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-003",
@@ -326,9 +322,8 @@
       },
       "closeWhen": "About, `amplefile version --json` and the package all report a version above 0.4.1, from one source.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "side-by-side preview keeps its own version line"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-004",
@@ -354,9 +349,8 @@
       },
       "closeWhen": "The rebuild RPM carries the same repository entry as %config(noreplace) and the committed key, and an upgrade from 0.4.1 keeps /etc/yum.repos.d/amplefile.repo, including a person's enabled=0.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no dnf repository for the preview"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-005",
@@ -381,9 +375,8 @@
       },
       "closeWhen": "The release RPM is signed with the committed key, and `rpm -K` passes against a database holding only that key.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "preview packages stay unsigned local builds"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "FE-WIN-001",
@@ -2048,13 +2041,9 @@
       },
       "closeWhen": "Either browser_tabs, browser_open, browser_navigate, browser_close are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-008",
@@ -2078,13 +2067,9 @@
       },
       "closeWhen": "Either browser_read, browser_screenshot, browser_evaluate, browser_wait are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-009",
@@ -2108,13 +2093,9 @@
       },
       "closeWhen": "Either browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-010",
@@ -2138,13 +2119,9 @@
       },
       "closeWhen": "Either browser_upload, browser_downloads are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-011",
@@ -2168,13 +2145,9 @@
       },
       "closeWhen": "Either browser_dialog are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "BE-ENG",
-      "resolution": {
-        "merge": "847924a9",
-        "note": "Browser tools: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "BE-ENG-012",
@@ -3737,9 +3710,8 @@
       },
       "closeWhen": "A command prepares and verifies signed repository metadata for the rebuild RPM, with the same refusals as the reference.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no repository publication lane for the preview"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-034",
@@ -3767,9 +3739,8 @@
       },
       "closeWhen": "After installing the rebuild package on a clean system, `command -v amplefile` resolves to the rebuild CLI, and an unrelated /usr/bin/amplefile is left alone.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "the preview keeps its own command, amplefile-native"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-035",
@@ -3865,9 +3836,8 @@
       },
       "closeWhen": "With the rebuild running, `dnf upgrade` of its package leads to a \"Restart to Update\" offer that restarts into the new version after confirmation.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no dnf-driven replacement of the released app"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-038",
@@ -3984,9 +3954,8 @@
       },
       "closeWhen": "About shows the same status wording per install kind and the restart action once an update is installed.",
       "confidence": "verified",
-      "status": "deferred",
+      "status": "open",
       "slice": "BE-PLAT",
-      "deferredBecause": "no update channel for the preview",
       "originalSeverity": "P2"
     },
     {
@@ -4393,13 +4362,9 @@
       },
       "closeWhen": "The owner decides the cut stands or a browser surface is added.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "deferred",
       "slice": "FE-WIN",
-      "resolution": {
-        "merge": "a604dd1c",
-        "note": "Browser pane: declared scope cut",
-        "status": "blocked"
-      }
+      "deferredBecause": "The in-app Browser is out of scope (owner, 2026-12-08)."
     },
     {
       "id": "FE-WIN-028",
@@ -12872,9 +12837,8 @@
       },
       "closeWhen": "After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy.",
       "confidence": "verified",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no in-place upgrade from a 0.4.1 setup"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-088",
@@ -13215,9 +13179,8 @@
       },
       "closeWhen": "After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no update channel for the preview"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-101",
@@ -13269,9 +13232,8 @@
       },
       "closeWhen": "A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt.",
       "confidence": "likely",
-      "status": "deferred",
-      "slice": "BE-PLAT",
-      "deferredBecause": "no in-place package upgrade of a running app"
+      "status": "open",
+      "slice": "BE-PLAT"
     },
     {
       "id": "BE-PLAT-104",

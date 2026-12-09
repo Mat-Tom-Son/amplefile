@@ -11,24 +11,40 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-WIN | 0 | 0 | 0 | 0 | 0 |
 | FE-PANEL | 0 | 0 | 0 | 0 | 0 |
 | FE-SET | 0 | 0 | 0 | 3 | 3 |
-| BE-ENG | 0 | 1 | 1 | 0 | 2 |
+| BE-ENG | 2 | 1 | 1 | 0 | 4 |
 | BE-DOM | 0 | 0 | 1 | 1 | 2 |
-| BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **1** | **2** | **4** | **7** |
+| BE-PLAT | 5 | 4 | 3 | 0 | 12 |
+| **All** | **7** | **5** | **5** | **4** | **21** |
 
-Kinds: missing 5, different 2.
+Kinds: missing 11, different 7, partial 3.
 
-**Progress:** 841 closed, 6 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 841 closed, 0 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
-15 findings are deferred by an owner decision; see [Deferred](#deferred).
+6 findings are deferred by an owner decision; see [Deferred](#deferred).
 
 37 cross-slice duplicates are folded into their canonical finding and kept in `register.json` with status `duplicate`.
+
+## P0: blocks replacing the prerelease
+
+| ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
+| --- | --- | --- | --- | --- | --- | --- |
+| BE-ENG-001 | Image generation | partial | Image keys saved under KWallet in 0.4.1 cannot be restored | The desktop keeps each key in userData/secure-settings/<provider>.bin plus .bin.bak, encrypted with Electron safeStorage. On Linux it accepts the gnome_libsecret, kwallet, kwallet5 and kwallet6 backends. | Migration only reads the v11 records and looks up the Chromium password in libsecret's chrome_libsecret_os_crypt_password_v2 schema (application=AmpleFile). There is no KWallet path. On a KDE/KWallet profile the status check still reports the key as configured (it sees the v11 header), but the first picture fails with 'Unlock AmpleFile secure storage or enter this provider key again.' The saved key is effectively lost. | An OpenAI or Google key saved by 0.4.1 on a KWallet desktop makes a picture in the rebuild without being entered again. |
+| BE-ENG-002 | Image generation | partial | GNOME libsecret key migration has never been checked against a real 0.4.1 record | Upgraded users keep the image-provider keys stored in secure-settings/*.bin(.bak). | The decryption is hand-written: PBKDF2-SHA1 with 1 iteration and salt 'saltysalt', AES-128-CBC with an IV of 16 spaces, and the libsecret application name 'AmpleFile'. The only test that uses a real Electron record is #[ignore] and needs a private fixture. Nothing in the tree shows that the application attribute Electron writes really is 'AmpleFile'. | On GNOME, a key saved by the 0.4.1 desktop is migrated and used by the rebuild, run against an actual 0.4.1 profile. |
+| BE-PLAT-001 | Profile and upgrade | different | Default profile is 'AmpleFile Rust Development', not the released ~/.config/AmpleFile | A packaged build uses userData = $XDG_CONFIG_HOME/AmpleFile (or AMPLEFILE_DESKTOP_STATE_DIR), and the state root is that same folder. | state_root falls back to $XDG_CONFIG_HOME/AmpleFile Rust Development; the released profile is used only when AMPLEFILE_DESKTOP_STATE_DIR is set, which neither the desktop entry nor the FileManager1/picker service files set. An upgraded person starts with no Connected Folders, Chats or settings. | A fresh install over a 0.4.1 profile opens with that profile's Connected Folders and Chats without any environment variable. |
+| BE-PLAT-002 | Packaging | missing | RPM has a different package name and no Obsoletes, Provides or Conflicts, so dnf never moves amplefile-desktop to the rebuild | The released package is amplefile-desktop (Provides amplefile-desktop = 0.4.1-1). Every later preview is a higher version-release of that same name, so `dnf upgrade` replaces it in place. | The spec names the package amplefile-native-local and declares no Obsoletes, Provides or Conflicts. It installs beside 0.4.1 under /opt/amplefile-native-local, and nothing upgrades an existing amplefile-desktop install to it. Both launchers end up in the application menu. | On a computer with amplefile-desktop-0.4.1-1, `dnf upgrade` from the published repository installs the rebuild and leaves one AmpleFile package and one launcher. |
+| BE-PLAT-003 | Identity | different | Application and package version is 0.1.0, lower than the released 0.4.1 | package.json version 0.4.1 drives the RPM/DEB/AppImage version, the About page ("Version 0.4.1") and `amplefile version --json` ({name, version: "0.4.1", protocolVersion: 1}). | Every crate uses workspace version 0.1.0. About shows "Version 0.1.0", `amplefile version` reports 0.1.0, and packages are 0.1.0. Even under the same package name, RPM would treat this as a downgrade. The rebuild tree's own package.json says 0.4.0, a third number. | About, `amplefile version --json` and the package all report a version above 0.4.1, from one source. |
+| BE-PLAT-004 | Packaging | missing | RPM does not enrol the computer in the signed dnf repository | The RPM installs /etc/yum.repos.d/amplefile.repo as %config(noreplace) (gpgcheck=1, repo_gpgcheck=1, skip_if_unavailable) and /etc/pki/rpm-gpg/RPM-GPG-KEY-amplefile, so later previews arrive with system updates. An upgrade keeps a person's enabled=0. | The spec ships no repository entry and no public key, and the rebuild tree has no desktop/linux/RPM-GPG-KEY-amplefile. If a replacement RPM took over amplefile-desktop without these files, removing the old package would delete the unmodified repository file and unenrol every computer. | The rebuild RPM carries the same repository entry as %config(noreplace) and the committed key, and an upgrade from 0.4.1 keeps /etc/yum.repos.d/amplefile.repo, including a person's enabled=0. |
+| BE-PLAT-005 | Signing | missing | RPM is unsigned and there is no signing step | `npm run desktop:linux:repository -- sign --tag TAG` signs the RPM with the owner's key, which is named by the committed public key's fingerprint. It verifies the signature against a throwaway rpmdb, refuses any other key and rewrites SHA256SUMS. The installed 0.4.1 is RSA/SHA512 signed, key ID 6457f0aad7f8aab1. | local_rpm runs plain `rpmbuild -bb` and copies the result. Nothing calls rpmsign. With gpgcheck=1 in the enrolled repository, dnf would refuse the package. | The release RPM is signed with the committed key, and `rpm -K` passes against a database holding only that key. |
 
 ## P1: used in 0.4.1, missing or different
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
 | BE-ENG-006 | Install and setup | different | Pi and GitHub Copilot need Node and npm installed on the computer | The Engine ships its own Node and npm. Pi is installed with the Engine's npm into engine/tools/pi, Copilot through the Engine's ACP registry preparation, and both run on the Engine's Node. The terminal sign-in runs a JavaScript bin with the Engine's Node as well. | The rebuild bundles no Node. Installing Pi or Copilot fails with 'This vendor's package requires npm on this computer.' when npm is not on PATH, and both JavaScript harnesses need a system node to run. | On a computer with no Node or npm, Install for Pi and for GitHub Copilot in Settings → AI Models succeeds and a Chat runs on each. |
+| BE-PLAT-033 | Signing | missing | No repository metadata generation, signing or publication lane | `desktop:linux:repository prepare --tag TAG` checks that the signed RPM is byte for byte the release asset and newer than the branch lists. It then runs createrepo_c, signs repomd.xml (repomd.xml.asc), verifies that signature and commits the linux-package-repository branch. A key rotation procedure is documented. | There is no createrepo, metadata signing or repository branch tooling for the rebuild's packages. | A command prepares and verifies signed repository metadata for the rebuild RPM, with the same refusals as the reference. |
+| BE-PLAT-034 | Packaging | different | Package installs /usr/bin/amplefile-native, not /usr/bin/amplefile, while the Skill and docs tell agents to run `amplefile` | The DEB/RPM after-install script links /usr/bin/amplefile to /opt/AmpleFile/bin/amplefile unless another owner holds it, and after-remove deletes only its own link. Outside agents and Terminal users run `amplefile`. | The payload ships a /usr/bin/amplefile-native symlink and has no scriptlets. Settings → Command Line then says "This Linux package installs /usr/bin/amplefile-native for Terminal." and hides Add to Terminal. The installed Skill still says "through the installed amplefile command", and every recipe in it uses `amplefile`. | After installing the rebuild package on a clean system, `command -v amplefile` resolves to the rebuild CLI, and an unrelated /usr/bin/amplefile is left alone. |
+| BE-PLAT-037 | Updates | missing | No restart offer when dnf replaces the installed app | For a repository-managed RPM, the app watches resources/app.asar every 60 s and needs two consistent looks. It then reports phase ready with "AmpleFile X was installed. Restart AmpleFile to use it." (updatesFrom: system) and offers Restart, which stops accepted work through prepareForUpdate and relaunches. It never restarts on its own. | No crate watches its installed files or exposes an update status. After a package upgrade the old window and Engine keep running without notice. | With the rebuild running, `dnf upgrade` of its package leads to a "Restart to Update" offer that restarts into the new version after confirmation. |
+| BE-PLAT-103 | About | partial | About's Updates row is fixed text with no status, action or error | About shows the live update status message, any error with Retry, download progress, and an action button whose label follows the phase (Restart to Update for a system install). On Linux the status reads "AmpleFile updates arrive with your system's software updates." for an enrolled RPM, and "Updates are not available in this build." for a DEB, an AppImage, a repository with enabled=0 or a development run. | A constant string, chosen by whether current_exe starts with /opt/amplefile-native-local: "Install a newer local package with your system package manager.", otherwise "Replace this local build with a newer version to update." It does not distinguish DEB, AppImage or repository opt-out, and has no button. | About shows the same status wording per install kind and the restart action once an update is installed. |
 
 ## P2: partial, secondary paths, edge cases
 
@@ -36,6 +52,9 @@ Kinds: missing 5, different 2.
 | --- | --- | --- | --- | --- | --- | --- |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
 | BE-DOM-080 | Smart Search extraction | missing | Pages, Numbers and Keynote files are not indexed | Cupertino-files reads Pages, Numbers and Keynote archives in the document reader. | pages/numbers/key are mapped to None (unsupported). | A .pages document's text is returned by recall. |
+| BE-PLAT-087 | FileManager1 | different | FileManager1 and Open Folders do not recognise a 0.4.1 setup after upgrade | A service file written by AmpleFile for another copy reads as state 'elsewhere' with 'Set up for another copy of AmpleFile (<exec>). Turn this on to use this copy.' | show_on requires the marker and an Exec equal to this binary; a 0.4.1 file (Exec /opt/AmpleFile/...) reads plain 'Off', and Turn Off leaves it in place, so other apps' Show in Folder keeps launching the 0.4.1 executable (or a missing one) until the person turns it on and off again. | After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy. |
+| BE-PLAT-100 | Updates | missing | No sidebar update indicator | The sidebar foot shows "Restart to Update" (short "Restart"), with the version, a tooltip naming the system's software updates, and a screen-reader announcement once the system installed an update. It shares its action with Settings → About. | No sidebar update indicator or backend status exists. | After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About. |
+| BE-PLAT-102 | Updates | different | After an upgrade, newly spawned helpers come from the new package while the window and Engine stay old | Code is read from one app.asar loaded at start. A package upgrade changes nothing in the running process until the person restarts. | The Engine resolves amplefile-engine (harness tools), amplefile and helpers by path beside current_exe each time it spawns them, and the desktop starts amplefile-engine the same way. After dnf replaces /opt/amplefile-native-local, new turns pair new helpers with the old Engine over wire VERSION 1, with no restart prompt. | A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt. |
 
 ## P3: wording, layout, cosmetic
 
@@ -891,12 +910,6 @@ Kinds: missing 5, different 2.
 | BE-PLAT-218 | P3 | Desktop appearance and icon-theme reading are untested | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-219 | P3 | AppImage CLI dispatch is untested | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-220 | P3 | Linux clipboard tests cover far less than the reference | closed | af370a63 | Packaging and platform, fifth pass |
-| BE-ENG-007 | P1 | Workers have no browser page management tools (browser_tabs, browser_open, browser_navigate, browser_close) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-008 | P1 | Workers have no browser page reading tools (browser_read, browser_screenshot, browser_evaluate, browser_wait) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-009 | P1 | Workers have no browser page input tools (browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-010 | P1 | Workers have no browser files tools (browser_upload, browser_downloads) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-ENG-011 | P1 | Workers have no browser dialogs tools (browser_dialog) | blocked | 847924a9 | Browser tools: declared scope cut |
-| FE-WIN-026 | P2 | Built-in Browser pane and toolbar Browser button are not in the rebuild | blocked | a604dd1c | Browser pane: declared scope cut |
 | FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
@@ -904,24 +917,16 @@ Kinds: missing 5, different 2.
 
 ## Deferred
 
-2026-12-08: the Rust rebuild stays a side-by-side preview with its own profile, package, command and app id. These findings only matter when it takes over the released identity, so they are deferred until that decision changes.
+2026-12-09: the owner reversed the side-by-side decision; the Rust app takes over the released identity. The findings it had deferred are live again. Only the in-app Browser remains deferred, as out of scope.
 
 | ID | Severity | Finding | Why deferred |
 | --- | --- | --- | --- |
-| BE-ENG-001 | P0 | Image keys saved under KWallet in 0.4.1 cannot be restored | migrating the released app's image keys only matters when taking over its profile |
-| BE-ENG-002 | P0 | GNOME libsecret key migration has never been checked against a real 0.4.1 record | migrating the released app's image keys only matters when taking over its profile |
-| BE-PLAT-001 | P0 | Default profile is 'AmpleFile Rust Development', not the released ~/.config/AmpleFile | side-by-side preview keeps its own profile |
-| BE-PLAT-002 | P0 | RPM has a different package name and no Obsoletes, Provides or Conflicts, so dnf never moves amplefile-desktop to the rebuild | side-by-side preview keeps its own package name |
-| BE-PLAT-003 | P0 | Application and package version is 0.1.0, lower than the released 0.4.1 | side-by-side preview keeps its own version line |
-| BE-PLAT-004 | P0 | RPM does not enrol the computer in the signed dnf repository | no dnf repository for the preview |
-| BE-PLAT-005 | P0 | RPM is unsigned and there is no signing step | preview packages stay unsigned local builds |
-| BE-PLAT-033 | P1 | No repository metadata generation, signing or publication lane | no repository publication lane for the preview |
-| BE-PLAT-034 | P1 | Package installs /usr/bin/amplefile-native, not /usr/bin/amplefile, while the Skill and docs tell agents to run `amplefile` | the preview keeps its own command, amplefile-native |
-| BE-PLAT-037 | P1 | No restart offer when dnf replaces the installed app | no dnf-driven replacement of the released app |
-| BE-PLAT-103 | P1 | About's Updates row is fixed text with no status, action or error | no update channel for the preview |
-| BE-PLAT-087 | P2 | FileManager1 and Open Folders do not recognise a 0.4.1 setup after upgrade | no in-place upgrade from a 0.4.1 setup |
-| BE-PLAT-100 | P2 | No sidebar update indicator | no update channel for the preview |
-| BE-PLAT-102 | P2 | After an upgrade, newly spawned helpers come from the new package while the window and Engine stay old | no in-place package upgrade of a running app |
+| BE-ENG-007 | P1 | Workers have no browser page management tools (browser_tabs, browser_open, browser_navigate, browser_close) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-008 | P1 | Workers have no browser page reading tools (browser_read, browser_screenshot, browser_evaluate, browser_wait) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-009 | P1 | Workers have no browser page input tools (browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-010 | P1 | Workers have no browser files tools (browser_upload, browser_downloads) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| BE-ENG-011 | P1 | Workers have no browser dialogs tools (browser_dialog) | The in-app Browser is out of scope (owner, 2026-12-08). |
+| FE-WIN-026 | P2 | Built-in Browser pane and toolbar Browser button are not in the rebuild | The in-app Browser is out of scope (owner, 2026-12-08). |
 
 ## Slice notes
 

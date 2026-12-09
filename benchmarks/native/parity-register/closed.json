@@ -545,31 +545,6 @@
   "merge": "847924a9",
   "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
  },
- "BE-ENG-007": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-008": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-009": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-010": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
- "BE-ENG-011": {
-  "merge": "847924a9",
-  "note": "Browser tools: declared scope cut",
-  "status": "blocked"
- },
  "BE-ENG-012": {
   "merge": "847924a9",
   "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
@@ -3089,11 +3064,6 @@
  "FE-WIN-025": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
- },
- "FE-WIN-026": {
-  "merge": "a604dd1c",
-  "note": "Browser pane: declared scope cut",
-  "status": "blocked"
  },
  "FE-WIN-027": {
   "merge": "5936ec1a",
