@@ -27,8 +27,16 @@ impl ClosingTab {
         now.duration_since(self.started) < CLOSE_DURATION
     }
 
+    fn time(&self, now: Instant) -> f32 {
+        now.duration_since(self.started).as_secs_f32() / CLOSE_DURATION.as_secs_f32()
+    }
+
+    pub fn width_with_gap(&self, now: Instant) -> f32 {
+        (f32::from(self.paint.bounds().size.width) + TAB_GAP) * (1. - smooth(self.time(now)))
+    }
+
     pub fn element(&self, now: Instant, has_next: bool) -> AnyElement {
-        let time = now.duration_since(self.started).as_secs_f32() / CLOSE_DURATION.as_secs_f32();
+        let time = self.time(now);
         let width = self.paint.bounds().size.width * (1. - smooth(time));
         let margin = px(-TAB_GAP * smooth(time));
         let opacity = (1. - ease_out(time) / 0.6).max(0.);
@@ -102,23 +110,27 @@ pub(crate) struct TabEntry {
 }
 
 impl TabEntry {
-    pub fn apply<T: Styled>(&mut self, tab: T, minimum: f32, window: &Window) -> T {
+    pub fn apply<T: Styled>(&mut self, tab: T, minimum: f32, window: &Window) -> (T, f32) {
         if self.settled {
-            return tab;
+            return (tab, TAB_WIDTH);
         }
         let started = *self.started.get_or_insert_with(Instant::now);
         if appearance::reduce_motion() || started.elapsed() >= BASE {
             self.settled = true;
-            tab
+            (tab, TAB_WIDTH)
         } else {
             window.request_animation_frame();
             let t = smooth(started.elapsed().as_secs_f32() / BASE.as_secs_f32());
-            tab.flex_basis(px(TAB_WIDTH * t))
-                .w(px(TAB_WIDTH * t))
-                .min_w(px(minimum * t))
-                .max_w(px(TAB_WIDTH * t))
-                .overflow_hidden()
-                .opacity(t)
+            let width = TAB_WIDTH * t;
+            (
+                tab.flex_basis(px(width))
+                    .w(px(width))
+                    .min_w(px(minimum * t))
+                    .max_w(px(width))
+                    .overflow_hidden()
+                    .opacity(t),
+                width,
+            )
         }
     }
 }

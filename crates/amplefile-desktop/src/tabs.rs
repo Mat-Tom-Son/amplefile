@@ -1054,6 +1054,14 @@ impl Render for FileTabs {
             let owner = cx.entity_id();
             let mut item_index = 0;
             let mut active_item = 0;
+            // An auto-sized scrolling flexbox can shrink the remaining tabs
+            // during collapse and overshoot the Add tool's final position.
+            let mut preferred_width = 6. - TAB_GAP
+                + self
+                    .closing_tabs
+                    .iter()
+                    .map(|exit| exit.width_with_gap(now))
+                    .sum::<f32>();
             for (i, (tab, label)) in self.tabs.iter_mut().zip(&self.labels).enumerate() {
                 let tab_id = tab.id;
                 let entry = &mut tab.entry;
@@ -1257,7 +1265,9 @@ impl Render for FileTabs {
                             }
                         }),
                     );
-                strip = strip.child(entry.apply(tab, minimum, window));
+                let (tab, width) = entry.apply(tab, minimum, window);
+                preferred_width += width + TAB_GAP;
+                strip = strip.child(tab);
             }
             for exit in self
                 .closing_tabs
@@ -1266,6 +1276,7 @@ impl Render for FileTabs {
             {
                 strip = strip.child(exit.element(now, false));
             }
+            strip = strip.w(px(preferred_width));
             let add = Description::new("add-tab-control", Role::Button, "New Tab").press(
                 div()
                     .id("add-tab")
