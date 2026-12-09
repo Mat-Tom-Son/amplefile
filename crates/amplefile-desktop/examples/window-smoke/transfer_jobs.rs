@@ -37,6 +37,23 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let id = app.file_window("^AmpleFile$")?;
     xd(&["windowfocus", &id])?;
     window_place(&id, evidence, "Transfer Source")?;
+    let clipboard = clipboard::Clipboard::open()?;
+    let quick_copy_uri = url::Url::from_file_path(source.join("QuickCopy.txt"))
+        .map_err(|()| "Quick Copy fixture needs an absolute path")?;
+    let cut_payload = format!("cut\n{quick_copy_uri}");
+    let cut_and_clear_selection = || -> Result<()> {
+        xd(&["key", "ctrl+x"])?;
+        wait_until(
+            || {
+                clipboard
+                    .read(b"x-special/gnome-copied-files")
+                    .is_ok_and(|data| data == cut_payload)
+            },
+            "Cut publishes QuickCopy.txt to the clipboard",
+        )?;
+        xd(&["key", "Escape"])?;
+        Ok(())
+    };
     let click = |label: &[&str], region| click_label_in(&id, evidence, label, None, region, "1");
     let visit = |label: &[&str]| -> Result<()> {
         xd(&["key", "ctrl+Up", "mousemove", "--window", &id, "160", "680"])?;
@@ -76,6 +93,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         ]);
         Ok(String::from_utf8(run(command)?.stdout)?.parse()?)
     };
+    let painted_ink = |window: &str, name: &str, crop: &str| -> Result<f64> {
+        capture(window, evidence, name)?;
+        ink(name, crop)
+    };
     xd(&["mousemove", "--window", &id, "160", "680", "sleep", "0.1"])?;
     capture(&id, evidence, "uncut-file.png")?;
     xd(&["key", "ctrl+n"])?;
@@ -108,17 +129,32 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     capture(&second, evidence, "second-uncut.png")?;
     xd(&["windowfocus", &id])?;
     click(&["QuickCopy.txt"], ROWS)?;
-    xd(&["key", "ctrl+x", "Escape"])?;
-    xd(&["mousemove", "--window", &id, "160", "680", "sleep", "0.1"])?;
-    capture(&id, evidence, "cut-first-escape.png")?;
-    assert!(ink("cut-first-escape.png", &name_crop)? < 0.85 * ink("uncut-file.png", &name_crop)?);
-    xd(&["windowfocus", &second, "sleep", "0.15"])?;
-    capture(&second, evidence, "second-cut.png")?;
-    assert!(ink("second-cut.png", &second_crop)? < 0.85 * ink("second-uncut.png", &second_crop)?);
+    cut_and_clear_selection()?;
+    xd(&["mousemove", "--window", &id, "160", "680"])?;
+    let uncut = ink("uncut-file.png", &name_crop)?;
+    wait_until(
+        || painted_ink(&id, "cut-first-escape.png", &name_crop).is_ok_and(|cut| cut < 0.85 * uncut),
+        "Cut row is dimmed after Escape clears its selection",
+    )?;
+    let cut = ink("cut-first-escape.png", &name_crop)?;
+    xd(&["windowfocus", &second])?;
+    let second_uncut = ink("second-uncut.png", &second_crop)?;
+    wait_until(
+        || {
+            painted_ink(&second, "second-cut.png", &second_crop)
+                .is_ok_and(|cut| cut < 0.85 * second_uncut)
+        },
+        "the same row is dimmed in the second window",
+    )?;
     xd(&["key", "ctrl+shift+w", "windowfocus", &id])?;
-    xd(&["key", "Escape", "sleep", "0.1"])?;
-    capture(&id, evidence, "cut-second-escape.png")?;
-    assert!(ink("cut-second-escape.png", &name_crop)? > ink("cut-first-escape.png", &name_crop)?);
+    xd(&["key", "Escape"])?;
+    wait_until(
+        || {
+            painted_ink(&id, "cut-second-escape.png", &name_crop)
+                .is_ok_and(|restored| restored > cut)
+        },
+        "second Escape restores the uncut row",
+    )?;
     xd(&[
         "mousemove",
         "--window",
@@ -128,7 +164,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "click",
         "1",
     ])?;
-    xd(&["key", "ctrl+x", "Escape"])?;
+    cut_and_clear_selection()?;
     visit(&["Transfer", "Destination"])?;
     fs::rename(
         destination.join("QuickCopy.txt"),
