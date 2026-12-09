@@ -15,7 +15,7 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' \
   target/debug/amplefile-desktop list --verify
 ```
 
-Repeat with `icons` and run the frozen baseline without `--verify`. The rectangle updates the selected appearance of visible rows during motion. It resolves paths and refreshes Info on release. The cap bounds the desktop listing and its path index. Initial enumeration and sorting still use the full core directory read.
+Repeat with `icons` and run the frozen baseline without `--verify`. The original candidate updated the selected appearance of visible rows during motion and refreshed Info on release. The independent review below verifies live selection and Info. The cap bounds the desktop listing and its path index. Initial enumeration and sorting still use the full core directory read.
 
 ### 100,000 files
 
@@ -126,12 +126,12 @@ One aggregate invocation passed all 22 journeys on the final executable, includi
 
 ## Independent review
 
-Merge `97a8250c` brings in `codex/rust-rebuild` at `2111c2cd`, including domain5, integration, and settings5. It retains the incoming AT-SPI journeys and preserves the released folder-title rules in the window drivers.
+Merge `97a8250c` brings in `codex/rust-rebuild` at `2111c2cd`, including domain5, integration, and settings5. It retains the incoming AT-SPI journeys and preserves the released folder-title rules in the window drivers. Merge `3ef6e8a4` includes the later Engine5 landing and register update at `7a2ab66c`.
 
 | IDs | Changes and checks |
 | --- | --- |
 | 027 | `47d49aa7`, `85f0205a`. Unselected icon captions ellipsize at two lines. The selected caption fits its text and carries the list's content mask through deferred paint. `listing-details` proves it can extend past its tile and stays out of the path bar. |
-| 075 | `d7d51d41`. The current window title remains until the folder read resolves the next title. `listing-details` watches the actual X11 title while entering and leaving a subfolder of the same Connected Folder. |
+| 075 | `d7d51d41`, `7866e66f`. The current window title remains until the folder read resolves the next title. `listing-details` watches the actual X11 title while entering and leaving a subfolder of the same Connected Folder. It waits for the selected folder before sending the keyboard shortcut and checks a file at the destination. |
 | 011, 015 | `4fef12a1`, `6f322e1d`, `88251f00`. Capacity probes have individual deadlines. UDisks2, udev, findmnt, directory events and a slow check can refresh the inventory. The drive walk holds one probe, discovers a second drive through the findmnt monitor, reads its space, and recovers the first drive's details on refresh. |
 | 117 | `f14a3a6f`. The per-profile disk index enforces 256 MiB and a 30-day age. The unit test evicts by both recency and bytes across reopen, and `listing-details` checks that relaunch paints the saved image and advances its age stamp. |
 | 069 | `aced146f`. Folder changes and insertion, removal and reorder refresh the cached labels and path tooltips. The tab walk checks same-named folder labels and paths. |
@@ -142,7 +142,7 @@ Merge `97a8250c` brings in `codex/rust-rebuild` at `2111c2cd`, including domain5
 | 064 | `30b3cf56`. Saving a folder view keeps the choice available immediately. A background job prunes the view directory to 400 entries. |
 | 056 | `0575b345`. Truncated listings patch safe notifications. A membership change or a displayed row crossing the sort boundary can refill the ranked prefix. The desktop tests check the cap, unchanged patches, and the boundary decision. |
 
-The installed RPM could not map a window in this isolated Xvfb session. Chromium reported failed GPU subprocess launches in the supported sandbox, so the release comparisons for this review use the tagged source. The product checks above exercised the rebuild on disposable profiles.
+The installed RPM could not map a window in this isolated Xvfb session. Chromium reported failed GPU subprocess launches in the supported sandbox. This review compared the tagged source and exercised the rebuild on disposable profiles.
 
 ### Release scroll comparison
 
@@ -153,18 +153,24 @@ Five alternating pairs per view compared frozen `--release` executables. Each la
 | List | 25.48 ms (17.37–29.14) | 25.10 ms (16.74–28.99) |
 | Icons | 25.46 ms (18.07–28.62) | 25.78 ms (17.63–28.55) |
 
-Click-to-selection medians across five launches per build were 24.69 to 19.29 ms in List and 16.84 to 25.40 ms in Icons. The candidate was frozen at the completed row-layout revision. The following changes were to folder-only lower-bound wording, drive probe recovery and shutdown, and the verification drivers. [Paired scroll samples, hashes and drag verification](filewin5-review2-scroll.json)
+Click-to-selection medians across five launches per build were 24.69 to 19.29 ms in List and 16.84 to 25.40 ms in Icons. The candidate was frozen at the completed row-layout revision. Later changes to the lane covered lower-bound wording for folders, drive probe recovery and shutdown, and verification drivers. [Paired scroll samples, hashes and drag verification](filewin5-review2-scroll.json)
+
+The frozen builds used `cargo build --release --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins`. Repeat the window probe above with `--wheel-only`, each build's desktop executable beside its Engine, and `AMPLEFILE_WINDOW_FIXTURE` pointing to the same 100,000-entry folder under `target/`. The probe creates its own system bus. Run with `--verify` to check the full drag in List and Icons.
 
 ### Review qualification
 
 ```sh
 cargo fmt --all
 cargo check --workspace --all-targets --locked --offline -j 3
-cargo test --locked --offline -j 2 -p amplefile-desktop
+cargo test --locked --offline -j 2 -p amplefile-desktop -p amplefile-platform
+cargo clippy --locked --offline -j 2 --all-targets -p amplefile-platform -- -D warnings
 cargo build --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins
-scratch=$(mktemp -d /dev/shm/amplefile-atspi.XXXXXX)
+scratch=$(mktemp -d /dev/shm/filewin5-atspi.XXXXXX)
 export AMPLEFILE_ATSPI_SCRATCH="$scratch" TMPDIR="$scratch" GVFS_DISABLE_FUSE=1
+export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 dbus-run-session -- bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop'
 ```
 
 Folder Activity and related Worker journeys use RAM-backed disposable profiles after Btrfs stalled on writes. The main window walk still uses a disk-backed copy fixture, which keeps transfer progress visible long enough to exercise Stop.
+
+On the tree containing both merges, formatting passed for the touched files, the workspace check passed, and the desktop, Engine and CLI binaries built. Desktop passed 106 tests with one intentionally ignored wall-clock benchmark. Platform passed 26 unit and 10 integration tests and strict Clippy. The aggregate run exited zero with all 25 journeys passing, including Search Worker, Trash Coverage, Folder Tabs, Listing Details, Request Work and Domain Controls. Its automatic fresh-session retries were one for Guided Tour and two for App Updates after missing initial AT-SPI trees. The lane left no mounts in `/proc/mounts`.
