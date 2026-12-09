@@ -16,6 +16,51 @@ fn cell(width: f32, column: usize) -> Div {
         .when(column == 3, |d| d.text_right().pr(px(9.)))
 }
 
+fn trash_spinner() -> gpui::AnyElement {
+    use gpui::{Animation, AnimationExt, PathBuilder, canvas, point};
+    let ring = |fraction: f32| {
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                let center = bounds.center();
+                let radius = px(5.);
+                let angle = (fraction - 0.25) * std::f32::consts::TAU;
+                let start = angle - std::f32::consts::FRAC_PI_4;
+                let end = angle + std::f32::consts::FRAC_PI_4;
+                let xy = |angle: f32| {
+                    point(
+                        center.x + radius * angle.cos(),
+                        center.y + radius * angle.sin(),
+                    )
+                };
+                for (from, to, large, color) in [
+                    (end, start, true, Color::Border),
+                    (start, end, false, Color::AccentText),
+                ] {
+                    let mut path = PathBuilder::stroke(px(2.));
+                    path.move_to(xy(from));
+                    path.arc_to(point(radius, radius), px(0.), large, true, xy(to));
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, crate::appearance::rgb(color));
+                    }
+                }
+            },
+        )
+        .size(px(12.))
+    };
+    if crate::appearance::reduce_motion() {
+        ring(0.).into_any_element()
+    } else {
+        ring(0.)
+            .with_animation(
+                "trash-spin",
+                Animation::new(std::time::Duration::from_millis(800)).repeat(),
+                move |_, t| ring(t),
+            )
+            .into_any_element()
+    }
+}
+
 impl FileManager {
     pub(crate) fn trash_files(&self, mut area: Div, w: &Window, cx: &Context<Self>) -> Div {
         if self.search.open {
@@ -69,7 +114,9 @@ impl FileManager {
                     ),
                 );
             } else {
-                empty = empty.child(caption("Loading Trash…"));
+                empty = empty
+                    .child(trash_spinner())
+                    .child(caption("Loading Trash…"));
             }
             return area.child(list.child(empty)).child(self.path_bar(w, cx));
         };

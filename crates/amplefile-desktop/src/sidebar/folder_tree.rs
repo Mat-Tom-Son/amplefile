@@ -201,15 +201,21 @@ impl FileManager {
         let Some(root) = self.sidebar_location.as_deref() else {
             return;
         };
-        let mut open = (*cx.global::<ExpandedFolders>().0).clone();
+        let before = cx.global::<ExpandedFolders>().0.clone();
+        let mut open = (*before).clone();
         let mut changed = false;
         for folder in &self.folders {
             if folder.root != root && root.starts_with(&folder.root) {
                 changed |= open.insert(folder.id.clone());
             }
         }
-        if changed && let Err(error) = ExpandedFolders::save(open, &self.state, cx) {
-            self.operation_notice = Some(OperationNotice::Error(error.to_string()));
+        if changed {
+            match ExpandedFolders::save(open, &self.state, cx) {
+                Ok(()) => self.sidebar_arrivals(&before, cx),
+                Err(error) => {
+                    self.operation_notice = Some(OperationNotice::Error(error.to_string()))
+                }
+            }
         }
     }
 
@@ -219,7 +225,8 @@ impl FileManager {
         open: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        let mut expanded = (*cx.global::<ExpandedFolders>().0).clone();
+        let before = cx.global::<ExpandedFolders>().0.clone();
+        let mut expanded = (*before).clone();
         let changed = if open {
             expanded.insert(folder.to_owned())
         } else {
@@ -233,7 +240,31 @@ impl FileManager {
             cx.notify();
             return false;
         }
+        self.sidebar_motion
+            .disclosure(folder, open, std::time::Instant::now());
+        if open {
+            self.sidebar_arrivals(&before, cx);
+        }
         true
+    }
+
+    fn sidebar_arrivals(&mut self, before: &Rc<BTreeSet<String>>, cx: &App) {
+        if crate::appearance::reduce_motion() {
+            return;
+        }
+        let after = &cx.global::<ExpandedFolders>().0;
+        let before = self
+            .sidebar_tree
+            .visible(&self.folders, before)
+            .map(|row| row.folder.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        let arriving = self
+            .sidebar_tree
+            .visible(&self.folders, after)
+            .filter(|row| !before.contains(row.folder.id.as_str()))
+            .map(|row| row.folder.id.clone());
+        self.sidebar_motion
+            .arrive(arriving, std::time::Instant::now());
     }
 }
 

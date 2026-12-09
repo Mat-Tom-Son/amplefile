@@ -16,6 +16,7 @@ struct Progress {
     title: &'static str,
     status: Option<FileOperationStatus>,
     shown: bool,
+    width: Option<crate::motion::WidthMotion>,
 }
 
 const SHOW_AFTER: Duration = Duration::from_millis(600);
@@ -97,6 +98,7 @@ impl FileJobs {
                 title,
                 status: None,
                 shown: false,
+                width: None,
             },
         );
         let profile = self.state.clone();
@@ -169,10 +171,10 @@ impl FileJobs {
     }
 }
 impl Render for FileJobs {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = gpui::div().flex().flex_col().flex_shrink_0();
         let mut shown = false;
-        for (&id, job) in self.running.iter().filter(|(_, job)| job.shown) {
+        for (&id, job) in self.running.iter_mut().filter(|(_, job)| job.shown) {
             shown = true;
             let mut title = match &job.status {
                 Some(s) if s.stopping => format!("Stopping {}", job.title.to_lowercase()),
@@ -215,7 +217,31 @@ impl Render for FileJobs {
                             .map(|total| (status.items_done, total))
                     })
             });
-            list = list.child(
+            let fill_id = gpui::SharedString::from(format!("file-operation-sweep-{id}"));
+            let fill = gpui::div().h_full().bg(rgb(Color::AccentText));
+            let fill = if let Some((done, total)) = amount {
+                let width = crate::motion::WidthMotion::sample(
+                    &mut job.width,
+                    done.min(total) as f32 / total as f32,
+                    window,
+                );
+                fill.w(gpui::relative(width)).into_any_element()
+            } else if crate::appearance::reduce_motion() {
+                job.width = None;
+                fill.w_full().opacity(0.35).into_any_element()
+            } else {
+                use gpui::AnimationExt;
+                job.width = None;
+                fill.absolute()
+                    .w(gpui::relative(0.3))
+                    .with_animation(
+                        fill_id,
+                        gpui::Animation::new(Duration::from_millis(1200)).repeat(),
+                        |fill, t| fill.left(gpui::relative(crate::motion::operation_sweep(t))),
+                    )
+                    .into_any_element()
+            };
+            list = list.child(crate::motion::operation_entry(
                 gpui::div()
                     .flex()
                     .items_center()
@@ -244,23 +270,16 @@ impl Render for FileJobs {
                         })
                         .wrap(gpui::div().flex_1().truncate().child(title)),
                     )
-                    .when_some(amount, |row, (done, total)| {
-                        let fraction = done.min(total) as f32 / total as f32;
-                        row.child(
-                            gpui::div()
-                                .w(px(72.))
-                                .h(px(4.))
-                                .rounded_full()
-                                .overflow_hidden()
-                                .bg(rgb(Color::Border))
-                                .child(
-                                    gpui::div()
-                                        .w(gpui::relative(fraction))
-                                        .h_full()
-                                        .bg(rgb(Color::AccentText)),
-                                ),
-                        )
-                    })
+                    .child(
+                        gpui::div()
+                            .relative()
+                            .w(px(72.))
+                            .h(px(4.))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(rgb(Color::Border))
+                            .child(fill),
+                    )
                     .child(
                         Button::new(gpui::SharedString::from(format!("stop-{id}")))
                             .label("Stop")
@@ -273,7 +292,8 @@ impl Render for FileJobs {
                             )
                             .on_click(cx.listener(move |this, _, _, cx| this.stop(id, cx))),
                     ),
-            );
+                gpui::SharedString::from(format!("file-operation-entry-{id}")).into(),
+            ));
         }
         if let Some(e) = &self.error {
             list = list.child(

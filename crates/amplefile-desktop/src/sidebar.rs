@@ -324,6 +324,7 @@ impl FileManager {
     pub(super) fn sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_folder_activity_pulse(cx);
         let frame_time = self.extras.branches.motion.update(window);
+        let sidebar_time = self.sidebar_motion.update(window);
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
@@ -471,6 +472,7 @@ impl FileManager {
         };
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
+            let arrival = self.sidebar_motion.arrival(&f.id, sidebar_time);
             let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
             let gutter = if item.parent
                 && let Some(focus) = self.sidebar_focus.get(&f.id)
@@ -503,7 +505,14 @@ impl FileManager {
                     .tab_index(0)
                     .track_focus(&focus)
                     .focus(|s| s.border_1().border_color(rgb(BLUE)))
-                    .child(if open { "▾" } else { "▸" })
+                    .child(
+                        crate::motion::disclosure_chevron(self.sidebar_motion.caret(
+                            &f.id,
+                            open,
+                            sidebar_time,
+                        ))
+                        .size(px(11.)),
+                    )
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                         if let Some(next) = disclosure_key(
@@ -534,7 +543,7 @@ impl FileManager {
             } else {
                 div().w(px(17.)).flex_shrink_0().into_any_element()
             };
-            row = row.child(gutter).child(self.place(
+            let place = self.place(
                 item.row.folder + next_id,
                 f.root.clone(),
                 f.name.clone(),
@@ -544,8 +553,31 @@ impl FileManager {
                 },
                 window,
                 cx,
-            ));
-            folders = folders.child(row);
+            );
+            row = row.child(gutter).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when_some(arrival, |row, (_, y)| {
+                        row.paint_transform(gpui::PaintTransform::new(
+                            1.,
+                            gpui::point(px(0.), px(y)),
+                            gpui::point(0., 0.),
+                        ))
+                    })
+                    .child(place),
+            );
+            folders = if let Some((height, _)) = arrival {
+                folders.child(
+                    div()
+                        .h(px(29. * height))
+                        .overflow_hidden()
+                        .opacity(height)
+                        .child(row),
+                )
+            } else {
+                folders.child(row)
+            };
         }
         body = body
             .child(

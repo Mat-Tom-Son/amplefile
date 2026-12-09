@@ -5,8 +5,9 @@ use crate::controls::{ControlFeedback, text_button};
 use crate::semantics::Description;
 use crate::views::{column, icon, row};
 use accesskit::{Live, Role};
-use gpui::{Div, FontWeight, Task, div};
+use gpui::{Div, FontWeight, PaintCapture, PaintTransform, Task, div};
 use std::time::{Duration, Instant};
+use std::{cell::Cell, rc::Rc};
 
 pub(super) enum OperationNotice {
     Notice(String),
@@ -50,6 +51,8 @@ struct Notice {
     reveal: Option<PathBuf>,
     remaining: Duration,
     running: Option<(Instant, Task<()>)>,
+    paint: PaintCapture,
+    bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
 }
 
 impl Notice {
@@ -63,9 +66,51 @@ impl Notice {
     }
 }
 
+struct OutgoingNotice {
+    id: u64,
+    started: Instant,
+    paint: PaintCapture,
+    bounds: gpui::Bounds<gpui::Pixels>,
+}
+
+impl OutgoingNotice {
+    fn element(&self, now: Instant) -> gpui::AnyElement {
+        let fraction = now.duration_since(self.started).as_secs_f32()
+            / crate::motion::TOAST_EXIT.as_secs_f32();
+        let (height, x, alpha) = crate::motion::toast_exit(fraction);
+        let paint = self.paint.clone();
+        let original = self.bounds;
+        div()
+            .relative()
+            .w(original.size.width)
+            .h(original.size.height * height)
+            .overflow_hidden()
+            .when(alpha > 0., |child| {
+                child.child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |bounds, (), w, _| {
+                            let offset =
+                                bounds.origin - original.origin + gpui::point(px(x), px(0.));
+                            paint.replay(
+                                w,
+                                PaintTransform::new(1., offset, gpui::point(0., 0.)),
+                                alpha,
+                            );
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
+            .into_any_element()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Notices {
     cards: Vec<Notice>,
+    outgoing: Vec<OutgoingNotice>,
     next_id: u64,
     reported_warnings: HashMap<PathBuf, String>,
 }
@@ -157,6 +202,8 @@ impl FileManager {
             reveal,
             remaining: kind.timeout(),
             running: None,
+            paint: PaintCapture::default(),
+            bounds: Rc::default(),
         };
         Self::start_notice_timer(&mut notice, cx);
         self.notices.cards.push(notice);
@@ -178,6 +225,17 @@ impl FileManager {
             return;
         };
         let notice = self.notices.cards.remove(index);
+        if !crate::appearance::reduce_motion() {
+            let bounds = notice.bounds.get();
+            if !bounds.is_empty() {
+                self.notices.outgoing.push(OutgoingNotice {
+                    id,
+                    started: Instant::now(),
+                    paint: notice.paint,
+                    bounds,
+                });
+            }
+        }
         if notice.source == Source::Error && self.error.as_deref() == Some(notice.text.as_str()) {
             self.error = None;
         }
@@ -231,9 +289,30 @@ impl FileManager {
             self.push_notice(Source::Operation, notice, None, cx);
         }
         self.sync_notice_error(cx);
-        if self.notices.cards.is_empty() {
+        let now = Instant::now();
+        let reduced = crate::appearance::reduce_motion();
+        self.notices.outgoing.retain(|notice| {
+            !reduced && now.duration_since(notice.started) < crate::motion::TOAST_EXIT
+        });
+        if !self.notices.outgoing.is_empty() {
+            window.request_animation_frame();
+        }
+        if self.notices.cards.is_empty() && self.notices.outgoing.is_empty() {
             return None;
         }
+        let mut cards = self
+            .notices
+            .cards
+            .iter()
+            .map(|notice| (notice.id, self.notice_card(notice, cx).into_any_element()))
+            .chain(
+                self.notices
+                    .outgoing
+                    .iter()
+                    .map(|notice| (notice.id, notice.element(now))),
+            )
+            .collect::<Vec<_>>();
+        cards.sort_by_key(|(id, _)| *id);
         let inspector = if self.panel {
             self.panel_width(window)
         } else {
@@ -253,12 +332,7 @@ impl FileManager {
                         .max_w(px(560.))
                         .items_center()
                         .gap(px(8.))
-                        .children(
-                            self.notices
-                                .cards
-                                .iter()
-                                .map(|notice| self.notice_card(notice, cx)),
-                        ),
+                        .children(cards.into_iter().map(|(_, card)| card)),
                 ),
         )
     }
@@ -288,6 +362,14 @@ impl FileManager {
                 row()
                     .id(("notice", id))
                     .relative()
+                    .when(!crate::appearance::reduce_motion(), |card| {
+                        let bounds = notice.bounds.clone();
+                        card.capture_paint(notice.paint.clone()).child(
+                            gpui::canvas(move |area, _, _| bounds.set(area), |_, (), _, _| {})
+                                .absolute()
+                                .inset_0(),
+                        )
+                    })
                     .min_h(px(44.))
                     .min_w_0()
                     .max_w_full()
@@ -371,7 +453,8 @@ impl FileManager {
                             close,
                             cx.listener(move |view, _, _, cx| view.dismiss_notice(id, cx)),
                         ),
-                    ),
+                    )
+                    .map(|card| crate::motion::toast_entry(card, id)),
             )
     }
 }
