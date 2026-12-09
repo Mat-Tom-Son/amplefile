@@ -1,10 +1,4 @@
 use super::*;
-pub(super) fn set_accessibility_enabled(enabled: bool) -> Result<()> {
-    let session = zbus::blocking::Connection::session()?;
-    zbus::blocking::Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?
-        .set_property("IsEnabled", enabled)?;
-    Ok(())
-}
 pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Result<()> {
     let item = atspi::wait_for(bus, label)?;
     press_item(bus, &item)
