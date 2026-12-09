@@ -405,7 +405,9 @@ impl FileManager {
                             crate::motion::disclosure_chevron(opening).size(tokens::SPACE_12),
                             (folded && attention > 0).then(|| {
                                 crate::motion::sidebar_chat_entrance(
-                                    caption(attention.to_string()),
+                                    ui.metrics
+                                        .text(div(), tokens::Text::Caption)
+                                        .child(attention.to_string()),
                                     "sidebar-chat-count",
                                     false,
                                 )
