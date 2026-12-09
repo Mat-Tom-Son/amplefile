@@ -238,7 +238,7 @@ impl FileManager {
         cx.on_blur(&focus, window, |_, _, cx| cx.notify()).detach();
         let agent_history = agent.then(|| agent::History::new(window, cx));
         let mut view = Self {
-            tour: tour::Guide::new(cx),
+            tour: tour::Guide::new(window, cx),
             accessibility: accessibility::Accessibility::new(window, cx),
             agent,
             ready_marker: None,

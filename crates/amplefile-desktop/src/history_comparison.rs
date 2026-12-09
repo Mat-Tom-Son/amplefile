@@ -186,7 +186,7 @@ impl Lines {
             let row = if let Some(line_number) = line
                 .strip_prefix("@@ -")
                 .and_then(|line| line.split_once(" +"))
-                .and_then(|(_, line)| line.split(|c: char| c == ',' || c == ' ').next())
+                .and_then(|(_, line)| line.split([',', ' ']).next())
                 .and_then(|line| line.parse::<u64>().ok())
             {
                 in_hunk = true;

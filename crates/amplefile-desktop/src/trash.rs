@@ -49,7 +49,7 @@ impl Column {
         a: &TrashItem,
         b: &TrashItem,
         ascending: bool,
-        collator: &icu_collator::CollatorBorrowed<'_>,
+        collator: &places::NameCollation,
     ) -> Ordering {
         fn cmp<T: Ord>(a: Option<T>, b: Option<T>, ascending: bool) -> Ordering {
             match (a, b) {
@@ -189,7 +189,10 @@ impl TrashState {
         })
     }
     fn select(&mut self, index: usize, extend: bool, toggle: bool) {
-        let Some(id) = self.item(index).map(|i| i.id.clone()) else {
+        let Some((list, id)) = self.list.as_ref().and_then(|list| {
+            let item = list.items.get(*self.visible.get(index)?)?;
+            Some((list, item.id.clone()))
+        }) else {
             return;
         };
         if extend {
@@ -197,7 +200,6 @@ impl TrashState {
             if !toggle {
                 self.saved.selected.clear();
             }
-            let list = self.list.as_ref().unwrap();
             for i in &self.visible[index.min(anchor)..=index.max(anchor)] {
                 self.saved.selected.insert(list.items[*i].id.clone());
             }
@@ -609,16 +611,18 @@ mod tests {
 
     #[test]
     fn sorting_and_filtering_address_ids_even_when_a_name_is_reused() {
-        let mut t = TrashState::default();
-        t.list = Some(Listing {
-            items: vec![
-                fixture("a", "Notes", Some(5)),
-                fixture("b", "Notes", None),
-                fixture("c", "Keys", Some(9)),
-            ],
-            put_back_available: true,
+        let mut t = TrashState {
+            list: Some(Listing {
+                items: vec![
+                    fixture("a", "Notes", Some(5)),
+                    fixture("b", "Notes", None),
+                    fixture("c", "Keys", Some(9)),
+                ],
+                put_back_available: true,
+                ..Default::default()
+            }),
             ..Default::default()
-        });
+        };
         t.saved.sort = Column::Size;
         t.filter("");
         assert_eq!(t.item(0).unwrap().id, "c");

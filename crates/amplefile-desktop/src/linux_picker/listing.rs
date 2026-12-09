@@ -35,7 +35,7 @@ pub(super) fn read(
             name,
             path: entry.path(),
             kind,
-            size_bytes: info.is_file().then(|| info.len()),
+            size_bytes: info.is_file().then_some(info.len()),
             modified: info.modified().ok(),
         });
     }

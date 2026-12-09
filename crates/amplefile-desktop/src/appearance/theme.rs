@@ -268,6 +268,33 @@ pub fn quick_look_backdrop() -> Rgba {
     }
 }
 
+pub const FOLDER_COLOR_PRESETS: [(&str, u32); 24] = [
+    ("Slate", 0x64748b),
+    ("Stone", 0xa8a29e),
+    ("Sand", 0xd6a46b),
+    ("Cocoa", 0xa47551),
+    ("Rose", 0xf43f5e),
+    ("Coral", 0xfb7185),
+    ("Orange", 0xf97316),
+    ("Amber", 0xf59e0b),
+    ("Yellow", 0xeab308),
+    ("Lime", 0x84cc16),
+    ("Sage", 0x84a98c),
+    ("Green", 0x22c55e),
+    ("Forest", 0x15803d),
+    ("Mint", 0x6ee7b7),
+    ("Teal", 0x14b8a6),
+    ("Cyan", 0x06b6d4),
+    ("Sky", 0x38bdf8),
+    ("Blue", 0x3b82f6),
+    ("Indigo", 0x6366f1),
+    ("Violet", 0x8b5cf6),
+    ("Lavender", 0xc4b5fd),
+    ("Plum", 0xa855f7),
+    ("Pink", 0xf472b6),
+    ("Fuchsia", 0xd946ef),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,30 +354,3 @@ mod tests {
         }
     }
 }
-
-pub const FOLDER_COLOR_PRESETS: [(&str, u32); 24] = [
-    ("Slate", 0x64748b),
-    ("Stone", 0xa8a29e),
-    ("Sand", 0xd6a46b),
-    ("Cocoa", 0xa47551),
-    ("Rose", 0xf43f5e),
-    ("Coral", 0xfb7185),
-    ("Orange", 0xf97316),
-    ("Amber", 0xf59e0b),
-    ("Yellow", 0xeab308),
-    ("Lime", 0x84cc16),
-    ("Sage", 0x84a98c),
-    ("Green", 0x22c55e),
-    ("Forest", 0x15803d),
-    ("Mint", 0x6ee7b7),
-    ("Teal", 0x14b8a6),
-    ("Cyan", 0x06b6d4),
-    ("Sky", 0x38bdf8),
-    ("Blue", 0x3b82f6),
-    ("Indigo", 0x6366f1),
-    ("Violet", 0x8b5cf6),
-    ("Lavender", 0xc4b5fd),
-    ("Plum", 0xa855f7),
-    ("Pink", 0xf472b6),
-    ("Fuchsia", 0xd946ef),
-];

@@ -1,6 +1,12 @@
 use super::*;
 use amplefile_engine::ImageModelChoice;
 
+pub(super) struct ImageOption {
+    name: String,
+    choice: Option<ImageModelChoice>,
+    selected: bool,
+}
+
 pub(super) struct Controls {
     pub(super) key: Entity<InputState>,
     pub(super) editing: Option<String>,
@@ -167,16 +173,11 @@ impl Settings {
     }
     pub(super) fn choose_image_model(
         &mut self,
-        choice: Option<(String, String)>,
+        choice: Option<ImageModelChoice>,
         cx: &mut Context<Self>,
     ) {
         self.model_row = None;
-        self.change(
-            move |h| {
-                h.set_image_model(choice.map(|(provider, id)| ImageModelChoice { provider, id }))
-            },
-            cx,
-        );
+        self.change(move |h| h.set_image_model(choice), cx);
     }
     pub(super) fn image_providers(&self, cx: &Context<Self>) -> Div {
         let mut section = col()
@@ -400,26 +401,29 @@ impl Settings {
         section = section.child(list);
         section
     }
-    pub(super) fn image_choices(&self) -> Vec<(String, Option<(String, String)>, bool)> {
+    pub(super) fn image_choices(&self) -> Vec<ImageOption> {
         let current = &self.data["selected"];
         let auto = self.data["automatic"]["name"]
             .as_str()
             .map(|s| format!("Automatic · {s}"))
             .unwrap_or_else(|| "Automatic".to_owned());
-        let mut choices = vec![(
-            auto,
-            None,
-            current.is_null() || self.data["selectedAvailable"] == false,
-        )];
+        let mut choices = vec![ImageOption {
+            name: auto,
+            choice: None,
+            selected: current.is_null() || self.data["selectedAvailable"] == false,
+        }];
         for m in self.data["models"].as_array().into_iter().flatten() {
             if let (Some(provider), Some(id), Some(name)) =
                 (m["provider"].as_str(), m["id"].as_str(), m["name"].as_str())
             {
-                choices.push((
-                    name.to_owned(),
-                    Some((provider.to_owned(), id.to_owned())),
-                    current["id"] == id && current["provider"] == provider,
-                ));
+                choices.push(ImageOption {
+                    name: name.to_owned(),
+                    choice: Some(ImageModelChoice {
+                        provider: provider.to_owned(),
+                        id: id.to_owned(),
+                    }),
+                    selected: current["id"] == id && current["provider"] == provider,
+                });
             }
         }
         choices
@@ -432,8 +436,8 @@ impl Settings {
         let choices = self.image_choices();
         let label = choices
             .iter()
-            .find(|(_, _, selected)| *selected)
-            .map(|(s, _, _)| s.as_str())
+            .find(|option| option.selected)
+            .map(|option| option.name.as_str())
             .unwrap_or("Automatic");
         let i = self.model_rows.len();
         let open = self.model_row == Some(i);
@@ -468,7 +472,15 @@ impl Settings {
                 .overflow_y_scroll()
                 .gap_0();
             let mut any = false;
-            for (n, (name, choice, selected)) in choices.into_iter().enumerate() {
+            for (
+                n,
+                ImageOption {
+                    name,
+                    choice,
+                    selected,
+                },
+            ) in choices.into_iter().enumerate()
+            {
                 if !name.to_lowercase().contains(&query) {
                     continue;
                 }

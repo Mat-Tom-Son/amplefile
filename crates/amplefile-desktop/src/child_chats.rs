@@ -174,9 +174,7 @@ impl FileManager {
         cx: &Context<Self>,
     ) -> Option<Button> {
         let branches = &self.extras.branches;
-        if branches.children(folder, id).next().is_none() {
-            return None;
-        }
+        branches.children(folder, id).next()?;
         let key = (folder.to_owned(), id.to_owned());
         let open = branches.expanded.contains(&key);
         let fraction = branches.motion.fraction(&key, open, now);
@@ -310,16 +308,14 @@ pub fn chat_menu(
     let Some((_, scope)) = manager.chat_context() else {
         return menu;
     };
-    let branches = Rc::new(
-        manager
-            .extras
-            .branches
-            .rows
-            .iter()
-            .filter(|c| c.folder == scope)
-            .cloned()
-            .collect::<Vec<_>>(),
-    );
+    let branches = manager
+        .extras
+        .branches
+        .rows
+        .iter()
+        .filter(|c| c.folder == scope)
+        .cloned()
+        .collect::<Vec<_>>();
     let roots = manager
         .chat
         .chats
@@ -352,62 +348,62 @@ pub fn chat_menu(
     if !roots.is_empty() {
         menu = menu.separator();
     }
-    for (id, title) in roots {
-        menu = menu_entry(menu, &v, branches.clone(), id, title, &selected, &[], w, cx);
+    let chats = Rc::new(ChatMenu {
+        view: v,
+        branches,
+        selected,
+    });
+    for root in roots {
+        menu = chats.entry(menu, root, &[], w, cx);
     }
     menu
 }
-fn menu_entry(
-    menu: PopupMenu,
-    v: &gpui::WeakEntity<FileManager>,
-    rows: Rc<Vec<ChildChat>>,
-    id: String,
-    title: String,
-    selected: &str,
-    parents: &[String],
-    w: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let view = v.clone();
-    let key = id.clone();
-    let label = title.clone();
-    let checked = selected == id;
-    let item = move || {
-        let owner = view.clone();
-        let key = key.clone();
-        PopupMenuItem::new(label.clone())
-            .radio(checked)
-            .on_click(move |_, w, cx| {
-                let _ = owner.update(cx, |v, cx| v.open_chat(key.clone(), w, cx));
-            })
-    };
-    let children = rows
-        .iter()
-        .filter(|c| c.parent == id && !parents.contains(&c.chat) && c.chat != id)
-        .map(|c| (c.chat.clone(), c.title.clone()))
-        .collect::<Vec<_>>();
-    if children.is_empty() {
-        return menu.entry(item());
-    }
-    let v = v.clone();
-    let selected = selected.to_owned();
-    let mut path = parents.to_vec();
-    path.push(id);
-    menu.submenu(title, w, cx, move |mut menu, w, cx| {
-        menu = menu.entry(item()).separator();
-        for (chat, title) in &children {
-            menu = menu_entry(
-                menu,
-                &v,
-                rows.clone(),
-                chat.clone(),
-                title.clone(),
-                &selected,
-                &path,
-                w,
-                cx,
-            );
+struct ChatMenu {
+    view: gpui::WeakEntity<FileManager>,
+    branches: Vec<ChildChat>,
+    selected: String,
+}
+
+impl ChatMenu {
+    fn entry(
+        self: &Rc<Self>,
+        menu: PopupMenu,
+        (id, title): (String, String),
+        parents: &[String],
+        w: &mut Window,
+        cx: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
+        let view = self.view.clone();
+        let key = id.clone();
+        let label = title.clone();
+        let checked = self.selected == id;
+        let item = move || {
+            let owner = view.clone();
+            let key = key.clone();
+            PopupMenuItem::new(label.clone())
+                .radio(checked)
+                .on_click(move |_, w, cx| {
+                    let _ = owner.update(cx, |v, cx| v.open_chat(key.clone(), w, cx));
+                })
+        };
+        let children = self
+            .branches
+            .iter()
+            .filter(|c| c.parent == id && !parents.contains(&c.chat) && c.chat != id)
+            .map(|c| (c.chat.clone(), c.title.clone()))
+            .collect::<Vec<_>>();
+        if children.is_empty() {
+            return menu.entry(item());
         }
-        menu
-    })
+        let chats = self.clone();
+        let mut path = parents.to_vec();
+        path.push(id);
+        menu.submenu(title, w, cx, move |mut menu, w, cx| {
+            menu = menu.entry(item()).separator();
+            for child in &children {
+                menu = chats.entry(menu, child.clone(), &path, w, cx);
+            }
+            menu
+        })
+    }
 }

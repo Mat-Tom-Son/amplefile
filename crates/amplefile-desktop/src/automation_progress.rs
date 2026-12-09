@@ -28,9 +28,9 @@ pub fn trigger(v: &Value) -> String {
         Some("at") => format!("Once · {}", date(&v["at"])),
         Some("interval") => {
             let minutes = v["intervalMinutes"].as_u64().unwrap_or(0);
-            let (n, unit) = if minutes > 0 && minutes % 1440 == 0 {
+            let (n, unit) = if minutes > 0 && minutes.is_multiple_of(1440) {
                 (minutes / 1440, "day")
-            } else if minutes > 0 && minutes % 60 == 0 {
+            } else if minutes > 0 && minutes.is_multiple_of(60) {
                 (minutes / 60, "hour")
             } else {
                 (minutes, "minute")

@@ -68,7 +68,14 @@ fn run_watcher(
                 subscriber,
                 connected,
             } => {
-                let first = !subs.lock().unwrap().contains_key(&folder);
+                let first = match subs.lock() {
+                    Ok(subs) => !subs.contains_key(&folder),
+                    Err(_) => {
+                        let _ =
+                            connected.send(Err(io::Error::other("Folder watch registry failed")));
+                        continue;
+                    }
+                };
                 // The OS backend may run its event callback while watch() waits.
                 let result = if first {
                     watcher
@@ -77,18 +84,29 @@ fn run_watcher(
                 } else {
                     Ok(())
                 };
-                if result.is_ok() {
-                    subs.lock()
-                        .unwrap()
-                        .entry(folder)
-                        .or_default()
-                        .insert(id, subscriber);
-                }
+                let result = result.and_then(|()| match subs.lock() {
+                    Ok(mut subs) => {
+                        subs.entry(folder).or_default().insert(id, subscriber);
+                        Ok(())
+                    }
+                    Err(_) => {
+                        if first {
+                            let _ = watcher.unwatch(&folder);
+                        }
+                        Err(io::Error::other("Folder watch registry failed"))
+                    }
+                });
                 let _ = connected.send(result);
             }
             ChangeWatch::Remove(folder, id) => {
                 let empty = {
-                    let mut subs = subs.lock().unwrap();
+                    let Ok(mut subs) = subs.lock() else {
+                        eprintln!(
+                            "Could not remove watch for {}: folder watch registry failed",
+                            folder.display()
+                        );
+                        break;
+                    };
                     let Some(clients) = subs.get_mut(&folder) else {
                         continue;
                     };
@@ -127,6 +145,8 @@ fn service() -> io::Result<&'static Hub> {
             for (folder, clients) in subscriptions.iter() {
                 for target in clients.values() {
                     let Ok(mut pending) = target.changes.lock() else {
+                        // Let the subscriber discard the partial batch and rescan.
+                        let _ = target.wake.try_send(());
                         continue;
                     };
                     if event.is_some_and(|event| {
@@ -208,11 +228,32 @@ pub(crate) struct Subscription {
     wake: async_channel::Receiver<()>,
 }
 impl Subscription {
+    fn take_changes(&self) -> Changes {
+        match self.changes.lock() {
+            Ok(mut changes) => mem::take(&mut *changes),
+            Err(poisoned) => {
+                eprintln!(
+                    "Rescanning {} after a folder watch failure",
+                    self.folder.display()
+                );
+                // A callback may have recorded only part of a batch.
+                let mut changes = poisoned.into_inner();
+                *changes = Changes::default();
+                self.changes.clear_poison();
+                Changes {
+                    all: true,
+                    directory_changed: true,
+                    ..Changes::default()
+                }
+            }
+        }
+    }
+
     pub async fn changed_children(
         &self,
     ) -> Result<Option<BTreeSet<PathBuf>>, async_channel::RecvError> {
         self.wake.recv().await?;
-        let updates = mem::take(&mut *self.changes.lock().unwrap());
+        let updates = self.take_changes();
         Ok((!updates.all && !updates.directory_changed).then_some(updates.paths))
     }
 
@@ -328,7 +369,7 @@ impl FileManager {
                 w.background_executor()
                     .timer(Duration::from_millis(200))
                     .await;
-                let changes = mem::take(&mut *subscription.changes.lock().unwrap());
+                let changes = subscription.take_changes();
                 if changes.directory_changed {
                     let _ = view.update_in(w, |v, w, cx| {
                         if v.path == path {

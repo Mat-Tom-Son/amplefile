@@ -48,19 +48,20 @@ fn segments(
 fn collapse(mut segments: Vec<Segment>, retained: usize) -> Vec<Segment> {
     if segments.len() > retained + 2 {
         let tail = segments.len() - retained;
-        let hidden: Vec<_> = segments.drain(1..tail).collect();
-        let mut ellipsis = Segment {
-            path: hidden.last().unwrap().path.clone(),
-            label: "…".into(),
-            detail: String::new(),
-            opens: false,
-        };
-        ellipsis.detail = hidden
-            .iter()
-            .map(|s| s.label.as_str())
-            .collect::<Vec<_>>()
-            .join(" › ");
-        segments.insert(1, ellipsis);
+        let hidden = &segments[1..tail];
+        if let Some(last) = hidden.last() {
+            let ellipsis = Segment {
+                path: last.path.clone(),
+                label: "…".into(),
+                detail: hidden
+                    .iter()
+                    .map(|s| s.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" › "),
+                opens: false,
+            };
+            segments.splice(1..tail, [ellipsis]);
+        }
     }
     segments
 }

@@ -33,6 +33,8 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
+type ConfirmEnabled = Rc<dyn Fn(&App) -> bool>;
+type OnClose = Box<dyn FnOnce(&mut App)>;
 type AcceptFn = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
 type DismissFn = Box<dyn Fn(&mut Window, &mut App) -> bool>;
 
@@ -44,9 +46,9 @@ pub struct FileDialog {
     initial_focus: Option<FocusHandle>,
     close_with_tab_shortcut: bool,
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
-    confirm_enabled: Option<Rc<dyn Fn(&App) -> bool>>,
+    confirm_enabled: Option<ConfirmEnabled>,
     title_close: bool,
-    on_close: Option<Box<dyn FnOnce(&mut App)>>,
+    on_close: Option<OnClose>,
     settings: Option<Entity<crate::settings::Settings>>,
     surface: Option<(f32, Option<f32>)>,
     blocked: Option<Rc<dyn Fn() -> bool>>,

@@ -24,7 +24,7 @@ mod platform {
     use std::{collections::HashSet, os::unix::fs::MetadataExt, sync::Arc, thread};
 
     enum Backend {
-        X11(X11),
+        X11(Box<X11>),
         Wayland(Wayland),
     }
     struct Clipboard {
@@ -72,7 +72,7 @@ mod platform {
                     unsafe { Wayland::from_display(display.display.as_ptr()) }.map(Backend::Wayland)
                 })
         } else {
-            Ok(Backend::X11(X11::default()))
+            Ok(Backend::X11(Box::default()))
         };
         cx.set_global(Clipboard {
             backend: backend.map(Arc::new),

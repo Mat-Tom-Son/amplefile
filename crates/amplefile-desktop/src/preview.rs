@@ -127,7 +127,11 @@ fn pdf(file: File, page: u32, side: u32) -> io::Result<Vec<u8>> {
                 e
             }
         })?;
-    let stdout = child.stdout.take().unwrap();
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(invalid("Could not read the PDF page."));
+    };
     std::thread::scope(|scope| {
         let pipe = scope.spawn(move || {
             let mut result = vec![];

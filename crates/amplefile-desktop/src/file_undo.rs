@@ -79,7 +79,7 @@ impl Stacks {
             }
         }
     }
-    pub fn take(&mut self, redo: bool) -> Result<Change, String> {
+    pub fn take(&mut self, redo: bool) -> Result<(Uuid, String), String> {
         if self.pending != 0 || self.reversing {
             return Err("A file operation is still running.".into());
         }
@@ -91,11 +91,11 @@ impl Stacks {
                 "Nothing to undo".to_string()
             }
         })?;
-        if c.token.is_none() {
+        let Some(token) = c.token else {
             return Err(c.label);
-        }
+        };
         self.reversing = true;
-        Ok(c)
+        Ok((token, c.label))
     }
     pub fn reversed(&mut self, redo: bool, v: Option<&Value>) {
         self.reversing = false;

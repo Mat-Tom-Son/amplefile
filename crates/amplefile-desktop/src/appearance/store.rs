@@ -146,7 +146,9 @@ fn parse_presets(v: Value) -> io::Result<Vec<Preset>> {
 fn write(state: &Path, file: &str, edit: impl FnOnce() -> io::Result<Value>) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     let path = path(state, file);
-    let dir = path.parent().unwrap();
+    let dir = path
+        .parent()
+        .ok_or_else(|| invalid("Invalid appearance path."))?;
     fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)

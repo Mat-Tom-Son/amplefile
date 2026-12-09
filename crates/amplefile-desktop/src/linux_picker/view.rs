@@ -20,7 +20,7 @@ fn row_id(path: &Path) -> NodeId {
 
 fn lockup(dark: bool) -> Option<Arc<Image>> {
     thread_local! {
-        static IMAGES: [OnceCell<Option<Arc<Image>>>; 2] = [const { OnceCell::new() }; 2];
+        static IMAGES: [OnceCell<Option<Arc<Image>>>; 2] = const { [const { OnceCell::new() }; 2] };
     }
     IMAGES.with(|images| {
         images[usize::from(dark)]

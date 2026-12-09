@@ -419,8 +419,10 @@ mod tests {
                 tree: Some(TreeInfo::new(ROOT)),
                 tree_id: TreeId::ROOT,
             };
-            let mut frame = Frame::default();
-            frame.modal = top;
+            let mut frame = Frame {
+                modal: top,
+                ..Frame::default()
+            };
             if top.is_some() {
                 frame.nodes.push((MODAL, Node::new(Role::Dialog)));
                 frame.children.insert(ROOT, vec![MODAL]);

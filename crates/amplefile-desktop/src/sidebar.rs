@@ -113,6 +113,18 @@ fn section(label: &'static str) -> Div {
         .text_color(rgb(MUTED))
         .child(label)
 }
+#[derive(Clone, Copy)]
+enum PlaceKind<'a> {
+    Standard {
+        icon: &'static str,
+        added: bool,
+    },
+    Connected {
+        item: &'a VisibleFolder<'a>,
+        activity: Option<Activity>,
+    },
+}
+
 impl FileManager {
     pub(super) fn observe_sidebar(&mut self, cx: &mut Context<Self>) {
         AddedFolders::observe(&self.state, cx);
@@ -122,7 +134,7 @@ impl FileManager {
         crate::installed_updates::InstalledUpdate::observe(cx);
     }
 
-    pub(super) fn added_places<'a>(cx: &'a App) -> impl Iterator<Item = &'a PathBuf> {
+    pub(super) fn added_places(cx: &App) -> impl Iterator<Item = &PathBuf> {
         cx.global::<AddedFolders>()
             .0
             .iter()
@@ -205,20 +217,27 @@ impl FileManager {
         id: usize,
         path: PathBuf,
         label: String,
-        glyph_name: &'static str,
-        connected: Option<(&VisibleFolder<'_>, Option<Activity>)>,
-        added: bool,
+        kind: PlaceKind<'_>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let active = self.special.is_none()
-            && if connected.is_some() {
+        let (active, glyph, activity, parent) = match kind {
+            PlaceKind::Standard { icon: glyph, .. } => (
+                self.path == path,
+                icon(glyph, 17., BLUE).into_any_element(),
+                None,
+                None,
+            ),
+            PlaceKind::Connected { item, activity } => (
                 self.folder
                     .as_ref()
-                    .is_some_and(|folder| folder.root == path)
-            } else {
-                self.path == path
-            };
-        let activity = connected.and_then(|(_, activity)| activity);
+                    .is_some_and(|folder| folder.root == path),
+                styled_glyph(true, true, self.extras.styles.get(&item.folder.id), 18.)
+                    .into_any_element(),
+                activity,
+                item.parent.then(|| (item.folder.id.clone(), item.open)),
+            ),
+        };
+        let active = self.special.is_none() && active;
         let target = path.clone();
         let drop_target = path.clone();
         let view = cx.weak_entity();
@@ -231,28 +250,22 @@ impl FileManager {
             .px(px(12.))
             .rounded(px(6.))
             .filled_feedback(rgb(selection_marker(active)))
-            .when_some(connected, |d, (item, _)| {
-                d.child(styled_glyph(
-                    true,
-                    true,
-                    self.extras.styles.get(&item.folder.id),
-                    18.,
-                ))
-            })
-            .when(connected.is_none(), |d| {
-                d.child(icon(glyph_name, 17., BLUE))
-            })
-            .when(connected.is_none() && glyph_name == "documents", |d| {
-                d.children(self.tour.mark(tour::Step::Make, cx))
-            })
-            .when(connected.is_some() && active, |d| {
+            .child(glyph)
+            .when(
+                matches!(
+                    kind,
+                    PlaceKind::Standard {
+                        icon: "documents",
+                        ..
+                    }
+                ),
+                |d| d.children(self.tour.mark(tour::Step::Make, cx)),
+            )
+            .when(matches!(kind, PlaceKind::Connected { .. }) && active, |d| {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
             .child(div().min_w_0().truncate().child(label.clone()))
             .children(activity.map(|activity| activity.dot(id, self.sidebar_activity.opacity())));
-        let parent = connected
-            .filter(|(item, _)| item.parent)
-            .map(|(item, _)| (item.folder.id.clone(), item.open));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                 if let Some(next) = disclosure_key(
@@ -285,9 +298,12 @@ impl FileManager {
             },
             cx,
         );
-        let connected = connected.is_some();
+        let standard = match kind {
+            PlaceKind::Standard { added, .. } => Some(added),
+            PlaceKind::Connected { .. } => None,
+        };
         place.context_menu(("sidebar-place-menu", id), move |menu, _, cx| {
-            if !connected {
+            if let Some(added) = standard {
                 return standard_folder_menu(menu, &view, &target, added);
             }
             let Some(view_entity) = view.upgrade() else {
@@ -404,9 +420,7 @@ impl FileManager {
                 index,
                 path.clone(),
                 label.clone(),
-                icon,
-                None,
-                false,
+                PlaceKind::Standard { icon, added: false },
                 cx,
             ));
         }
@@ -420,9 +434,10 @@ impl FileManager {
                 next_id,
                 path.clone(),
                 places::folder_name(path),
-                "folder",
-                None,
-                true,
+                PlaceKind::Standard {
+                    icon: "folder",
+                    added: true,
+                },
                 cx,
             ));
             next_id += 1;
@@ -520,9 +535,10 @@ impl FileManager {
                 item.row.folder + next_id,
                 f.root.clone(),
                 f.name.clone(),
-                "folder",
-                Some((&item, item.activity(&self.folders, &activity))),
-                false,
+                PlaceKind::Connected {
+                    item: &item,
+                    activity: item.activity(&self.folders, &activity),
+                },
                 cx,
             ));
             folders = folders.child(row);
@@ -689,7 +705,7 @@ mod tests {
 
         AddedFolders::load(&profile)?.add(&profile, chosen.clone())?;
         let reloaded = AddedFolders::load(&profile)?;
-        assert_eq!(reloaded.0, [chosen.clone()]);
+        assert_eq!(reloaded.0, std::slice::from_ref(&chosen));
         assert!(reloaded.add(&profile, chosen.clone())?.is_none());
         assert!(
             AddedFolders::load(&fixture.path().join("other-profile"))?

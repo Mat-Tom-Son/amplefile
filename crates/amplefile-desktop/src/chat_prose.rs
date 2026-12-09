@@ -307,7 +307,7 @@ impl Render for Prose {
                 MouseButton::Left,
                 cx.listener(|s, e: &gpui::MouseDownEvent, w, cx| {
                     s.focus.focus(w);
-                    s.start_selection(e.position, e.click_count as usize);
+                    s.start_selection(e.position, e.click_count);
                     cx.notify();
                 }),
             )
@@ -372,7 +372,7 @@ impl Render for Prose {
             };
             let mut runs = vec![];
             let mut base = w.text_style();
-            base.font_family = style::reading_family().into();
+            base.font_family = style::reading_family();
             if b.heading > 0 || b.header_cell {
                 base.font_weight = FontWeight::SEMIBOLD;
             }
@@ -404,9 +404,9 @@ impl Render for Prose {
                 }
                 let mut run = base.clone().highlight(highlight).to_run(0);
                 if m.code || b.literal_code {
-                    run.font.family = style::code_family().into();
+                    run.font.family = style::code_family();
                 } else if m.bold || b.heading > 0 || b.header_cell {
-                    run.font.family = style::strong_reading_family().into();
+                    run.font.family = style::strong_reading_family();
                 }
                 let start = selected.start.clamp(range.start, range.end);
                 let end = selected.end.clamp(range.start, range.end);

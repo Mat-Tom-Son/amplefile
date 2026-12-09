@@ -514,6 +514,32 @@ pub(super) fn ensure_front_window(cx: &mut App) -> Option<AnyWindowHandle> {
     front_window(cx)
 }
 
+pub(super) fn replay_tour(cx: &mut App) {
+    if cx.try_global::<Book>().is_none() {
+        return;
+    }
+    if cx.global::<Book>().active.is_empty() {
+        new(
+            env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/")),
+            cx,
+        );
+    }
+    let b = cx.global::<Book>();
+    let Some((window, tabs)) = b
+        .active
+        .get(&b.saved.front)
+        .map(|a| (a.handle, a.tabs.clone()))
+    else {
+        return;
+    };
+    let _ = window.update(cx, |_, w, cx| {
+        w.activate_window();
+        let _ = tabs.update(cx, |t, cx| t.replay_tour(w, cx));
+    });
+}
+
 #[cfg(test)]
 mod restoration_tests {
     use super::*;
@@ -545,30 +571,4 @@ mod restoration_tests {
         assert_eq!(restored[1].id, "primary");
         assert_eq!(restored[1].bounds, Some([30., 40., 900., 700.]));
     }
-}
-
-pub(super) fn replay_tour(cx: &mut App) {
-    if cx.try_global::<Book>().is_none() {
-        return;
-    }
-    if cx.global::<Book>().active.is_empty() {
-        new(
-            env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/")),
-            cx,
-        );
-    }
-    let b = cx.global::<Book>();
-    let Some((window, tabs)) = b
-        .active
-        .get(&b.saved.front)
-        .map(|a| (a.handle, a.tabs.clone()))
-    else {
-        return;
-    };
-    let _ = window.update(cx, |_, w, cx| {
-        w.activate_window();
-        let _ = tabs.update(cx, |t, cx| t.replay_tour(w, cx));
-    });
 }

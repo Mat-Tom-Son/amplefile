@@ -70,7 +70,26 @@ pub enum Sort {
     Kind,
 }
 
-pub(crate) fn collator() -> icu_collator::CollatorBorrowed<'static> {
+pub(crate) struct NameCollation(Option<icu_collator::CollatorBorrowed<'static>>);
+
+impl NameCollation {
+    pub(crate) fn compare(&self, a: &str, b: &str) -> std::cmp::Ordering {
+        self.0
+            .as_ref()
+            .map_or_else(|| a.cmp(b), |c| c.compare(a, b))
+    }
+
+    fn sort_key(&self, text: &str) -> Vec<u8> {
+        let Some(collator) = &self.0 else {
+            return text.as_bytes().to_vec();
+        };
+        let mut bytes = Vec::with_capacity(text.len() + 2);
+        let Ok(()) = collator.write_sort_key_to(text, &mut bytes);
+        bytes
+    }
+}
+
+pub(crate) fn collator() -> NameCollation {
     use icu_collator::{
         Collator, CollatorPreferences,
         options::{CollatorOptions, Strength},
@@ -83,7 +102,11 @@ pub(crate) fn collator() -> icu_collator::CollatorBorrowed<'static> {
     prefs.numeric_ordering = Some(CollationNumericOrdering::True);
     let mut options = CollatorOptions::default();
     options.strength = Some(Strength::Primary);
-    Collator::try_new(prefs, options).expect("compiled ICU collation data")
+    NameCollation(
+        Collator::try_new(prefs, options)
+            .inspect_err(|error| eprintln!("Could not load desktop collation data: {error}"))
+            .ok(),
+    )
 }
 fn size_key(file: &FileEntry, folders: &HashMap<PathBuf, u64>) -> i128 {
     if file.kind == EntryKind::Folder {
@@ -152,11 +175,7 @@ impl Sort {
         {
             return;
         }
-        let key = |text: &str| {
-            let mut bytes = Vec::with_capacity(text.len() + 2);
-            let Ok(()) = collator.write_sort_key_to(text, &mut bytes);
-            bytes
-        };
+        let key = |text: &str| collator.sort_key(text);
         if self == Self::Name {
             if descending {
                 entries.sort_by_cached_key(|e| Reverse(key(&e.name)))

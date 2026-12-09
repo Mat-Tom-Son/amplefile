@@ -441,7 +441,7 @@ impl FileManager {
                     .filter(|line| !line.is_empty())
                     .map(|line| {
                         let mut run = window.text_style().to_run(line.len());
-                        run.font.family = style::reading_family().into();
+                        run.font.family = style::reading_family();
                         let shaped = window.text_system().shape_line(
                             line.to_owned().into(),
                             px(style::reading_size()),
