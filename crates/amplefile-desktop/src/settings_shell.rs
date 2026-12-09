@@ -436,12 +436,12 @@ impl Settings {
             )
             .child(
                 settings_card().child(details("License", "MIT")).child({
-                    let unavailable = "Updates are not available in this build.";
                     #[cfg(not(target_os = "linux"))]
-                    let updates = details("Updates", unavailable);
+                    let updates = details("Updates", "Replace this local build with a newer version to update.");
                     #[cfg(target_os = "linux")]
                     let updates = {
                         use crate::installed_updates::{InstalledUpdate, Status};
+                        let unavailable = "Updates are not available in this build.";
                         let status = InstalledUpdate::status(cx);
                         let message = match status {
                             Status::Unavailable | Status::Enrolled => None,
