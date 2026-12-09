@@ -126,11 +126,13 @@ def sample_idle(pid, seconds):
 
     engine = at.eventually("the fixture's Engine process", engine_pid)
     time.sleep(2)
+    started = time.monotonic()
     desktop_before, engine_before = ticks(pid), ticks(engine)
     time.sleep(seconds)
-    print(json.dumps({"idleSeconds": seconds, "clockTicksPerSecond": os.sysconf("SC_CLK_TCK"),
-                      "desktopTicks": ticks(pid) - desktop_before,
-                      "engineTicks": ticks(engine) - engine_before}))
+    return {"idleSeconds": time.monotonic() - started,
+            "clockTicksPerSecond": os.sysconf("SC_CLK_TCK"),
+            "desktopTicks": ticks(pid) - desktop_before,
+            "engineTicks": ticks(engine) - engine_before}
 
 
 def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, idle_seconds=0):
@@ -211,7 +213,7 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, 
                     print(json.dumps({"files": 250_000, "lastVisible": last.name, "note": note}))
                     return
                 if idle_seconds:
-                    sample_idle(desktop.pid, idle_seconds)
+                    print(json.dumps(sample_idle(desktop.pid, idle_seconds)))
                 pixels = Pixels(window)
                 try:
                     x, y, _, height = node.queryComponent().getExtents(at.at.WINDOW_COORDS)

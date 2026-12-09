@@ -5,6 +5,7 @@ import json
 import os
 from contextlib import nullcontext
 from pathlib import Path
+import select
 import shutil
 import signal
 import statistics
@@ -33,6 +34,40 @@ get_image = x11.api(
 destroy_image = x11.api(x11.L, "XDestroyImage", x11.I, c.POINTER(XImage))
 
 
+class DamageRecorder:
+    """Wake on window damage so recording starts before the first paint."""
+
+    def __init__(self, window):
+        damage = c.CDLL("libXdamage.so.1")
+        query = x11.api(damage, "XDamageQueryExtension", x11.I, x11.P,
+                        c.POINTER(x11.I), c.POINTER(x11.I))
+        self.event_type, error_type = x11.I(), x11.I()
+        assert query(x11.display, c.byref(self.event_type), c.byref(error_type)), "XDamage unavailable"
+        create = x11.api(damage, "XDamageCreate", x11.W, x11.P, x11.W, x11.I)
+        self.subtract = x11.api(damage, "XDamageSubtract", None, x11.P, x11.W, x11.W, x11.W)
+        self.destroy = x11.api(damage, "XDamageDestroy", None, x11.P, x11.W)
+        self.check = x11.api(x11.L, "XCheckTypedEvent", x11.I, x11.P, x11.I, x11.P)
+        self.fd = x11.api(x11.L, "XConnectionNumber", x11.I, x11.P)(x11.display)
+        self.event = (c.c_long * 24)()
+        self.handle = create(x11.display, window, 3)  # DamageReportNonEmpty
+        self.subtract(x11.display, self.handle, 0, 0)
+        x11.sync(x11.display, 0)
+        while self.check(x11.display, self.event_type, self.event):
+            pass
+
+    def next(self, deadline):
+        while time.monotonic() < deadline:
+            if self.check(x11.display, self.event_type, self.event):
+                self.subtract(x11.display, self.handle, 0, 0)
+                return True
+            select.select([self.fd], [], [], max(0., deadline - time.monotonic()))
+        return False
+
+    def close(self):
+        self.destroy(x11.display, self.handle)
+        x11.sync(x11.display, 0)
+
+
 def pixels(window, x, y, width, height):
     image = get_image(x11.display, window, x, y, width, height, -1, 2)
     if not image:
@@ -47,9 +82,14 @@ def pixels(window, x, y, width, height):
 
 def capture(window, send):
     def read():
-        shade = pixels(window, 1235, 450, 24, 3)
-        width = pixels(window, 0, 396, 1280, 1)
-        height = pixels(window, 225, 40, 1, 720)
+        # A single XGetImage keeps the backdrop sample and both card edges on
+        # the same presented frame even if the next frame is already ready.
+        data = pixels(window, 0, 40, 1280, 413)
+        stride = 1280 * 4
+        shade = b"".join(data[y * stride + 1235 * 4:y * stride + 1259 * 4]
+                         for y in range(410, 413))
+        width = data[356 * stride:357 * stride]
+        height = b"".join(data[y * stride + 640 * 4:y * stride + 641 * 4] for y in range(200))
         return shade, width, height
 
     before = read()
@@ -63,16 +103,22 @@ def capture(window, send):
             unchanged = time.monotonic()
         if time.monotonic() > deadline:
             raise AssertionError("the starting window did not settle")
-    started = time.monotonic()
-    send()
-    samples = [(0.0, before)]
-    while time.monotonic() - started < 1.0:
-        frame = read()
-        time_ms = (time.monotonic() - started) * 1000
-        if frame != samples[-1][1]:
-            samples.append((time_ms, frame))
-        time.sleep(0.005)
-    return samples
+    recorder = DamageRecorder(window)
+    try:
+        started = time.monotonic()
+        send()
+        samples = [(0.0, before)]
+        # A cold Settings page can take longer to prepare than its animation.
+        # Keep its first unchanged paint as a timing reference too.
+        deadline = started + 2.0
+        while recorder.next(deadline):
+            time_ms = (time.monotonic() - started) * 1000
+            frame = read()
+            if len(samples) == 1 or frame != samples[-1][1]:
+                samples.append((time_ms, frame))
+        return samples
+    finally:
+        recorder.close()
 
 
 def shade(strip):
@@ -102,6 +148,52 @@ def describe(samples):
         }
         for at, frame in samples
     ]
+
+
+def css_bezier(fraction, first, second):
+    def component(t, a, b):
+        remaining = 1. - t
+        return 3. * remaining * remaining * t * a + 3. * remaining * t * t * b + t ** 3
+
+    low, high = 0., 1.
+    for _ in range(18):
+        middle = (low + high) / 2.
+        if component(middle, first[0], second[0]) < fraction:
+            low = middle
+        else:
+            high = middle
+    return component((low + high) / 2., first[1], second[1])
+
+
+def dialog_geometry(samples):
+    """Infer card progress from the backdrop on the same presented frame."""
+    right = samples[-1]["rightEdge"][1]
+    top = samples[-1]["topEdge"][1] + 40  # vertical strip starts at y=40
+    comparisons = []
+    for sample in samples:
+        shade_progress = sample["shadeProgress"]
+        x, y = sample["rightEdge"][1], sample["topEdge"][1] + 40
+        if not (0.05 < shade_progress < 0.95 and right - 20 <= x <= right + 2
+                and top - 2 <= y <= top + 22):
+            continue  # The largest edge before the card is visible belongs to the file window.
+        # Invert CSS ease-out by exchanging the two control-point axes.
+        elapsed = 180. * css_bezier(shade_progress, (0., 0.), (1., 0.58))
+        progress = css_bezier(elapsed / 260., (0.2, 0.), (0., 1.))
+        expected_x = right - 0.03 * (right - 640.) * (1. - progress)
+        expected_y = top + (0.03 * (400. - top) + 8.) * (1. - progress)
+        comparisons.append({"ms": sample["ms"], "shadeProgress": shade_progress,
+                            "edge": [x, y], "expectedEdge": [round(expected_x, 2), round(expected_y, 2)]})
+    return {"settledEdge": [right, top], "comparisons": comparisons}
+
+
+def assert_dialog_entrance(geometry):
+    right, top = geometry["settledEdge"]
+    comparisons = geometry["comparisons"]
+    assert any(x < right or y > top for x, y in (row["edge"] for row in comparisons)), geometry
+    for row in comparisons:
+        (x, y), (expected_x, expected_y) = row["edge"], row["expectedEdge"]
+        # Pixel-edge estimates include card borders, shadows, and raster rounding.
+        assert abs(x - expected_x) <= 2.5 and abs(y - expected_y) <= 3.5, row
 
 
 def menu_trial(window, warm):
@@ -387,10 +479,13 @@ def main():
                 time.sleep(0.45)
             opening = describe(capture(window, open_settings))
             closing = describe(capture(window, lambda: x11.keys("Escape", delay=0)))
+            geometry = dialog_geometry(opening)
             (args.output / "frames.json").write_text(json.dumps({
                 "width": 1280, "height": 800, "reduced": args.reduced,
-                "opening": opening, "closing": closing,
+                "opening": opening, "closing": closing, "openingGeometry": geometry,
             }, indent=2) + "\n")
+            if not args.reduced:
+                assert_dialog_entrance(geometry)
             for kind, samples in (("opening", opening), ("closing", closing)):
                 if args.reduced:
                     assert all(
