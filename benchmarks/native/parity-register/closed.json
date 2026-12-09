@@ -3014,6 +3014,10 @@
   "merge": "54f0baa9",
   "note": "File window, fourth pass"
  },
+ "FE-WIN-011": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-012": {
   "merge": "54f0baa9",
   "note": "File window, fourth pass"
@@ -3022,6 +3026,18 @@
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
  },
+ "FE-WIN-015": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
+ "FE-WIN-016": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
+ "FE-WIN-017": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-018": {
   "merge": "fb98b01e",
   "note": "persisted Chats disclosure with attention count"
@@ -3029,6 +3045,10 @@
  "FE-WIN-019": {
   "merge": "fb98b01e",
   "note": "empty sidebar without a Chats heading"
+ },
+ "FE-WIN-020": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
  },
  "FE-WIN-022": {
   "merge": "a604dd1c",
@@ -3051,6 +3071,10 @@
   "note": "Browser pane: declared scope cut",
   "status": "blocked"
  },
+ "FE-WIN-027": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-028": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
@@ -3058,6 +3082,10 @@
  "FE-WIN-029": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
+ },
+ "FE-WIN-030": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
  },
  "FE-WIN-031": {
   "merge": "00aeb483",
@@ -3141,6 +3169,10 @@
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
  },
+ "FE-WIN-052": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-053": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
@@ -3152,6 +3184,10 @@
  "FE-WIN-055": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-056": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
  },
  "FE-WIN-057": {
   "merge": "00aeb483",
@@ -3173,6 +3209,18 @@
   "merge": "54f0baa9",
   "note": "File window, fourth pass"
  },
+ "FE-WIN-062": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
+ "FE-WIN-063": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
+ "FE-WIN-064": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-065": {
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
@@ -3181,17 +3229,41 @@
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
  },
+ "FE-WIN-067": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-068": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
+ },
+ "FE-WIN-069": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
+ "FE-WIN-070": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
  },
  "FE-WIN-071": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
  },
+ "FE-WIN-072": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-073": {
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-074": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
+ "FE-WIN-075": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
  },
  "FE-WIN-079": {
   "merge": "f331f470",
@@ -3305,6 +3377,10 @@
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
  },
+ "FE-WIN-109": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
+ },
  "FE-WIN-110": {
   "merge": "00aeb483",
   "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag",
@@ -3329,6 +3405,10 @@
  "FE-WIN-116": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
+ },
+ "FE-WIN-117": {
+  "merge": "5936ec1a",
+  "note": "File window, fifth pass"
  },
  "FE-WIN-120": {
   "merge": "a604dd1c",

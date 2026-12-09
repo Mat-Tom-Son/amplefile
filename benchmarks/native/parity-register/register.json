@@ -4200,8 +4200,12 @@
       },
       "closeWhen": "Plugging in a USB stick adds its row within a second without any window interaction.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-017",
@@ -4224,11 +4228,15 @@
       },
       "closeWhen": "A Chat with an unread reply shows New Reply and a badge, and rows group Question, New Reply, Working.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-018",
@@ -4283,11 +4291,15 @@
       },
       "closeWhen": "With an outdated agent app installed, an Update row appears above Settings and runs the update.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-021",
@@ -4451,8 +4463,12 @@
       },
       "closeWhen": "Dragging across empty space in icon view selects the tiles it crosses.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-032",
@@ -14245,8 +14261,12 @@
       },
       "closeWhen": "Hovering a drive row shows its free and total space.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-012",
@@ -14296,8 +14316,12 @@
       },
       "closeWhen": "Ejecting the drive shown returns the tab to the window's starting folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-019",
@@ -14432,8 +14456,12 @@
       },
       "closeWhen": "A long name wraps to two lines and shows in full when its tile is selected.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-034",
@@ -14704,8 +14732,12 @@
       },
       "closeWhen": "A link row shows an arrow badge and Kind \"Link to Folder\".",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-054",
@@ -14783,11 +14815,15 @@
       },
       "closeWhen": "A 250,000-item folder shows 200,000 rows and the note, or the unbounded listing is accepted.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-057",
@@ -14863,8 +14899,12 @@
       },
       "closeWhen": "After Calculate Size, the folder's row shows that size.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-063",
@@ -14887,8 +14927,12 @@
       },
       "closeWhen": "After switching one folder to Icons, a never-visited folder opens in Icons.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-064",
@@ -14910,8 +14954,12 @@
       },
       "closeWhen": "Old view files are pruned past a fixed count.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-065",
@@ -14961,8 +15009,12 @@
       },
       "closeWhen": "Dragging a tab past its neighbour swaps them.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-069",
@@ -14985,8 +15037,12 @@
       },
       "closeWhen": "Tabs for ~/Lab/Notes and ~/Work/Notes read Notes — Lab and Notes — Work.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-070",
@@ -15008,8 +15064,12 @@
       },
       "closeWhen": "Tab focus reaches the strip and arrow keys switch tabs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-071",
@@ -15059,8 +15119,12 @@
       },
       "closeWhen": "The limit is removed or the window says why no tab opened.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-074",
@@ -15082,8 +15146,12 @@
       },
       "closeWhen": "Two Ctrl+N windows open visibly offset.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-075",
@@ -15105,8 +15173,12 @@
       },
       "closeWhen": "A window on ~/Downloads is titled AmpleFile.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-076",
@@ -15785,11 +15857,15 @@
       },
       "closeWhen": "With an unreadable drive Trash, the view names it and offers Try Again.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-112",
@@ -15921,8 +15997,12 @@
       },
       "closeWhen": "Reopening a folder of pictures after relaunch shows cached thumbnails immediately.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "5936ec1a",
+        "note": "File window, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-118",
