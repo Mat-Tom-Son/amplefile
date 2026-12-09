@@ -12,6 +12,7 @@ License:        MIT AND Apache-2.0 AND Artistic-2.0 AND BSD-2-Clause AND BSD-3-C
 Source0:        native-payload.tar
 BuildArch:      x86_64
 Obsoletes:      %{development_package}
+Conflicts:      %{development_package}
 Requires:       vulkan-loader
 Requires:       mesa-vulkan-drivers
 Requires:       libsecret

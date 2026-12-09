@@ -462,6 +462,8 @@ impl Engine {
         if state.shutting_down {
             return Err(io::Error::other("The Engine is shutting down."));
         }
+        #[cfg(target_os = "linux")]
+        amplefile_core::rpm_installation::require_current()?;
         if state
             .setups
             .get(&request.harness)

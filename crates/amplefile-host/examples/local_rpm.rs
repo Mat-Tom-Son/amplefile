@@ -6,7 +6,37 @@ use amplefile_core::identity::{
     INSTALL_PREFIX, PACKAGE, PICKER_BUS, PROFILE, RPM_KEY_PATH, RPM_REPO_PATH, VERSION,
 };
 use linux::{Bundle, Result, checked, put};
-use std::{env, fs, io, path::PathBuf, process::Command};
+use std::{
+    env, fs, io,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn stage_release_directory(payload: &Path) -> Result<()> {
+    let app = payload.join(INSTALL_PREFIX.trim_start_matches('/'));
+    let release = amplefile_core::rpm_installation::bundle().ok_or("Missing Linux release tag.")?;
+    let relative = release.strip_prefix(INSTALL_PREFIX)?;
+    // DNF gives each version-release separate file names. An open desktop
+    // and Engine keep resolving companions in their own release directory.
+    let entries = fs::read_dir(&app)?.collect::<io::Result<Vec<_>>>()?;
+    let target = app.join(relative);
+    fs::create_dir_all(&target)?;
+    for entry in entries {
+        let name = entry.file_name();
+        if !matches!(
+            name.to_str(),
+            Some("resources" | "installed-update.json" | "bin")
+        ) {
+            fs::rename(entry.path(), target.join(name))?;
+        }
+    }
+    for name in ["amplefile-desktop", "amplefile-engine", "amplefile"] {
+        symlink(relative.join(name), app.join(name))?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let argv = env::args_os()
         .skip(1)
@@ -29,6 +59,7 @@ fn main() -> Result<()> {
     let root = work.path();
     let payload = root.join("payload");
     files.stage(&bundle, &payload)?;
+    stage_release_directory(&payload)?;
     linux::stage_picker(&payload)?;
     linux::stage_repository(&payload)?;
     let spec = root.join("SPECS/local.spec");

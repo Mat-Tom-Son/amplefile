@@ -19,6 +19,8 @@ use std::{
 use uuid::Uuid;
 
 fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    amplefile_core::rpm_installation::require_current()?;
     let mut child = command.spawn().map_err(|error| {
         io::Error::new(
             error.kind(),
