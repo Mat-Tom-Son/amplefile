@@ -39,6 +39,7 @@ PATCHES = (
     "patches/19-style-transition-cost.patch",
     "patches/20-active-release.patch",
     "patches/21-dialog-control-paint.patch",
+    "patches/22-sharp-control-shadows.patch",
 )
 
 
