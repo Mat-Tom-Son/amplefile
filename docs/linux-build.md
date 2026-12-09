@@ -93,15 +93,18 @@ writer in the `linux-0.4.1` source.
    `packaging/native/RPM-GPG-KEY-amplefile`. Keep both RPM and repository
    signature checks enabled. Use the guarded repository publishing workflow
    from the `linux-0.4.1` source (the package name, feed and RPM filename
-   contract are shared). Point its build-directory argument at the Rust
-   artifacts and confirm it validates the package and committed public key.
+   contract are shared). Run `npm run desktop:linux:repository -- sign --tag
+   "$TAG" --build-dir "$RUST_ARTIFACTS"` from that checkout and confirm it
+   validates the package and committed public key.
 3. Record the final signed RPM alongside the DEB, AppImage, source archive,
    provenance and `SHA256SUMS` using `packaging/native/record-linux-release.py`.
    Use the Linux tag on GitHub and mark it as a prerelease with Latest
    disabled so the Mac updater keeps its existing feed.
 4. Once the release assets are public, generate and sign the dnf repository
-   metadata and update the existing `linux-package-repository` branch.
-   The metadata must reference the exact signed RPM and retain the published
-   repository identity and key.
+   metadata with `npm run desktop:linux:repository -- prepare --tag "$TAG"
+   --build-dir "$RUST_ARTIFACTS" --git-dir "$REPOSITORY_CHECKOUT"`. Review and
+   publish the prepared `linux-package-repository` branch. The metadata must
+   reference the exact signed RPM and retain the published repository identity
+   and key.
 
 Building and verifying packages requires neither signing nor publication.

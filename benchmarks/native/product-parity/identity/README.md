@@ -52,6 +52,10 @@ under `target/`, a private session bus and an isolated X display. Set
    Node 24. Use the old ASAR from the public extracted RPM. The test runs
    0.4.1's watcher and records the order of its restart callbacks after
    replacing the watched ASAR in the scratch directory.
+10. Run `restart-extracted.py EXTRACTED_RPM SCRATCH RECEIPT.json` on a private
+    bus and X11 display with Openbox and `xprop`. It replaces the marker and
+    executables in the disposable tree, confirms **Restart to Update** and
+    observes the new executable, a fresh Engine session and the saved tab.
 
 ## Downloaded qualification inputs
 
