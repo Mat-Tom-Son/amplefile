@@ -471,16 +471,12 @@ impl Server {
             .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
         let path = request.cwd.canonicalize()?;
         let reg = amplefile_core::Registry::load(&self.root)?;
-        let folder = reg
-            .folders()
-            .iter()
-            .find(|f| f.root == path)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "Connect this folder before starting a Worker Chat",
-                )
-            })?;
+        let folder = reg.root_at(&path).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Connect this folder before starting a Worker Chat",
+            )
+        })?;
         if expected_folder.is_some_and(|id| id != folder.id) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

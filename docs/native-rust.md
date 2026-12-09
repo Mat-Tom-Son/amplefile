@@ -465,10 +465,11 @@ Deleting a file or folder from a Connected Folder uses History when it captured 
 
 Renaming or moving a file within its Connected Folder works while a Worker turn is running. The rename and the command-line move leave a restore point. A move that takes an item out of the Connected Folder waits for its work to settle.
 
-Linux uses atomic no-replace rename where available. If the Linux NFS
-client rejects that operation on a single mount, AmpleFile claims an
-empty destination, records its identity, and checks the claim before
-plain rename. Another process can still substitute the name between the
+Linux uses atomic no-replace rename where available. If a Linux filesystem
+rejects that operation on a single mount, window renames, transfers and
+History staging claim an empty destination. AmpleFile records its identity
+and checks the claim before plain rename. A move into its own descendant is
+refused before claiming a name. Another process can still substitute the name between the
 last check and the rename. For a folder, another process can also race
 the creation and the first identity read. Other filesystems must support
 the atomic operation. A crash can leave the empty placeholder behind.
@@ -527,11 +528,16 @@ File listings and search omit these names even with Show Hidden Files, so
 incomplete transfers and recovery stages cannot be selected as ordinary
 content. Other hidden names with that prefix follow the ordinary visibility rule.
 
-On Linux filesystems that reject exclusive rename, window renames, transfers
-and History staging claim an empty destination name before placement or
-rollback. The claim leaves an existing name in place. Native transfers and
-History staging record their claims in the preview profile so startup can
-remove verified empty placeholders.
+A cross-disk move between differently labelled SELinux mounts leaves the item
+in both places when the destination's security label differs. The move
+reports that the original was retained.
+
+Linked registrations keep the written path and remember the original
+directory's device, inode and resolved path. Retargeting a symlinked ancestor
+leaves the original protected and the replacement unavailable to that
+registration. Reconnect can repair missing portable metadata for the same
+directory. A saved reconnect intent lets startup complete a History
+relocation interrupted before the registry was updated.
 
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 

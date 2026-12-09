@@ -1,4 +1,4 @@
-"""Compare a multi-row Connected Folder delete in the release and preview."""
+"""Compare multi-row delete and exercise a Worker through the written root."""
 from contextlib import ExitStack
 import json
 import os
@@ -34,6 +34,10 @@ if native:
     desktop = repo / "target/debug/amplefile-desktop"
     cli = repo / "target/debug/amplefile"
     args = [folder]
+    commands = scratch / "commands"
+    commands.mkdir()
+    (commands / "pi").symlink_to(repo / "benchmarks/native/product-parity/worker-chat/pi-fixture.py")
+    os.environ["PATH"] = f"{commands}:{os.environ['PATH']}"
     (state / "native-window").mkdir()
     (state / "native-window/tour-done.json").write_text("true\n")
 else:
@@ -77,6 +81,32 @@ def check_receipts():
     assert sorted(row["path"] for row in checkpoint["files"]) == sorted(contents)
     assert len({row["requestId"] for row in rows}) == 3
     return {"rows": len(rows), "restorePoints": len(selected), "coveredFiles": sorted(contents)}
+
+
+def worker_through_written_root(desktop, registered):
+    at["choose_fixture_worker"](desktop, ("--connected-folder", registered["id"]))
+    key("n", "Control_L", "Shift_L")
+    message = "Review the saved activity"
+    assert node(f"Work in {folder.name}", ("entry",)).queryEditableText().setTextContents(message)
+    at["activate"](node("Send Message", ("button",)))
+    node("A reply from the fixture.", ("paragraph",))
+    calls = Path(os.environ["HOME"]) / "peer/calls.jsonl"
+    prompts = [row["message"] for line in calls.read_text().splitlines()
+               if (row := json.loads(line))["type"] == "prompt"]
+    assert sum(prompt.endswith(message) for prompt in prompts) == 1, prompts
+    transcripts = folder / ".amplefile/conversations"
+    assert any(message in log.read_text() for log in transcripts.glob("*.jsonl"))
+
+    def captured_history():
+        checkpoints = (state / "state/connected-folders").glob("*/history/checkpoints/*.json")
+        points = {row["reason"]: {item["path"] for item in row["files"]}
+                  for path in checkpoints if (row := json.loads(path.read_text()))}
+        return ("pre_turn" in points and "notes.md" not in points["pre_turn"]
+                and "notes.md" in points.get("post_turn", set()))
+
+    eventually("Worker History captured the edit through the written root", captured_history)
+    assert (folder / "notes.md").read_text() == "Published notes\n"
+    return {"workerThroughWrittenRoot": True, "workerHistoryThroughWrittenRoot": True}
 
 
 def standard_search_and_trash(desktop):
@@ -175,6 +205,7 @@ with ExitStack() as stack:
             at["activate"](action)
             node("Nested already has its own Worker.", ("label", "alert", "status bar", "static", "notification"))
             evidence["nestedConnectRefusal"] = "Nested already has its own Worker."
+            evidence.update(worker_through_written_root(desktop, registered))
             evidence.update(standard_search_and_trash(desktop))
         (scratch / "result.json").write_text(json.dumps(evidence, indent=2) + "\n")
         print(json.dumps(evidence))

@@ -140,6 +140,9 @@ file’s text match precedes its subfolder’s match, and opens system Trash.
 These reads leave both journals byte-for-byte unchanged.
 The `native-fuse` run repeats the window check with the Connected Folder on
 an unprivileged fuse2fs mount. Its History Undo restores all three files there.
+Both preview modes also send a Worker Chat from the window opened through the
+written root. The private Pi peer supplies the reply and the journey checks
+the portable transcript.
 [Recorded results](domain5-evidence.json)
 
 ```sh
@@ -148,6 +151,13 @@ bash benchmarks/native/product-parity/backend-polish/domain5-window.sh native
 bash benchmarks/native/product-parity/backend-polish/domain5-window.sh native-fuse
 bash benchmarks/native/product-parity/backend-polish/noreplace-mount.sh
 ```
+
+The normal Core and Platform suites create their own disposable fuse2fs images
+when user mounts are available. The fixture prints its reason if it skips the
+mount. It also accepts `AMPLEFILE_TEST_NOREPLACE_MOUNT` for qualification against
+a supplied mount. The Core suite reads a captured 0.4.1 registry row and
+interrupts reconnect after moving History but before saving the changed root.
+The Platform suite checks that window rename requires the shared claim record.
 
 ## Disposition
 
@@ -175,12 +185,12 @@ bash benchmarks/native/product-parity/backend-polish/noreplace-mount.sh
 | BE-ENG-078 | Partial | The Pi fixture checks preflight, per-line matching, exit output and service behavior. The `job_start` wait field accepts the released nonnegative numbers. The runtime wait cap, fractional job lifetimes, regex and output-window semantics still differ. |
 | BE-ENG-113 | Partial | The Engine4 Pi fixture records one picture step. Live Claude Code and ACP picture step rendering remains unqualified. |
 | BE-ENG-121 | Partial | Some Computer Control results have prose. Root lists, text reads and full action formatting still differ. |
-| BE-DOM-012 | Closed at the domain boundary | The compatibility suite covers the released written-path reconnect, a fresh path-derived identity, migration of an existing preview checkpoint, a move through the migrated registration, and protection of its physical ancestor. |
+| BE-DOM-012 | Closed | The compatibility suite reads the released registry shape, preserves the written path and identity, repairs a missing manifest, and fences the original after a retarget. The interrupted reconnect test recovers History. The preview window sends a Worker Chat through the written path. |
 | BE-DOM-041 | Per-item receipts | The Host Cut fixture checks three separate departures including an error for the original the filesystem refused to release. |
 | BE-DOM-050 | Journal exclusions | The Host fixture checks both journals across plain Copy, Trash listing, Move to Trash, and Put Back. |
 | BE-DOM-044 | Closed | [The fuse2fs fixture](noreplace-mount.sh) verifies that `renameat2` returns `EINVAL` for `RENAME_NOREPLACE`. It checks an occupied name, a plain rename and folder move, staged copy publication, registration followed by rename and move inside a Connected Folder, History Restore and its safety checkpoint, and rollback that preserves a later occupant on that mount. |
 | BE-DOM-049 | Shared restore point | The Host IPC fixture deletes three rows, verifies that they point to one restore point, and restores their original bytes in one action. |
-| BE-DOM-055 | Settled-work wording | The Host suite covers direct deletion and moving out during an outstanding Worker turn. The Engine fixture checks the running Automation and files-hop reason. |
+| BE-DOM-055 | Settled-work wording | The Host suite covers deletion, moving out, and a request that appears while reading blockers. The Engine fixture checks target-only files hops and the released refusal when a running declaration cannot be verified. |
 | BE-DOM-061 | Copy and release | The transfer suite checks that Copy preserves bytes, mode and mtime without the source xattr, and that a move between the worktree and tmpfs retains an original whose destination lacks that xattr. |
 | BE-DOM-084 | Restore preview | A Core test checks the would-write and would-remove sets, a folder collision, and verifies there are no new objects or checkpoints. |
 | BE-DOM-089 | Files-first pages | The search suite checks the files-first continuation, file and byte stop reasons, the UTF-16 query limit, and a long-path fixture that crosses the result-byte budget without skipping rows. |
