@@ -5,7 +5,22 @@ fn watch(
     read: impl Fn() -> Result<Vec<u8>>,
     send: impl FnOnce() -> Result<()>,
 ) -> Result<Vec<(u128, Vec<u8>)>> {
-    let mut frames = vec![(0, read()?)];
+    // Discard late file-window paints before timing the dialog's own changes.
+    let mut before = read()?;
+    let mut stable_since = Instant::now();
+    let deadline = stable_since + Duration::from_secs(2);
+    while stable_since.elapsed() < Duration::from_millis(180) {
+        sleep(Duration::from_millis(15));
+        let pixels = read()?;
+        if pixels != before {
+            before = pixels;
+            stable_since = Instant::now();
+        }
+        if Instant::now() >= deadline {
+            return Err("The dialog probe's starting pixels did not settle".into());
+        }
+    }
+    let mut frames = vec![(0, before)];
     let start = Instant::now();
     send()?;
     // Input may reach GPUI after a busy software renderer finishes the prior
