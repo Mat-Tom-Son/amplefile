@@ -5,12 +5,16 @@ import argparse
 import ctypes as C
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
 import parity as at
+sys.path.insert(0, str(at.ROOT / "benchmarks/native/product-parity/worker-chat"))
+from x11 import Display
+
 
 
 def pointer(x, y, kind="abs"):
@@ -118,6 +122,83 @@ def outbound(folder, receipt):
         print("GTK received all paths with copy, move and link; cancellation and refusal recovered.")
 
 
+def external_app(folder, evidence, mode):
+    expected = "File #1.txt"
+    if mode == "chrome":
+        target = evidence / "upload.html"
+        target.write_text("""
+<!doctype html><title>Upload Fixture</title>
+<style>body{margin:0} input{width:100vw;height:100vh;box-sizing:border-box}</style>
+<input type="file" multiple aria-label="Choose files">
+<script>
+const upload = document.querySelector('input');
+upload.onchange = () => {
+  document.title = 'Delivered ' + Array.from(upload.files, (file) => file.name).join(', ');
+};
+upload.ondragover = (event) => {
+  event.preventDefault();
+  document.title = 'Offered ' + Array.from(event.dataTransfer.types).join(', ');
+};
+upload.ondrop = (event) => {
+  event.preventDefault();
+  upload.files = event.dataTransfer.files;
+  upload.onchange();
+};
+</script>
+""")
+        command = ["google-chrome", "--ozone-platform=x11", "--no-first-run", "--disable-gpu",
+                   "--disable-sync", "--disable-background-networking",
+                   "--password-store=basic", "--host-resolver-rules=MAP * ~NOTFOUND",
+                   f"--user-data-dir={evidence / 'chrome'}", target.as_uri()]
+        title = "Upload Fixture"
+    else:
+        target = evidence / "Nautilus Destination"
+        target.mkdir()
+        command = ["nautilus", "--new-window", str(target)]
+        title = target.name
+    if shutil.which(command[0]) is None:
+        print(f"blocked: {command[0]} is unavailable", file=sys.stderr)
+        sys.exit(77)
+
+    display = Display()
+    source = at.focus_window("AmpleFile", (900, 760))
+    with (evidence / f"{mode}.log").open("w") as log, at.process(*command, stderr=log):
+        def peer_window():
+            if mode == "chrome":
+                return display.client(None, (350, 300), exclude=source)
+            return display.client(title, (200, 160))
+        peer = at.eventually(f"{mode} mapped its window", peer_window, timeout=75)
+
+        def browser_title():
+            return subprocess.check_output(["xprop", "-id", str(peer), "_NET_WM_NAME"], text=True)
+
+        if mode == "chrome":
+            at.eventually("Chrome loaded the local upload fixture", lambda:
+                          title in browser_title(), timeout=50)
+        x11 = C.CDLL("libX11.so.6")
+        x11.XMoveResizeWindow.argtypes = [C.c_void_p, C.c_ulong, C.c_int, C.c_int,
+                                        C.c_uint, C.c_uint]
+        x11.XMoveResizeWindow(display.display, peer, 982, 120, 450, 660)
+        display.sync(display.display, 0)
+        at.focus_window("AmpleFile", (900, 760))
+        row = at.named(expected, "list item")
+        start = left_side(row)
+        destination = (1270, 510 if mode == "nautilus" else 410)
+        drag(start, destination, ready=drag_selection_owner)
+        if mode == "chrome":
+            def uploaded():
+                current = browser_title()
+                if f"Delivered {expected}" not in current:
+                    raise RuntimeError(current.strip())
+                return True
+            at.eventually("the browser's upload field lists the actual file", uploaded)
+        else:
+            at.eventually("Nautilus copied the file into its displayed folder",
+                          lambda: (target / expected).is_file())
+            assert (target / expected).read_bytes() == (folder / expected).read_bytes()
+        print(f"{mode} accepted a file dragged from the native file list.")
+
+
 def links(receipt):
     for mode, link in [("text", "https://example.org/plain"),
                        ("uris", "https://example.org/uri?id=1")]:
@@ -182,7 +263,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("desktop", type=Path)
     parser.add_argument("evidence", type=Path)
-    parser.add_argument("mode", choices=["outbound", "links", "zoom", "popover"])
+    parser.add_argument("mode", choices=["outbound", "links", "zoom", "popover", "chrome", "nautilus"])
     args = parser.parse_args()
     assert os.environ["HOME"].startswith(str(at.ROOT / "target/"))
     evidence = args.evidence.resolve()
@@ -204,7 +285,8 @@ def main():
           (evidence / "desktop.log").open("w") as log,
           at.process(desktop, folder, stderr=log)):
         try:
-            at.focus_window("AmpleFile", (980, 760))
+            wid = at.focus_window("AmpleFile", (980, 760))
+            Display().expose(wid)
             at.named("AmpleFile", "frame")
             if args.mode == "outbound":
                 outbound(folder, receipt)
@@ -212,8 +294,10 @@ def main():
                 links(receipt)
             elif args.mode == "zoom":
                 zoom()
-            else:
+            elif args.mode == "popover":
                 agent_popover()
+            else:
+                external_app(folder, evidence, args.mode)
         finally:
             subprocess.run([desktop, "--quit"], check=True, timeout=10)
 

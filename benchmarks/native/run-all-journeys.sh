@@ -412,6 +412,8 @@ journey terminal-window self terminal_window
 journey appimage-activation self /usr/bin/python3 "$parity/appimage-activation.py" "${AMPLEFILE_JOURNEY_APPIMAGE:-}"
 journey window-drag-outbound self linux_drag outbound
 journey window-drag-links self linux_drag links
+journey window-drag-chrome self linux_drag chrome
+journey window-drag-nautilus self linux_drag nautilus
 journey window-content-zoom self linux_drag zoom
 journey window-agent-popover self linux_drag popover
 for compositor in mutter niri; do
