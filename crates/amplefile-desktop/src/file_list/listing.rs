@@ -87,6 +87,7 @@ impl Listing {
         mut updates: HashMap<PathBuf, (Option<FileEntry>, Option<String>)>,
         sort: Sort,
         descending: bool,
+        folder_sizes: &HashMap<PathBuf, u64>,
     ) {
         let before = self.rows.len();
         let mut insert = Vec::new();
@@ -113,7 +114,7 @@ impl Listing {
         if insert.is_empty() && self.rows.len() == before {
             return;
         }
-        let compare = sort.comparator(descending);
+        let compare = sort.comparator(descending, folder_sizes);
         for entry in insert {
             let index = self
                 .rows
@@ -225,6 +226,7 @@ mod tests {
             ]),
             Sort::Size,
             true,
+            &HashMap::new(),
         );
         selected.insert("/fixture/no-longer-listed".into());
         assert_eq!(listing.index(&beta.path), None);

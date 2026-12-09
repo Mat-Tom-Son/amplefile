@@ -422,15 +422,17 @@ impl FileManager {
         })
         .detach();
         let watching = self.file_watch.as_ref().map(|watch| watch.ready.clone());
+        let measured_sizes = self.measured_folder_sizes();
         let read = cx.background_executor().spawn(async move {
             if let Some(watching) = watching {
                 let _ = watching.recv().await;
             }
             let mut snapshot = FolderSnapshot::read(&path, &state, hidden)?;
-            snapshot
-                .view
-                .sort
-                .apply(&mut snapshot.entries, snapshot.view.descending);
+            snapshot.view.sort.apply_with_sizes(
+                &mut snapshot.entries,
+                snapshot.view.descending,
+                &measured_sizes,
+            );
             let entries = file_list::Listing::folder(std::mem::take(&mut snapshot.entries));
             Ok::<_, std::io::Error>((snapshot, entries))
         });

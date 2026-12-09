@@ -49,6 +49,7 @@ const TAB_LIMIT: usize = 64;
 
 pub enum TabEvent {
     Navigated,
+    MeasuredSizeChanged,
     HiddenFiles(bool),
     ChatsFilter(crate::sidebar_chats::Filter),
     Open(PathBuf),
@@ -450,7 +451,7 @@ impl FileTabs {
                 manager
             });
             tab._events = Some(
-                cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
                     TabEvent::DriveEjected {
                         mounts,
                         fallback,
@@ -461,6 +462,9 @@ impl FileTabs {
                     TabEvent::Navigated => {
                         this.tabs_changed(cx);
                         cx.notify()
+                    }
+                    TabEvent::MeasuredSizeChanged => {
+                        view.update(cx, |manager, cx| manager.load(window, cx));
                     }
                     TabEvent::HiddenFiles(hidden) => {
                         this.hidden = *hidden;

@@ -2,7 +2,12 @@ use amplefile_core::{
     ChatSummary, ConnectedFolder, EntryKind, FileEntry, Registry, list_chats, list_folder,
 };
 use chrono::{DateTime, Local};
-use std::{io, path::Path, time::SystemTime};
+use std::{
+    collections::HashMap,
+    io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 pub struct FolderSnapshot {
     pub setup_offer: bool,
@@ -80,6 +85,13 @@ pub(crate) fn collator() -> icu_collator::CollatorBorrowed<'static> {
     options.strength = Some(Strength::Primary);
     Collator::try_new(prefs, options).expect("compiled ICU collation data")
 }
+fn size_key(file: &FileEntry, folders: &HashMap<PathBuf, u64>) -> i128 {
+    if file.kind == EntryKind::Folder {
+        return folders.get(&file.path).copied().map_or(-1, i128::from);
+    }
+    file.size_bytes.map_or(0, i128::from)
+}
+
 impl Sort {
     pub fn next_descending(self, current: Self, descending: bool) -> bool {
         if self == current {
@@ -99,20 +111,14 @@ impl Sort {
     pub fn comparator(
         self,
         descending: bool,
-    ) -> impl Fn(&FileEntry, &FileEntry) -> std::cmp::Ordering {
+        folders: &HashMap<PathBuf, u64>,
+    ) -> impl Fn(&FileEntry, &FileEntry) -> std::cmp::Ordering + '_ {
         let collation = collator();
         move |a, b| {
             let primary = match self {
                 Self::Name => collation.compare(&a.name, &b.name),
                 Self::Kind => collation.compare(&kind_label(a), &kind_label(b)),
-                Self::Size => {
-                    let size = |f: &FileEntry| {
-                        f.size_bytes
-                            .map(i128::from)
-                            .unwrap_or(if f.kind == EntryKind::Folder { -1 } else { 0 })
-                    };
-                    size(a).cmp(&size(b))
-                }
+                Self::Size => size_key(a, folders).cmp(&size_key(b, folders)),
                 Self::Modified => a
                     .modified
                     .unwrap_or(std::time::UNIX_EPOCH)
@@ -127,6 +133,15 @@ impl Sort {
         }
     }
     pub fn apply(self, entries: &mut [FileEntry], descending: bool) {
+        self.apply_with_sizes(entries, descending, &HashMap::new());
+    }
+
+    pub(super) fn apply_with_sizes(
+        self,
+        entries: &mut [FileEntry],
+        descending: bool,
+        folders: &HashMap<PathBuf, u64>,
+    ) {
         use std::cmp::Reverse;
         let collator = collator();
         // The filesystem listing is already naturally sorted. When that order
@@ -156,11 +171,7 @@ impl Sort {
                 Kind(Vec<u8>),
             }
             let primary = |e: &FileEntry| match self {
-                Self::Size => Column::Size(
-                    e.size_bytes
-                        .map(i128::from)
-                        .unwrap_or_else(|| if e.kind == EntryKind::Folder { -1 } else { 0 }),
-                ),
+                Self::Size => Column::Size(size_key(e, folders)),
                 Self::Modified => Column::Modified(e.modified.unwrap_or(std::time::UNIX_EPOCH)),
                 Self::Kind => Column::Kind(key(&kind_label(e))),
                 Self::Name => unreachable!(),

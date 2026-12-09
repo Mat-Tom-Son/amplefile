@@ -25,6 +25,15 @@ struct RowLayout {
     now: Option<chrono::DateTime<chrono::Local>>,
 }
 
+fn measured_size_text(size: &amplefile_core::FolderSize) -> String {
+    let amount = bytes(size.bytes);
+    if size.complete && size.unreadable == 0 && size.other_volumes == 0 {
+        amount
+    } else {
+        format!("≥{amount}")
+    }
+}
+
 fn row_id(path: &Path) -> NodeId {
     crate::accessibility::id(("file-row", path))
 }
@@ -370,21 +379,16 @@ impl FileManager {
             .modified
             .zip(layout.now)
             .map(|(time, now)| friendly_date(chrono::DateTime::from(time), now));
-        let size = (!grid || accessible)
-            .then(|| {
-                file.size_bytes.or_else(|| {
-                    if folder
-                        && let Some(item_info::Measurement::Ready(value)) =
-                            self.measurement(&file.path)
-                    {
-                        Some(value.bytes)
-                    } else {
-                        None
-                    }
-                })
-            })
-            .flatten()
-            .map(bytes);
+        let size = if grid && !accessible {
+            None
+        } else if folder {
+            match self.measurement(&file.path) {
+                Some(item_info::Measurement::Ready(value)) => Some(measured_size_text(value)),
+                _ => None,
+            }
+        } else {
+            file.size_bytes.map(bytes)
+        };
         let mut out = div()
             .id(("entry", i))
             .when(selected && spotlighted, |d| {
@@ -1087,5 +1091,35 @@ mod type_select_tests {
         assert_eq!(input('b', 1500, Some(1)), Some(2));
         assert_eq!(input('l', 1600, Some(2)), Some(3));
         assert_eq!(input('é', 3000, Some(3)), Some(4));
+    }
+}
+
+#[cfg(test)]
+mod measured_size_tests {
+    use super::*;
+    use amplefile_core::FolderSize;
+
+    #[test]
+    fn partial_sizes_are_marked_as_a_lower_bound() {
+        let size = FolderSize {
+            bytes: 3072,
+            complete: true,
+            ..FolderSize::default()
+        };
+        assert_eq!(measured_size_text(&size), "3.0 KB");
+        assert_eq!(
+            measured_size_text(&FolderSize {
+                complete: false,
+                ..size.clone()
+            }),
+            "≥3.0 KB"
+        );
+        assert_eq!(
+            measured_size_text(&FolderSize {
+                unreadable: 1,
+                ..size
+            }),
+            "≥3.0 KB"
+        );
     }
 }

@@ -465,6 +465,17 @@ impl FileManager {
             .find_map(|(cached, result)| (cached == path).then_some(result))
     }
 
+    pub(super) fn measured_folder_sizes(&self) -> HashMap<PathBuf, u64> {
+        self.item_info
+            .sizes
+            .iter()
+            .filter_map(|(path, result)| match result {
+                Measurement::Ready(value) => Some((path.clone(), value.bytes)),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(super) fn measure(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self
             .measurement(&path)
@@ -498,20 +509,30 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
+                let mut ordering_changed = false;
+                let current_folder = this.path.as_path();
+                let affects_order = |path: &Path| path.parent() == Some(current_folder);
                 let info = &mut this.item_info;
                 if let Some(walk) = info.measurement.take()
                     && !walk.cancelled.load(Ordering::Relaxed)
                 {
                     info.requested_size = None;
                     info.sizes.retain(|(path, _)| *path != walk.path);
-                    if info.sizes.len() == SIZE_CACHE_LIMIT {
-                        info.sizes.pop_front();
+                    if info.sizes.len() == SIZE_CACHE_LIMIT
+                        && let Some((path, Measurement::Ready(_))) = info.sizes.pop_front()
+                    {
+                        ordering_changed |= affects_order(&path);
                     }
                     let result = result.map_or_else(
                         |error| Measurement::Failed(error.to_string()),
                         Measurement::Ready,
                     );
-                    info.sizes.push_back((walk.path.clone(), result));
+                    ordering_changed |=
+                        affects_order(&walk.path) && matches!(result, Measurement::Ready(_));
+                    info.sizes.push_back((walk.path, result));
+                }
+                if ordering_changed && this.sort == Sort::Size && this.special.is_none() {
+                    cx.emit(tabs::TabEvent::MeasuredSizeChanged);
                 }
                 this.start_size_walk(cx);
                 cx.notify();
