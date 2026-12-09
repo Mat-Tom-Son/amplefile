@@ -63,5 +63,20 @@
         "x11_manage_event_queue": 6
       }
     }
+  },
+  "retainedFullWindowShader": {
+    "pairs": 5,
+    "desktopCpuPercent": {
+      "base": 25.0,
+      "tip": 43.933,
+      "medianPairedChange": 18.133,
+      "pairedChanges": [
+        17.933,
+        18.032,
+        19.467,
+        20.26,
+        18.133
+      ]
+    }
   }
 }

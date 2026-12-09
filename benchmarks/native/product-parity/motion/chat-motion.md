@@ -34,7 +34,25 @@ control in the same toolbar. This isolates the group's opacity from the
 focused button's own changing appearance. The question trace measures
 the answer field's border and ring separately from the choice button.
 
-## Journey sweep
+Child Chat probes send a real fixture turn through the desktop and Engine
+using the local Claude protocol peer from `window-smoke`. They sample the
+Worker menu branch and the Agent's Child Chat navigation and row exits.
+The composer probe isolates the animated border from the expanding ring.
+The [control captures](chat-control-frames.json) store deliberately wrong
+curves rejected by the Worker branch height, Agent Child Chat switch and
+entrance, Worker composer focus and blur, Copy ink, and the Work Choice
+border. The capture errors identify effects that need a stronger trace.
+
+```sh
+for scenario in children agent-children composer controls; do
+    for reduction in '' '--app-reduced' '--system-reduced'; do
+        LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh \
+            target/debug/amplefile-desktop --chat --compact-window "--$scenario" $reduction
+    done
+done
+```
+
+## Initial journey sweep
 
 The AT-SPI sweep passed all 11 walks. The first window sweep passed 35
 of 46 journeys. Seven additional journeys passed on fresh displays after
@@ -68,6 +86,29 @@ only.
 
 [Performance samples and paired medians](chat-performance.json)
 
+### Active Worker redraws
+
+The active-turn profile used per-thread CPU accounting from procfs and six
+GDB stack snapshots of each frozen optimized binary. The earlier shimmer
+added 466 clock ticks across the Lavapipe raster threads and 83 on the UI
+thread in those observations. The retained scene with a full-window copy
+shader still added a median 18.13 CPU percentage points across five pairs.
+[Worker profile](chat-worker-profile.json)
+
+Blade keeps the static scene in a texture and rasterizes the traveling
+highlight in a small scratch rectangle. The texture-transfer build measured
+24.30% base and 27.40% candidate desktop CPU, with a +3.33 percentage point
+median paired change across five pairs. On compatible software X11 windows,
+animation-only updates briefly read back the rectangle and upload just those
+pixels to the display server. Other configurations transfer the retained
+scene and the small highlight rectangle to the swapchain.
+
+GPUI reuses the shaped glyphs and samples at up to about 24 Hz while the
+glint crosses the run. It schedules the next pass when the glint leaves,
+and covered glyphs preserve their paint order in the retained scene. The
+checks record light and dark glint position and period and the still ink
+under both Reduce Motion settings.
+
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
     target/motion-chat-base/amplefile-desktop target/motion-chat-frozen/amplefile-desktop \
@@ -75,7 +116,16 @@ LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualif
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
     target/motion-chat-base/amplefile-desktop target/motion-chat-frozen/amplefile-desktop \
     target/motion-chat-perf-scroll-pair --pairs 1 --seconds 20 --mode list --mode icons
+LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+    target/motion-chat-base/amplefile-desktop target/motion-chat-x11/amplefile-desktop \
+    target/motion-chat-x11-perf --mode worker --pairs 5 --seconds 30
 ```
+
+The active-turn comparator confirms the fixture received the prompt and
+shows Working before and after each sample. It waits 1.25 seconds after
+the turn starts to clear GPUI's post-input presentation burst. Each pair
+gets fresh private sessions, with base and candidate order reversed in
+every other pair.
 
 ## Isolated journey tools
 
