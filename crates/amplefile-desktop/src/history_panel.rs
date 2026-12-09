@@ -51,6 +51,7 @@ impl Restore {
 }
 pub(super) struct Row {
     pub title: String,
+    pub date: String,
     pub detail: String,
     pub label: &'static str,
     pub restore: Option<Restore>,
@@ -116,7 +117,8 @@ pub(super) fn read(
                 }
                 Row {
                     title: title(v.checkpoint_label.as_deref().unwrap_or("Saved version")),
-                    detail: format!("{} · {}", when(&v.captured_at), places::bytes(v.size_bytes)),
+                    date: when(&v.captured_at),
+                    detail: places::bytes(v.size_bytes),
                     label: if is_current { "Current" } else { "Restore" },
                     restore: (!is_current).then(|| Restore::File {
                         scope: folder.id.clone(),
@@ -139,9 +141,9 @@ pub(super) fn read(
                         "Restore"
                     },
                     title,
+                    date: when(&c.created_at),
                     detail: format!(
-                        "{} · {} {}",
-                        when(&c.created_at),
+                        "{} {}",
                         c.file_count,
                         if c.file_count == 1 { "file" } else { "files" }
                     ),

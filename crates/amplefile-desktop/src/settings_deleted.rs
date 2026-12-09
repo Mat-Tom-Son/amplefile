@@ -161,7 +161,6 @@ impl Settings {
                 .child("days")
                 .child(
                     settings_action("save-retention", "Save")
-                        .accessible()
                         .min_w(px(44.))
                         .disabled(self.busy || !changed)
                         .on_click(cx.listener(|s, _, _, cx| s.save_retention(cx))),
