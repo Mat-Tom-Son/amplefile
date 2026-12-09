@@ -2,18 +2,6 @@ use super::*;
 pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Result<()> {
     atspi::activate_named(bus, label)
 }
-pub(super) fn press_item(bus: &zbus::blocking::Connection, item: &atspi::Item) -> Result<()> {
-    let success: bool = zbus::blocking::Proxy::new(
-        bus,
-        item.bus.as_str(),
-        item.path.as_str(),
-        "org.a11y.atspi.Action",
-    )?
-    .call("DoAction", &(0i32,))?;
-    assert!(success, "action {}", item.name);
-    Ok(())
-}
-
 fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
     let mut center = None;
     let mut previous = None;

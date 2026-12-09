@@ -105,22 +105,26 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             },
             &format!("the sidebar Child Chat {title}"),
         )?;
-        row.ok_or("Missing Child Chat")?.activate(&bus)
+        let label = row.ok_or("Missing Child Chat")?.name;
+        accessibility.activate(atspi::Role::Button, &label)
     };
     let expand = |title: &str| -> Result<()> {
         let show = format!("Show child Chats of {title}");
         let hide = format!("Hide child Chats of {title}");
+        let mut collapsed = false;
         wait_until(
             || {
-                [show.as_str(), hide.as_str()].into_iter().any(|name| {
-                    accessibility
-                        .visible(atspi::Role::Button, name)
+                collapsed = accessibility
+                    .visible(atspi::Role::Button, &show)
+                    .unwrap_or(false);
+                collapsed
+                    || accessibility
+                        .visible(atspi::Role::Button, &hide)
                         .unwrap_or(false)
-                })
             },
             &format!("the sidebar disclosure for {title}"),
         )?;
-        if accessibility.visible(atspi::Role::Button, &show)? {
+        if collapsed {
             accessibility.activate(atspi::Role::Button, &show)?;
         }
         Ok(())

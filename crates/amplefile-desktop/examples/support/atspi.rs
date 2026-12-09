@@ -130,7 +130,7 @@ impl Session {
     }
 
     pub(crate) fn activate(&self, role: Role, label: &str) -> Result<()> {
-        self.find(role, label)?.activate(&self.bus)
+        activate_named_when(&self.bus, label, |item| item.has_role(&self.bus, role))
     }
 
     pub(crate) fn bounds_when(
@@ -341,8 +341,19 @@ pub(crate) fn wait_for(bus: &Connection, label: &str) -> Result<Item> {
 }
 
 pub(crate) fn activate_named(bus: &Connection, label: &str) -> Result<()> {
+    activate_named_when(bus, label, |_| Ok(true))
+}
+
+fn activate_named_when(
+    bus: &Connection,
+    label: &str,
+    mut ready: impl FnMut(&Item) -> Result<bool>,
+) -> Result<()> {
     let mut outcome = None;
     wait_for_matching(bus, label, |item| {
+        if !ready(item)? {
+            return Ok(false);
+        }
         let result = item.activate(bus);
         // The control can be replaced between reading the tree and calling
         // it. UnknownObject proves this action was never dispatched.
