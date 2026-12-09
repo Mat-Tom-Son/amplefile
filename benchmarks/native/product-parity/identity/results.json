@@ -228,5 +228,170 @@
       }
     },
     "laneMounts": 0
+  },
+  "safetyReview": {
+    "mergeBase": "f35d843a",
+    "windowTip": "73b71654",
+    "testedCommit": "a13dec1d",
+    "sweeps": {
+      "base": {
+        "passed": 31,
+        "other": {
+          "window-file-navigation": "FAIL",
+          "window-rich-links": "FAIL",
+          "window-long-chat": "FAIL",
+          "window-questions-accessible": "FAIL"
+        }
+      },
+      "tip": {
+        "passed": 32,
+        "other": {
+          "window-file-navigation": "FAIL",
+          "window-child-chats": "FAIL",
+          "window-dialog-motion": "FAIL"
+        }
+      },
+      "tipOnly": [
+        "window-child-chats",
+        "window-dialog-motion"
+      ]
+    },
+    "replays": {
+      "base_window_file_navigation": 1,
+      "base_window_child_chats": 0,
+      "tip_window_child_chats": 0,
+      "base_window_dialog_motion": 1,
+      "tip_window_dialog_motion": 1
+    },
+    "sharedWindowFailures": [
+      "window-file-navigation",
+      "window-dialog-motion"
+    ],
+    "richLinksReceiptSha256": "ab57250a3416bb2255835d8d814652f6b98079b8171336a8b262c6f6e0602257",
+    "atspi": {
+      "sweepPassed": 26,
+      "passedWithReplays": 27,
+      "statuses": {
+        "atspi": 1,
+        "atspi_retry_listing-details": 0,
+        "accessibility_smoke": 0
+      }
+    },
+    "cargoChecks": {
+      "fmt": 0,
+      "check": 0,
+      "clippy": 0,
+      "test": 0,
+      "window-clippy": 0,
+      "window-test": 0,
+      "mac-plist": 0
+    },
+    "profile": {
+      "checks": [
+        "released window class and placements",
+        "restored folder tab",
+        "sidebar folder",
+        "Open Recent",
+        "Connected Folder registration",
+        "Chat",
+        "History",
+        "request",
+        "remembered folder picker location",
+        "Show Hidden Files",
+        "existing folder default On and restores the prior app",
+        "configured Electron Secret Service key",
+        "Google key removal disclosed the retained 0.4.1 key",
+        "replacement key uses the released Secret Service item label",
+        "untouched ciphertext and window placement"
+      ]
+    },
+    "packageChecks": {
+      "package": 0,
+      "runtime": 0,
+      "extracted": 0,
+      "appimage_mount": 0,
+      "restart": 0
+    },
+    "packages": [
+      {
+        "artifact": "AmpleFile-0.4.1-1-linux-x86_64.rpm",
+        "artifactSha256": "f68e5996b5727b22155293bb1d93267f50c8ea9db3981025f9183201f11412f7",
+        "manifestSha256": "5605c21fb9191756fd3b9f550a7bf7f4710aadd4c13b5c33ad8fae5a118fc37b",
+        "cliCommand": "usr/bin/amplefile",
+        "iconSizes": [
+          16,
+          24,
+          32,
+          48,
+          64,
+          128,
+          256,
+          512
+        ],
+        "verified": true
+      },
+      {
+        "artifact": "AmpleFile-0.4.1-linux-amd64.deb",
+        "artifactSha256": "cbf24154b5b653ea4a71edcc0f2d3d0e0be5c1bceec4f403a812b3a6da2acabb",
+        "manifestSha256": "5605c21fb9191756fd3b9f550a7bf7f4710aadd4c13b5c33ad8fae5a118fc37b",
+        "cliCommand": "usr/bin/amplefile",
+        "iconSizes": [
+          16,
+          24,
+          32,
+          48,
+          64,
+          128,
+          256,
+          512
+        ],
+        "verified": true
+      },
+      {
+        "artifact": "AmpleFile-0.4.1-linux-x86_64.AppImage",
+        "artifactSha256": "8d100bef54bdbc8ad5bbbbfd3b9fb1219402443251e8efbac70bf3494af11cf9",
+        "manifestSha256": "5605c21fb9191756fd3b9f550a7bf7f4710aadd4c13b5c33ad8fae5a118fc37b",
+        "cliCommand": "usr/bin/amplefile",
+        "iconSizes": [
+          16,
+          24,
+          32,
+          48,
+          64,
+          128,
+          256,
+          512
+        ],
+        "verified": true
+      }
+    ],
+    "laneMounts": 0,
+    "runtime": {
+      "checks": [
+        "loose release desktop and CLI refused without touching the default profile",
+        "unpacked AppImage environment refused",
+        "explicit desktop and CLI profile overrides admitted",
+        "Engine refused the live Chromium owner",
+        "Chromium exited while the Engine owned the profile",
+        "Chromium reopened after the Engine released all singleton entries"
+      ]
+    },
+    "extractedLaunch": {
+      "checks": [
+        "retained XDG folder default",
+        "existing desktop pin launches by entry ID",
+        "released WM class",
+        "extracted shell command opens the requested folder",
+        "released default profile"
+      ]
+    },
+    "restart": {
+      "checks": [
+        "same-version installation marker and executables replaced",
+        "Restart to Update confirmed through AT-SPI",
+        "Engine session retired and restarted",
+        "replacement executable reopened the saved folder tab"
+      ]
+    }
   }
 }

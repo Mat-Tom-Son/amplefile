@@ -161,3 +161,109 @@ target/debug/examples/local_linux_package deb "$bundle" "$artifacts"
 target/debug/examples/local_linux_package appimage "$bundle" "$artifacts" "$input/runtime-x86_64"
 python3 packaging/native/verify-linux.py "$bundle" "$artifacts"/AmpleFile-* --scratch "$scratch/inspect"
 ```
+
+## Safety review follow-up
+
+Merge `967bed86` includes `f35d843a` (readers). The release commands pass the
+owner's tag inline. The replay uses `linux-0.4.1`, the published fixture.
+The model cache was populated with `scripts/fetch-reader-models.py`.
+The pinned download sources, versions, digests and licensing are in the
+[reader model manifest](../../../../resources/reader-models/manifest.json).
+
+| Review finding | Regression check | Change |
+| --- | --- | --- |
+| Loose release launch | `check-safety.py` denies the CLI and desktop under `target/` and a fake AppImage layout. Both explicit profile overrides remain usable. | `04d26f59` |
+| Exclusive use with Electron | The Electron 43.9.1 executable used by 0.4.1 owns the profile first. The Rust Engine refuses it. With the Engine first, Electron exits. Electron can reopen after the Rust Engine removes all three singleton links. | `04d26f59` |
+| Repeated KWallet prompts | The private D-Bus fixture checks KDE 4, 5 and 6. Settings calls neither `isOpen` nor `open`. A closed wallet never receives `open`. A refused open is attempted once. | `ef410bf9` |
+| Stale Electron lock | The profile lock test starts an unrelated executable named `amplefile-desktop`, verifies that the process inode is unrelated to the released executable and checks that the stale symlink is removed. | `04d26f59` |
+| Downgrade after changing a key | The Settings walk checks the 0.4.1 notice before saving or removing a synthetic Google key. The next 0.4.1 launch uses the original key. | `ef410bf9` |
+| Preview names and package replacement | The Skills and Mac plist tests exercise build identity and operation names. The Settings walk checks the Secret Service item label. The KWallet fixture reads the earlier provider folder. The extracted RPM and DEB verifier checks replacement metadata. | `ef410bf9`, `d9d2095e` |
+| Missing legacy CLI broker | The desktop launch test starts without `cli/` and reads the versioned refusal with exit 6. Neither the legacy inbox nor the Rust Engine starts. | `ce1f77d3` |
+
+The real Settings replay used synthetic state written by 0.4.1 and a private
+GNOME Keyring. Rust saved and removed a replacement Google key. The original
+encrypted record stayed byte-identical, Electron decrypted it, and the
+installed 0.4.1 verifier reopened the same Connected Folder, Chat, History and
+request. The screen reader test locates the notice by its full label. The
+outside-agent contract still verifies both additional commands in help and in
+the Skill, including each documented argument and purpose. See `73b71654` and
+`a13dec1d`.
+
+### Window and accessibility comparison
+
+The same `run-all-journeys.sh` ran back to back from the physical source paths
+of `f35d843a` and `73b71654`. Both used cached X11 tools, Openbox, lavapipe,
+`MESA_VK_WSI_PRESENT_MODE=immediate`, `ATSPI_DBUS_IMPLEMENTATION=dbus-daemon`,
+`GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`. A preliminary run mixed a
+development desktop and a tagged Engine. It was stopped. Both valid runs
+used a desktop, CLI, Engine and document reader built together for their
+revision. The binary hashes are in `target/identity-safety-matched-bins.sha256`.
+
+| Journey | Baseline | Tip | Replay |
+| --- | --- | --- | --- |
+| File Navigation | Saved tab order timeout | OCR read `Folders,` at (360, 185) | The matched baseline read the same OCR word at the same coordinates. |
+| Rich Links | Selected file missing | Passed, including the narrow-pane selected-file assertion | Tip receipt SHA-256 `ab57250a3416bb2255835d8d814652f6b98079b8171336a8b262c6f6e0602257`. |
+| Long Chat | `FirstMessageAlpha` could not be selected | Passed | — |
+| Accessible Questions | `Choose Amber` was absent from the AT-SPI tree | Passed | — |
+| Child Chats | Passed | AT-SPI reported an object had disappeared | Both revisions passed fresh runs. |
+| Dialog Motion | Passed | Reduced-motion entrance sampled an extra frame | Both revisions missed entrance frames during an ordinary-motion replay. |
+
+The baseline passed 31 of 35. The tip passed 32 of 35 in the sweep and 33
+across the sweep and retries. File Navigation and Dialog Motion still exhibit
+failures on both revisions. The comparison left the window assertions intact.
+The raw sweep and replay logs use the `target/identity-safety-*` prefix.
+
+The AT-SPI sweep passed 26 of 27 with default Vulkan presentation. Listing
+Details missed the selected-row assertion, then passed a targeted run. Its
+targeted runner retried once because the initial accessibility tree did not
+arrive. The standalone accessibility smoke also passed.
+
+```sh
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+/usr/bin/python3 benchmarks/native/journey-process.py dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' cargo test --workspace --locked --offline -j 2 --no-fail-fast
+cargo clippy --manifest-path benchmarks/native/window/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
+dbus-run-session -- cargo test --manifest-path benchmarks/native/window/Cargo.toml --locked --offline -j 2
+dbus-run-session -- cargo test -p amplefile-host --example local_macos --locked --offline -j 2
+AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/identity-safety-atspi-bin/profile_journey" benchmarks/native/accessibility/run-parity.sh "$PWD/target/identity-safety-atspi-bin/amplefile-desktop" all
+AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/identity-safety-atspi-bin/profile_journey" benchmarks/native/accessibility/run-parity.sh "$PWD/target/identity-safety-atspi-bin/amplefile-desktop" listing-details
+bash benchmarks/native/run-all-journeys.sh 'window-*'
+rg -F 'amplefile-rust-lanes/identity' /proc/mounts
+```
+
+Formatting, the workspace check, strict workspace Clippy and the complete
+workspace suite passed on `a13dec1d`. The suite ran `harness_protocols` and the
+stale singleton-inode and missing broker cases. The Window Pilot checks and
+the Mac plist rendering test passed. The Mac test runs the renderer on Linux.
+
+The verifier extracted all three packages. The RPM metadata reported
+`amplefile-desktop 0.4.1-1` and `Obsoletes: amplefile-native-local`. The DEB
+reported `amplefile-desktop 0.4.1` with `Conflicts` and `Replaces` for
+`amplefile-native-local`. RPM warns about the unversioned Obsoletes entry at
+[the spec](../../../../packaging/native/amplefile-desktop.spec#L14). The
+entry covers every version of the previous preview package. The verifier
+rejected an altered RPM release, and the 0.4.1 source watcher passed its
+same-version replacement test.
+
+The released binaries passed the loose-launch and Chromium singleton
+replay. The replay selects X11 for Electron inside its private Xvfb session.
+The extracted RPM used the released launcher, default folder handler and
+profile inside its private mount namespace. Both extraction probes expose
+`/tmp` inside that namespace so the new Engine can create its private
+Chromium socket. The actual mounted AppImage opened a disposable default
+profile. **Restart to Update** retired the Engine, relaunched the replacement
+executable and reopened the saved folder. The mount and socket audits found
+no lane entries after the probes exited.
+
+```sh
+TAG="$(git tag --list linux-0.4.1)"
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-cli -p amplefile-host -p amplefile-desktop --bins
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-core --features document-reader,llama-cpp-2 --bin amplefile-document-reader --bin amplefile-index-worker
+cargo build --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 2 --bin amplefile-wayland
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
+target/debug/examples/local_rpm "$bundle" "$artifacts"
+target/debug/examples/local_linux_package deb "$bundle" "$artifacts"
+target/debug/examples/local_linux_package appimage "$bundle" "$artifacts" "$input/runtime-x86_64"
+python3 packaging/native/verify-linux.py "$bundle" "$artifacts"/AmpleFile-* --scratch "$scratch/inspect"
+```
