@@ -1,3 +1,4 @@
+mod icon_caption;
 mod listing;
 mod selection_rectangle;
 pub(crate) use listing::{Listing, Updates, link_kind};
@@ -470,18 +471,15 @@ impl FileManager {
                     .into_any_element()
             };
             let name = div()
-                .absolute()
-                .top(px(61.))
-                .left(px(3.))
-                .w(px(selection_rectangle::GRID_WIDTH - 6.))
+                .min_w_0()
+                .max_w_full()
                 .text_center()
                 .text_size(px(12.))
-                .line_height(px(15.))
-                .px(px(3.))
+                .line_height(px(16.))
+                .px(px(4.))
+                .py(px(1.))
                 .whitespace_normal()
-                // Keep the same wrap width in both states. Clip the unselected
-                // caption after shaping so the selected one can expand.
-                .when(!selected, |d| d.max_h(px(30.)).overflow_hidden())
+                .when(!selected, |d| d.line_clamp(2).text_ellipsis())
                 .when(selected, |d| {
                     d.rounded(px(4.))
                         .bg(gpui::rgb(crate::appearance::selection_color(focused)))
@@ -491,17 +489,30 @@ impl FileManager {
                     name.child(worker_change_dot(i, selected && focused))
                 })
                 .child(file.name.clone());
+            let name = if selected {
+                icon_caption::deferred(
+                    row()
+                        .absolute()
+                        .top(px(61.))
+                        .left(px(3.))
+                        .right(px(3.))
+                        .justify_center()
+                        .child(name),
+                )
+            } else {
+                name.absolute()
+                    .top(px(61.))
+                    .left(px(3.))
+                    .right(px(3.))
+                    .into_any_element()
+            };
             out = out
                 .relative()
                 .w(px(selection_rectangle::GRID_WIDTH))
                 .h(px(selection_rectangle::GRID_HEIGHT))
                 .flex_col()
                 .child(artwork)
-                .child(if selected {
-                    gpui::deferred(name).into_any_element()
-                } else {
-                    name.into_any_element()
-                });
+                .child(name);
         } else if self.special == Some(SpecialPlace::Recents) {
             out = out
                 .h(px(crate::appearance::row_height()))
