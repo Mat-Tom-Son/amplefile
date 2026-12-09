@@ -11,13 +11,22 @@ tools are `job_start`, `job_output`, and `job_stop`. `src/local/jobs/`,
 implementation authority. Jobs are part of
 [the collaboration contract](collaboration-contract.md).
 
-A harness's own shell tool blocks the turn until the
+A foreground shell call blocks its turn until the
 command exits. A job instead uses
 the request's continuation path: the host already starts one deterministic
 follow-up turn in an idle Chat when a request's delegated children settle,
 records what it delivered so nothing is delivered twice, never replays after a
 restart, and fences continuation behind Stop. A finished job takes that same
 path.
+
+Claude Code and Antigravity also support waiting on their own background
+shells with `amplefile_engine_background_wait`. The Engine keeps the turn
+working for the registered tasks and records their outcome when the vendor
+reports it. On Linux, an advertised PID that the Engine pinned to the vendor
+process can confirm exit after a disconnect. A process exit alone supplies
+neither output nor an exit status. A disconnect with only an opaque task ID
+leaves the wait unconfirmed. An AmpleFile background job owns and records its
+own process and output across the harness's exit.
 
 ## Rules
 

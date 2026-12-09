@@ -633,4 +633,10 @@ A private Sway/Xwayland session rendered on the Radeon 740M. Two runs per app se
 
 The Engine gives each accepted harness turn a scoped connection to its product tools. Pi registers the catalog through a built-in extension attached only to that turn. The installed CLI remains available to the Worker's shell. [Pi tool registration and execution](../benchmarks/native/engine/pi-native-tools/receipt.json) A Worker can ask for a picture, add a verified Chat image to its Connected Folder, and show the resulting file. The direct OpenAI and Google image providers use machine-local OS credential storage. AI Providers manages the keys and AI Models holds the machine-wide image model choice. The installed CLI has no credential-management verbs. [Harness inventories](../benchmarks/native/engine/linux-harness-tools.json) · [Pi tool invocation](../benchmarks/native/engine/linux-pi-mcp.json) · [Picture round trip](../benchmarks/native/accessibility/picture-roundtrip.json)
 
+Managed Pi and GitHub Copilot install with the packaged Node and npm. The
+Engine uses the Pi package from npm and the Copilot package selected by the
+ACP registry. The Linux registry check also opened an ACP connection to
+managed Copilot and ran a Pi Worker Chat against a local model fixture.
+[Live agent qualification](../benchmarks/native/product-parity/live-agents/README.md)
+
 The private RPM upgrade and AppImage continuation have their own reproducible paths. The platform package checks and Apple-silicon build instructions live with their evidence. [Native package verification](../benchmarks/native/packages/README.md)
