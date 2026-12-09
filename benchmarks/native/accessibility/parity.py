@@ -2670,7 +2670,7 @@ def settings_controls(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
 
-def app_updates(exe, folder, scratch):
+def seed_update_offer(scratch):
     prefix = scratch / "npm"
     programs = prefix / "bin"
     package = "@earendil-works/pi-coding-agent"
@@ -2709,6 +2709,12 @@ def app_updates(exe, folder, scratch):
         "version": 1, "default": {"id": "pi", "model": "fixture/chat-fixture"},
         "scopes": {}, "chats": {}, "reasoning": {},
     }))
+    return programs, latest, version_file
+
+
+def app_updates(exe, folder, scratch):
+    programs, latest, version_file = seed_update_offer(scratch)
+    profile = scratch / "state"
     saved = profile / "native-window/dismissed-app-updates.json"
 
     def providers():

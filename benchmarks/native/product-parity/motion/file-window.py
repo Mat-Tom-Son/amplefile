@@ -1,12 +1,14 @@
 #!/usr/bin/python3
 """Compare file-window motion against tagged curves using XDamage frames."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+import ctypes
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import random
 import subprocess
 import sys
 import time
@@ -22,7 +24,7 @@ EASE = ((0.25, 0.1), (0.25, 1.))
 BRAND = ((0.2, 0.75), (0.2, 1.))
 
 
-def capture(window, rect, action, milliseconds, dispatch):
+def capture(window, rect, action, milliseconds, dispatch, *, include_unchanged=False):
     """Return the resting frame followed by presented damage and a settled frame."""
     recorder = DamageRecorder(window)
     try:
@@ -37,7 +39,7 @@ def capture(window, rect, action, milliseconds, dispatch):
                 continue
             elapsed = (time.monotonic() - started) * 1000
             frame = pixels(window, *rect)
-            if frame != frames[-1][1]:
+            if include_unchanged or frame != frames[-1][1]:
                 frames.append((elapsed, frame))
         frames.append(((time.monotonic() - started) * 1000, pixels(window, *rect)))
         return frames
@@ -155,6 +157,12 @@ def comparison(report, name, verify):
         report[name] = {"failure": str(error)}
 
 
+def has_failure(report):
+    return isinstance(report, dict) and (
+        "failure" in report or any(has_failure(value) for value in report.values())
+    )
+
+
 def center(bounds):
     x, y, w, h = bounds
     return x + w // 2, y + h // 2
@@ -268,6 +276,127 @@ def divider_frames(window, args, dispatch):
                         0.0625 * abs(track[-1][1] - track[0][1]), "sidebar divider opacity")
 
 
+def chats_frames(window, args, dispatch):
+    sidebar = at.named("Sidebar", "landmark")
+    title = extent("Planning — Fixture", "button", sidebar)
+    hide = center(extent("Hide Chats", "button", sidebar))
+    x, y, width, height = title
+    rect = (x + 35, y + 5, min(width - 42, 123), height // 2)
+    closing = capture(window, rect, lambda: click(*hide), 180, dispatch, include_unchanged=True)
+    show = center(extent("Show Chats", "button", sidebar))
+    opening = capture(window, rect, lambda: click(*show), 180, dispatch, include_unchanged=True)
+    empty, full = opening[0][1], opening[-1][1]
+    ink = [(i, full[i] - empty[i]) for i in range(2, len(full), 4) if full[i] - empty[i] > 50]
+    assert len(ink) > 30, "sidebar Chat title missing"
+    energy = sum(weight ** 2 for _, weight in ink)
+
+    def opacity(frame):
+        return sum(weight * (frame[i] - empty[i]) for i, weight in ink) / energy
+
+    def coverage(fraction):
+        return sum(weight ** 2 * max(0., min(1., height * fraction - (i // 4 // rect[2] + 5)))
+                   for i, weight in ink) / energy
+
+    def combined(t, closes, opacity_easing):
+        block = css_bezier(t, *SMOOTH)
+        alpha = opacity_easing(t)
+        if closes:
+            return 1. - coverage(1. - block) * (1. - alpha)
+        return coverage(block) * alpha
+
+    report = {}
+    for name, frames, closes in (("collapseOpacity", closing, True), ("expandOpacity", opening, False)):
+        comparison(report, name, lambda: verify_curve(
+            measured(frames, opacity), 180, lambda t: combined(t, closes, lambda t: css_bezier(t, *EASE_OUT)),
+            args.reduced, .10, name, linear=lambda t: combined(t, closes, lambda t: t), resolution=.06,
+        ))
+    comparison(report, "statusWords", lambda: archived_chat_frames(window, args, dispatch, sidebar, title))
+    return report
+
+
+def archived_chat_frames(window, args, dispatch, sidebar, title):
+    at.activate(at.named("Filter Chats", "button", sidebar))
+    menu = at.named("Filter Chats", "menu")
+    at.activate(at.named("Show Archived", "check menu item", menu))
+    x, y, width, height = title
+    rect = (x + 35, y + height // 2, min(width - 54, 103), height // 2)
+
+    def action(label):
+        at.activate(at.named("Actions for Planning", "button", sidebar))
+        menu = at.named("Actions for Planning", "menu")
+        return at.named(label, "menu item", menu)
+
+    archive = action("Archive")
+    appeared = capture(window, rect, lambda: at.activate(archive), 1600, dispatch)
+    at.named("Planning — Fixture · Archived", "button", sidebar)
+    restore = action("Restore to Active")
+    departed = capture(window, rect, lambda: at.activate(restore), 1600, dispatch)
+    at.named("Planning — Fixture", "button", sidebar)
+    before, after = appeared[0][1], appeared[-1][1]
+    # Use only pixels occupied by the new status text. The folder text shifts
+    # sideways on the same row and is not part of the fade.
+    ink = [(i, after[i] - before[i]) for i in range(2, len(after), 4)
+           if after[i] - before[i] > 40 and (i // 4) % rect[2] < 42]
+    assert len(ink) > 25, "Archived status words did not paint"
+    energy = sum(weight ** 2 for _, weight in ink)
+
+    def opacity(frame):
+        return sum(weight * (frame[i] - before[i]) for i, weight in ink) / energy
+
+    result = {}
+    comparison(result, "entry", lambda: verify_curve(
+        measured(appeared, opacity), 180, lambda t: css_bezier(t, *EASE_OUT),
+        args.reduced, .15, "Archived status entry", resolution=.06,
+    ))
+    comparison(result, "exit", lambda: verify_curve(
+        measured(departed, opacity), 110, lambda t: css_bezier(t, *EASE_OUT),
+        args.reduced, .15, "Archived status departure", resolution=.06,
+    ))
+    return result
+
+
+def update_frames(window, args, dispatch):
+    sidebar = at.named("Sidebar", "landmark")
+    update = at.named("Update Pi", "button", sidebar)
+    hide = at.named("Hide Pi Update", "button", sidebar)
+    hide_x, hide_y = center(bounds(hide))
+    rect = (hide_x - 6, hide_y - 6, 13, 13)
+
+    def contrast(frame):
+        red = frame[2::4]
+        return max(red) - min(red)
+
+    hover = capture(window, rect, lambda: x11.move(*center(bounds(update))), 120, dispatch,
+                    include_unchanged=True)
+    hover = measured(hover, contrast)
+    report = {}
+    comparison(report, "hideReveal", lambda: verify_curve(
+        hover, 120, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
+        .085 * abs(hover[-1][1] - hover[0][1]), "Hide Update opacity", resolution=2.,
+    ))
+    x11.move(800, 750)
+    time.sleep(.35)
+    focus = capture(window, rect, lambda: update.queryComponent().grabFocus(), 120, dispatch,
+                    include_unchanged=True)
+    focus = measured(focus, contrast)
+    comparison(report, "neighborFocus", lambda: verify_curve(
+        focus, 120, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
+        .085 * abs(focus[-1][1] - focus[0][1]), "Hide Update neighboring focus", resolution=2.,
+    ))
+    x, y, width, height = bounds(update)
+    card = (x, y - 1, width, height + 12)
+    departing = capture(window, card, lambda: at.activate(hide), 180, dispatch)
+    assert not any(node.name == "Update Pi" for node in at.tree(sidebar))
+    # Take the title's brightest ink while the row changes height above
+    # Settings. Its movement does not change the expected opacity.
+    peak = measured(departing, lambda image: max(image[2::4]))
+    comparison(report, "cardDepartureOpacity", lambda: verify_curve(
+        peak, 180, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
+        .11 * abs(peak[-1][1] - peak[0][1]), "Update card departure", resolution=4.,
+    ))
+    return report
+
+
 def files_frames(window, args, dispatch):
     selection = (bounds(at.named("Alpha.txt", "table cell").parent) if args.release
                  else extent("Alpha.txt", "list item"))
@@ -344,10 +473,75 @@ def files_frames(window, args, dispatch):
     return result
 
 
+def drop_frames(window, args, dispatch):
+    click(*center(extent("Icons", "toggle button")))
+    source = center(extent("Alpha.txt", "table cell"))
+    folder = extent("Drop Here", "table cell")
+    grid = extent("Fixture contents", "table")
+    gx, gy, gw, gh = grid
+    fx, fy, fw, fh = folder
+    outside = (gx + gw // 2, gy + gh - 50)
+    # Read the root edge and folder fill from the same presented frame.
+    edge_y = outside[1]
+    rect = (gx, fy, max(fx + 20 - gx, 6), edge_y - fy + 1)
+    width = rect[2]
+
+    def edge(frame):
+        return sum(frame[(edge_y - fy) * width * 4 + x * 4]
+                   - frame[(edge_y - fy) * width * 4 + x * 4 + 2] for x in range(3))
+
+    def fill(frame):
+        i = (14 * width + fx + 10 - gx) * 4
+        return frame[i] - frame[i + 2]
+
+    def begin_drag():
+        x11.move(*source)
+        press(1)
+        x11.move(source[0] + 14, source[1])
+        time.sleep(.04)
+        x11.move(*outside)
+
+    try:
+        root = capture(window, rect, begin_drag, 140, dispatch, include_unchanged=True)
+        tile = capture(window, rect, lambda: x11.move(*center(folder)), 140, dispatch,
+                       include_unchanged=True)
+    finally:
+        x11.move(920, 18)
+        press(0)
+    root_edge = measured(root, edge)
+    tile_edge = measured(tile, edge)
+    target = measured(tile, fill)
+    assert root_edge[-1][1] - root_edge[0][1] >= 20, root_edge
+    assert abs(tile_edge[-1][1] - root_edge[0][1]) <= 5, (root_edge, tile_edge)
+    report = {"rootEdge": root_edge, "edgeYieldsToFolder": tile_edge}
+    # The shadow grows in thickness and opacity together. Summing the three
+    # edge pixels approximates coverage times opacity, so recover progress
+    # from the square root of the normalized contrast.
+    resting, settled = root_edge[0][1], root_edge[-1][1]
+    edge_progress = [(t, math.sqrt(max(0., (value - resting) / (settled - resting))))
+                     for t, value in root_edge]
+    comparison(report, "rootAppearance", lambda: verify_curve(
+        edge_progress, 140, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
+        .10, "content drop outline", resolution=.04,
+    ))
+    comparison(report, "folderFill", lambda: verify_curve(
+        target, 110, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
+        .10 * abs(target[-1][1] - target[0][1]), "folder drop fill", resolution=1.,
+    ))
+    if args.reduced:
+        assert all(min(abs(value - root_edge[0][1]), abs(value - root_edge[-1][1])) <= 5
+                   for _, value in root_edge), root_edge
+    return report
+
+
 def operations_frames(window, args, dispatch, desktop, state):
     assert not args.release, "the stopped-Engine fixture is native"
-    at.pointer(at.named("Alpha.txt", "list item"), "b3c")
-    duplicate = at.named("Duplicate", "menu item", at.named("Context Menu", "menu"))
+    if args.determinate:
+        at.pointer(at.named("Archive.bin", "list item"), "b3c")
+        action = at.named("Compress “Archive.bin”", "menu item", at.named("Context Menu", "menu"))
+    else:
+        at.pointer(at.named("Alpha.txt", "list item"), "b3c")
+        action = at.named("Duplicate", "menu item", at.named("Context Menu", "menu"))
     path_x, path_y, path_width, _ = extent("Path", "landmark")
     # This edge stays clear of the Stop command and copies' progress text.
     edge = (path_x + path_width - 6, path_y - 44, 2, 42)
@@ -357,11 +551,18 @@ def operations_frames(window, args, dispatch, desktop, state):
     def edge_pixel(frame):
         return gray(frame, rect[2], edge[0] - rect[0], 23)
 
-    with at.hold_desktop_engine(desktop, state):
-        frames = capture(window, rect, lambda: at.activate(duplicate), 1500, dispatch)
+    with ExitStack() as stack:
+        if not args.determinate:
+            stack.enter_context(at.hold_desktop_engine(desktop, state))
+        frames = capture(window, rect, lambda: at.activate(action), 5500 if args.determinate else 1500, dispatch)
     widths = measured(frames, edge_pixel)
-    settled = widths[-1][1]
     before = widths[0][1]
+    if args.determinate:
+        first = next(t for t, value in widths if abs(value - before) > 3.)
+        # A completed archive removes the card. Qualify the entrance against
+        # its settled paint while it is still showing progress.
+        widths = [(t, value) for t, value in widths if t < first + 550.]
+    settled = widths[-1][1]
     assert abs(settled - before) > 3, widths
     report = {}
     comparison(report, "entry", lambda: verify_curve(
@@ -389,6 +590,9 @@ def operations_frames(window, args, dispatch, desktop, state):
     band = [(round(t, 2), min(p), max(p)) for t, frame in frames if (p := accent_pixels(frame))]
     assert band, "operation meter never painted"
     report["band"] = band
+    if args.determinate:
+        comparison(report, "determinate", lambda: determinate_frames(band, args.reduced))
+        return report
     if args.reduced:
         assert len({(left, right) for _, left, right in band[-3:]}) == 1, band
         return report
@@ -418,6 +622,46 @@ def operations_frames(window, args, dispatch, desktop, state):
     return report
 
 
+def determinate_frames(band, reduced):
+    rows = [(t, right - left + 1) for t, left, right in band]
+    # The Engine publishes progress repeatedly, with about 250 ms between
+    # targets. A 120 ms CSS transition leaves a flat plateau before the next.
+    # Use its painted width as the target independently of the timing fit.
+    jumps = []
+    run = [rows[0]]
+    for point in rows[1:]:
+        if point[0] - run[-1][0] > 132:
+            jumps.append(run)
+            run = []
+        if not run or point[1] != run[-1][1]:
+            run.append(point)
+    jumps.append(run)
+    evidence = []
+    for first, last in zip(jumps, jumps[1:]):
+        start, end = first[-1][1], last[-1][1]
+        if end - start < (2 if reduced else 6):
+            continue
+        intermediate = [(t, width) for t, width in last if start < width < end]
+        if reduced:
+            assert not intermediate, last
+            evidence.append({"startWidth": start, "endWidth": end})
+            continue
+        if len(intermediate) < 2:
+            continue
+        time_origin = last[0][0] - 100.
+        trace = [(0., start)] + [(round(t - time_origin, 2), width) for t, width in last]
+        try:
+            result = verify_curve(trace, 120, lambda t: t, None, max(1.45, .07 * (end - start)),
+                                  "determinate width", linear=lambda t: css_bezier(t, *SMOOTH),
+                                  resolution=1.)
+        except AssertionError:
+            continue
+        result["smoothMaxError"] = result.pop("linearMaxError")
+        evidence.append(result)
+    assert evidence, ("no determinate update with qualifying frames", rows)
+    return {"updates": evidence, "reduced": bool(reduced)}
+
+
 def brand_frames(launch, args, dispatch):
     # Capture from before map. Waiting on the window title misses the brand
     # while the initial folder is being read.
@@ -425,20 +669,23 @@ def brand_frames(launch, args, dispatch):
     begin = time.monotonic()
     launch()
     window = None
-    while time.monotonic() - begin < 3.:
+    while time.monotonic() - begin < 7.:
         dispatch()
         if window is None:
-            window = next((win for win, title in x11.windows()
-                           if not args.release or "AmpleFile" in title), None)
+            root, parent, children, count = x11.W(), x11.W(), ctypes.POINTER(x11.W)(), x11.U()
+            x11.query(x11.display, x11.root, ctypes.byref(root), ctypes.byref(parent),
+                      ctypes.byref(children), ctypes.byref(count))
+            try:
+                window = next((children[i] for i in reversed(range(count.value))
+                               if x11.viewable(children[i])), None)
+            finally:
+                if children:
+                    x11.free(children)
             if window is None:
-                time.sleep(.008)
+                time.sleep(.004)
                 continue
-            x11.move_resize(x11.display, window, 0, 0, 1280, 800)
             x11.raise_(x11.display, window)
             x11.focus(x11.display, window, 1, 0)
-            expose = x11.api(x11.L, "XClearArea", x11.I, x11.P, x11.W,
-                              x11.I, x11.I, x11.U, x11.U, x11.I)
-            expose(x11.display, window, 0, 0, 0, 0, 1)
             x11.sync(x11.display, 0)
             bounds = x11.attributes(window)
             rect = (bounds.width // 2 - 118, bounds.height // 2 - 46, 240, 106)
@@ -484,9 +731,27 @@ def brand_frames(launch, args, dispatch):
     return evidence
 
 
+@contextmanager
+def startup_gate(path, payload):
+    path.parent.mkdir(exist_ok=True)
+    if path.exists():
+        path.unlink()
+    os.mkfifo(path, 0o600)
+    fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+        path.write_bytes(payload)
+        os.write(fd, payload)
+        os.close(fd)
+
+
 def tab_frames(window, args, dispatch):
     x11.keys("Control_L+t")
     time.sleep(.65)
+    if args.compact_only:
+        return {"compactCloseControls": narrow_tab_close(window)}
     if args.release:
         add_x, add_y = 658, 115
         left, top = 228, 103
@@ -532,12 +797,30 @@ def tab_frames(window, args, dispatch):
     assert contrast[0][1] <= 6 and contrast[-1][1] >= 25, contrast
     assert all(value <= 6 or value >= 25 for _, value in contrast), contrast
     report["closeReveal"] = {"samples": contrast, "stableEndpoints": True}
+    close_hover = capture(window, close_box, lambda: x11.move(close_x, add_y), 110, dispatch,
+                          include_unchanged=True)
+
+    def close_fill(frame):
+        # Sample the button surface around the X glyph.
+        return sum(gray(frame, 15, x, y) for x, y in ((2, 4), (2, 10), (12, 4), (12, 10))) / 4
+
+    def tab_color(name, frames, measure):
+        values = measured(frames, measure)
+        comparison(report, name, lambda: verify_curve(
+            values, 110, lambda t: css_bezier(t, *EASE_OUT), args.reduced,
+            .10 * abs(values[-1][1] - values[0][1]), name, resolution=1.,
+        ))
+
+    tab_color("closeHover", close_hover, close_fill)
+    tab_color("closeHoverInk", close_hover, lambda frame: gray(frame, 15, 7, 7))
 
     x11.move(1205, 740)
     time.sleep(.3)
     base = pixels(window, *rect)
-    x11.move(add_x, add_y)
-    time.sleep(.28)
+    hovered = capture(window, rect, lambda: x11.move(add_x, add_y), 110, dispatch,
+                      include_unchanged=True)
+    tab_color("roundToolHover", hovered, lambda frame: gray(frame, rect[2], center - 9, y + 5))
+    tab_color("roundToolHoverInk", hovered, lambda frame: gray(frame, rect[2], center, y))
 
     down = capture(window, rect, lambda: press(1), 160, dispatch)
     # Keep release outside the control so Add does not create yet another tab.
@@ -581,24 +864,81 @@ def tab_frames(window, args, dispatch):
         return {"samples": positions, "stableEndpoints": True}
 
     comparison(report, "reorder", verify_reorder)
+    if not args.release:
+        comparison(report, "compactCloseControls", lambda: narrow_tab_close(window))
     return report
+
+
+def narrow_tab_close(window):
+    x11.keys(*(["Control_L+t"] * 8), delay=.16)
+    strip = at.named("Folder Tabs", "page tab list")
+
+    def controls(count, minimum=0, maximum=200):
+        nodes = list(at.tree(strip))
+        tabs = [node for node in nodes if node.getRoleName() == "page tab"]
+        close = [node for node in nodes if node.name == "Close Tab"]
+        if len(tabs) == 10 and len(close) == count:
+            widths = sorted(bounds(node)[2] for node in tabs)
+            if all(minimum <= width <= maximum for width in widths[:-1]):
+                return widths
+
+    def check(label, count, minimum=0, maximum=200):
+        try:
+            return at.eventually(label, lambda: controls(count, minimum, maximum))
+        except AssertionError as error:
+            nodes = list(at.tree(strip))
+            widths = sorted(bounds(node)[2] for node in nodes if node.getRoleName() == "page tab")
+            closes = sum(node.name == "Close Tab" for node in nodes)
+            raise AssertionError(f"{label}. Tab widths {widths}. Close controls {closes}.") from error
+
+    wide = check("Close controls at wide tab widths", 10, 100)
+    x11.move_resize(x11.display, window, 0, 0, 740, 800)
+    x11.sync(x11.display, 0)
+    narrow = check("Only the front tab has room for Close", 1)
+    assert sum(width > 72 for width in narrow) == 1, narrow
+    assert all(width > 72 for width in wide), wide
+    x11.move_resize(x11.display, window, 0, 0, 848, 800)
+    x11.sync(x11.display, 0)
+    below = check("Close stays absent just below 72 px", 1, 71, 72)
+    x11.move_resize(x11.display, window, 0, 0, 870, 800)
+    x11.sync(x11.display, 0)
+    above = check("Close appears just above 72 px", 10, 73, 76)
+    x11.move_resize(x11.display, window, 0, 0, 1280, 800)
+    x11.sync(x11.display, 0)
+    restored = check("Close returns when the strip widens", 10, 119, 120)
+    assert restored == wide, (restored, wide)
+    return {"wideWidths": wide, "narrowWidths": narrow, "justBelowCutoff": below,
+            "justAboveCutoff": above, "restoredWidths": restored}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("output", type=Path)
-    drivers = {"tabs": tab_frames, "files": files_frames,
-               "sidebar": sidebar_frames, "operations": operations_frames}
+    drivers = {"tabs": tab_frames, "files": files_frames, "drops": drop_frames, "sidebar": sidebar_frames,
+               "chats": chats_frames, "updates": update_frames, "operations": operations_frames}
     parser.add_argument("component", choices=(*drivers, "brand"))
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--reduced", choices=("app", "system"))
+    parser.add_argument("--determinate", action="store_true", help="stream a local archive instead of holding the Engine")
+    parser.add_argument("--compact-only", action="store_true", help="limit the tab probe to width cutoffs")
     args = parser.parse_args()
+    if args.determinate and (args.component != "operations" or args.release):
+        parser.error("--determinate requires the native operations probe")
+    if args.compact_only and (args.component != "tabs" or args.release):
+        parser.error("--compact-only requires the native tabs probe")
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
     assert state.parent == args.output
     fixture = args.output / "Fixture"
-    if args.component == "sidebar":
+    large_startup_fixture = args.component == "brand" and os.environ.get("AMPLEFILE_BRAND_FIXTURE")
+    if large_startup_fixture:
+        fixture = Path(large_startup_fixture).resolve(strict=True)
+        assert fixture.is_relative_to(args.output.parent) and fixture.is_dir()
+    elif args.component in ("sidebar", "chats", "updates") or (args.component == "brand" and args.release):
         at.seed(fixture, state)
+    else:
+        fixture.mkdir()
+    if args.component == "sidebar":
         registry = state / "connected-folder-registry.json"
         folders = json.loads(registry.read_text())
         parent = folders["connectedFolders"][0]
@@ -613,10 +953,23 @@ def main():
                 if key not in ("connectedFolderRoot", "location")
             }))
         registry.write_text(json.dumps(folders))
-    else:
-        fixture.mkdir()
-    for name in ("Alpha.txt", "Bravo.txt"):
-        (fixture / name).touch()
+    if args.component == "updates":
+        at.seed_update_offer(args.output)
+    if args.component == "drops":
+        (fixture / "Drop Here").mkdir()
+    if not large_startup_fixture:
+        for name in ("Alpha.txt", "Bravo.txt"):
+            (fixture / name).touch()
+    if args.determinate:
+        random_bytes = random.Random(47)
+        with (fixture / "Archive.bin").open("wb") as archive:
+            # The incompressible prefix keeps the real job alive past its
+            # appearance delay. The sparse middle produces a wide progress step.
+            for segment in range(2):
+                if segment:
+                    archive.seek(128 * 1024 * 1024, os.SEEK_CUR)
+                for _ in range(48):
+                    archive.write(random_bytes.randbytes(1024 * 1024))
     flags = []
     with ExitStack() as stack:
         dispatch = lambda: None
@@ -655,25 +1008,26 @@ def main():
 
         try:
             if args.component == "brand":
-                if args.release:
+                if large_startup_fixture:
                     report = brand_frames(launch, args, dispatch)
+                elif args.release:
+                    registry = state / "connected-folder-registry.json"
+                    payload = registry.read_bytes()
+                    with startup_gate(registry, payload):
+                        report = brand_frames(launch, args, dispatch)
                 else:
                     # Delay the asynchronous folder snapshot at its ordinary
                     # preferences read. A regular small folder can finish
                     # before the first frame of the startup surface.
                     key = hashlib.sha256(os.fsencode(fixture)).hexdigest()
                     gate = state / "native-window/views" / f"{key}.json"
-                    gate.parent.mkdir()
-                    os.mkfifo(gate, 0o600)
-                    fd = os.open(gate, os.O_RDWR | os.O_NONBLOCK)
-                    try:
+                    (state / "native-window/windows.json").write_text(json.dumps({
+                        "windows": [{"id": "primary", "bounds": [0, 0, 1280, 800]}],
+                        "front": "primary",
+                    }))
+                    payload = b'{"mode":"List","sort":"Name","descending":false}'
+                    with startup_gate(gate, payload):
                         report = brand_frames(launch, args, dispatch)
-                    finally:
-                        payload = b'{"mode":"List","sort":"Name","descending":false}'
-                        gate.unlink()
-                        gate.write_bytes(payload)
-                        os.write(fd, payload)
-                        os.close(fd)
             else:
                 launch()
                 window = x11.wait_window("AmpleFile" if args.release else None,
@@ -691,8 +1045,7 @@ def main():
                           else driver(window, args, dispatch))
             print(json.dumps(report, indent=2))
             (args.output / f"{args.component}.json").write_text(json.dumps(report, indent=2) + "\n")
-            assert not any(isinstance(effect, dict) and "failure" in effect
-                           for effect in report.values()), "one or more curve comparisons failed"
+            assert not has_failure(report), "one or more curve comparisons failed"
         except Exception:
             if window is not None:
                 subprocess.run(["import", "-window", str(window), str(args.output / "diagnostic.png")],

@@ -114,3 +114,51 @@ bash benchmarks/native/run-all-journeys.sh 'window-*'
 ```
 
 All 27 AT-SPI walks passed on `60dbfec1`. The 46-case window sweep began on `459fdd28` while the row follow-up was in progress. Its initial run passed 40 cases. Fresh File Window, Questions Accessible, Recorder, Recorder Accessible Question, and Panel Motion runs recovered five cases. Pointer Feedback also passed on `60dbfec1`. Dialog Motion still needs a pass. The Go to Folder check observed only the resting and settled paints in the paired baseline and candidate sessions.
+
+## Merge follow-up
+
+`git merge --no-edit codex/rust-rebuild` reported that `f3ec11c9` was already an ancestor. Dialogs holds GPUI sequences 21 and 22. The inset outline is now `window-23-inset-outline.patch`. The drift checker reapplied it to the archive, and the patch also applied cleanly after both Dialogs patches in a disposable tree. [GPUI patch record](../../../../vendor/gpui/PATCHES.md)
+
+The 100-detent Icons CPU profiles on `f3ec11c9` and `60dbfec1` used gperftools at 500 Hz. They recorded 826 and 870 samples. The stacks included 283 and 233 Taffy samples, four and one resolved transition samples, and zero and one deferred caption samples. The profile did not show dedicated drop-paint work during the scroll. Source inspection found an extra clipping layout container in the settled view and drag-style setup that ran even before a drag. The follow-up removes that extra layout in settled frames and enables the resolved drop feedback only during a drag and its short departure. GPUI allocates the outline only when an element has one.
+
+```sh
+/usr/bin/python3 benchmarks/native/journey-process.py dbus-run-session -- \
+  xvfb-run -a -s '-noreset -screen 0 1440x900x24' /usr/bin/python3 \
+  benchmarks/native/window/selection-rectangle.py BUILD/amplefile-desktop icons --profile OUTPUT.prof
+```
+
+The follow-up shares the released brand raster directly with GPUI. The native picker uses the same raster at its existing size. Startup playback can now begin with the artwork available to the painter.
+
+The compact-tab probe resized one window without another pointer event. Inactive widths of 71–72 px removed Close, widths of 74–75 px restored it, and the 132 px active tab kept Close throughout. Ordinary motion, app Reduce Motion and system Reduce Motion passed the same resize probe. The tagged Close and New Tab fills snap under both Reduce Motion settings. The ordinary hover traces on `c834f860` fit a linear alternative within tolerance. [Follow-up frames](window-followup.json)
+
+A real compression operation was captured while its width moved from 21 to 58 px. The best 120 ms linear fit missed by 2.292 px, versus 7.951 px for Smooth. A smaller progress step also separated the two curves. Both Reduce Motion settings jumped between reported widths. The desktop suite exercises interrupted width changes. [Follow-up frames](window-followup.json)
+
+Archiving a Chat produced an opacity trace with a 0.138 maximum deviation from 180 ms Ease Out. The linear fit missed by 0.204, outside the probe's 0.15 tolerance. Both Reduce Motion settings showed a single change from the resting paint to the final paint. The ordinary badge, count, Chats section, and update-card curves remain open. The drop capture showed the content ring yield to a folder tile. The ordinary tint and outline fits and the brand entrance still need qualifying frames. The missing generic `.fm-field` rule at `file-manager.css:3714` belongs to the composer in `FileManagerPanel.tsx`. Automations and Inspector entries are also shared with other lanes. [Motion inventory](inventory.md) [Follow-up frames](window-followup.json)
+
+```sh
+capture=benchmarks/native/product-parity/motion/capture.sh
+build=target/motion-window/followup/theme-bin/amplefile-desktop
+LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs
+LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs --compact-only --reduced app
+LP_NUM_THREADS=2 bash "$capture" "$build" --file-window operations --determinate
+for component in chats updates drops brand; do
+  LP_NUM_THREADS=2 bash "$capture" "$build" --file-window "$component"
+done
+```
+
+At `489ac6bb`, the complete workspace suite passed with 640 passing tests and 21 ignored tests. The workspace check, strict workspace Clippy, formatting and both vendor drift checks also passed. The workspace tests used a short real fixture path after setup attempts hit the Unix-socket path length and then resolved a symlink in canonical-path assertions. All 27 AT-SPI walks passed in one aggregate on that release binary. The aggregate retried six initial-tree timeouts in fresh sessions.
+
+The aggregate window sweep passed 39 of 46 cases on `6b8e80b6`. The other seven passed at `489ac6bb` in fresh isolated runs. The reruns covered smoke, folder actions, file navigation, recorder, recorder setup, the recorder's accessible question, and dialog motion. File Window and Pointer Feedback passed again on `c834f860`, as did all 27 AT-SPI walks in one aggregate. The workspace source check required moving the new tab color literals into the palette, which `6d937c2c` does.
+
+```sh
+cargo fmt --all
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo test --workspace --locked --offline -j 2 --no-fail-fast
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+python3 scripts/check-gpui-vendor.py
+python3 scripts/check-accesskit-vendor.py
+export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey"
+bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/theme-bin/amplefile-desktop all
+bash benchmarks/native/run-all-journeys.sh 'window-*'
+```
