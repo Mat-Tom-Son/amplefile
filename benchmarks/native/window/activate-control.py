@@ -58,6 +58,8 @@ def control(operation, role, label):
                         return
                     if operation == "--focused" and node.get_state_set().contains(Atspi.StateType.FOCUSED):
                         return
+                    if operation == "--selected" and node.get_state_set().contains(Atspi.StateType.SELECTED):
+                        return
                     if operation == "--text":
                         text = node.get_text_iface()
                         if text is not None:

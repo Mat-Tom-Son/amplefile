@@ -101,10 +101,10 @@ def command(*args):
 
 
 def accessible_control(operation, role, name):
-    subprocess.run(
+    return subprocess.run(
         [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name],
-        check=True,
-    )
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout
 
 def saved_tabs():
     return json.loads((STATE / "native-window" / "tabs.json").read_text())
@@ -202,16 +202,28 @@ def transfer_journey(win, scratch):
         entries = list(destination.iterdir())
         return len(entries) == count and all(path.is_file() for path in entries)
 
-    def go(name):
-        enter_path(name)
+    def go(location):
+        field = "Folder or file path"
+        keys("Control_L+Shift_L+g")
+        accessible_control("--focused", "combo box", field)
+        keys("Control_L+a")
+        subprocess.run(["xdotool", "type", "--clearmodifiers", str(location)], check=True)
+        settle(lambda: accessible_control("--text", "combo box", field) == str(location),
+               f"Could not enter {location.name}")
         keys("Return")
-        time.sleep(0.6)
+        settle(lambda: showing(location), f"Could not navigate to {location.name}")
+        accessible_control("--wait", "list box", f"{location.name} contents")
+        accessible_control("--wait", "list item", "0.txt")
 
-    go("z-incoming/")
-    # Focus a painted file row before issuing file-window clipboard shortcuts.
+    incoming = scratch / "z-incoming"
+    go(incoming)
+    # Confirm the incoming listing owns the shortcuts. A retained clipboard
+    # payload from an earlier journey can otherwise paste unrelated files.
     click(310, 135)
+    accessible_control("--focused", "list item", "0.txt")
     keys("Control_L+a", "Control_L+c")
-    go("../z-destination/")
+    go(destination)
+    accessible_control("--focus", "list box", "z-destination contents")
     file_view = center_pixels()
     keys("Control_L+v")
     time.sleep(0.7)
@@ -453,15 +465,23 @@ def exercise_native():
         time.sleep(.35)
         capture(win, "native-icon-credits")
         click(286, 278)
-        time.sleep(0.7)
-        click(460, 230)
+
+        def select_automation(title):
+            bounds = accessible_control("--bounds", "list item", title)
+            x, y, width, height = map(int, bounds.split())
+            click(x + width // 2, y + height // 2)
+            accessible_control("--selected", "list item", title)
+
+        select_automation("Scheduled Review")
         time.sleep(0.6)
         capture(win, "native-automation-pointer")
-        click(460, 145)
+        select_automation("Review New Notes")
         keys("Down")
+        accessible_control("--selected", "list item", "Scheduled Review")
         time.sleep(0.6)
         capture(win, "native-automation-next")
         keys("Up")
+        accessible_control("--selected", "list item", "Review New Notes")
         time.sleep(0.6)
         capture(win, "native-watching")
         def inspector_pixels(name):
