@@ -56,6 +56,10 @@ pub(super) fn write(path: &Path, b: &[u8]) -> io::Result<()> {
         Ok(m) if m.is_symlink() => path.canonicalize()?,
         _ => path.into(),
     };
+    write_entry(&dest, b)
+}
+
+pub(super) fn write_entry(dest: &Path, b: &[u8]) -> io::Result<()> {
     let dir = dest
         .parent()
         .ok_or_else(|| problem("Missing configuration directory."))?;
@@ -66,7 +70,7 @@ pub(super) fn write(path: &Path, b: &[u8]) -> io::Result<()> {
     let mut f = tempfile::NamedTempFile::new_in(dir)?;
     f.write_all(b)?;
     f.as_file().sync_all()?;
-    f.persist(dest.as_path())?;
+    f.persist(dest)?;
     File::open(dir)?.sync_all()
 }
 pub(super) fn setting<'a>(body: &'a str, group: &str, key: &str) -> Option<&'a str> {
@@ -871,6 +875,47 @@ fn quote(path: &Path) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_the_released_show_files_service_keeps_the_displaced_manager() -> io::Result<()> {
+        use super::super::show_files::{ShowFilesState, enabled, read, set};
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+        let temp = tempfile::tempdir()?;
+        let paths = Paths {
+            profile: temp.path().join("profile"),
+            data: temp.path().join("data"),
+            config: temp.path().join("config"),
+            data_dirs: vec![],
+        };
+        let service = paths
+            .data
+            .join("dbus-1/services/org.freedesktop.FileManager1.service");
+        let previous =
+            b"[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/usr/bin/dolphin\n";
+        let released = format!(
+            "# Written by AmpleFile for Settings → File Manager → Show Files from Other Apps.\n\
+             # Turning that off removes this file and puts back any file it replaced.\n\
+             # amplefile-replaced: {}\n\
+             [D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/old/amplefile-desktop\n",
+            STANDARD.encode(previous),
+        );
+        write_entry(&service, released.as_bytes())?;
+        let launcher = temp.path().join("Current AmpleFile");
+        let status = read(&paths, Some(&launcher));
+        assert_eq!(
+            status.state,
+            ShowFilesState::Elsewhere("/old/amplefile-desktop".into())
+        );
+        assert_eq!(status.replaced.as_deref(), Some("Dolphin"));
+        assert!(!set(&paths, &launcher, false)?);
+        assert_eq!(fs::read(&service)?, released.as_bytes());
+        assert!(set(&paths, &launcher, true)?);
+        assert!(enabled(&paths, &launcher));
+        assert!(set(&paths, &launcher, false)?);
+        assert_eq!(fs::read(&service)?, previous);
+        Ok(())
+    }
 
     #[test]
     fn handler_label_falls_back_to_the_id_for_missing_or_invalid_metadata() {
