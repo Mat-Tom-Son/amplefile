@@ -121,7 +121,11 @@ impl FileManager {
             .when(!grid, |d| d.overflow_hidden())
             .map(|d| {
                 if selected && !grid {
-                    d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
+                    let mut d = d.bg(gpui::rgb(crate::appearance::selection_color(focused)));
+                    let mut timing = crate::controls::transition(110, None);
+                    timing.reduced |= scrolling;
+                    d.interactivity().set_style_transition(timing);
+                    d
                 } else {
                     let surface = (!grid && i % 2 == 1).then(|| rgb(Color::Stripe));
                     d.feedback_with_timing(surface, scrolling)
@@ -201,7 +205,7 @@ impl FileManager {
                 })
                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                 .when(changed, |name| {
-                    name.child(worker_change_dot(i, selected && focused))
+                    name.child(worker_change_dot(&file.path, selected && focused))
                 })
                 .child(name_text);
             let name = if selected {
@@ -275,7 +279,7 @@ impl FileManager {
                         .child(name_text),
                 )
                 .when(changed, |r| {
-                    r.child(worker_change_dot(i, selected && focused))
+                    r.child(worker_change_dot(&file.path, selected && focused))
                 });
             if draggable {
                 let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
@@ -332,7 +336,12 @@ impl FileManager {
             out = out.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
         }
         if folder {
-            out = crate::transfers::destination(out, file.path.clone(), cx).on_mouse_down(
+            out = crate::transfers::destination(
+                crate::transfers::drop_feedback(out, 1.5, true),
+                file.path.clone(),
+                cx,
+            )
+            .on_mouse_down(
                 gpui::MouseButton::Middle,
                 cx.listener(move |this, _, _, cx| {
                     if let Some(entry) = this

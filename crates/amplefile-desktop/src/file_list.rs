@@ -13,9 +13,45 @@ use crate::semantics::Description;
 use crate::views::{BLUE, MUTED, caption, column, row, styled_glyph, with_separator};
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
 use amplefile_core::EntryKind;
-use gpui::{ClickEvent, Div, ScrollStrategy, SharedString, Stateful, div, uniform_list};
+use gpui::{ClickEvent, Div, ScrollStrategy, SharedString, div, uniform_list};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::rc::Rc;
+
+pub(super) fn boot_loading() -> Div {
+    use gpui::{Animation, AnimationExt, PaintTransform, point};
+    let art = crate::assets::brand_lockup(!crate::appearance::is_light()).map(|art| {
+        let art = div().child(gpui::img(art).w(px(216.85)).h(px(40.)));
+        if crate::appearance::reduce_motion() {
+            return art.into_any_element();
+        }
+        art.with_animation(
+            "file-window-lockup",
+            Animation::new(std::time::Duration::from_millis(460))
+                .with_easing(crate::motion::brand_entrance),
+            |art, t| {
+                art.opacity(t).paint_transform(PaintTransform::new(
+                    0.97 + 0.03 * t,
+                    point(px(0.), px(6. * (1. - t))),
+                    point(0.5, 0.5),
+                ))
+            },
+        )
+        .into_any_element()
+    });
+    let message = "Loading your Connected Folders and Workers.";
+    column()
+        .size_full()
+        .justify_center()
+        .items_center()
+        .gap(px(20.))
+        .bg(rgb(Color::Window))
+        .children(art.map(|art| Description::new("boot-brand", Role::Image, "AmpleFile").wrap(art)))
+        .child(
+            Description::new("boot-loading", Role::Status, message)
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(caption(message)),
+        )
+}
 
 /// A wheel or scrollbar update changes which file lies under a stationary
 /// pointer. Keep its hover fill current without scheduling a second repaint
@@ -76,9 +112,10 @@ fn recent_heading(label: &'static str) -> Div {
     )
 }
 
-fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
-    div()
-        .id(("worker-change", index))
+fn worker_change_dot(path: &Path, selected: bool) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    let dot = div()
+        .id(("worker-change", row_id(path).0))
         .size(px(7.))
         .flex_shrink_0()
         .rounded_full()
@@ -87,7 +124,24 @@ fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
         } else {
             rgb(BLUE)
         })
-        .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx))
+        .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx));
+    if crate::appearance::reduce_motion() {
+        return dot.into_any_element();
+    }
+    dot.with_animation(
+        ("worker-change-in", row_id(path).0),
+        gpui::Animation::new(std::time::Duration::from_millis(240)),
+        |dot, time| {
+            let progress = motion::activity_pop(time);
+            dot.opacity(progress.min(1.))
+                .paint_transform(gpui::PaintTransform::new(
+                    progress,
+                    gpui::point(px(0.), px(0.)),
+                    gpui::point(0.5, 0.5),
+                ))
+        },
+    )
+    .into_any_element()
 }
 fn link_badge(grid: bool) -> Div {
     let width = if grid { 18. } else { 11. };
@@ -338,6 +392,30 @@ impl FileManager {
             - if self.panel { self.panel_width(w) } else { 0. }
             < 535.
     }
+
+    pub(super) fn settle_file_contents(&mut self) {
+        self.folder_slide = Some((motion::FolderSlide::Settle, None));
+    }
+
+    pub(super) fn paint_file_contents(&mut self, window: &Window, contents: Div) -> Div {
+        let Some((direction, started)) = &mut self.folder_slide else {
+            return contents;
+        };
+        if crate::appearance::reduce_motion() {
+            self.folder_slide = None;
+            return contents;
+        }
+        if self.loading && *direction != motion::FolderSlide::Settle {
+            return contents;
+        }
+        let start = *started.get_or_insert_with(std::time::Instant::now);
+        if start.elapsed() >= std::time::Duration::from_millis(220) {
+            self.folder_slide = None;
+            return contents;
+        }
+        direction.apply(start, window, contents)
+    }
+
     pub(super) fn files(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let columns = self.columns(window);
         let grid = self.mode == ViewMode::Icons && self.special.is_none();
@@ -347,13 +425,14 @@ impl FileManager {
         }
         if self.search.open {
             return area
-                .child(self.search_results(cx))
+                .child(self.search_results(window, cx))
                 .child(self.path_bar(window, cx));
         }
         if self.mode == ViewMode::List {
             area = area.child(self.header(window, cx))
         }
         let mut list = column()
+            .id("file-contents-drop")
             .key_context("Files")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
@@ -416,7 +495,12 @@ impl FileManager {
             .min_h_0()
             .px(px(8.));
         if self.special.is_none() {
-            list = crate::transfers::destination(list, self.path.clone(), cx).on_mouse_down(
+            list = crate::transfers::destination(
+                crate::transfers::drop_feedback(list.transition_feedback(140, None), 2., false),
+                self.path.clone(),
+                cx,
+            )
+            .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(|this, event: &gpui::MouseDownEvent, w, cx| {
                     this.open_background_menu(event.position, w, cx);
@@ -566,18 +650,6 @@ impl FileManager {
         } else {
             format!("{} contents", self.place_name())
         };
-        if !self.loading
-            && let Some((direction, started)) = &mut self.folder_slide
-        {
-            let start = *started.get_or_insert_with(std::time::Instant::now);
-            if start.elapsed() >= std::time::Duration::from_millis(220)
-                || crate::appearance::reduce_motion()
-            {
-                self.folder_slide = None;
-            } else {
-                list = direction.apply(start, window, list);
-            }
-        }
         let listing = Description::new(
             "file-contents",
             if grid { Role::Grid } else { Role::ListBox },
@@ -632,7 +704,14 @@ impl FileManager {
                     self.focus.clone(),
                 )),
         );
-        area = area.child(column().flex_1().min_h_0().overflow_hidden().child(listing));
+        let contents = self.paint_file_contents(window, column().flex_1().min_h_0().child(listing));
+        area = area.child(
+            column()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(contents),
+        );
         if self.entries.truncated {
             let note = "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once.";
             area = area.child(

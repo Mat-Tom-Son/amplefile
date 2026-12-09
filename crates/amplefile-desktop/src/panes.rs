@@ -186,14 +186,24 @@ impl FileManager {
     pub(super) fn divider(&self, pane: Pane, w: &Window, cx: &Context<Self>) -> impl IntoElement {
         let current = self.pane_width(pane, w);
         let width = px(current - 4.);
+        let showing = self.panes.focus(pane).is_focused(w)
+            || self.panes.drag.is_some_and(|drag| drag.pane == pane);
+        let mut line = div()
+            .id(("pane-divider-line", pane as usize))
+            .absolute()
+            .top(px(8.))
+            .bottom(px(8.))
+            .left(px(3.))
+            .w(px(2.))
+            .rounded(px(1.))
+            .bg(crate::appearance::rgb(Color::AccentText))
+            .opacity(if showing { 0.55 } else { 0. });
+        let mut transition = crate::controls::transition(120, None);
+        transition.easing = crate::motion::ease;
+        line.interactivity().set_style_transition(transition);
         let divider = div()
             .id(pane.label())
-            .group("pane-divider")
-            .flex()
-            .justify_center()
-            .child(div().w(px(2.)).h_full().group_hover("pane-divider", |s| {
-                s.bg(crate::appearance::rgb(Color::TextMuted))
-            }))
+            .child(line)
             .absolute()
             .top_0()
             .bottom_0()
@@ -206,10 +216,6 @@ impl FileManager {
             .cursor_col_resize()
             .tab_index(0)
             .track_focus(self.panes.focus(pane))
-            .focus(|s| {
-                s.border_1()
-                    .border_color(crate::appearance::rgb(Color::AccentText))
-            })
             .on_key_down(cx.listener(move |v, e, w, cx| v.divider_key(pane, e, w, cx)))
             .on_mouse_down(
                 MouseButton::Left,

@@ -3,6 +3,7 @@ use super::*;
 use crate::controls::Button;
 use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
 use amplefile_host::HostClient;
+use gpui::SharedString;
 use gpui_component::{Disableable, Sizable};
 use std::{
     collections::{HashMap, HashSet},
@@ -267,7 +268,14 @@ pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement
             ),
             Update::Failed => (format!("{app} Update Failed"), Some("Try Again")),
         };
-        let mut line = row().gap(px(4.)).mx(px(11.)).mb(px(4.)).justify_between();
+        let group = SharedString::from(format!("sidebar-update-{}", harness.label()));
+        let mut line = row()
+            .id(("sidebar-update-line", harness as usize))
+            .group(group.clone())
+            .gap(px(4.))
+            .mx(px(11.))
+            .mb(px(4.))
+            .justify_between();
         if action.is_some() {
             line = line.child(
                 Description::new(
@@ -310,19 +318,31 @@ pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement
         if let Some(version) = available_version {
             let version = version.clone();
             line = line.child(
-                Button::new(("sidebar-dismiss-update", harness as usize))
-                    .xsmall()
-                    .ghost()
-                    .flex_shrink_0()
-                    .label("×")
-                    .tooltip("Hide")
-                    .accessible_as(Role::Button, format!("Hide {app} Update"))
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                Description::new(
+                    ("sidebar-dismiss-update-button", harness as usize),
+                    Role::Button,
+                    format!("Hide {app} Update"),
+                )
+                .press(
+                    row()
+                        .id(("sidebar-dismiss-update", harness as usize))
+                        .size(px(20.))
+                        .justify_center()
+                        .flex_shrink_0()
+                        .rounded(px(5.))
+                        .opacity(0.)
+                        .group_hover(group, |style| style.opacity(1.))
+                        .in_focus(|style| style.opacity(1.))
+                        .transition_feedback(120, None)
+                        .tooltip(|window, cx| Tooltip::new("Hide").build(window, cx))
+                        .child("×"),
+                    cx.listener(move |view, _, _, cx| {
                         if let Err(error) = Updates::dismiss(harness, &version, &view.state, cx) {
                             view.error = Some(error.to_string());
                             cx.notify();
                         }
-                    })),
+                    }),
+                ),
             );
         }
         Some(line)

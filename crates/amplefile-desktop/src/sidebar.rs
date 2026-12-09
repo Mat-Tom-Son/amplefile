@@ -5,7 +5,7 @@ mod activity;
 mod drive_list;
 mod folder_tree;
 mod updates;
-use crate::appearance::rgb;
+use crate::appearance::{rgb, theme::Color};
 use crate::controls::ControlFeedback;
 use crate::menus::{ContextMenuExt, MenuButton};
 use crate::semantics::{Click, Description, Press};
@@ -356,7 +356,11 @@ impl FileManager {
                     node.set_description(activity.label());
                 }
             }),
-            crate::transfers::destination(place, drop_target, cx),
+            crate::transfers::destination(
+                crate::transfers::drop_feedback(place, 1.5, true),
+                drop_target,
+                cx,
+            ),
             Location::Folder(path.clone()),
             move |this, w, cx| {
                 if let Some((id, open)) = &parent {
@@ -390,9 +394,9 @@ impl FileManager {
         })
     }
     pub(super) fn sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.update_folder_activity_pulse(cx);
         let frame_time = self.extras.branches.motion.update(window);
-        let sidebar_time = self.sidebar_motion.update(window);
+        let sidebar_time = self.sync_sidebar_motion(window, cx);
+        let capture_rows = !crate::appearance::reduce_motion();
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
@@ -543,6 +547,7 @@ impl FileManager {
         };
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
+            folders = folders.children(self.sidebar_motion.exits(Some(&f.id), sidebar_time));
             let arrival = self.sidebar_motion.arrival(&f.id, sidebar_time);
             let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
             let gutter = if item.parent
@@ -572,18 +577,22 @@ impl FileManager {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .control_feedback()
+                    .text_color(rgb(if f.root == self.path {
+                        Color::TextMuted
+                    } else {
+                        Color::TextSubtle
+                    }))
+                    .hover(|caret| caret.text_color(rgb(Color::Text)))
+                    .transition_feedback(120, None)
                     .tab_index(0)
                     .track_focus(&focus)
                     .focus(|s| s.border_1().border_color(rgb(BLUE)))
-                    .child(
-                        crate::motion::disclosure_chevron(self.sidebar_motion.caret(
-                            &f.id,
-                            open,
-                            sidebar_time,
-                        ))
-                        .size(px(11.)),
-                    )
+                    .child(crate::motion::control_glyph(
+                        "forward",
+                        11.,
+                        std::f32::consts::FRAC_PI_2
+                            * self.sidebar_motion.caret(&f.id, open, sidebar_time),
+                    ))
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                         if let Some(next) = disclosure_key(
@@ -638,18 +647,21 @@ impl FileManager {
                     })
                     .child(place),
             );
-            folders = if let Some((height, _)) = arrival {
-                folders.child(
-                    div()
-                        .h(px(29. * height))
-                        .overflow_hidden()
-                        .opacity(height)
-                        .child(row),
+            let slot = div()
+                .flex_none()
+                .when_some(arrival, |slot, (height, _)| {
+                    slot.h(px(29. * height)).overflow_hidden().opacity(height)
+                })
+                .when_some(
+                    capture_rows
+                        .then(|| self.sidebar_motion.capture(&f.id))
+                        .flatten(),
+                    |slot, paint| slot.capture_paint(paint),
                 )
-            } else {
-                folders.child(row)
-            };
+                .child(row);
+            folders = folders.child(slot);
         }
+        folders = folders.children(self.sidebar_motion.exits(None, sidebar_time));
         body = body
             .child(
                 Description::new("sidebar-standard", Role::Group, "Standard Folders")
@@ -660,7 +672,7 @@ impl FileManager {
                     .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
             );
         body = body.child(self.sidebar_drives(cx));
-        let chats = self.sidebar_chats(frame_time, cx);
+        let chats = self.sidebar_chats(frame_time, window, cx);
         let sidebar = column()
             .flex_shrink_0()
             .w(px(self.side_width(window)))

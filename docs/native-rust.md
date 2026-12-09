@@ -412,6 +412,8 @@ GPUI builds the window from Rust elements. The [appearance module](../crates/amp
 
 The motion module owns timing and Reduce Motion behavior for the file window and Chat. The vendored GPUI patches provide paint-only transforms, inert exit replay, resolved control transitions, and Blade backdrop blur. Dialog and menu dismissal restore focus as the live controls leave. Check interactive changes at normal and constrained widths, including the painted result, action, and accessible state. [Motion inventory and probes](../benchmarks/native/product-parity/motion/README.md)
 
+Folder tabs and nested sidebar folders retain a shrinking paint slot as they close. The live controls leave the accessibility tree immediately. Switching List and Icons, Recents, or search results uses a 3 px rise. Folder navigation uses the directional slide. File operation meters retarget from the visible width and shorten an interrupted reversal. The file-window probes use X11 damage events to compare presented geometry and color with the tagged timing curves.
+
 ## Qualification
 
 Use the [native scorecard](../benchmarks/native/scorecard.json) for the fixed workloads, required outcomes, statistical thresholds and release identities. The [measurement guide](../benchmarks/native/README.md) and retained release receipts describe what was actually measured. An adapter's deterministic protocol test and its connection probe answer separate questions. A live turn with a specific vendor needs its own evidence.

@@ -1,6 +1,53 @@
-use super::{BASE, appearance, smooth};
-use gpui::{Bounds, Pixels, Window};
-use std::time::Instant;
+use super::{BASE, appearance, ease_out, replay_in_slot, smooth};
+use gpui::{AnyElement, Bounds, PaintSnapshot, Pixels, Window, div, prelude::*, px};
+use std::time::{Duration, Instant};
+
+pub(crate) const TAB_WIDTH: f32 = 200.;
+pub(crate) const TAB_HEIGHT: f32 = 28.;
+pub(crate) const TAB_GAP: f32 = 2.;
+
+const CLOSE_DURATION: Duration = Duration::from_millis(170);
+
+pub(crate) struct ClosingTab {
+    pub before: Option<u64>,
+    started: Instant,
+    paint: PaintSnapshot,
+}
+
+impl ClosingTab {
+    pub fn new(before: Option<u64>, paint: PaintSnapshot) -> Self {
+        Self {
+            before,
+            started: Instant::now(),
+            paint,
+        }
+    }
+
+    pub fn active(&self, now: Instant) -> bool {
+        now.duration_since(self.started) < CLOSE_DURATION
+    }
+
+    pub fn element(&self, now: Instant, has_next: bool) -> AnyElement {
+        let time = now.duration_since(self.started).as_secs_f32() / CLOSE_DURATION.as_secs_f32();
+        let width = self.paint.bounds().size.width * (1. - smooth(time));
+        let margin = px(-TAB_GAP * smooth(time));
+        let opacity = (1. - ease_out(time) / 0.6).max(0.);
+        div()
+            .flex_none()
+            .w(width)
+            .h(px(TAB_HEIGHT))
+            .overflow_hidden()
+            .map(|slot| {
+                if has_next {
+                    slot.mr(margin)
+                } else {
+                    slot.ml(margin)
+                }
+            })
+            .child(replay_in_slot(self.paint.clone(), opacity))
+            .into_any_element()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct TabChrome {
@@ -48,27 +95,30 @@ impl TabChrome {
     }
 }
 
-pub(crate) fn tab_entry<T: gpui::Styled + gpui::IntoElement + 'static>(
-    tab: T,
-    id: u64,
-) -> gpui::AnyElement {
-    use gpui::{Animation, AnimationExt, IntoElement, px};
-    if appearance::reduce_motion() {
-        return tab.into_any_element();
+#[derive(Default)]
+pub(crate) struct TabEntry {
+    started: Option<Instant>,
+    settled: bool,
+}
+
+impl TabEntry {
+    pub fn apply<T: Styled>(&mut self, tab: T, minimum: f32, window: &Window) -> T {
+        if self.settled {
+            return tab;
+        }
+        let started = *self.started.get_or_insert_with(Instant::now);
+        if appearance::reduce_motion() || started.elapsed() >= BASE {
+            self.settled = true;
+            tab
+        } else {
+            window.request_animation_frame();
+            let t = smooth(started.elapsed().as_secs_f32() / BASE.as_secs_f32());
+            tab.flex_basis(px(TAB_WIDTH * t))
+                .w(px(TAB_WIDTH * t))
+                .min_w(px(minimum * t))
+                .max_w(px(TAB_WIDTH * t))
+                .overflow_hidden()
+                .opacity(t)
+        }
     }
-    tab.with_animation(
-        ("folder-tab-enter", id),
-        Animation::new(BASE).with_easing(smooth),
-        |tab, t| {
-            if t >= 1. {
-                tab
-            } else {
-                tab.min_w(px(85. * t))
-                    .max_w(px(205. * t))
-                    .overflow_hidden()
-                    .opacity(t)
-            }
-        },
-    )
-    .into_any_element()
 }

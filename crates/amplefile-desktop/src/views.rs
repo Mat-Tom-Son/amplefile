@@ -625,6 +625,12 @@ impl FileManager {
 }
 impl Render for FileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.boot_loading {
+            if self.loading {
+                return crate::file_list::boot_loading().into_any_element();
+            }
+            self.boot_loading = false;
+        }
         self.focus_model_menu(window, cx);
         self.sync_tour(window, cx);
         self.sync_folder_suggestions(cx);

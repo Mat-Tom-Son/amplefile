@@ -255,6 +255,24 @@ impl Render for DragLabel {
         }))
     }
 }
+
+pub(super) fn drop_feedback<E: gpui::InteractiveElement>(element: E, width: f32, fill: bool) -> E {
+    let accent = gpui::rgb(crate::appearance::selection_color(true));
+    let mut tint = accent;
+    tint.a = if crate::appearance::is_light() {
+        0.14
+    } else {
+        0.30
+    };
+    let style = move |style: gpui::StyleRefinement| {
+        let style = style.inset_outline(px(width), accent);
+        if fill { style.bg(tint) } else { style }
+    };
+    element
+        .drag_over::<Dragged>(move |target, _, _, _| style(target))
+        .drag_over::<gpui::ExternalPaths>(move |target, _, _, _| style(target))
+}
+
 pub fn destination<E: gpui::InteractiveElement>(
     element: E,
     destination: PathBuf,

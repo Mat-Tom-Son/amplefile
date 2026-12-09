@@ -162,7 +162,10 @@ pub fn current_step_only() -> bool {
     settings().chat_steps == ChatSteps::Current
 }
 pub fn reduce_motion() -> bool {
-    settings().motion == Motion::Reduce || DEVICE.get().motion
+    settings().motion == Motion::Reduce || system_reduces_motion()
+}
+pub(super) fn system_reduces_motion() -> bool {
+    DEVICE.get().motion
 }
 pub fn opaque() -> bool {
     settings().transparency == Transparency::Opaque || DEVICE.get().opaque
