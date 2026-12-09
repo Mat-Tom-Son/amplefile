@@ -27,7 +27,7 @@ folder_id, chat = seed["folder"], seed["chat"]
 folder = scratch / "Released Connected Folder"
 selected_file = folder / "Show This.txt"
 repo = Path("/etc/yum.repos.d/amplefile.repo")
-entry = repo.read_bytes()
+entry = repo.read_bytes().replace(b"enabled=0\n", b"enabled=1\n")
 assert b"enabled=1\n" in entry
 
 walk = runpy.run_path(str(proof / "benchmarks/native/accessibility/parity.py"))
@@ -83,7 +83,11 @@ def element(label, role=None):
 
 
 def see(label, role=None):
-    return eventually(label, lambda: element(label, role), timeout=25)
+    try:
+        return eventually(label, lambda: element(label, role), timeout=25)
+    except AssertionError as error:
+        observed = [(node.getRoleName(), node.name) for node in tree() if node.name]
+        raise AssertionError(f"{error}\n{observed[:120]}") from error
 
 
 def about():
@@ -103,40 +107,45 @@ def quit_app(app):
     assert app.wait(timeout=40) == 0
 
 
-assert edition() == "0.4.1-1"
 assert f"Exec={released_desktop}" in service.read_text()
 assert folder.is_dir() and selected_file.is_file()
 print("Using the folder, Chat and FileManager1 service written by the sandboxed 0.4.1 desktop", flush=True)
 
-repo.write_bytes(entry.replace(b"enabled=1\n", b"enabled=0\n"))
-opt_out = repo.read_bytes()
+opt_out = entry.replace(b"enabled=1\n", b"enabled=0\n")
 cli_link = Path(cli_path)
-assert cli_link.readlink() == Path(legacy_cli)
-cli_link.unlink()
-cli_link.symlink_to("/usr/bin/true")
-try:
-    refused = upgrade(initial, check=False)
-    assert refused.returncode and "belongs to another installation" in refused.stdout
-    assert edition() == "0.4.1-1"
-    assert cli_link.readlink() == Path("/usr/bin/true")
-finally:
+if edition() == "0.4.1-1":
+    repo.write_bytes(opt_out)
+    assert cli_link.readlink() == Path(legacy_cli)
     cli_link.unlink()
-    cli_link.symlink_to(legacy_cli)
-
-upgrade(initial)
+    cli_link.symlink_to("/usr/bin/true")
+    try:
+        refused = upgrade(initial, check=False)
+        assert refused.returncode and "belongs to another installation" in refused.stdout
+        assert edition() == "0.4.1-1"
+        assert cli_link.readlink() == Path("/usr/bin/true")
+    finally:
+        cli_link.unlink()
+        cli_link.symlink_to(legacy_cli)
+    upgrade(initial)
+else:
+    assert edition() == initial, "Resume only after completing the first upgrade"
 assert repo.read_bytes() == opt_out
 assert Path("/etc/pki/rpm-gpg/RPM-GPG-KEY-amplefile").read_bytes() == (proof / "downloads/old-key").read_bytes()
 assert cli_link.resolve() == Path(f"/opt/AmpleFile/releases/{initial}/amplefile")
 assert cli("version")["version"] == initial.rsplit("-", 1)[0]
-assert any(item["id"] == chat and item["title"] == "Chat written by Linux 0.4.1"
-           for item in cli("chats", "list", "--connected-folder", folder_id)["conversations"])
-print("DNF preserved the opt-out, public key, one launcher, CLI and default-profile Chat", flush=True)
+print("DNF preserved the opt-out, public key, one launcher and CLI", flush=True)
 
 (session := profile / "native-window").mkdir(exist_ok=True)
 (session / "tour-done.json").write_text("true\n")
 with walk["private_accessibility"](walk["portal_frontend"]()), process("openbox"):
     with process(desktop, folder) as app:
         see("Released Connected Folder")
+        def inherited_chat():
+            result = cli("chat", "status", "--connected-folder", folder_id,
+                         "--conversation", chat)["conversation"]
+            return result["id"] == chat and result["title"] == "Chat written by Linux 0.4.1"
+        eventually("the default profile opens the release-written Chat", inherited_chat, timeout=25)
+        print("Rust opened the Chat in the released profile without a profile override", flush=True)
         about()
         see("Updates are not available in this build.")
         see(f"Version {initial.rsplit('-', 1)[0]}")

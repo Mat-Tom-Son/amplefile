@@ -406,14 +406,15 @@ impl Settings {
         cx.defer(crate::window_book::replay_tour);
     }
     pub(super) fn about(&self, cx: &Context<Self>) -> Div {
-        let details = |label, value| {
+        let details = |label: &'static str, value: &'static str| {
             row()
                 .justify_between()
                 .px(px(14.))
                 .min_h(px(36.))
                 .child(label)
-                .child(note(value))
+                .child(semantics::text(("about-detail", label), value, note(value)))
         };
+        let version = format!("Version {}", amplefile_core::identity::VERSION);
         col()
             .gap(px(18.))
             .child(
@@ -432,7 +433,7 @@ impl Settings {
                             .text_size(px(20.))
                             .child("AmpleFile"),
                     )
-                    .child(note(format!("Version {}", amplefile_core::identity::VERSION))),
+                    .child(semantics::text("about-version", version.clone(), note(version))),
             )
             .child(
                 settings_card().child(details("License", "MIT")).child({
