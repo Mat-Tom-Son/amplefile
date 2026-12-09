@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Check the released profile in the real Rust window and Engine on a private bus."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import socket
+import struct
+import subprocess
+import sys
+
+from gi.repository import GLib
+
+HERE = Path(__file__).resolve().parent
+walk = runpy.run_path(str(HERE.parents[1] / "accessibility/parity.py"))
+activate, named, eventually, tree, process = (
+    walk[key] for key in ("activate", "named", "eventually", "tree", "process"))
+portal = walk["portal_frontend"]()
+desktop, cli, fixture, receipt = map(Path, sys.argv[1:])
+state = fixture / "state"
+seed = json.loads((fixture / "fixture.json").read_text())
+folder = fixture / "Linux test folder"
+record = state / "secure-settings/google.bin"
+original = hashlib.sha256(record.read_bytes()).digest()
+placements = (state / "window-state.json").read_bytes()
+requests = []
+
+
+def open_folder(bus, sender, _path, _interface, _method, params, call):
+    _parent, title, options = params.unpack()
+    path = (f"/org/freedesktop/portal/desktop/request/"
+            f"{sender[1:].replace('.', '_')}/{options['handle_token']}")
+    requests.append((title, bytes(options["current_folder"])))
+    call.return_value(GLib.Variant("(o)", (path,)))
+    bus.emit_signal(sender, path, "org.freedesktop.portal.Request", "Response",
+                    GLib.Variant("(ua{sv})", (1, {})))
+
+
+portal_node = walk["Gio"].DBusNodeInfo.new_for_xml("""
+<node><interface name="org.freedesktop.portal.FileChooser">
+<method name="OpenFile"><arg type="s" direction="in"/><arg type="s" direction="in"/>
+<arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
+</interface></node>""")
+portal.register_object("/org/freedesktop/portal/desktop", portal_node.interfaces[0],
+                       open_folder, None, None)
+
+
+def engine(method):
+    native = state / "native-host"
+    route = Path((native / "socket-path").read_text())
+    # Connect through a directory descriptor when the private fixture exceeds
+    # Linux's sockaddr_un path length.
+    fd = os.open(route.parent, os.O_DIRECTORY)
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(5)
+            client.connect(f"/proc/self/fd/{fd}/{route.name}")
+            payload = json.dumps({"version": 1, "token": (native / "session").read_text(),
+                                  "command": {"method": method}}).encode()
+            client.sendall(struct.pack(">I", len(payload)) + payload)
+            with client.makefile("rb") as stream:
+                size, = struct.unpack(">I", stream.read(4))
+                return json.loads(stream.read(size))["Value"]
+    finally:
+        os.close(fd)
+
+
+def command(*args):
+    check = subprocess.run([cli, *args, "--json"], cwd=folder,
+                           capture_output=True, text=True, check=True, timeout=15)
+    return json.loads(check.stdout)["data"]
+
+
+def present(label, role=None, scope=None):
+    return next((node for node in tree(scope)
+                 if node.name == label and (role is None or node.getRoleName() == role)), None)
+
+
+with process(str(desktop), stderr=receipt.with_suffix(".desktop.log").open("w")) as app:
+    def windows():
+        observed = subprocess.run(["xdotool", "search", "--onlyvisible", "--class",
+                                   "^amplefile-desktop$"], capture_output=True, text=True)
+        return observed.stdout.split() if len(observed.stdout.split()) == 2 else None
+    ids = eventually("both 0.4.1 windows restored with the released X11 class", windows, timeout=45)
+    geometry = [subprocess.check_output(["xdotool", "getwindowgeometry", item], text=True)
+                for item in ids]
+    for saved in json.loads(placements)["windows"]:
+        assert any(f"Geometry: {saved['width']}x{saved['height']}" in item for item in geometry), geometry
+
+    name = folder.name
+    target = eventually("the restored folder tab", lambda: present(name, "frame"), timeout=20)
+    assert eventually("released sidebar folder", lambda: present("Sidebar Place", scope=target))
+    assert eventually("released Show Hidden Files is active",
+                      lambda: present(".qualification-hidden.txt", scope=target))
+    assert any(item["id"] == seed["connectedFolderId"] for item in
+               command("connected-folders", "list")["connectedFolders"])
+    chats = command("chats", "list", "--connected-folder", seed["connectedFolderId"])
+    assert seed["conversationId"] in json.dumps(chats)
+    history = command("history", "list", "--connected-folder", seed["connectedFolderId"])
+    assert seed["checkpointId"] in json.dumps(history)
+    request = command("requests", "show", "--request", seed["requestId"])
+    assert seed["requestId"] in json.dumps(request)
+    settings = engine("image_settings")
+    assert any(row["id"] == "google" and row["configured"] and not row["requiresReentry"]
+               for row in settings["providers"]), settings
+
+    bar = named("Application Menu", "menu bar", target)
+    activate(named("File", "menu item", bar))
+    entry = eventually("Open Recent item", lambda: present("Open Recent", "menu item", target))
+    activate(entry)
+    eventually("prior Connected Folder in Open Recent", lambda: present(name, "menu item", target))
+    subprocess.run(["xdotool", "key", "Escape", "Escape"], check=True)
+    activate(named("File", "menu item", bar))
+    activate(named("Connect Folder...", "menu item", named("File", "menu", target)))
+    eventually("folder chooser invoked with the saved starting path", lambda: requests)
+    assert requests[-1][1] == os.fsencode(fixture / "Picker Start") + b"\0", requests
+
+    sidebar = named("Sidebar", "landmark", target)
+    activate(named("Settings", "button", sidebar))
+    activate(named("File Manager", "page tab", target))
+    page = named("File Manager", "scroll pane", target)
+    toggle = named("Open Folders with AmpleFile", "toggle button", page)
+    checked = walk["at"].STATE_CHECKED
+    assert eventually("the released folder default displays On", lambda: walk["has_state"](toggle, checked))
+    activate(toggle)
+    mime = Path(os.environ["XDG_CONFIG_HOME"]) / "mimeapps.list"
+    eventually("turning Off restores the previous file manager",
+               lambda: "inode/directory=fixture-files.desktop;" in mime.read_text())
+    assert "inode/directory=amplefile-desktop.desktop;" not in mime.read_text()
+
+    # The visible folder and native process are views of the same profile.
+    subprocess.run([desktop, "--quit"], check=True, timeout=15)
+    assert app.wait(timeout=15) == 0
+
+assert hashlib.sha256(record.read_bytes()).digest() == original
+assert (state / "window-state.json").read_bytes() == placements
+assert not (state / "image-provider-keys.json").exists()
+assert list((state / "secure-settings").iterdir()) == [record]
+receipt.write_text(json.dumps({
+    "checks": ["released window class and sizes", "restored folder tab", "sidebar folder",
+               "Open Recent", "Connected Folder registration", "Chat", "History", "request",
+               "remembered folder picker location", "Show Hidden Files",
+               "existing folder default On and restores the prior app",
+               "configured Electron Secret Service key",
+               "untouched ciphertext and window placement"],
+}, indent=2) + "\n")

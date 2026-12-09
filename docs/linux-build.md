@@ -1,0 +1,105 @@
+# Linux builds
+
+The Rust Linux distribution upgrades the 0.4.1 Electron package in place. It
+owns `amplefile-desktop`, `/opt/AmpleFile`, `/usr/bin/amplefile-desktop`,
+and `/usr/bin/amplefile`. The desktop entry, hicolor icon name and X11
+class use `amplefile-desktop`. The logical application ID remains
+`com.amplefile.desktop`. Existing desktop pins and the `inode/directory`
+association continue to resolve the same desktop entry. The packages
+declare the folder association and leave the person's default untouched.
+
+A build without `AMPLEFILE_LINUX_RELEASE_VERSION` uses **AmpleFile Rust
+Development**. Build the desktop, Engine, CLI, and packagers with the same
+release version in the build environment. See [Linux build
+prerequisites](native-linux.md) and [bundle assembly](native-rust.md#build-a-complete-local-fedora-bundle).
+
+| Format | Artifact | Update source |
+| --- | --- | --- |
+| Fedora RPM | `AmpleFile-VERSION-RELEASE-linux-x86_64.rpm` | Existing signed `amplefile` dnf repository |
+| Debian package | `AmpleFile-VERSION-linux-amd64.deb` | Download and install the next DEB |
+| AppImage | `AmpleFile-VERSION-linux-x86_64.AppImage` | Replace the AppImage at its stable path |
+
+The RPM release defaults to 1. Pass a positive release number as the third
+argument to `local_rpm` for a later build of the same version. Name its tag
+`linux-VERSION-N` with N at least 2. The first Rust distribution should use
+a version newer than 0.4.1 so it also upgrades the DEB and gives the AppImage
+a new filename. Build the DEB/AppImage on the oldest Linux ABI you intend to
+support. The DEB records the glibc floor of the payload; test the result on
+the target distribution.
+
+## Replacement and restart
+
+The packages use the same name and install root as 0.4.1, so DNF or APT
+replaces the old package-owned files in one transaction. The native
+package's shell command points to the Rust CLI in the bundle root. The
+0.4.1 removal script only deletes a symlink still pointing at the old
+bundle's `bin/amplefile`. The new bundle also provides that old target for
+existing Terminal links. The packages refuse to overwrite an unrelated
+`/usr/bin/amplefile`. An old shim launched against the Rust desktop receives
+an immediate protocol response directing the person to the new command.
+The shim's request is never executed through the old broker.
+
+An enrolled RPM keeps the same repository URL and public key. The repository
+file is `%config(noreplace)`, which preserves an existing opt-out. DNF handles
+download, signature checking, and installation. The Linux Mac updater feed
+is absent in 0.4.1 and in the Rust package. The Rust app leaves Chromium's
+cache and any `amplefile-desktop-updater` cache untouched. DEB and AppImage
+users should quit the Electron app before replacing it by hand.
+
+A running 0.4.1 RPM watches `resources/app.asar`. The Rust bundle supplies a
+small ASAR metadata record with the installed version at that path so
+0.4.1 detects the replacement and offers its usual restart. The executable
+at the same path then starts the Rust desktop. The Rust desktop uses
+`installed-update.json` and the installed desktop and Engine binaries for
+subsequent replacement checks. **Restart to Update** saves windows and
+tabs and uses the Engine shutdown path before relaunching. Quit before
+downgrading to Electron. Run one desktop/Engine pair against the profile
+at a time.
+
+## Profile continuity
+
+Linux packages open `$XDG_CONFIG_HOME/AmpleFile` (normally
+`~/.config/AmpleFile`). This inventory groups companion files by their
+writer in the `linux-0.4.1` source.
+
+| 0.4.1 records | Rust handling |
+| --- | --- |
+| `connected-folder-registry.json`, relocation state, managed `spaces/`, `management/`, and each folder's portable `.amplefile/` | Reads the registration, managed paths, portable identity, Chats and Role in place. |
+| `state/connected-folders/<key>/history/`, `ignore.json`, conversation index and folder preferences, and `state/amplefile-agent/` | Reads the shared stores in place. Rust's extra recovery and cache files have separate names. |
+| `requests/` (request and question journals, rotations, settings and request files), `jobs/`, `turns/turns.jsonl`, `worktrees/` | Uses the shared journals and data. Accepted work uses the Engine's normal settlement and recovery on startup. |
+| `cli/receipts/` | Reads receipts in place. Leaves Electron's old inbox, claims and session token to its broker, and writes a refusal for a live legacy invocation. |
+| `recently-deleted/` | Uses the released entries, payloads, and retention settings in place. |
+| `automations/automations.json`, receipt journals and associated runtime data | Reads the shared declarations and receipts. Rust records its own engine state separately. |
+| `smart-search.json`, `search-index-off`, scope `index/index.sqlite` | Reads opt-ins and the released SQLite schema in place. SQLite journals and live indexing progress are working files. |
+| `appearance.json`, `model-preferences.json`, `image-model.json`, `overview-seen.json` and `engine/` settings, tools and supported caches | Reads shared settings and installed harness state where the adapter uses them. Provider sign-in remains with the harness. |
+| `sidebar-folders.json` and `recent-connected-folders.json` | Reads and writes the 0.4.1 record formats in place. Open Recent resolves current names and paths from the registry. |
+| `window-state.json` and the per-window folder tabs in `Local Storage/leveldb` | Imports window placements and supported tabs into `native-window/` on first use and leaves the originals. On Wayland the compositor owns final window positions. |
+| `desktop-preferences.json` | Shares the folder picker starting directory and notice flag. Retains other fields, including Electron's `closeToTray`. |
+| `file-manager-integration.json` and Linux portal configuration | Shares the folder association's previous-handler record. The same picker backend name continues to work. A package launch retires the 0.4.1 user service that points at the superseded Python picker, allowing the package's D-Bus entry to take over. |
+| Application appearance, presets, view/sort, hidden files and tour state in Chromium `Local Storage/leveldb` | Reads supported values from a read-only in-memory snapshot. Native edits use Rust's settings files and keep the original LevelDB intact. |
+| `secure-settings/<provider>.bin` and `.bin.bak` | Reads encrypted 0.4.1 image-provider keys in place through Secret Service or the supported KWallet readers. Inherited keys are neither copied nor rotated. An explicit Rust add or remove uses the per-profile native keyring, and leaves the Electron files available for rollback. |
+| Chromium Cookies, Cache, GPUCache, IndexedDB, Session Storage, Preferences, browser history and permissions, and Electron updater cache | Left in place for Electron and rollback. |
+| `generated-images/` and shared `guides/` | Reads and writes generated image staging in place. The Engine uses the shared guide location and ships its own guide content. |
+| Electron's old protected-key metadata, thumbnails and Browser pane settings | Left in place. |
+
+## Owner release steps
+
+1. Choose the public version and tag. Build all three artifacts from the same
+   clean source revision. Extract and verify each artifact, then qualify the
+   update from 0.4.1 on disposable Fedora and Debian-derived installations.
+2. Sign the RPM with the key corresponding to
+   `packaging/native/RPM-GPG-KEY-amplefile`. Keep both RPM and repository
+   signature checks enabled. Use the guarded repository publishing workflow
+   from the `linux-0.4.1` source (the package name, feed and RPM filename
+   contract are shared). Point its build-directory argument at the Rust
+   artifacts and confirm it validates the package and committed public key.
+3. Record the final signed RPM alongside the DEB, AppImage, source archive,
+   provenance and `SHA256SUMS` using `packaging/native/record-linux-release.py`.
+   Use the Linux tag on GitHub and mark it as a prerelease with Latest
+   disabled so the Mac updater keeps its existing feed.
+4. Once the release assets are public, generate and sign the dnf repository
+   metadata and update the existing `linux-package-repository` branch.
+   The metadata must reference the exact signed RPM and retain the published
+   repository identity and key.
+
+Building and verifying packages requires neither signing nor publication.
