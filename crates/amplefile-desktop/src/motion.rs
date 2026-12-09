@@ -41,8 +41,41 @@ pub(crate) fn ease(t: f32) -> f32 {
     bezier(t, (0.25, 0.1), (0.25, 1.))
 }
 
+fn ease_in_out(t: f32) -> f32 {
+    bezier(t, (0.42, 0.), (0.58, 1.))
+}
+
 pub(crate) fn operation_sweep(t: f32) -> f32 {
-    -0.3 + 1.3 * bezier(t, (0.42, 0.), (0.58, 1.))
+    -0.3 + 1.3 * ease_in_out(t)
+}
+
+pub(crate) fn agent_activity_pulse(t: f32) -> (f32, f32) {
+    let midpoint = ease_in_out(1. - (2. * t - 1.).abs());
+    (1. - 0.25 * midpoint, 1. - 0.65 * midpoint)
+}
+
+pub(crate) fn work_step_entry(item: gpui::Div, key: String) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    if appearance::reduce_motion() {
+        return item.into_any_element();
+    }
+    item.with_animation(
+        gpui::SharedString::from(key),
+        gpui::Animation::new(BASE),
+        |item, time| {
+            let (transform, opacity) = work_step_frame(time);
+            item.paint_transform(transform).opacity(opacity)
+        },
+    )
+    .into_any_element()
+}
+
+fn work_step_frame(time: f32) -> (PaintTransform, f32) {
+    let progress = smooth(time);
+    (
+        PaintTransform::new(1., point(px(0.), px(2. * (1. - progress))), point(0., 0.)),
+        progress,
+    )
 }
 
 fn bezier(x: f32, first: (f32, f32), second: (f32, f32)) -> f32 {
@@ -813,6 +846,34 @@ mod tests {
             (1.0, 1.0),
         ] {
             near(operation_sweep(time), left);
+        }
+    }
+
+    #[test]
+    fn agent_pulse_and_work_step_match_the_release_between_keyframes() {
+        // pop-pulse at 0, 120, 300, 600, 900 and 1200 ms.
+        for (time, scale, opacity) in [
+            (0., 1., 1.),
+            (0.1, 0.979585, 0.946922),
+            (0.25, 0.875, 0.675),
+            (0.5, 0.75, 0.35),
+            (0.75, 0.875, 0.675),
+            (1., 1., 1.),
+        ] {
+            let (actual_scale, actual_opacity) = agent_activity_pulse(time);
+            near(actual_scale, scale);
+            near(actual_opacity, opacity);
+        }
+        // work-step-enter at 0, 45, 90, and 180 ms.
+        for (time, y, opacity) in [
+            (0., 2., 0.),
+            (0.25, 0.785560, 0.607220),
+            (0.5, 0.244332, 0.877834),
+            (1., 0., 1.),
+        ] {
+            let (transform, actual_opacity) = work_step_frame(time);
+            near(f32::from(transform.translation.y), y);
+            near(actual_opacity, opacity);
         }
     }
 

@@ -303,6 +303,7 @@ impl FileManager {
                 continue;
             }
             let key = format!("{message}-step-{index}");
+            let mut item = div().flex().flex_col().gap(px(3.));
             let label = step.words();
             let detail = step
                 .detail
@@ -345,14 +346,17 @@ impl FileManager {
             }
             if let Some(detail) = detail {
                 let open = self.chat.expanded_steps.contains(&key);
-                list = list.child(
+                item = item.child(
                     Button::new(SharedString::from(key.clone()))
                         .compact()
                         .ghost()
                         .accessible_as(accesskit::Role::Button, label.clone())
                         .accessible_properties(move |node| node.set_expanded(open))
                         .child(caption(label).truncate())
-                        .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
+                        .on_click(cx.listener({
+                            let key = key.clone();
+                            move |v, _, _, cx| v.toggle_step(&key, cx)
+                        })),
                 );
                 if open {
                     let heading = match Action::from_tool(step.name) {
@@ -360,7 +364,7 @@ impl FileManager {
                         Action::Edit => Some("Captured when this edit completed."),
                         _ => None,
                     };
-                    list = list.child(
+                    item = item.child(
                         div()
                             .flex()
                             .flex_col()
@@ -386,15 +390,16 @@ impl FileManager {
                     );
                 }
             } else if !has_links || step.recorded_path().is_none() {
-                list = list.child(crate::semantics::text(
-                    SharedString::from(key),
+                item = item.child(crate::semantics::text(
+                    SharedString::from(key.clone()),
                     label.clone(),
                     caption(label),
                 ));
             }
             if has_links {
-                list = list.child(file_links);
+                item = item.child(file_links);
             }
+            list = list.child(crate::motion::work_step_entry(item, key));
         }
         Some(list)
     }

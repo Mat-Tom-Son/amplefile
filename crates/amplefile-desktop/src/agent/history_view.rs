@@ -46,7 +46,7 @@ impl FileManager {
                                         .child(div().truncate().child(label.clone()))
                                         .child(caption(detail)),
                                 )
-                                .child(attention_dot(status)),
+                                .child(attention_dot((gpui::ElementId::from("agent-working-dot"), id.clone()).into(), status)),
                         )
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.select_agent_chat(trigger.clone(), w, cx)
@@ -283,7 +283,10 @@ impl FileManager {
                 .child(
                     row()
                         .gap(px(7.))
-                        .child(attention_dot(Some("Working")))
+                        .child(attention_dot(
+                            "agent-background-working-dot".into(),
+                            Some("Working"),
+                        ))
                         .child(background.label.clone())
                         .child(icon("forward", 14., crate::views::MUTED)),
                 )
@@ -298,20 +301,28 @@ impl FileManager {
     }
 }
 
-fn attention_dot(status: Option<&str>) -> AnyElement {
+fn attention_dot(id: gpui::ElementId, status: Option<&str>) -> AnyElement {
     let color = match status {
         Some("Question" | "Needs Your Answer") => Color::SuccessText,
         _ => BLUE,
     };
-    let dot = div().size(px(6.)).rounded_full().flex_shrink_0().when(
+    let dot = div().size(px(7.)).rounded_full().flex_shrink_0().when(
         matches!(status, Some("Working" | "Question" | "Needs Your Answer")),
         |dot| dot.bg(rgb(color)),
     );
     if status == Some("Working") && !crate::appearance::reduce_motion() {
         dot.with_animation(
-            "agent-working-dot",
-            Animation::new(std::time::Duration::from_millis(1600)).repeat(),
-            |dot, progress| dot.opacity(1. - (2. * progress - 1.).abs() * 0.5),
+            id,
+            Animation::new(std::time::Duration::from_millis(1200)).repeat(),
+            |dot, progress| {
+                let (scale, opacity) = crate::motion::agent_activity_pulse(progress);
+                dot.paint_transform(gpui::PaintTransform::new(
+                    scale,
+                    gpui::Point::default(),
+                    gpui::point(0.5, 0.5),
+                ))
+                .opacity(opacity)
+            },
         )
         .into_any_element()
     } else {
