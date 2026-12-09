@@ -72,13 +72,12 @@ fn ext(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 fn image_kind(ext: &str) -> bool {
-    matches!(
-        ext,
-        "jpg" | "jpeg" | "gif" | "png" | "webp" | "bmp" | "svg" | "avif"
-    )
+    ["jpg", "jpeg", "gif", "png", "webp", "bmp", "svg", "avif"]
+        .iter()
+        .any(|kind| ext.eq_ignore_ascii_case(kind))
 }
 fn thumbnail_kind(ext: &str) -> bool {
-    ext == "pdf" || (ext != "svg" && image_kind(ext))
+    ext.eq_ignore_ascii_case("pdf") || (!ext.eq_ignore_ascii_case("svg") && image_kind(ext))
 }
 fn invalid(s: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, s.to_string())
@@ -304,20 +303,38 @@ impl FileManager {
         .detach();
         cx.notify()
     }
-    pub fn thumbnail(&mut self, file: &FileEntry, cx: &mut Context<Self>) -> Option<Arc<Image>> {
-        let kind = ext(&file.path);
-        if file.kind != amplefile_core::EntryKind::File || !thumbnail_kind(&kind) {
+}
+
+impl Thumbnails {
+    pub(crate) fn get(
+        &mut self,
+        state: &Path,
+        file: &FileEntry,
+        cx: &mut Context<FileManager>,
+    ) -> Option<Arc<Image>> {
+        if file.kind != amplefile_core::EntryKind::File
+            || !file
+                .path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(thumbnail_kind)
+        {
+            return None;
+        }
+        if let Some((_, img)) = self.rows.iter().find(|(key, _)| {
+            key.path == file.path && key.size == file.size_bytes && key.modified == file.modified
+        }) {
+            return img.clone();
+        }
+        if self.pending.len() >= 2 {
             return None;
         }
         let key = Fingerprint::from(file);
-        if let Some((_, img)) = self.thumbs.rows.iter().find(|(k, _)| k == &key) {
-            return img.clone();
-        }
-        if self.thumbs.pending.len() >= 2 || !self.thumbs.pending.insert(key.clone()) {
+        if !self.pending.insert(key.clone()) {
             return None;
         }
         let target = key.clone();
-        let profile = self.state.clone();
+        let profile = state.to_owned();
         let read = cx
             .background_executor()
             .spawn(async move { thumbnail_cache::thumbnail(&profile, &target).ok() });
@@ -335,6 +352,9 @@ impl FileManager {
         .detach();
         None
     }
+}
+
+impl FileManager {
     pub fn preview_overlay(&self, cx: &Context<Self>) -> Option<Div> {
         let p = self.preview.as_ref()?;
         let path = p.key.path.clone();
