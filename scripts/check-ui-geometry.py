@@ -55,6 +55,26 @@ def scan():
     }
 
 
+def recorded_allowlists(against):
+    if against:
+        revisions = [against]
+    else:
+        # Follow the commits that changed this file so a later commit cannot
+        # hide an increase. An initial allowlist establishes the starting count.
+        history = subprocess.run(
+            ["git", "log", "--first-parent", "--format=%h", "--", ALLOWLIST.as_posix()],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        ).stdout.split()
+        revisions = history or ["HEAD"]
+    for revision in revisions:
+        snapshot = subprocess.run(
+            ["git", "show", f"{revision}:{ALLOWLIST.as_posix()}"],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        if snapshot.returncode == 0:
+            yield revision, json.loads(snapshot.stdout)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--against", help="Git revision to check for allowlist increases")
@@ -62,18 +82,10 @@ def main():
     current = scan()
     permitted = json.loads((ROOT / ALLOWLIST).read_text())
     errors = []
-    # Compare both local edits and the last committed change. CI can pass its
-    # merge base to check the whole proposed change in one run.
-    for revision in [args.against] if args.against else ["HEAD", "HEAD^"]:
-        prior = subprocess.run(
-            ["git", "show", f"{revision}:{ALLOWLIST.as_posix()}"],
-            cwd=ROOT, capture_output=True, text=True, check=False,
-        )
-        if prior.returncode == 0:
-            previous = json.loads(prior.stdout)
-            for path, count in permitted.items():
-                if count > previous.get(path, 0):
-                    errors.append(f"{path}: allowlist increased from {previous.get(path, 0)} to {count} against {revision}")
+    for revision, previous in recorded_allowlists(args.against):
+        for path, count in permitted.items():
+            if count > previous.get(path, 0):
+                errors.append(f"{path}: allowlist increased from {previous.get(path, 0)} to {count} against {revision}")
     for path in sorted(current.keys() | permitted.keys()):
         lines = current.get(path, [])
         limit = permitted.get(path, 0)
