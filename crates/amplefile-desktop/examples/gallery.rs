@@ -1,0 +1,381 @@
+//! Inspect the file-window components at both qualified text sizes and themes.
+use amplefile_desktop::ui::{
+    Button, ButtonSize, ButtonVariant, Card, Chip, DialogFrame, Field, FieldKind, IconButton,
+    IconButtonSize, InfoRow, ListRow, MenuRow, NavRow, NavRowKind, Palette, SectionHeader,
+    SectionKind, Toggle, ToolGroup, Ui, UpdateRow, chat_heading_label, icons, tokens::*,
+};
+use gpui::{
+    App, Application, Bounds, Div, Render, Rgba, Window, WindowBounds, WindowOptions, div,
+    prelude::*, px, size,
+};
+use serde_json::Value;
+
+const REFERENCE: &str = include_str!(
+    "../../../benchmarks/native/product-parity/design-system/linux-0.4.1-geometry.json"
+);
+
+struct Gallery {
+    ui: Ui,
+    paper: Rgba,
+    sidebar: Rgba,
+    panel: Rgba,
+}
+
+impl Gallery {
+    fn from_fixture(theme: &str, scale: f32) -> Self {
+        let reference: Value = serde_json::from_str(REFERENCE).expect("recorded reference");
+        let run = reference["runs"]
+            .as_array()
+            .and_then(|runs| {
+                runs.iter().find(|run| {
+                    run["theme"] == theme
+                        && run["scale"]
+                            .as_f64()
+                            .is_some_and(|size| (size - f64::from(scale)).abs() < 0.001)
+                })
+            })
+            .expect("recorded gallery mode");
+        let color = |key: &str| {
+            let [r, g, b, a]: [u8; 4] = serde_json::from_value(run["palette"][key].clone())
+                .unwrap_or_else(|_| panic!("missing release color {key}"));
+            Rgba {
+                r: f32::from(r) / 255.,
+                g: f32::from(g) / 255.,
+                b: f32::from(b) / 255.,
+                a: f32::from(a) / 255.,
+            }
+        };
+        Self {
+            ui: Ui {
+                metrics: Metrics {
+                    text_scale: if scale == 1. {
+                        TextScale::Standard
+                    } else {
+                        TextScale::Large
+                    },
+                    density: Density::Standard,
+                },
+                palette: Palette {
+                    text: color("text"),
+                    muted: color("muted"),
+                    subtle: color("subtle"),
+                    control: color("control"),
+                    hover: color("hover"),
+                    capsule: color("capsule"),
+                    selected: color("selected"),
+                    stripe: color("stripe"),
+                    accent: color("accent"),
+                    link: color("link"),
+                    on_accent: color("on_accent"),
+                    danger: color("danger"),
+                    card: color("card"),
+                    card_border: color("card_border"),
+                    field: color("field"),
+                    field_border: color("field_border"),
+                    switch_on: color("switch_on"),
+                    switch_thumb: color("switch_thumb"),
+                },
+                reduce_motion: true,
+            },
+            paper: color("window"),
+            sidebar: color("sidebar"),
+            panel: color("panel"),
+        }
+    }
+
+    fn sidebar(&self) -> Div {
+        let ui = self.ui;
+        let heading = |kind, name, tooltip, size| {
+            SectionHeader::render(
+                ui,
+                kind,
+                name,
+                Some(
+                    IconButton::new(ui, tooltip, tooltip, "plus")
+                        .size(size)
+                        .build(),
+                ),
+            )
+        };
+        let folder = |label, depth, selected| {
+            NavRow::render(ui, label, NavRowKind::Folder { depth }, selected)
+                .child(NavRow::icon(
+                    icons::glyph("folder", ICON).text_color(ui.palette.link),
+                ))
+                .child(ui.ellipsis(label, Text::Body))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .w(px(228.))
+            .flex_shrink_0()
+            .bg(self.sidebar)
+            .p(SPACE_10)
+            .child(heading(
+                SectionKind::StandardFolders,
+                "Standard Folders",
+                "Add a Folder to the Sidebar",
+                IconButtonSize::Heading,
+            ))
+            .child(folder("Documents", 0, false))
+            .child(heading(
+                SectionKind::ConnectedFolders,
+                "Connected Folders",
+                "Add a Connected Folder",
+                IconButtonSize::Heading,
+            ))
+            .child(folder("Home projects", 0, false))
+            .child(folder("Bathroom remodel", 1, true))
+            .child(SectionHeader::render(
+                ui,
+                SectionKind::Chats,
+                chat_heading_label(ui, false, None),
+                Some(
+                    IconButton::new(ui, "new-chat", "New Chat", "plus")
+                        .size(IconButtonSize::ChatHeading)
+                        .build(),
+                ),
+            ))
+            .child(
+                NavRow::render(ui, "chat", NavRowKind::Chat { depth: 0 }, false)
+                    .child(NavRow::icon(
+                        icons::glyph("chat", ICON).text_color(ui.palette.link),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .gap(SPACE_1)
+                            .flex_1()
+                            .child(ui.ellipsis("Draft a reply to the contractor", Text::Body))
+                            .child(
+                                ui.ellipsis("Home projects", Text::Caption)
+                                    .text_color(ui.palette.muted),
+                            ),
+                    ),
+            )
+            .child(UpdateRow::layout(
+                UpdateRow::command(ui, "offer", "Update Codex", ui.palette.link, false),
+                Some(UpdateRow::hide(ui, "hide", "Hide Codex Update")),
+            ))
+    }
+
+    fn info(&self) -> Div {
+        let ui = self.ui;
+        div()
+            .flex()
+            .flex_col()
+            .w(px(320.))
+            .flex_shrink_0()
+            .bg(self.panel)
+            .p(SPACE_16)
+            .gap(SPACE_16)
+            .child(
+                div()
+                    .flex()
+                    .gap(SPACE_8)
+                    .child(
+                        Button::new(ui, "search", "Smart Search")
+                            .icon("check-circle")
+                            .size(ButtonSize::Tile)
+                            .build()
+                            .flex_1(),
+                    )
+                    .child(
+                        Button::new(ui, "customize", "Customize")
+                            .icon("options")
+                            .size(ButtonSize::Tile)
+                            .build()
+                            .flex_1(),
+                    ),
+            )
+            .child(Card::render(
+                ui,
+                [
+                    Toggle::render(ui, "Organize New Files", Toggle::track(ui, true)),
+                    Toggle::render(ui, "Weekly Tidy", Toggle::track(ui, false)),
+                    InfoRow::render(ui, "Where", "/Documents/Home projects/Bathroom remodel"),
+                ],
+            ))
+            .child(Chip::stack(ui, false).children([
+                Chip::render(ui, "suggestion-one", "Plan my Saturday", false),
+                Chip::render(
+                    ui,
+                    "suggestion-two",
+                    "Compare quotes for the kitchen and bathroom remodel",
+                    false,
+                ),
+                Chip::render(ui, "suggestion-three", "Update the garden checklist", true),
+            ]))
+            .child(Field::render(
+                ui,
+                FieldKind::Message,
+                ui.ellipsis("Message the Worker", Text::Body)
+                    .text_color(ui.palette.subtle),
+                Some(
+                    IconButton::new(ui, "send", "Send", "send")
+                        .size(IconButtonSize::Send)
+                        .disabled(true)
+                        .build(),
+                ),
+            ))
+    }
+
+    fn commands(&self) -> Div {
+        let ui = self.ui;
+        let button = |id: (&'static str, usize), label, variant, size| {
+            Button::new(ui, id, label)
+                .variant(variant)
+                .size(size)
+                .build()
+        };
+        let sizes = [
+            ButtonSize::Compact,
+            ButtonSize::Standard,
+            ButtonSize::Settings,
+            ButtonSize::Dialog,
+        ];
+        let variants = [
+            ("Create", ButtonVariant::Primary),
+            ("Open", ButtonVariant::Secondary),
+            ("Cancel", ButtonVariant::Plain),
+            ("Delete", ButtonVariant::Danger),
+            ("View", ButtonVariant::Tool),
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .flex_1()
+            .gap(SPACE_12)
+            .p(SPACE_16)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(SPACE_10)
+                    .child(ToolGroup::render(
+                        ui,
+                        [
+                            IconButton::new(ui, "back", "Back", "back").build(),
+                            IconButton::new(ui, "forward", "Forward", "forward")
+                                .disabled(true)
+                                .build(),
+                        ],
+                    ))
+                    .child(ToolGroup::render(
+                        ui,
+                        [
+                            IconButton::new(ui, "icons", "Icons", "grid").build(),
+                            IconButton::new(ui, "list", "List", "list")
+                                .selected(true)
+                                .build(),
+                        ],
+                    ))
+                    .child(
+                        IconButton::new(ui, "find", "Search", "search")
+                            .size(IconButtonSize::Search)
+                            .build(),
+                    ),
+            )
+            .children(sizes.into_iter().enumerate().map(|(index, size)| {
+                // The dialog's button row is shown at its actual width below.
+                div().flex().flex_wrap().gap(SPACE_6).children(
+                    variants.map(|(label, variant)| button((label, index), label, variant, size)),
+                )
+            }))
+            .child(Card::render(
+                ui,
+                [
+                    MenuRow::render(ui, "customize-menu", "Customize Connected Folder", true),
+                    MenuRow::render(ui, "organize-menu", "Organize", false),
+                ],
+            ))
+            .child(
+                ListRow::render(ui, true, false)
+                    .child(ui.ellipsis("weekend checklist.md", Text::Body)),
+            )
+            .child(ListRow::render(ui, false, true).child(ui.ellipsis("Budget.csv", Text::Body)))
+            .child(Field::render(
+                ui,
+                FieldKind::Settings,
+                ui.ellipsis("Preset Name", Text::Settings),
+                None::<Div>,
+            ))
+            .child(DialogFrame::render(
+                ui,
+                "New Connected Folder",
+                IconButton::new(ui, "close-dialog", "Close", "close")
+                    .size(IconButtonSize::DialogClose)
+                    .build(),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(SPACE_6)
+                    .child(ui.ellipsis("Name", Text::Compact))
+                    .child(Field::render(
+                        ui,
+                        FieldKind::Dialog,
+                        "Project Notes",
+                        None::<Div>,
+                    )),
+                [
+                    Button::new(ui, "cancel-dialog", "Cancel")
+                        .size(ButtonSize::Dialog)
+                        .build(),
+                    Button::new(ui, "create-dialog", "Create Folder")
+                        .size(ButtonSize::Dialog)
+                        .variant(ButtonVariant::Primary)
+                        .disabled(true)
+                        .build(),
+                ],
+            ))
+    }
+}
+
+impl Render for Gallery {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        self.ui
+            .metrics
+            .text(
+                div()
+                    .size_full()
+                    .flex()
+                    .bg(self.paper)
+                    .text_color(self.ui.palette.text),
+                Text::Body,
+            )
+            .child(self.sidebar())
+            .child(self.commands())
+            .child(self.info())
+    }
+}
+
+fn main() {
+    let dark = std::env::args().any(|argument| argument == "--dark");
+    let large = std::env::args().any(|argument| argument == "--large");
+    let theme = if dark { "dark" } else { "light" };
+    let scale = if large { 1.2 } else { 1. };
+    Application::new()
+        .with_assets(icons::Icons)
+        .run(move |cx: &mut App| {
+            gpui_component::init(cx);
+            let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
+            if let Err(error) = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                |window, cx| {
+                    window.set_window_title("AmpleFile Component Gallery");
+                    cx.new(|_| Gallery::from_fixture(theme, scale))
+                },
+            ) {
+                eprintln!("{error:#}");
+                cx.quit();
+            } else {
+                cx.activate(true);
+            }
+        });
+}

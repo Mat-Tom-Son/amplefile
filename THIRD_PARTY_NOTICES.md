@@ -258,6 +258,10 @@ The native icon assets use the same vscode-icons artwork described above and
 Microsoft Fluent UI System Icons from `@fluentui/react-icons` 2.0.333 (MIT).
 The artwork is distributed under the MIT License. Copyright (c) Microsoft
 Corporation. The MIT permission and warranty terms above apply to these icons.
+The desktop control glyphs are extracted from the same package by
+[scripts/generate-desktop-ui-icons.py](scripts/generate-desktop-ui-icons.py).
+The bundled [MIT license](crates/amplefile-desktop/assets/LICENSE) covers the
+[control SVGs](crates/amplefile-desktop/assets/fluent).
 
 The native desktop includes the Latin Inter variable face from
 `@fontsource-variable/inter` 5.3.0 under the SIL Open Font License 1.1.

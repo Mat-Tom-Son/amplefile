@@ -1,0 +1,161 @@
+use gpui::{
+    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
+    Pixels, ShapedLine, SharedString, Style, TextAlign, TextStyle, Window, size,
+};
+
+/// Fit the shaped label to its final width. Measuring the intrinsic width
+/// first lets flexbox allocate space without turning an intrinsic measurement
+/// into a cached, clipped paint result.
+pub(super) struct Ellipsis(pub SharedString);
+
+impl IntoElement for Ellipsis {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+pub(super) struct LabelLayout {
+    line: ShapedLine,
+    style: TextStyle,
+    font_size: Pixels,
+    line_height: Pixels,
+}
+
+impl LabelLayout {
+    fn shape(
+        style: &TextStyle,
+        font_size: Pixels,
+        text: SharedString,
+        window: &Window,
+    ) -> ShapedLine {
+        let run = style.to_run(text.len());
+        window
+            .text_system()
+            .shape_line(text, font_size, &[run], None)
+    }
+
+    fn fit(&self, width: Pixels, window: &Window) -> Option<ShapedLine> {
+        if self.line.width <= width {
+            return Some(self.line.clone());
+        }
+        let ellipsis = Self::shape(&self.style, self.font_size, "…".into(), window);
+        if ellipsis.width > width {
+            return None;
+        }
+
+        // A shaped glyph carries its UTF-8 cluster offset. Keeping complete
+        // clusters preserves ligatures and combining sequences at the cut.
+        let mut cuts: Vec<_> = self
+            .line
+            .runs
+            .iter()
+            .flat_map(|run| &run.glyphs)
+            .map(|glyph| glyph.index)
+            .filter(|index| *index != 0 && self.line.text.is_char_boundary(*index))
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+
+        // Check the shaped width including the suffix. Kerning, fallback
+        // glyphs and bidirectional text can change the width of a prefix.
+        let mut fitted = ellipsis;
+        let mut best_cut = 0;
+        let _ = cuts.partition_point(|&cut| {
+            let text = format!("{}…", &self.line.text[..cut]);
+            let line = Self::shape(&self.style, self.font_size, text.into(), window);
+            if line.width <= width {
+                if cut > best_cut {
+                    best_cut = cut;
+                    fitted = line;
+                }
+                true
+            } else {
+                false
+            }
+        });
+        Some(fitted)
+    }
+}
+
+impl Element for Ellipsis {
+    type RequestLayoutState = LabelLayout;
+    type PrepaintState = Option<ShapedLine>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _: &mut App,
+    ) -> (LayoutId, LabelLayout) {
+        let style = window.text_style();
+        let rem = window.rem_size();
+        let font_size = style.font_size.to_pixels(rem);
+        let line_height = style.line_height.to_pixels(style.font_size, rem);
+        let text = if self.0.contains(['\r', '\n']) {
+            self.0.replace(['\r', '\n'], " ").into()
+        } else {
+            self.0.clone()
+        };
+        let line = LabelLayout::shape(&style, font_size, text, window);
+        let width = line.width.ceil();
+        let layout = window.request_measured_layout(Style::default(), move |known, _, _, _| {
+            size(known.width.unwrap_or(width), line_height)
+        });
+        (
+            layout,
+            LabelLayout {
+                line,
+                style,
+                font_size,
+                line_height,
+            },
+        )
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut LabelLayout,
+        window: &mut Window,
+        _: &mut App,
+    ) -> Option<ShapedLine> {
+        layout.fit(bounds.size.width, window)
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut LabelLayout,
+        line: &mut Option<ShapedLine>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(line) = line {
+            let mut origin = bounds.origin;
+            let room = bounds.size.width - line.width;
+            origin.x += match layout.style.text_align {
+                TextAlign::Left => Pixels::ZERO,
+                TextAlign::Center => room / 2.,
+                TextAlign::Right => room,
+            };
+            if let Err(error) = line.paint(origin, layout.line_height, window, cx) {
+                eprintln!("Could not paint a control label: {error}");
+            }
+        }
+    }
+}
