@@ -52,6 +52,6 @@ impl std::error::Error for SearchQueryError {}
 
 impl From<SearchQueryError> for io::Error {
     fn from(error: SearchQueryError) -> Self {
-        Self::new(io::ErrorKind::InvalidInput, error)
+        Self::new(io::ErrorKind::InvalidData, error)
     }
 }
