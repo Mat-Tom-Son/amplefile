@@ -151,7 +151,8 @@ def capture_desktop(exe, output, mode, theme, size):
                     assert info["button Back"][2:] == [28, 26]
                     assert info["button Update Codex"][3] == round(28 * float(scale))
                     assert abs(info["button Customize"][3] - 34 * float(scale)) < 1
-                    assert info["button Home projects"][2] == 207
+                    assert info["button Home projects"][2] == info["panel Connected Folders"][2], info
+                    assert info["button Draft a reply to the contractor — Home projects"][2] == info["panel Chats"][2], info
                     label_pixels(output / f"{prefix}-info.png", info["button Home projects"], chat=False)
                     label_pixels(output / f"{prefix}-info.png",
                                  info["button Draft a reply to the contractor — Home projects"], chat=True)

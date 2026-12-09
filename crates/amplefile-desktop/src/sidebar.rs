@@ -413,11 +413,13 @@ impl FileManager {
         let frame_time = self.extras.branches.motion.update(window);
         let sidebar_time = self.sync_sidebar_motion(window, cx);
         let capture_rows = !crate::appearance::reduce_motion();
+        let sidebar_width = px(self.side_width(window));
+        let content_width = sidebar_width - tokens::BORDER - tokens::SPACE_10 * 2.;
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
             .overflow_y_scroll()
-            .px(px(10.))
+            .px(tokens::SPACE_10)
             .pb(px(10.))
             .child(
                 row()
@@ -535,27 +537,29 @@ impl FileManager {
             ));
             next_id += 1;
         }
-        let mut folders = column()
-            .relative()
-            .flex_shrink_0()
-            .child(SectionHeader::render(
-                ui,
-                SectionKind::ConnectedFolders,
-                "Connected Folders",
-                Some(
-                    MenuButton::popup(
-                        "add-connected-folder",
-                        "Add a Connected Folder",
-                        "",
-                        self.focus.clone(),
-                        |menu, _, _| {
-                            menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
-                                .command("Connect Folder…", Box::new(ConnectExistingFolder))
-                        },
-                    )
-                    .icon("plus", IconButtonSize::Heading),
-                ),
-            ));
+        let mut folders =
+            column()
+                .relative()
+                .w(content_width)
+                .flex_shrink_0()
+                .child(SectionHeader::render(
+                    ui,
+                    SectionKind::ConnectedFolders,
+                    "Connected Folders",
+                    Some(
+                        MenuButton::popup(
+                            "add-connected-folder",
+                            "Add a Connected Folder",
+                            "",
+                            self.focus.clone(),
+                            |menu, _, _| {
+                                menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
+                                    .command("Connect Folder…", Box::new(ConnectExistingFolder))
+                            },
+                        )
+                        .icon("plus", IconButtonSize::Heading),
+                    ),
+                ));
         let running = self.running_folder_for_dot();
         let activity = |folder: &str| {
             if running == Some(folder) {
@@ -675,7 +679,7 @@ impl FileManager {
                 }));
             let slot = div()
                 .flex_none()
-                .w_full()
+                .w(content_width)
                 .min_w_0()
                 .when_some(arrival, |slot, (height, _)| {
                     slot.h(ui.metrics.nav_row() * height)
@@ -702,7 +706,7 @@ impl FileManager {
                     .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
             );
         body = body.child(self.sidebar_drives(cx));
-        let chats = if let Some(chats) = self.sidebar_chats(frame_time, window, cx) {
+        let chats = if let Some(chats) = self.sidebar_chats(frame_time, content_width, window, cx) {
             let section = chats
                 .children(self.tour.mark(tour::Step::Chats, cx))
                 .when_some(self.sidebar_chat_exit.mounted(), |section, paint| {
@@ -720,13 +724,13 @@ impl FileManager {
         };
         let sidebar = column()
             .flex_shrink_0()
-            .w(px(self.side_width(window)))
+            .w(sidebar_width)
             .h_full()
             .bg(crate::appearance::sidebar_color())
             .map(|pane| with_separator(pane, Placement::Right))
             .child(body.children(chats))
             .child(updates::footer(
-                self.side_width(window),
+                f32::from(sidebar_width),
                 &mut self.sidebar_updates,
                 window,
                 cx,
