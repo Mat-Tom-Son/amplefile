@@ -4,7 +4,7 @@ binary=$(realpath -- "${1:?Specify a desktop binary}")
 mode=${2:?Specify the window probe mode}
 case "$mode" in
     baseline|release|native) probe=pdf-window.py ;;
-    slide|reduced-slide) probe=folder-slide.py ;;
+    slide|reduced-slide|place-slide) probe=folder-slide.py ;;
     *) exit 2 ;;
 esac
 cd -- "$(dirname -- "$0")/../../../.."

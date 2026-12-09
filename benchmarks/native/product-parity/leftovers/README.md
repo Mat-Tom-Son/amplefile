@@ -2,9 +2,9 @@
 
 ## PDF Preview
 
-Hayro 0.9.0 renders pages for the virtualized Preview and supplies the first-page image for Info and icon thumbnails. A helper receives an open file and shares Hayro's font, glyph and interpreter caches across nearby renders. Hayro still decodes embedded rasters within a render. The viewer requests visible pages at display resolution, prepares the next and previous pages, and refines visible pages up to a 1,200-pixel long edge. It retains at most 12 bitmaps and releases their atlas entries on eviction or close. Scrolling past active work shuts down the request socket and reaps the helper.
+Hayro 0.9.0 renders pages for the virtualized Preview and supplies the first-page image for Info and icon thumbnails. A helper receives an open file and shares Hayro's font, glyph and interpreter caches across nearby renders. Hayro still decodes embedded rasters within a render. The viewer requests visible pages at display resolution, prepares the next and previous pages, and refines visible pages up to a 1,200-pixel long edge. It retains at most 12 bitmaps and releases their atlas entries on eviction or close. Scrolling past active work or closing Preview shuts down the request socket and reaps the helper. Space, Shift-Space, Page Up, Page Down and the arrows scroll without changing the selected file.
 
-The helper handles one page at a time under a 512 MiB address-space cap that includes decoder temporaries, the document and the resource cache. It accepts up to 200 MiB of input and recycles the cache after 12 renders. A resource failure leaves a page message and the next request starts a fresh helper. The Linux regression test constrains a real renderer further, exercises an allocation failure with an ordinary PDF, and verifies the neighboring page after restart. The native packaging notice generator includes Hayro and its dependencies.
+The helper handles one page at a time under a 512 MiB address-space cap that includes decoder temporaries, the document and the resource cache. It memory-maps up to 200 MiB of input and recycles the resource cache after 12 renders. The page-size pass and each render have an eight-second deadline for the complete reply. Thumbnails use one deadline for opening and drawing the first page. A failed page keeps its error across bitmap eviction. A failed refinement leaves the first bitmap in the display cache, and the next request starts a fresh helper. Linux tests cover corrupt and encrypted PDFs, an ordinary scanned page under a deliberately tight memory cap, and a sparse document that stays out of the thumbnail helper's anonymous memory. The native notice generator includes Hayro and memmap2.
 
 The original Xvfb samples used a 1280×800 display with lavapipe for the rebuild. The driver generates a 256-page, 22,096,035-byte PDF with alternating page colors and checks the first painted pixels after Space and after the wheel input. The initial native measurements used a debug build. Timing includes presentation and screenshot sampling.
 
@@ -52,9 +52,33 @@ The paired raw samples are under `target/leftovers-evidence/pdf-paired-*.log`.
 The development profile also optimizes Hayro and the CPU raster and decoder
 dependencies through explicit package overrides.
 
+### Release-build timing after the reader and eject-loop merges
+
+The 1280×800 probe alternated the optimized Rust desktop at `95e64984`
+and installed linux-0.4.1 Chromium. Each first-paint result is the median of
+four launches. Each next-page result is the median of two runs at the listed
+dwell. The figures include presentation and screenshot sampling.
+
+| PDF | Desktop | First paint | Immediate next page | Next page after 350 ms |
+| --- | --- | ---: | ---: | ---: |
+| Vector, 256 pages | Rust release | 197 ms | 187 ms | 96 ms |
+| Vector, 256 pages | 0.4.1 Chromium | 1,184 ms | 156 ms | 121 ms |
+| Scan, 32 pages | Rust release | 309 ms | 238 ms | 119 ms |
+| Scan, 32 pages | 0.4.1 Chromium | 1,930 ms | 201 ms | 132 ms |
+
+Both native first paints and prefetched pages arrived sooner. Chromium
+advanced sooner when scrolling began immediately after the first paint. The
+raw samples are under `target/leftovers-review/timing-*.log`.
+
+The same window probe exercised Space, Shift-Space, Page Up, Page Down and
+the arrows. With `AMPLEFILE_PDF_NAVIGATION=cancel`, it paused a child renderer
+with SIGSTOP, verified that scrolling past its page reaped it, then paused
+the replacement renderer and verified that Escape reaped it. Both probes use
+the regular PDF fixture and the app's production helper.
+
 ## Search
 
-Settings reads committed progress and queries the running Engine for battery, scheduled, queue, reservation, and watcher state. An unavailable document-reader launch leaves a pending file reason in SQLite. When the pass is idle, Settings uses that reason for the release's reopen message. The JSON shape exposed by the CLI retains its existing fields.
+Settings, the Info tile and Customize read committed progress and query the running Engine for battery, scheduled, queue, reservation, and watcher state. The running ring makes one linear turn every 900 ms, including under Reduce Motion as requested for this preview. Unknown totals use a moving indeterminate segment. An unavailable document-reader launch leaves a pending file reason in SQLite. When the pass is idle, Settings uses that reason for the release's reopen message. The JSON shape exposed by the CLI retains its existing fields.
 
 The Settings index journey drives a real profile and Engine with fixture readers, observes **Reading Files** and **Getting Ready for Smart Search** progress bars in AT-SPI, and waits for **Search Is Up to Date**. The progress snapshot tests check count and estimate output and the panel phase test checks the release labels. The palette fixture generator reads the tagged `file-manager-index.css` and the Rust contract compares the visible status mark's token in every light and dark palette.
 
@@ -67,10 +91,10 @@ Search results use the tagged headline, recognition sentence, paths and newline 
 | Finding | App-side implementation | Missing GPUI capability |
 | --- | --- | --- |
 | FE-SET-104 | The card rises during the 260 ms entrance. The 180 ms backdrop entrance and 150 ms exit use CSS ease-out. | Affine scaling of a whole element subtree about its center. Card exit needs either a replayable painted-subtree snapshot or an inert subtree scope that suppresses input, focus and accessibility. Backdrop blur needs a compositor backdrop filter. |
-| FE-SET-105 | Common popup menus rise 4 px and fade in over 150 ms. Toolkit popovers such as the model picker still open immediately. | Affine scaling of an element subtree about the trigger-side origin. The 110 ms exit needs the same inert painting or snapshot facility as the dialog. |
+| FE-SET-105 | Common popup menus enter from −4 px over 150 ms. Upward composer Model and Context popovers enter from +4 px over the same interval. | Affine scaling of an element subtree about the trigger-side origin. The 110 ms exit needs the same inert painting or snapshot facility as the dialog. |
 | FE-SET-106 | Existing immediate control feedback. | A subtree scale attached to press and release without reflow, with a stable hitbox. GPUI applies pseudo-state refinements immediately. Explicit pointer handlers can interpolate app-owned fills. A shared transition would need access to the resolved hover and press styles. |
-| FE-SET-108 | The message check scales as an SVG. The sidebar dot pops in, then animates a one-shot ring when a running Worker becomes an unread reply. | The additions use existing APIs. The running dot retains its pre-existing timer-driven pulse. |
-| FE-SET-109 | The contents enter at ±14 px for Back/Forward and parent/child travel. Unrelated folders enter from 3 px below. The effect starts when the new listing arrives and settles over 220 ms. | The contents can move through relative positioning inside a clip. |
+| FE-SET-108 | The message check scales as an SVG. New activity dots pop in, including dots that first appear as unread replies. When a running Worker becomes an unread reply, the one-shot ring scales its 1.5 px border with its diameter. | The additions use existing APIs. The running dot retains its pre-existing timer-driven pulse. |
+| FE-SET-109 | The contents enter at ±14 px for Back/Forward and parent/child travel within a place. A push into a different place, a sibling folder, or a return from Recents or Trash enters from 3 px below. The effect starts when the new listing arrives and settles over 220 ms. | The contents can move through relative positioning inside a clip. |
 
 These animations respect Reduce Motion. The app samples frames only during the new transitions. GPUI 0.2.2 exposes `Svg::with_transformation`, alongside layout offsets and opacity on styled elements.
 
@@ -78,7 +102,9 @@ The navigation probe measures the marker filename in the real window. The
 first matching filename appeared 14 pixels to the right before settling in
 ordinary motion. Every matching frame was at the settled position with Reduce
 Motion. Run `bash benchmarks/native/product-parity/leftovers/run-window.sh target/debug/amplefile-desktop slide`
-and repeat with `reduced-slide`.
+and repeat with `reduced-slide` and `place-slide`. The optimized window showed
+14 px of horizontal entry within one place, 3 px of vertical entry from Home
+to Documents, and settled coordinates throughout with Reduce Motion.
 
 ## Watch registry
 

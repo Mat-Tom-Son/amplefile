@@ -106,7 +106,8 @@ def render_worker(desktop):
         for child in children:
             path = Path(f"/proc/{child}/cmdline")
             try:
-                if b"--pdf-render-worker" in path.read_bytes().split(b"\0"):
+                args = path.read_bytes().split(b"\0")
+                if b"--pdf-render-worker" in args and b"thumbnail" not in args:
                     return int(child)
             except FileNotFoundError:
                 pass
@@ -165,6 +166,7 @@ with (work / "desktop.log").open("wb") as log:
                 keys(key, delay=0)
                 assert appears(color, start, timeout=3) is not None, f"{key} did not scroll the PDF"
             region = (500, 190, 870, 540)
+            time.sleep(.35)
             for key in ("Down", "Up", "Right", "Left"):
                 before = ImageGrab.grab(bbox=region)
                 keys(key, delay=0)

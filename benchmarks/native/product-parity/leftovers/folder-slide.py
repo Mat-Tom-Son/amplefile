@@ -22,14 +22,22 @@ def column_ink(image):
     ]
 
 
-def horizontal_offset(reference, actual):
+def axis_offset(reference, actual, radius, start, end):
     def score(shift):
-        pixels = [(reference[x], actual[x + shift]) for x in range(15, 135)]
+        pixels = [(reference[x], actual[x + shift]) for x in range(start, end)]
         power = sum(a * a for a, _ in pixels) * sum(b * b for _, b in pixels)
         return sum(a * b for a, b in pixels) / sqrt(power) if power else 0.
 
-    shift = max(range(-15, 16), key=score)
+    shift = max(range(-radius, radius + 1), key=score)
     return shift if score(shift) > 0.86 else None
+
+
+def row_ink(image):
+    background = image.getpixel((200, 22))
+    return [
+        sum(max(0, image.getpixel((x, y)) - background) for x in range(30, 180))
+        for y in range(40)
+    ]
 
 
 work, binary, mode = sys.argv[1:]
@@ -37,14 +45,15 @@ work = Path(work)
 state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
 assert state == work / "state", "Run through the isolated window launcher"
 reduced = mode == "reduced-slide"
+place_change = mode == "place-slide"
 preferences = state / "native-window"
 preferences.mkdir()
 (preferences / "tour-done.json").write_text("true")
 (preferences / "appearance.json").write_text(json.dumps({
     "version": 1, "mode": "dark", "motion": "reduce" if reduced else "system",
 }))
-root = work / "Motion Fixture"
-target = root / "Oak"
+root = Path.home() if place_change else work / "Motion Fixture"
+target = root / ("Documents" if place_change else "Oak")
 target.mkdir(parents=True)
 (target / "Navigation marker.txt").write_text("fixture")
 
@@ -71,14 +80,23 @@ with (work / "desktop.log").open("wb") as log:
         reference = column_ink(final)
         offsets = [
             (elapsed, shift) for elapsed, image in frames
-            if (shift := horizontal_offset(reference, column_ink(image))) is not None
+            if (shift := axis_offset(reference, column_ink(image), 15, 15, 135)) is not None
         ]
         assert offsets and offsets[-1][1] == 0, offsets
-        if reduced:
+        vertical = []
+        if reduced or place_change:
             assert all(shift == 0 for _, shift in offsets), offsets
         else:
             assert any(shift > 0 for _, shift in offsets), offsets
-        print(json.dumps({"mode": mode, "offsetsMsAndPx": offsets}))
+        if place_change:
+            baseline = row_ink(final)
+            vertical = [
+                (elapsed, shift) for elapsed, image in frames
+                if (shift := axis_offset(baseline, row_ink(image), 4, 4, 36)) is not None
+            ]
+            assert vertical and vertical[-1][1] == 0, vertical
+            assert any(shift > 0 for _, shift in vertical), vertical
+        print(json.dumps({"mode": mode, "offsetsMsAndPx": offsets, "verticalMsAndPx": vertical}))
         keys("Control_L+q")
     finally:
         try:
