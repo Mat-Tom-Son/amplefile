@@ -2,6 +2,7 @@
 """An independent GTK drag-and-drop peer for the real desktop window."""
 
 import argparse
+import os
 from pathlib import Path
 
 import gi
@@ -27,8 +28,10 @@ if args.mode == "receive":
         Gtk.TargetEntry.new("text/uri-list", 0, 0),
         Gtk.TargetEntry.new("x-special/gnome-copied-files", 0, 1),
     ]
-    pane.drag_dest_set(Gtk.DestDefaults.ALL, targets,
-                       Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK)
+    actions = Gdk.DragAction.COPY
+    if os.environ.get("GDK_BACKEND") != "wayland":
+        actions |= Gdk.DragAction.MOVE | Gdk.DragAction.LINK
+    pane.drag_dest_set(Gtk.DestDefaults.ALL, targets, actions)
 
     def receive(widget, context, x, y, selection, info, timestamp):
         del widget, x, y

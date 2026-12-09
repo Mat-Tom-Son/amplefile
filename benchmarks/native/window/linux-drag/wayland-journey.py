@@ -2,10 +2,12 @@
 """Drive Linux window behavior in a private Mutter or Niri session."""
 
 import argparse
+import ctypes as C
 from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +17,7 @@ import journey
 from journey import at
 
 sys.path.insert(0, str(at.ROOT / "benchmarks/native/product-parity/worker-chat"))
-from x11 import Display
+from x11 import Display, WindowAttributes
 
 
 class MutterInput:
@@ -41,6 +43,7 @@ class MutterInput:
             keys = [Gdk.keyval_from_name(key) for key in chord.split("+")]
             for key in keys:
                 self.notify("NotifyKeyboardKeysym", "(ub)", key, True)
+            time.sleep(.09)
             for key in reversed(keys):
                 self.notify("NotifyKeyboardKeysym", "(ub)", key, False)
             time.sleep(.04)
@@ -58,6 +61,8 @@ class NiriInput:
         outer = at.eventually("the nested Niri output window", lambda:
                               self.display.client(None, (500, 350)), timeout=45)
         self.display.focus(outer)
+        self.outer = WindowAttributes()
+        self.display.attributes(self.display.display, outer, C.byref(self.outer))
 
     def key(self, *chords):
         self.display.key(*chords)
@@ -69,8 +74,12 @@ class NiriInput:
     def focus(self, title):
         win = at.eventually(f"Niri sees {title}", lambda: next(
             (w for w in self.windows() if w["title"] == title), None), timeout=45)
-        subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(win["id"])],
-                       check=True)
+        self.action("focus-window", "--id", str(win["id"]))
+        return win["id"]
+
+    @staticmethod
+    def action(command, *args):
+        subprocess.run(["niri", "msg", "action", command, *args], check=True)
 
 
 @contextmanager
@@ -110,6 +119,62 @@ def compositor(name, evidence):
         else:
             driver = NiriInput(runtime)
         yield driver
+
+
+def niri_outbound(driver, row, folder, evidence, trace):
+    receipt = evidence / "outbound"
+    receipt.mkdir()
+    with journey.show_fixture(receipt, "receive") as fixture:
+        journey.wait_for_fixture(fixture)
+        peer = driver.focus("External Drag Fixture")
+        app = driver.focus("AmpleFile")
+        driver.action("set-window-width", "--id", str(app), "45%")
+        driver.action("set-window-width", "--id", str(peer), "40%")
+        driver.action("center-visible-columns")
+        geometry = driver.windows()
+        (evidence / "drag-windows.json").write_text(json.dumps(geometry, indent=2))
+        assert sum(w["layout"]["tile_size"][0] for w in geometry) <= driver.outer.width
+        # Measure the native surface origin from the compositor's pointer event.
+        # This accounts for the desktop's invisible client-side shadow area.
+        probe = driver.outer.x + 100, driver.outer.y + 320
+        size = trace.stat().st_size
+        driver.display.move(*probe)
+
+        def motion():
+            with trace.open("rb") as stream:
+                stream.seek(size)
+                recent = stream.read()
+            events = re.findall(
+                rb"wl_pointer#\d+\.(?:motion|enter)\([^\r\n]*, ([-\d.]+), ([-\d.]+)\)",
+                recent,
+            )
+            return events[-1] if events else None
+
+        local_x, local_y = at.eventually("pointer coordinates in the native Wayland surface", motion)
+        row.clearCache()
+        rx, ry = journey.left_side(row)
+        source = round(probe[0] - float(local_x) + rx), round(probe[1] - float(local_y) + ry)
+        destination = driver.outer.x + driver.outer.width - 180, driver.outer.y + 400
+        driver.display.move(*source)
+        driver.display.mouse(driver.display.display, 1, 1, 0)
+        driver.display.sync(driver.display.display, 0)
+        try:
+            time.sleep(.15)
+            driver.display.move(source[0] + 14, source[1])
+            at.eventually("the compositor gets a Wayland source drag",
+                          lambda: text_count(trace, ".start_drag(") >= 1)
+            for i in range(1, 11):
+                driver.display.move(*(a + (b - a) * i // 10 for a, b in zip(source, destination)))
+                time.sleep(.04)
+            time.sleep(.2)
+        finally:
+            driver.display.mouse(driver.display.display, 1, 0, 0)
+            driver.display.sync(driver.display.display, 0)
+        copied = receipt / "copy"
+        at.eventually("the Wayland GTK peer received a file", copied.is_file)
+        assert copied.read_text().splitlines() == [(folder / "File #1.txt").as_uri()]
+        assert 'offer("x-special/gnome-copied-files")' in trace.read_text(errors="replace")
+        print("The Wayland GTK peer received the escaped path from the native file window.")
 
 
 def text_count(path, operation):
@@ -158,6 +223,8 @@ def popup_and_zoom(desktop, folder, evidence, driver):
                           any("xdg_popup#" in line and ".destroy(" in line
                               for line in trace.read_text(errors="replace").splitlines()))
             print("The Agent used a 400 × 560 xdg_popup and dismissed it with Escape.")
+            if isinstance(driver, NiriInput):
+                niri_outbound(driver, row, folder, evidence, trace)
         finally:
             subprocess.run([desktop, "--quit"], check=True, timeout=20)
 
