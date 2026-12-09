@@ -115,13 +115,22 @@ fn path(node: &Node, observation: &Capture) -> String {
     refs.join(" > ")
 }
 
-pub(super) fn replace_with_diff(result: &mut Value, previous: &Capture, next: &Capture) {
-    let Some(text) = result["content"][0]["text"].as_str() else {
-        return;
-    };
-    let Some((headline, outline)) = text.split_once("\n\nOutline (") else {
-        return;
-    };
+struct Delta {
+    changes: Vec<String>,
+    full: Option<&'static str>,
+}
+
+impl Delta {
+    fn changes(&self) -> String {
+        if self.changes.is_empty() {
+            "(no element changes)".into()
+        } else {
+            self.changes.join("\n")
+        }
+    }
+}
+
+fn delta(previous: &Capture, next: &Capture) -> Delta {
     let same_root = previous
         .nodes
         .first()
@@ -178,7 +187,31 @@ pub(super) fn replace_with_diff(result: &mut Value, previous: &Capture, next: &C
     } else {
         None
     };
-    let text = if let Some(reason) = full {
+    Delta { changes, full }
+}
+
+pub(super) fn wait_view(previous: &Capture, next: &Capture) -> String {
+    let delta = delta(previous, next);
+    if delta.full.is_some() {
+        super::outline::folded_outline(&next.nodes).1
+    } else {
+        format!(
+            "{}\nUse stateId {} for subsequent actions and queries.",
+            delta.changes(),
+            next.id
+        )
+    }
+}
+
+pub(super) fn replace_with_diff(result: &mut Value, previous: &Capture, next: &Capture) {
+    let Some(text) = result["content"][0]["text"].as_str() else {
+        return;
+    };
+    let Some((headline, outline)) = text.split_once("\n\nOutline (") else {
+        return;
+    };
+    let delta = delta(previous, next);
+    let text = if let Some(reason) = delta.full {
         format!(
             "{headline}\n\n{}",
             format!("Outline ({outline}").replacen(
@@ -188,11 +221,8 @@ pub(super) fn replace_with_diff(result: &mut Value, previous: &Capture, next: &C
             )
         )
     } else {
-        let changes = if changes.is_empty() {
-            "(no element changes)".into()
-        } else {
-            changes.join("\n")
-        };
+        let changes = delta.changes();
+        let count = delta.changes.len();
         let image_reason = outline
             .split_once("\n\n")
             .map(|(_, reason)| format!("\n\n{reason}"))

@@ -387,4 +387,144 @@ printf '#!/usr/bin/env node\ntest "$USED_MANAGED_NODE" = 1 || exit 86\nprintf "%
         engine.shutdown();
         Ok(())
     }
+
+    #[test]
+    #[ignore = "requires an extracted preview Node runtime beside this copied test executable"]
+    fn bundled_npm_installs_both_managed_packages_from_a_local_registry() -> io::Result<()> {
+        use serde_json::json;
+        use std::{
+            io::{BufRead, BufReader},
+            net::TcpListener,
+            sync::atomic::{AtomicBool, Ordering},
+            time::Duration,
+        };
+
+        let runtime = packaged_bin(&std::env::current_exe()?)
+            .expect("copy the test executable beside node-runtime before running");
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path().canonicalize()?.join("profile");
+        let engine = Engine::open_with_programs(&state, HashMap::new())?;
+        let op = Operation::new(SetupAction::Install);
+        let registry = TcpListener::bind(("127.0.0.1", 0))?;
+        registry.set_nonblocking(true)?;
+        let origin = format!("http://{}", registry.local_addr()?);
+        let mut routes = HashMap::new();
+        let packages = [
+            (Harness::Pi, "@earendil-works/pi-coding-agent", "pi", ""),
+            (Harness::Copilot, "@github/copilot", "copilot", "login"),
+        ];
+        for (_, package, bin, _) in packages {
+            let tarball = format!("/{bin}.tgz");
+            let manifest = json!({"name":package,"version":"1.5.0","bin":{(bin):"cli.js"}});
+            let code = b"#!/usr/bin/env node\nconsole.log(process.execPath); console.log('1.5.0'); console.log(process.argv.slice(2).join(' '));";
+            let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
+                Vec::new(),
+                flate2::Compression::default(),
+            ));
+            for (path, bytes, mode) in [
+                (
+                    "package/package.json",
+                    manifest.to_string().into_bytes(),
+                    0o644,
+                ),
+                ("package/cli.js", code.to_vec(), 0o755),
+            ] {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(bytes.len() as u64);
+                header.set_mode(mode);
+                header.set_cksum();
+                archive.append_data(&mut header, path, bytes.as_slice())?;
+            }
+            let bytes = archive.into_inner()?.finish()?;
+            let mut metadata = manifest;
+            metadata["dist"]["tarball"] = format!("{origin}{tarball}").into();
+            routes.insert(tarball, ("application/octet-stream", bytes));
+            routes.insert(format!("/{}", package.replace('/', "%2f")), (
+                "application/json",
+                serde_json::to_vec(&json!({"name":package,"dist-tags":{"latest":"1.5.0"},"versions":{"1.5.0":metadata}}))?
+            ));
+        }
+
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| -> io::Result<()> {
+            let server = scope.spawn(|| -> io::Result<()> {
+                while !stop.load(Ordering::Acquire) {
+                    let mut stream = match registry.accept() {
+                        Ok((stream, _)) => stream,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(10));
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
+                    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                    let mut request = BufReader::new(&mut stream);
+                    let mut line = String::new();
+                    request.read_line(&mut line)?;
+                    let path = line.split_whitespace().nth(1).unwrap_or("").to_ascii_lowercase();
+                    loop {
+                        line.clear();
+                        if request.read_line(&mut line)? == 0 || line == "\r\n" {
+                            break;
+                        }
+                    }
+                    if let Some((mime, body)) = routes.get(&path) {
+                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+                        stream.write_all(body)?;
+                    } else {
+                        stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+                    }
+                }
+                Ok(())
+            });
+            struct StopServer<'a>(&'a AtomicBool);
+            impl Drop for StopServer<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Release);
+                }
+            }
+            let stop_on_exit = StopServer(&stop);
+            let result = (|| -> io::Result<()> {
+                assert_eq!(bin(&state).as_deref(), Some(runtime.as_path()));
+                for (harness, package, _, sign_in) in packages {
+                    install::install_npm_package_from(
+                        &engine,
+                        harness,
+                        &op,
+                        package,
+                        "1.5.0",
+                        Some(&runtime),
+                        &origin,
+                    )?;
+                    let program = engine.executable(harness).expect("managed executable");
+                    let launched = engine
+                        .external_command(harness, &program)?
+                        .arg("--version")
+                        .output()?;
+                    let node = runtime.join("node");
+                    assert!(launched.status.success());
+                    assert_eq!(
+                        String::from_utf8_lossy(&launched.stdout),
+                        format!("{}\n1.5.0\n--version\n", node.display())
+                    );
+                    let terminal = engine.terminal_setup_command(harness, SetupAction::SignIn)?;
+                    let signed = Command::new("/bin/sh")
+                        .args(["-c", &terminal])
+                        .env("PATH", "/no-system-node-or-npm")
+                        .output()?;
+                    assert!(signed.status.success());
+                    assert_eq!(
+                        String::from_utf8_lossy(&signed.stdout),
+                        format!("{}\n1.5.0\n{sign_in}\n", node.display())
+                    );
+                }
+                Ok(())
+            })();
+            drop(stop_on_exit);
+            server.join().expect("local registry thread")?;
+            result
+        })?;
+        engine.shutdown();
+        Ok(())
+    }
 }

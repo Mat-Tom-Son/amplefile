@@ -1603,8 +1603,12 @@
       },
       "closeWhen": "The AT-SPI tree has an 'Action' button with a has-popup menu, and activating it exposes the menu's items.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-SET-119",
@@ -6945,11 +6949,15 @@
       },
       "closeWhen": "Each Show Files / Open Folders state shows the 0.4.1 sentence and unavailable disables the button.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-SET-047",
@@ -8119,8 +8127,12 @@
       },
       "closeWhen": "During a turn the tree shows a working or busy indicator and each tool step as a readable line that can be expanded.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-SET-149",
@@ -8426,8 +8438,12 @@
       },
       "closeWhen": "After 'from now on use metric units', a Worker appends that line to its Worker instructions.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-030",
@@ -9709,8 +9725,12 @@
       },
       "closeWhen": "A timed-out act_ui reports that its effects are uncertain and that the model should observe again, and hung native work cannot block later calls.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-074",
@@ -13170,8 +13190,12 @@
       },
       "closeWhen": "Accepting an installed update shows a confirmation listing running work before the restart.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-102",
@@ -17642,8 +17666,12 @@
       },
       "closeWhen": "Each failure shows the reference's sentence",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-PANEL-135",
@@ -17774,8 +17802,12 @@
       },
       "closeWhen": "No suggestions request is made during the tour",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-PANEL-140",
@@ -17827,8 +17859,12 @@
       },
       "closeWhen": "A failed read on any page names what could not be read and keeps the rest of the page.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-SET-005",
@@ -20029,8 +20065,12 @@
       },
       "closeWhen": "With the picker open, the current model and reasoning level report as selected/checked and the Model button reports expanded.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-SET-152",
@@ -20055,8 +20095,12 @@
       },
       "closeWhen": "Opening Context reports expanded and publishes the context detail text alongside Compact Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-SET-153",
@@ -20170,8 +20214,12 @@
       },
       "closeWhen": "Limits reports expanded/collapsed and, when open, each limit's label and value is readable.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "FE-SET-160",
@@ -20228,8 +20276,12 @@
       },
       "closeWhen": "The path field reports expanded with an active suggestion while completions are shown.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Settings, panel and Agent, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-076",
@@ -20304,8 +20356,12 @@
       },
       "closeWhen": "job_start's schema and description match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-079",
@@ -21261,8 +21317,12 @@
       },
       "closeWhen": "A generate_image call shows one step with its picture, and Codex's native picture step is labelled generate_image.",
       "confidence": "unverified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-114",

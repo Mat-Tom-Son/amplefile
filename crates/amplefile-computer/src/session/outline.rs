@@ -89,11 +89,7 @@ fn normalized(t: &str) -> String {
     t.trim().to_lowercase()
 }
 impl Data {
-    pub(super) async fn find(
-        &mut self,
-        backend: &Arc<Mutex<HelperState>>,
-        p: &Value,
-    ) -> Result<Value> {
+    pub(super) async fn find(&mut self, backend: &Native, p: &Value) -> Result<Value> {
         let app = normalized(p["app"].as_str().unwrap_or(""));
         let filter = normalized(p["text"].as_str().unwrap_or(""));
         let pid = p
@@ -175,6 +171,8 @@ impl Data {
                 "ref":id,"kind":row["kind"],"title":title,"app":name,"pid":pid,"bounds":row["bounds"],
                 "focused":row["isFocused"],"modal":row["isModal"],"main":row["isMain"],
                 "minimized":row["isMinimized"],"onscreen":row["isOnscreen"],
+                "windowId":row["windowId"],"nativeRootRef":wire,"zOrder":row["zOrder"],
+                "sheetCount":row["metadata"]["sheetCount"], "pairing":row["metadata"]["pairing"],
             }));
             self.roots.insert(
                 id.clone(),
@@ -192,7 +190,7 @@ impl Data {
 
     pub(super) async fn observe(
         &mut self,
-        backend: &Arc<Mutex<HelperState>>,
+        backend: &Native,
         root: &Window,
         mode: ObservationMode,
         epoch: u64,
@@ -243,7 +241,7 @@ impl Data {
         let note = note::WindowNote::observe(&nodes, &result, previous.map(|cap| &cap.note));
         let note_text = note.render(root);
         let mut text = format!(
-            "Observed {} {} {} — {}\n\n{note_text}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
+            "Observed {} {} {} — {}. Returned the latest outline state.\n\n{note_text}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
             mode.label(),
             root.id,
             root.app,
@@ -287,7 +285,7 @@ impl Data {
 
     pub(super) async fn expand(
         &mut self,
-        backend: &Arc<Mutex<HelperState>>,
+        backend: &Native,
         capture: &Capture,
         args: &Value,
         epoch: u64,
@@ -435,7 +433,7 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
     into[index].end = into.len();
 }
 
-fn folded_outline(nodes: &[Node]) -> (Vec<Value>, String, bool) {
+pub(super) fn folded_outline(nodes: &[Node]) -> (Vec<Value>, String, bool) {
     use std::fmt::Write as _;
     const MAX_LINES: usize = 150;
     const DEPTH: usize = 2;
@@ -670,7 +668,7 @@ impl Capture {
                 let role = normalized(p["role"].as_str().unwrap_or(""));
                 let cap = normalized(p["capability"].as_str().unwrap_or(""));
                 if query.is_empty() && role.is_empty() && cap.is_empty() {
-                    return Err(bad("Supply text, role, or capability."));
+                    return Err(bad("search_ui requires text, role, or capability. Use observe_ui for a bounded overview."));
                 }
                 let role_key = |s: &str| {
                     let s = normalized(s);

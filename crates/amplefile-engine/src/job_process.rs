@@ -207,6 +207,7 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
     let serving = regex::Regex::new(r"https?://(?:localhost|127\.0\.0\.1|\[::1\]):[0-9]{1,5}")
         .expect("The loopback URL pattern is a valid static regex");
     loop {
+        let mut st = lock(&jobs.state);
         let mut dirty = false;
         for _ in 0..32 {
             match pipe.read(&mut read_buf) {
@@ -233,7 +234,6 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
                 Err(err) => return Err(err),
             }
         }
-        let mut st = lock(&jobs.state);
         let live = st
             .live
             .get_mut(id)
@@ -268,6 +268,7 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
             proc.signal(libc::SIGKILL);
             let status = proc.child.wait()?;
             proc.reaped = true;
+            let mut state = lock(&jobs.state);
             loop {
                 match pipe.read(&mut read_buf) {
                     Ok(0) => break,
@@ -281,7 +282,11 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
                     Err(err) => return Err(err),
                 }
             }
-            return Ok((status, writer.counters()));
+            let counts = writer.counters();
+            running["output"] = counts.clone();
+            state.records.insert(id.into(), running);
+            jobs.signal(&mut state);
+            return Ok((status, counts));
         }
         let mut poll = libc::pollfd {
             fd: pipe.as_raw_fd(),

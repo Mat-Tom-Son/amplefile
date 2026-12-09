@@ -16,34 +16,53 @@ pub(super) fn supported(harness: Harness) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Work(BTreeMap<String, bool>);
+struct Task {
+    awaited: bool,
+    #[cfg(target_os = "linux")]
+    process: Option<ProcessExit>,
+}
+
+impl Task {
+    fn observe_process(&mut self, provider: u32, event: &Value) {
+        #[cfg(target_os = "linux")]
+        if self.process.is_none()
+            && let Some(pid) = event.as_u64().and_then(|pid| i32::try_from(pid).ok())
+        {
+            self.process = ProcessExit::pin(provider, pid);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (provider, event);
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Work(BTreeMap<String, Task>);
 
 impl Work {
-    fn claude(&mut self, event: &Value) {
+    fn claude(&mut self, provider: u32, event: &Value) {
         if event["type"] != "system" || event["parent_tool_use_id"].is_string() {
             return;
         }
         match event["subtype"].as_str() {
             Some("background_tasks_changed") => {
                 if let Some(tasks) = event["tasks"].as_array() {
-                    let next = tasks
-                        .iter()
-                        .filter(|entry| {
-                            entry["task_type"] == "local_bash" && entry["parent_task_id"].is_null()
-                        })
-                        .filter_map(|entry| task_name(&entry["task_id"]))
-                        .map(|id| (id.to_owned(), self.0.get(id).copied().unwrap_or(false)))
-                        .collect();
+                    let mut next = BTreeMap::new();
+                    for entry in tasks.iter().filter(|entry| claude_shell(entry)) {
+                        if let Some(id) = task_name(&entry["task_id"]) {
+                            let mut task = self.0.remove(id).unwrap_or_default();
+                            task.observe_process(provider, &entry["pid"]);
+                            next.insert(id.to_owned(), task);
+                        }
+                    }
                     self.0 = next;
                 }
             }
-            Some("task_started")
-                if event["task_type"] == "local_bash"
-                    && event["is_backgrounded"] != false
-                    && event["parent_task_id"].is_null() =>
-            {
+            Some("task_started") if claude_shell(event) => {
                 if let Some(id) = task_name(&event["task_id"]) {
-                    self.0.entry(id.to_owned()).or_insert(false);
+                    self.0
+                        .entry(id.to_owned())
+                        .or_default()
+                        .observe_process(provider, &event["pid"]);
                 }
             }
             Some("task_notification") => {
@@ -55,7 +74,7 @@ impl Work {
         }
     }
 
-    fn antigravity(&mut self, event: &Value) {
+    fn antigravity(&mut self, provider: u32, event: &Value) {
         let Some(id) = task_name(&event["toolCallId"]) else {
             return;
         };
@@ -66,8 +85,73 @@ impl Work {
         } else if event["kind"] == "execute"
             && matches!(event["status"].as_str(), Some("pending" | "in_progress"))
         {
-            self.0.entry(id.to_owned()).or_insert(true);
+            self.0
+                .entry(id.to_owned())
+                .or_insert_with(|| Task {
+                    awaited: true,
+                    ..Task::default()
+                })
+                .observe_process(provider, &event["rawOutput"]["pid"]);
         }
+    }
+}
+
+fn claude_shell(event: &Value) -> bool {
+    matches!(
+        event["task_type"].as_str(),
+        Some("local_bash" | "local_monitor")
+    ) && event["is_backgrounded"] != false
+        && event["parent_task_id"].is_null()
+}
+
+#[cfg(target_os = "linux")]
+struct ProcessExit(std::os::fd::OwnedFd);
+
+#[cfg(target_os = "linux")]
+impl ProcessExit {
+    // Only pin a process named in a task event from the vendor transport,
+    // and only while it belongs to this unreaped vendor's process group.
+    fn pin(provider: u32, pid: i32) -> Option<Self> {
+        use rustix::process::{Pid, PidfdFlags, pidfd_open};
+        if pid <= 1 || pid as u32 == provider {
+            return None;
+        }
+        let stat = |pid| {
+            let data = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            let (_, fields) = data.rsplit_once(')')?;
+            let mut fields = fields.split_whitespace();
+            let parent = fields.nth(1)?.parse::<i32>().ok()?;
+            let group = fields.next()?.parse::<u32>().ok()?;
+            let start = fields.nth(16)?.parse::<u64>().ok()?;
+            Some((parent, group, start))
+        };
+        let before = stat(pid)?;
+        if before.1 != provider {
+            return None;
+        }
+        let fd = pidfd_open(Pid::from_raw(pid)?, PidfdFlags::empty()).ok()?;
+        let mut parent = before.0;
+        for _ in 0..32 {
+            if parent as u32 == provider {
+                return (stat(pid)? == before).then_some(Self(fd));
+            }
+            if parent <= 1 {
+                return None;
+            }
+            parent = stat(parent)?.0;
+        }
+        None
+    }
+
+    fn exited(&self) -> bool {
+        use std::os::fd::AsRawFd;
+        let mut poll = libc::pollfd {
+            fd: self.0.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // pidfds become readable on exit, including for an unreaped process.
+        (unsafe { libc::poll(&mut poll, 1, 0) }) == 1 && poll.revents & libc::POLLIN != 0
     }
 }
 
@@ -104,18 +188,18 @@ impl Engine {
         let mut seen = BTreeSet::new();
         let mut matched = Vec::new();
         if harness == Harness::Antigravity
-            && (waiting && !work.is_empty() || !waiting && work.values().any(|wait| *wait))
+            && (waiting && !work.is_empty() || !waiting && work.values().any(|task| task.awaited))
         {
             // Antigravity registers the command batch projected by the session,
             // as the IDs its model sees can differ from ACP tool-call IDs.
             for await_task in work.values_mut() {
-                *await_task = waiting;
+                await_task.awaited = waiting;
             }
             matched.extend(ids.iter().copied().filter(|id| seen.insert(*id)));
         } else if harness == Harness::ClaudeCode {
             for id in ids.iter().copied().filter(|id| seen.insert(*id)) {
                 if let Some(await_task) = work.get_mut(id) {
-                    *await_task = waiting;
+                    await_task.awaited = waiting;
                     matched.push(id);
                 }
             }
@@ -144,10 +228,10 @@ pub(super) fn observe(wire: &Wire, harness: Harness, event: &Value) {
                         .as_deref()
                         .is_none_or(|active| session == active)
                 }) {
-                    turn.background.claude(event);
+                    turn.background.claude(wire.provider_pid(), event);
                 }
             }
-            Harness::Antigravity => turn.background.antigravity(event),
+            Harness::Antigravity => turn.background.antigravity(wire.provider_pid(), event),
             _ => {}
         }
     }
@@ -158,8 +242,49 @@ fn waiting(wire: &Wire) -> bool {
         lock(&engine.inner.state)
             .active
             .get(task)
-            .is_some_and(|turn| turn.background.0.values().any(|held| *held))
+            .is_some_and(|turn| turn.background.0.values().any(|task| task.awaited))
     })
+}
+
+#[cfg(target_os = "linux")]
+fn wait_for_pinned_processes(wire: &Wire, until: Instant) -> io::Result<bool> {
+    let Some((engine, id)) = &wire.turn else {
+        return Ok(false);
+    };
+    loop {
+        if wire.stopped() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "The turn was stopped.",
+            ));
+        }
+        {
+            let state = lock(&engine.inner.state);
+            let Some(turn) = state.active.get(id) else {
+                return Ok(false);
+            };
+            let mut processes = turn
+                .background
+                .0
+                .values()
+                .filter(|task| task.awaited)
+                .map(|task| task.process.as_ref());
+            if processes.clone().any(|process| process.is_none()) {
+                return Ok(false);
+            }
+            if processes.all(|process| process.is_some_and(ProcessExit::exited)) {
+                return Ok(true);
+            }
+        }
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "The harness did not report that its background work ended.",
+            ));
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(50)));
+    }
 }
 
 /// The application has a prompt result but the vendor still owns registered
@@ -203,6 +328,10 @@ impl Drain {
                         io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
                     ) =>
                 {
+                    #[cfg(target_os = "linux")]
+                    if wait_for_pinned_processes(wire, until)? {
+                        return Ok(None);
+                    }
                     return Err(io::Error::new(
                         error.kind(),
                         "The harness disconnected before confirming that its background work ended.",

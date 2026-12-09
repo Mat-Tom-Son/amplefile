@@ -166,6 +166,45 @@ pub(super) fn product_tools() {
             .is_empty()
     );
 
+    let fixture_picture = |prompt| {
+        json!({
+            "prompt":prompt, "shape":"wide", "model":{"provider":"codex","id":"codex"}
+        })
+    };
+    let mut native_picture = request(&root, Harness::Codex, "native picture step");
+    native_picture.chat_id = "codex-native-picture".into();
+    let native = e.start_worker(native_picture, &own.id).unwrap();
+    let native = wait(&e, native.request.id, |turn| turn.status.is_terminal());
+    assert_eq!(native.status, TurnStatus::Succeeded, "{native:?}");
+    assert_eq!(native.tools.len(), 1);
+    assert_eq!(native.tools[0].name, "generate_image");
+    assert!(native.tools[0].image.is_some());
+
+    let mut late_picture = request(&root, Harness::Pi, "late picture result fixture");
+    late_picture.chat_id = "late-picture-result".into();
+    let late_picture = e.start_worker(late_picture, &own.id).unwrap().request.id;
+    wait(&e, late_picture, |turn| {
+        turn.tools.iter().any(|step| step.id == "late-picture")
+    });
+    let produced = call(
+        late_picture,
+        Uuid::new_v4(),
+        "generate_image",
+        fixture_picture("generate-fixture-picture"),
+    )
+    .unwrap();
+    let pending = e.get(late_picture).unwrap();
+    assert_eq!(pending.tools.len(), 1, "{pending:?}");
+    assert!(pending.tools[0].image.is_none());
+    let image_id = produced["imageId"].as_str().unwrap();
+    let marker = root.join("picture-result.json");
+    fs::write(marker.with_extension("tmp"), image_id).unwrap();
+    fs::rename(marker.with_extension("tmp"), marker).unwrap();
+    let completed = wait(&e, late_picture, |turn| turn.status.is_terminal());
+    assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
+    assert_eq!(completed.tools.len(), 1, "{completed:?}");
+    assert_eq!(completed.tools[0].image.as_ref().unwrap().id, image_id);
+
     let mut request_image = request(&root, Harness::Pi, "");
     let picture_call = {
         use sha2::{Digest, Sha256};
@@ -308,11 +347,6 @@ pub(super) fn product_tools() {
     }))
     .unwrap();
     assert_eq!(named["name"], "A calm teal banner.png");
-    let fixture_picture = |prompt| {
-        json!({
-            "prompt":prompt, "shape":"wide", "model":{"provider":"codex","id":"codex"}
-        })
-    };
     assert_eq!(
         image(fixture_picture("fixture returns no picture"))
             .unwrap_err()

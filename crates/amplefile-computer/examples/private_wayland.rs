@@ -18,6 +18,10 @@ fn details(v: &Value) -> io::Result<Value> {
     .map_err(io::Error::other)
 }
 fn main() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    if std::env::args().nth(1).as_deref() == Some("--linux-computer-helper") {
+        return amplefile_computer::run_linux_helper();
+    }
     if std::env::var("AMPLEFILE_ISOLATED_GNOME_TEST").as_deref() != Ok("1")
         || !Path::new("/run/.containerenv").exists()
     {

@@ -9,6 +9,10 @@ mod atspi;
 mod error;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod linux_helper;
+#[cfg(target_os = "linux")]
+pub use linux_helper::run as run_linux_helper;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -160,11 +164,8 @@ impl ComputerControl {
         #[cfg(target_os = "linux")]
         {
             let diagnostics = session::runtime().and_then(|rt| {
-                rt.block_on(async {
-                    tokio::time::timeout(std::time::Duration::from_secs(10), linux::diagnostics())
-                        .await
-                        .map_err(io::Error::other)
-                })
+                rt.block_on(linux_helper::diagnostics())
+                    .map_err(io::Error::other)
             });
             let checked = chrono::Utc::now().to_rfc3339();
             let value = match diagnostics {

@@ -523,6 +523,8 @@ fn engine_record_for_recovery(state: &Path) -> TurnRecord {
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(|s| s.as_str()) {
+        #[cfg(target_os = "linux")]
+        Some("--linux-computer-helper") => amplefile_engine::run_linux_helper().unwrap(),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         Some("slow-share-stop") => slow_share::exercise_stop(),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -2958,7 +2960,10 @@ fn budget_suite() {
 }
 
 fn native_background_wait_suite() {
-    for harness in [Harness::ClaudeCode, Harness::Antigravity] {
+    let mut cases = vec![(Harness::ClaudeCode, false), (Harness::Antigravity, false)];
+    #[cfg(target_os = "linux")]
+    cases.push((Harness::ClaudeCode, true));
+    for (harness, detached) in cases {
         let scratch = tempfile::tempdir().unwrap();
         let state = scratch.path().join("state");
         let work = scratch.path().join("work");
@@ -2971,7 +2976,15 @@ fn native_background_wait_suite() {
         .unwrap();
         let turn = engine
             .start_worker(
-                request(&work, harness, "verify native background wait"),
+                request(
+                    &work,
+                    harness,
+                    if detached {
+                        "verify detached background wait"
+                    } else {
+                        "verify native background wait"
+                    },
+                ),
                 &folder.id,
             )
             .unwrap();
@@ -3028,6 +3041,10 @@ fn native_background_wait_suite() {
         fs::write(work.join("finish-background"), []).unwrap();
         let completed = wait(&engine, task, |record| record.status.is_terminal());
         assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
+        if detached {
+            assert!(work.join("provider-returning").is_file());
+            assert!(work.join("detached-finished").is_file());
+        }
         assert!(call(json!({"taskIds":["fixture-shell"]})).is_err());
         engine.shutdown();
     }

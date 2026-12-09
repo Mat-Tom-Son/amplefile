@@ -601,3 +601,20 @@ pub fn serve_harness_tools_with(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod release_job_contract {
+    use super::*;
+
+    #[test]
+    fn job_start_schema_and_description_match_the_release() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/linux-0.4.1-turn-context.json"
+        ))
+        .unwrap();
+        let job = ToolServer::resident_spec(true, "job_start").unwrap();
+        for field in ["description", "inputSchema"] {
+            assert_eq!(job[field], fixture["outputs"]["jobStart"][field]);
+        }
+    }
+}
