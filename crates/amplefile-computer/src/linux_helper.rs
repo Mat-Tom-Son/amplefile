@@ -202,7 +202,8 @@ fn budget(method: &str, args: &Value) -> Duration {
             let units = args["params"]["text"]
                 .as_str()
                 .map_or(0, |text| text.encode_utf16().count());
-            (25 * units as u64 + 4000).max(15_000)
+            // Keep the per-character allowance without monopolizing the helper.
+            (25 * units as u64 + 4000).clamp(15_000, 60_000)
         }
         _ => 15_000,
     })
@@ -272,6 +273,30 @@ pub fn run() -> io::Result<()> {
         match result {
             Ok(value) => send(&json!({"version":VERSION,"result":value}))?,
             Err(error) => send(&json!({"version":VERSION,"error":error}))?,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn act_budget_scales_with_utf16_units_up_to_one_minute() {
+        for (text, millis) in [
+            ("".into(), 15_000),
+            ("a".repeat(440), 15_000),
+            ("a".repeat(441), 15_025),
+            ("🙂".repeat(221), 15_050),
+            ("a".repeat(2239), 59_975),
+            ("a".repeat(2240), 60_000),
+            ("a".repeat(2241), 60_000),
+            ("a".repeat(MAX_REQUEST / 2), 60_000),
+        ] {
+            assert_eq!(
+                budget("act", &json!({"params": {"text": text}})),
+                Duration::from_millis(millis)
+            );
         }
     }
 }
