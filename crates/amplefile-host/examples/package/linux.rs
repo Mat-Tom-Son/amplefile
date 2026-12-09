@@ -124,7 +124,19 @@ impl Bundle {
 }
 
 pub fn check_cli_link() -> String {
-    include_str!("../../../../packaging/native/check-cli-link.sh.in")
+    render_cli_link_script(include_str!(
+        "../../../../packaging/native/check-cli-link.sh.in"
+    ))
+}
+
+pub fn restore_cli_link() -> String {
+    render_cli_link_script(include_str!(
+        "../../../../packaging/native/restore-cli-link.sh.in"
+    ))
+}
+
+fn render_cli_link_script(template: &str) -> String {
+    template
         .replace("@CLI_PATH@", CLI_PATH)
         .replace("@RELEASE_SHIM_TARGET@", RELEASE_SHIM_TARGET)
         .replace("@INSTALLED_CLI@", INSTALLED_CLI)

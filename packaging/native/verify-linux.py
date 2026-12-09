@@ -62,6 +62,13 @@ def requires(actual, expected, label):
     ensure(not expected - actual, f"Missing {label}: {', '.join(sorted(expected - actual))}")
 
 
+def verify_cli_restore_script(script, label):
+    paths = (ALIAS, PREFIX / CLI, PREFIX / "bin" / CLI)
+    ensure(all(f"'/{path}'" in script for path in paths),
+           f"The {label} does not restore the released CLI path.")
+    subprocess.run(["sh", "-n"], input=script, text=True, check=True)
+
+
 def verify_reader_models(binary, notices):
     manifest = (READER_MODELS / "manifest.json").read_bytes()
     notice_text = notices.read_bytes()
@@ -113,6 +120,7 @@ def unpack_rpm(artifact, root, version, rpm_release):
              "RPM recommendations")
     ensure("xdg-mime" not in capture("rpm", "-qp", "--scripts", artifact),
            "The RPM changes desktop defaults.")
+    verify_cli_restore_script(capture("rpm", "-qp", "--qf", "%{POSTUN}", artifact), "RPM postun")
     with subprocess.Popen(["rpm2cpio", artifact], stdout=subprocess.PIPE) as payload:
         subprocess.run(["cpio", "-idm", "--quiet", "--no-absolute-filenames"], stdin=payload.stdout,
                        cwd=root, check=True)
@@ -139,7 +147,13 @@ def unpack_deb(artifact, root, version):
     requires(names(recommendations.split(",")),
              COMMON_RECOMMENDS, "DEB recommendations")
     subprocess.run(["dpkg-deb", "--raw-extract", artifact, root], check=True)
-    ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst"}, "The DEB has unexpected maintainer scripts.")
+    ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst", "postrm"},
+           "The DEB maintainer scripts differ.")
+    for name in ("preinst", "postrm"):
+        script = root / "DEBIAN" / name
+        ensure(script.stat().st_mode & stat.S_IXUSR, f"The DEB {name} is not executable.")
+        ensure("xdg-mime" not in script.read_text(), "The DEB changes desktop defaults.")
+    verify_cli_restore_script((root / "DEBIAN/postrm").read_text(), "DEB postrm")
 
 
 def unpack_appimage(artifact, root):
@@ -277,8 +291,7 @@ def verify(artifact, bundle, work):
             ensure((root / KEY).read_bytes() == Path(__file__).with_name("RPM-GPG-KEY-amplefile").read_bytes(),
                    "The dnf key differs from the committed public key.")
         if artifact.suffix == ".deb":
-            allowed.update([Path("DEBIAN/control"), Path("DEBIAN/preinst")])
-            ensure("xdg-mime" not in (root / "DEBIAN/preinst").read_text(), "The DEB changes desktop defaults.")
+            allowed.update(Path("DEBIAN") / file for file in ("control", "preinst", "postrm"))
         present = {path.relative_to(root) for path in root.rglob("*")
                    if path.is_symlink() or not path.is_dir()}
         ensure(allowed == present, "The package contains files outside the expected Linux footprint.")

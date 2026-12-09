@@ -34,6 +34,11 @@ tar -xf "%{SOURCE0}" -C "%{buildroot}"
 %pre
 @CHECK_CLI_LINK@
 
+%postun
+if [ "${1:-0}" -ge 1 ]; then
+@RESTORE_CLI_LINK@
+fi
+
 %files
 %{application_prefix}
 %{application_cli_path}

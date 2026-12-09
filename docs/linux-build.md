@@ -39,7 +39,10 @@ package's shell command points to the Rust CLI in the bundle root. The
 0.4.1 removal script only deletes a symlink still pointing at the old
 bundle's `bin/amplefile`. The new bundle also provides that old target for
 existing Terminal links. The packages refuse to overwrite an unrelated
-`/usr/bin/amplefile`. An old shim launched against the Rust desktop receives
+`/usr/bin/amplefile`. During a package replacement, the outgoing Rust
+package restores a missing command link if the installed CLI is executable.
+On downgrade to 0.4.1 this restores `/opt/AmpleFile/bin/amplefile` as the
+link target. An old shim launched against the Rust desktop receives
 an immediate protocol response directing the person to the new command.
 The shim's request is never executed through the old broker.
 

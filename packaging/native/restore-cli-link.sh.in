@@ -1,0 +1,15 @@
+# The released Electron package creates its CLI link in a script, so the
+# package manager cannot preserve that link when removing our owned path.
+if [ ! -e '@CLI_PATH@' ] && [ ! -L '@CLI_PATH@' ]; then
+    target=
+    for path in '@INSTALLED_CLI@' '@RELEASE_SHIM_TARGET@'; do
+        if [ -f "$path" ] && [ -x "$path" ]; then
+            target=$path
+            break
+        fi
+    done
+    if [ -n "$target" ] && ! ln -sT -- "$target" '@CLI_PATH@'; then
+        # A concurrent creator may have put the link back first.
+        [ -e '@CLI_PATH@' ] || [ -L '@CLI_PATH@' ] || exit 1
+    fi
+fi

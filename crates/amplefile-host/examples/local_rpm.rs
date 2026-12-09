@@ -67,6 +67,7 @@ fn main() -> Result<()> {
         &spec,
         include_str!("../../../packaging/native/amplefile-desktop.spec")
             .replace("@CHECK_CLI_LINK@", &linux::check_cli_link())
+            .replace("@RESTORE_CLI_LINK@", &linux::restore_cli_link())
             .as_bytes(),
     )?;
     let sources = root.join("SOURCES");
