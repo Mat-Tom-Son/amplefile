@@ -11,6 +11,10 @@ diffs. [GPUI patch record](../../../vendor/gpui/PATCHES.md)
 | FE-PANEL-001 | Xvfb checked the 400 × 560 floating Agent and Escape. Mutter and Niri configured a 400 × 560 xdg-shell popup at the requesting window corner and destroyed it on Escape. Moving the initial commit ahead of renderer setup resolved an opening serial rejection in Mutter. | The tray launch has no parent-owned Wayland input serial and uses the floating fallback. A tray anchor would need its own shell surface on compositors with layer-shell support. |
 | FE-SET-071 | Mutter received the exported parent for both portal requests and `xdg_dialog_v1.set_modal` for the modal request. Niri kept the parent for both requests without the optional dialog global. Xvfb verified both portal options in the chooser AT-SPI walk. | The requesting process and compositor retain responsibility for filtering input on the parent. |
 
+The independently driven headless Mutter terminal probe also confirmed the
+escaped path at foot's PTY. The Ghostty and Sakura probes on Xvfb produced
+an empty PTY line, so X11 terminal insertion remains unqualified.
+
 Run the window journeys with the standard sweep.
 
 ```sh

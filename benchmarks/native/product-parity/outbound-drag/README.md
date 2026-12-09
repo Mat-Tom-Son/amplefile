@@ -33,6 +33,11 @@ offers Copy on the wire. X11 can carry the distinct Link action.
 [Electron's drag source](https://github.com/electron/electron/blob/v43.9.1/shell/browser/ui/drag_util_views.cc#L39-L43)
 · [Chromium's Wayland mapping](https://github.com/chromium/chromium/blob/150.0.7871.250/ui/ozone/platform/wayland/host/wayland_data_drag_controller.cc#L103-L115)
 
+The release's `linuxX11RelaunchArguments` selects X11 when an X display is
+available and the person has not explicitly selected a platform. On a Wayland
+desktop with XWayland, that lets the release use XDND Link with X11 peers.
+Its native Wayland path still uses the Copy mapping above.
+
 `window-drag-terminal` uses a real foot terminal under nested Niri. It
 reads the dropped text from the terminal's PTY and checks that it resolves
 to the original path with a space and a hash. The terminal's shell reads
