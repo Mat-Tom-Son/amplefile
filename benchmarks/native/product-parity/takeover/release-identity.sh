@@ -21,6 +21,8 @@ document-reader = []
 [build-dependencies]
 serde_json = "1"
 sha2 = "0.10"
+
+[workspace]
 TOML
 cat > crates/amplefile-core/src/main.rs <<'RS'
 include!(concat!(env!("OUT_DIR"), "/product_identity.rs"));

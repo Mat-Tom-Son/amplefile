@@ -155,6 +155,46 @@ The pre-existing Fedora 44 base layer is shared with the GNOME Fedora
 and wlroots acceptance images. The takeover container and mount audits
 were empty.
 
+## Pre-release review replay
+
+The review used clean optimized builds of `890239d4` from the disposable
+tags `linux-0.4.5` and `linux-0.4.6`. The release build refused a missing
+tag, a tag pointing away from HEAD, a dirty checkout after a cached build,
+and the debug profile. Both package records captured the clean source commit.
+The repository fixture refused missing provenance and mismatched or dirty
+source, then verified re-signing and the updated provenance checksums.
+
+[The container replay](container-review.py) used the Fedora 44 base and a
+1500 MiB limit. Run it with 0.4.1 installed, with the synthetic Worker script
+and replay driver under `/proof/review/`, and with the private Xvfb, D-Bus
+and accessibility setup described above. Create the signed repository for
+this replay at `target/takeover/review/repository` using the signing fixture.
+
+DNF first refused an unrelated `/usr/bin/amplefile` symlink and preserved
+the installed 0.4.1. The signed sequence then completed
+`0.4.1-1 → 0.4.5-1 → 0.4.6-1 → 0.4.1-1 → 0.4.6-1`. About and the CLI
+reported the tagged versions. With the production repository disabled,
+the old window offered Restart to Update. After that window closed, a
+newly launched 0.4.6 window offered the same action while still connected
+to the old Engine. The replacement CLI refused a new turn. The accepted
+Worker used the pinned 0.4.5 CLI after RPM removed its release folder.
+Confirming the restart retired the old Engine, and the new session read
+the completed turn. The downgrade restored the working 0.4.1 command and
+the second signed upgrade restored the Rust command.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Verified 0.4.5-1 RPM | `5d06c4cfaee07c4ad53661da640545a199592cf52a7370f2d49a9893a75fab57` |
+| Verified 0.4.6-1 RPM | `e71fb487ca01aa371939a8084eaa39b958004f498bd75b893fc32daa1e1d14ec` |
+| Verified 0.4.6 DEB | `6a07ea07f780bd049cfbddfcf8a214b10e1d7acf0fba893059e8ca2537d037ea` |
+| Verified 0.4.6 AppImage | `438344e43b8e382f0693078d531a4c0381bcc8114e14439798d5e372a3dd4e05` |
+| Locally signed 0.4.5-1 RPM | `54692e3a1b1de8957aaeaf912d5a5271d68170238dad61671624dbed5ece451b` |
+| Locally signed 0.4.6-1 RPM | `827938fcfedb6ea0cb774537c09f243c88b4f2f57342df1e7a2ec1293b657b1e` |
+
+The test container and its writable layer were removed after replay.
+The Fedora base is shared by the GNOME Fedora and wlroots acceptance
+images. The takeover container and mount audits found no remaining entries.
+
 ## Downloaded inputs
 
 | Input | Version and license | SHA-256 |

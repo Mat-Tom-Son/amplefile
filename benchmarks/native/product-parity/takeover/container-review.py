@@ -146,6 +146,7 @@ fixture.chmod(0o700)
 with walk["private_accessibility"](walk["portal_frontend"]()), process("openbox"):
     with process(desktop, folder) as first:
         about()
+        announcement(f"Version {initial}")
         announcement("Updates are not available in this build.")
         activate(named("Close Settings", "button"))
         before = eventually("first Engine session", session.read_bytes, timeout=25)
@@ -171,7 +172,7 @@ with walk["private_accessibility"](walk["portal_frontend"]()), process("openbox"
 
     with process(desktop, folder) as second:
         about()
-        announcement(label)
+        announcement("AmpleFile was updated. Restart AmpleFile to use the update.")
         assert engine(initial) == old_pid and session.read_bytes() == before and not engine(replacement)
         print("Fresh desktop detected the live old Engine and offered Restart to Update", flush=True)
         blocked = command(cli_path, "chat", "send", *scope, "--new", "--message", "Rejected after replacement",
@@ -184,7 +185,8 @@ with walk["private_accessibility"](walk["portal_frontend"]()), process("openbox"
         assert helper_path.parent.parent == profile / "engine" and helper_path.is_file(), helper
         assert helper["result"]["ok"] and helper["result"]["data"]["version"] == initial, helper
         print(f"Accepted Worker launched the pinned {initial} CLI after RPM removed its release folder", flush=True)
-        result = command(helper_path, "chat", "wait", *scope, "--task", turn["taskId"], "--json")
+        result = command("env", f"AMPLEFILE_CLI_STATE_DIR={profile}", helper_path, "chat", "wait",
+                         *scope, "--task", turn["taskId"], "--json")
         assert "CLI helper ran." in result.stdout, result
         activate(named("Restart to Update", "button"))
         activate(named("Restart", "button", named("Restart AmpleFile to Update?", "dialog")))
