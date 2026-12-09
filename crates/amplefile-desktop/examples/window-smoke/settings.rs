@@ -35,21 +35,34 @@ pub(super) fn scenario(
     capture(window, evidence, "settings-models.png")?;
     // A page tab is one keyboard stop. Arrow keys navigate the Settings sections.
     let wait_for_page = |name: &str| -> Result<()> {
-        wait_until(
+        let bus = &accessibility.bus;
+        let mut observed = Vec::new();
+        let result = wait_until(
             || {
-                atspi::flat(&accessibility.bus).is_ok_and(|items| {
-                    items.into_iter().any(|item| {
-                        item.name == name
-                            && item
-                                .has_role(&accessibility.bus, atspi::Role::PageTab)
-                                .unwrap_or(false)
-                            && item.is_selected(&accessibility.bus).unwrap_or(false)
-                            && item.is_focused(&accessibility.bus).unwrap_or(false)
-                    })
-                })
+                let Ok(items) = atspi::flat(bus) else {
+                    return false;
+                };
+                observed.clear();
+                for item in items {
+                    let focused = item.is_focused(bus).unwrap_or(false);
+                    let selected = item.has_role(bus, atspi::Role::PageTab).unwrap_or(false)
+                        && item.is_selected(bus).unwrap_or(false);
+                    if item.name == name && selected && focused {
+                        return true;
+                    }
+                    if focused || selected {
+                        observed.push((item.name, selected, focused));
+                    }
+                }
+                false
             },
             &format!("the selected and focused Settings page {name}"),
-        )
+        );
+        if let Err(error) = result {
+            let _ = capture(window, evidence, "settings-navigation-failure.png");
+            return Err(format!("{error}. Selected and focused nodes: {observed:?}").into());
+        }
+        Ok(())
     };
     page("Appearance")?;
     wait_for_page("Appearance")?;
@@ -62,7 +75,7 @@ pub(super) fn scenario(
         ("Down", "Automations"),
         ("Down", "Command Line"),
     ] {
-        xd(&["key", key])?;
+        xd(&["key", "--clearmodifiers", "--delay", "40", key])?;
         wait_for_page(name)?;
     }
     accessibility.find(atspi::Role::Button, "Add to Terminal")?;

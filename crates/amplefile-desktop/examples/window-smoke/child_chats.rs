@@ -105,28 +105,33 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             },
             &format!("the sidebar Child Chat {title}"),
         )?;
-        row.ok_or("Missing Child Chat")?.activate(&bus)
+        let label = row.ok_or("Missing Child Chat")?.name;
+        accessibility.activate(atspi::Role::Button, &label)
     };
     let expand = |title: &str| -> Result<()> {
         let show = format!("Show child Chats of {title}");
         let hide = format!("Hide child Chats of {title}");
+        let mut collapsed = false;
         wait_until(
             || {
-                [show.as_str(), hide.as_str()].into_iter().any(|name| {
-                    accessibility
-                        .visible(atspi::Role::Button, name)
+                collapsed = accessibility
+                    .visible(atspi::Role::Button, &show)
+                    .unwrap_or(false);
+                collapsed
+                    || accessibility
+                        .visible(atspi::Role::Button, &hide)
                         .unwrap_or(false)
-                })
             },
             &format!("the sidebar disclosure for {title}"),
         )?;
-        if accessibility.visible(atspi::Role::Button, &show)? {
+        if collapsed {
             accessibility.activate(atspi::Role::Button, &show)?;
         }
         Ok(())
     };
     let window = app.file_window("^Estimates")?;
     xd(&["windowactivate", "--sync", &window])?;
+    wait_for_first_paint(&window)?;
     press("Estimate Review — Estimates")?;
     let task = Uuid::new_v4();
     host.start_worker(
@@ -181,8 +186,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .iter()
             .any(|n| n.name == "Message Worker" || n.name == "Send Message")
     );
-    let win = xd(&["getactivewindow"])?.trim().to_owned();
-    capture(&win, evidence, "child-question.png")?;
+    capture(&window, evidence, "child-question.png")?;
     press("Use eight percent")?;
     fs::write(home.join("release-turn"), b"release")?;
     wait_until(
@@ -244,7 +248,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     open_child("Native reviewer")?;
     atspi::wait_for(&bus, "Back to Native researcher")?;
     accessibility.activate(atspi::Role::CheckBox, "Estimate with tax")?;
-    capture(&win, evidence, "provider-question.png")?;
+    capture(&window, evidence, "provider-question.png")?;
     accessibility.activate(atspi::Role::Button, "Send Answer")?;
     wait_until(
         || {
@@ -268,7 +272,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .any(|step| step.text == "The estimate includes tax.")
     );
     assert!(!current.reply.contains("The estimate includes tax."));
-    capture(&win, evidence, "provider-child.png")?;
+    capture(&window, evidence, "provider-child.png")?;
     press("Back to Native researcher")?;
     press("Back to Estimate Review")?;
     fs::write(

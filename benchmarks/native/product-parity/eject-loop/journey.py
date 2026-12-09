@@ -1,18 +1,19 @@
 #!/usr/bin/python3
 """Exercise real Eject controls against a loop owned by this journey."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
 import runpy
 import signal
 import subprocess
+from tempfile import TemporaryDirectory
 import uuid
 
 ROOT = Path(__file__).resolve().parents[4]
 AT = runpy.run_path(str(ROOT / "benchmarks/native/accessibility/parity.py"))
-RELEASE = Path("/opt/AmpleFile/amplefile-desktop")
+RELEASE = Path(os.environ.get("AMPLEFILE_JOURNEY_RELEASE_DESKTOP", "/opt/AmpleFile/amplefile-desktop"))
 
 
 def command(*args, check=True, input=None):
@@ -155,11 +156,23 @@ def check_window(exe, side, evidence, image, loop, nodes, files, names):
             "Close the files and apps using them, then try again." if native else
             f"“{ext}” is in use. Close the files and apps using it, then try again.")
     success = f"“{fat if native else ext}” was ejected. You can disconnect it now."
-    with (evidence / "desktop.log").open("w") as log, AT["private_accessibility"](),             AT["process"](exe, *args, stdout=log, stderr=log):
+    # Chromium's SingletonSocket has a Unix socket path length limit.
+    # Keep the image, profile and captures in the journey evidence directory.
+    socket_dir = nullcontext() if native else TemporaryDirectory(prefix="af-eject-", dir="/tmp")
+    with (
+        socket_dir as short,
+        (evidence / "desktop.log").open("w") as log,
+        AT["private_accessibility"](),
+        AT["process"](exe, *args, env=dict(os.environ, TMPDIR=short) if short else None,
+                      stdout=log, stderr=log),
+    ):
         try:
             x11 = runpy.run_path(str(ROOT / "benchmarks/native/product-parity/settings/x11.py"))
-            windows = AT["eventually"]("mapped file window", x11["windows"])
-            window = windows[-1][0]
+            if native:
+                window = AT["focus_window"]("AmpleFile")
+            else:
+                windows = AT["eventually"]("mapped file window", x11["windows"])
+                window = windows[-1][0]
             x11["move_resize"](x11["display"], window, 0, 0, 1100, 740)
             x11["front"](window)
             size = x11["attributes"](window)

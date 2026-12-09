@@ -71,19 +71,26 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     );
     let window = app.file_window("^AmpleFile$")?;
     let w = window.as_str();
-    xd(&[
-        "windowsize",
-        w,
-        "1280",
-        "800",
-        "windowactivate",
-        "--sync",
-        w,
-    ])?;
+    xd(&["windowactivate", "--sync", w])?;
+    wait_for_first_paint(w)?;
+    accessibility.find(atspi::Role::ListBox, "Link Workshop contents")?;
+    xd(&["windowsize", w, "1280", "800"])?;
     tour::press_control(&bus, &format!("{title} — Link Workshop"))?;
     let panel = Some((960, 120, 1277, 691));
     let locate = |word: &str| label_position(w, evidence, &[word], panel);
     let click = |label: &str| click_label_in(w, evidence, &[label], None, panel, "1");
+    let click_link = |name: &str| -> Result<()> {
+        let (x, y, width, height) =
+            accessibility.bounds_when(atspi::Role::Button, name, |_| Ok(true))?;
+        xd(&[
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "1",
+        ])?;
+        Ok(())
+    };
     let selected = |file: &str| -> Result<()> {
         let expected = folder.join(file);
         let name = expected
@@ -91,9 +98,12 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .and_then(OsStr::to_str)
             .ok_or("Invalid fixture filename")?;
         let parent = expected.parent().ok_or("Missing fixture parent")?;
-        let item = accessibility.find(atspi::Role::ListItem, name)?;
-        wait_until(
-            || {
+        let listing = format!(
+            "{} contents",
+            parent.file_name().unwrap_or_default().to_string_lossy()
+        );
+        accessibility
+            .find_when(atspi::Role::ListItem, name, |item| {
                 let location = fs::read(state.join("native-window/tabs.json"))
                     .ok()
                     .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -102,15 +112,17 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                         serde_json::from_value::<Vec<u8>>(tabs["tabs"][active]["location"].clone())
                             .ok()
                     });
-                location.as_deref() == Some(parent.as_os_str().as_encoded_bytes())
-                    && item.is_selected(&bus).unwrap_or(false)
-            },
-            &format!("selected file {file} in its containing folder"),
-        )?;
+                Ok(
+                    location.as_deref() == Some(parent.as_os_str().as_encoded_bytes())
+                        && atspi::is_selected(item)?
+                        && atspi::inside(item, &listing)?,
+                )
+            })
+            .map_err(|error| format!("Selected {file} in its containing folder: {error}"))?;
         atspi::wait_for(&bus, "Message Worker")?;
         Ok(())
     };
-    click("Forecast")?;
+    click_link("Plan Notes.md")?;
     selected("reports/Plan Notes.md")?;
     locate("Journal")?;
     capture(w, evidence, "table-file.png")?;
@@ -127,7 +139,14 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     selected("minutes.txt")?;
     fs::write(folder.join("archive/budget.csv"), "Now ambiguous.")?;
     click("budget.csv")?;
-    thread::sleep(Duration::from_millis(250));
+    wait_until(
+        || {
+            accessibility
+                .visible(atspi::Role::Button, "budget.csv")
+                .is_ok_and(|present| !present)
+        },
+        "the ambiguous file target was removed after the click",
+    )?;
     selected("minutes.txt")?;
     // A single drag selects text across both table cells without opening either file.
     let (x, y) = locate("Forecast")?;
@@ -217,33 +236,77 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "complete original Markdown on the clipboard",
     )?;
-    // The link must be clicked after the narrower panel has taken effect.
-    let divider = atspi::wait_for(&bus, "Resize the panel")?;
-    xd(&["mousemove", "--window", w, "959", "460", "click", "1"])?;
+    let divider = accessibility.find(atspi::Role::Separator, "Resize the panel")?;
+    let (x, y, width, height) = divider.screen_bounds(&bus)?;
+    if width <= 0 || height <= 0 {
+        return Err(
+            format!("No pointer target for panel divider at {x}, {y}, {width}, {height}").into(),
+        );
+    }
+    let start = x + width / 2;
+    let end = start + 25;
+    let y = (y + height / 2).to_string();
+    xd(&[
+        "mousemove",
+        &start.to_string(),
+        &y,
+        "mousedown",
+        "1",
+        "mousemove",
+        &end.to_string(),
+        &y,
+        "mouseup",
+        "1",
+    ])?;
+    let panel_width = || {
+        fs::read(state.join("native-window/pane-widths.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|widths| widths["inspector"].as_f64())
+    };
     wait_until(
-        || divider.is_focused(&bus).unwrap_or(false),
-        "the inspector divider receives focus",
+        || panel_width() == Some(295.),
+        "the dragged panel width was saved",
+    )?;
+    wait_until(
+        || {
+            divider
+                .screen_bounds(&bus)
+                .is_ok_and(|(new_x, _, _, _)| new_x == x + 25)
+        },
+        "the dragged panel reached its new bounds",
+    )?;
+    let (new_x, new_y, new_width, new_height) = accessibility.bounds_when(
+        atspi::Role::Separator,
+        "Resize the panel",
+        atspi::in_active_window,
+    )?;
+    xd(&[
+        "mousemove",
+        &(new_x + new_width / 2).to_string(),
+        &(new_y + new_height / 2).to_string(),
+        "click",
+        "1",
+    ])?;
+    accessibility.find_when(
+        atspi::Role::Separator,
+        "Resize the panel",
+        atspi::is_focused,
     )?;
     xd(&["key", "Home"])?;
     wait_until(
-        || {
-            fs::read(state.join("native-window/pane-widths.json"))
-                .ok()
-                .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
-                .and_then(|widths| widths["inspector"].as_f64())
-                == Some(270.)
-        },
+        || panel_width() == Some(270.),
         "the inspector reaches its minimum width",
     )?;
-    // A saved width can precede the frame containing the relocated link.
-    click_label_in(
-        w,
-        evidence,
-        &["Forecast"],
-        None,
-        Some((1040, 120, 1277, 691)),
-        "1",
+    wait_until(
+        || {
+            divider
+                .screen_bounds(&bus)
+                .is_ok_and(|(new_x, _, _, _)| new_x == x + 50)
+        },
+        "the resized panel reached its new bounds",
     )?;
+    click_link("Plan Notes.md")?;
     selected("reports/Plan Notes.md")?;
     locate("Journal")?;
     capture(w, evidence, "table-narrow.png")?;

@@ -35,6 +35,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "native archive fixture",
     )?;
     xd(&["windowfocus", &w])?;
+    wait_for_first_paint(&w)?;
     let entry_menu = |file, command, image| {
         let row = accessibility.find(atspi::Role::ListItem, file)?;
         let (x, y, width, height) = row.screen_bounds(&accessibility.bus)?;

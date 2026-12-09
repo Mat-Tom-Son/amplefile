@@ -622,9 +622,9 @@ impl FileManager {
                     list.capture_any_mouse_down(cx.listener(move |this, event, w, cx| {
                         this.start_rectangle(columns, event, w, cx);
                     }))
-                })
-                .when(self.selection_rectangle.is_some(), |list| {
-                    list.child(self.rectangle_overlay(cx))
+                    // A move or release can follow the press before the next
+                    // paint. Keep the capture handlers in the current scene.
+                    .child(self.rectangle_overlay(cx))
                 })
                 .child(crate::controls::scrollbar(
                     "file-scrollbar",

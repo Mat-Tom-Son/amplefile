@@ -74,7 +74,10 @@ case ${2:-} in
         ;;
 esac
 for _ in $(seq 1 100); do
-    if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+    if supporting_window=$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null |
+        sed -n 's/.*window id # \(0x[0-9a-fA-F]*\)$/\1/p') &&
+        [[ -n $supporting_window && $supporting_window != 0x0 ]] &&
+        xprop -id "$supporting_window" _NET_WM_NAME 2>/dev/null | grep -q '= ".*"'; then
         "$@"
         exit
     fi

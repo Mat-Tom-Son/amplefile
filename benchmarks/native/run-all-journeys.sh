@@ -10,6 +10,7 @@ parity="$native/product-parity"
 build="$root/target/debug"
 smoke="$build/examples/window-smoke"
 release=/opt/AmpleFile/amplefile-desktop
+window_reference=${AMPLEFILE_JOURNEY_RELEASE_DESKTOP:-$release}
 release_cli=/opt/AmpleFile/bin/amplefile
 filter=${1:-'*'}
 child_entry=${AMPLEFILE_JOURNEY_CHILD:-0}
@@ -195,14 +196,8 @@ controls() (
 )
 
 linux_drag() {
-    local attempt status
-    for attempt in 1 2 3; do
-        fixture "$evidence-$attempt" session 1440x900 /usr/bin/python3 \
-            "$native/window/linux-drag/journey.py" "$build/amplefile-desktop" "$evidence-$attempt" "$1" \
-            && return 0
-        status=$?
-        if [[ $status -ne 75 || $attempt -eq 3 ]]; then return "$status"; fi
-    done
+    fixture "$evidence" session 1440x900 /usr/bin/python3 \
+        "$native/window/linux-drag/journey.py" "$build/amplefile-desktop" "$evidence" "$1"
 }
 
 harness_fixture() {
@@ -380,11 +375,11 @@ for mode in dialog-motion panel-motion pointer-feedback; do
     journey "window-$mode" self window_pilot "--$mode" "$build/amplefile-desktop"
 done
 for mode in file-undo file-undo-burst appearance; do
-    journey "window-$mode" self window_pilot "--$mode" "$release" "$build/amplefile-desktop" '{evidence}' 1
+    journey "window-$mode" self window_pilot "--$mode" "$window_reference" "$build/amplefile-desktop" '{evidence}' 1
 done
 
 # The Rust probe runs its own D-Bus around its child. The Python walks own both
-# the display and the bus, including their existing AT-SPI startup retry.
+# the display and the bus.
 journey accessibility-smoke 1440x900 "$build/examples/accessibility_smoke" "$build/amplefile-desktop" '{evidence}.json'
 for options in window dialogs chooser chooser-keys drives settings-controls request-work domain-controls caret-idle caret-idle-chooser; do
     journey "accessibility-$options" self accessibility_walk "$options"

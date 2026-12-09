@@ -41,9 +41,13 @@ impl Drop for Run {
     }
 }
 fn fixture(scratch: &Path) -> Result<PathBuf> {
+    fixture_with_rows(scratch, 1000)
+}
+
+fn fixture_with_rows(scratch: &Path, rows: usize) -> Result<PathBuf> {
     let folder = scratch.join("Window Trial");
     fs::create_dir_all(folder.join(".amplefile"))?;
-    for i in 1..=1000 {
+    for i in 1..=rows {
         fs::write(
             folder.join(format!("Item-{i:04}.txt")),
             if i == 1 {
@@ -96,6 +100,7 @@ fn launch(
         "XAUTHORITY",
         "LD_LIBRARY_PATH",
         "VK_DRIVER_FILES",
+        "MESA_VK_WSI_PRESENT_MODE",
         "LP_NUM_THREADS",
         "GVFS_DISABLE_FUSE",
         "GIO_USE_VFS",
@@ -121,10 +126,8 @@ fn launch(
         );
     }
     if label == "wheel-diagnostic" {
-        for knob in ["AMPLEFILE_DIAGNOSTIC_WHEEL", "MESA_VK_WSI_PRESENT_MODE"] {
-            if let Some(v) = env::var_os(knob) {
-                cmd.env(knob, v);
-            }
+        if let Some(v) = env::var_os("AMPLEFILE_DIAGNOSTIC_WHEEL") {
+            cmd.env("AMPLEFILE_DIAGNOSTIC_WHEEL", v);
         }
     }
     cmd.env("HOME", &home)

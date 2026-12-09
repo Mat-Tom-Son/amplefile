@@ -59,8 +59,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     );
 
     let id = app.file_window("^AmpleFile$")?;
-    // A mapped Xvfb window can still be waiting for its first paint.
-    xd(&["windowfocus", &id, "mousemove", "--window", &id, "20", "40"])?;
+    xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     window_place(&id, evidence, "Workspace")?;
     let find = |label: &[&str], region| label_position(&id, evidence, label, region);
     let click = |label: &[&str], region| click_label_in(&id, evidence, label, None, region, "1");
@@ -322,7 +322,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "154",
         "105",
     ])?;
-    find(&["Close", "Tab"], Some((5, 60, 470, 277)))?;
+    accessibility.find_when(atspi::Role::MenuItem, "Close Tab", |item| {
+        atspi::inside(item, "Context Menu")
+    })?;
     xd(&["key", "Escape"])?;
     let fullscreen = || {
         Command::new("xprop")
@@ -332,12 +334,18 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                 String::from_utf8_lossy(&out.stdout).contains("_NET_WM_STATE_FULLSCREEN")
             })
     };
-    click(&["View"], TITLEBAR)?;
-    click(&["Toggle", "Full", "Screen"], None)?;
+    let toggle_fullscreen = || -> Result<()> {
+        accessibility
+            .find_when(atspi::Role::MenuItem, "View", |item| {
+                atspi::inside(item, "Application Menu")
+            })?
+            .activate(&accessibility.bus)?;
+        accessibility.activate(atspi::Role::MenuItem, "Toggle Full Screen")
+    };
+    toggle_fullscreen()?;
     wait_until(fullscreen, "View toggled the window to full screen")?;
     xd(&["windowfocus", &id])?;
-    click(&["View"], TITLEBAR)?;
-    click(&["Toggle", "Full", "Screen"], None)?;
+    toggle_fullscreen()?;
     wait_until(
         || !fullscreen(),
         "View returned the window from full screen",

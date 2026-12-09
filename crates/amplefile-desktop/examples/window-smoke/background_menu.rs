@@ -43,6 +43,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "Standard Folder window",
     )?;
     xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     let click = |words: &[&str]| click_label(&id, evidence, words, None);
     let open_background =
         |folder: &str| open_file_list_background(&accessibility, &format!("{folder} contents"));

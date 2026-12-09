@@ -68,6 +68,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let first = &windows[0];
     let second = &windows[1];
     xd(&["windowactivate", "--sync", first])?;
+    wait_for_first_paint(first)?;
+    xd(&["windowfocus", first])?;
     #[cfg(target_os = "linux")]
     let first_files = accessibility.find_when(
         atspi::Role::ListBox,
@@ -96,6 +98,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         atspi::in_active_window,
     )?;
     xd(&["windowactivate", "--sync", second])?;
+    wait_for_first_paint(second)?;
+    xd(&["windowfocus", second])?;
     #[cfg(target_os = "linux")]
     {
         accessibility.find_when(atspi::Role::ListBox, "Setup Workshop contents", |proxy| {

@@ -4,7 +4,7 @@ use super::*;
 
 fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let scratch = TempDir::new()?;
-    let folder = fixture(scratch.path())?;
+    let folder = fixture_with_rows(scratch.path(), 3)?;
     profile(scratch.path(), &folder)?;
     if reduced {
         fs::write(
@@ -30,7 +30,8 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let (history_x, history_y) = d.control_center(id, "page tab", "History")?;
     const TRACK_INSET: i16 = 2;
     let distance = ((width - 2 * TRACK_INSET) / 2) as usize;
-    let thumb = || d.color_x(id, x, y + TRACK_INSET + 3, width as u16, [0x4c, 0x47, 0x47]);
+    let pixels = Display::open()?;
+    let thumb = || pixels.color_x(id, x, y + TRACK_INSET + 3, width as u16, [0x4c, 0x47, 0x47]);
     wait(
         || Ok(thumb()?.is_some_and(|x| x < 60)),
         "Info thumb painted",
@@ -40,36 +41,60 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     control("--focused", "page tab", "History")?;
     let initial = thumb()?.ok_or("Info thumb disappeared")?;
     let mut trace = vec![(0, initial)];
-    let start = Instant::now();
-    d.press(false)?;
-    for tick in 1..=120 {
-        sleep((start + Duration::from_millis(tick * 5)).saturating_duration_since(Instant::now()));
-        if let Some(x) = thumb()?
-            && trace.last().is_none_or(|&(_, previous)| previous != x)
-        {
-            trace.push((start.elapsed().as_millis(), x));
+    let mut longest_gap = Duration::ZERO;
+    std::thread::scope(|scope| -> Result<()> {
+        let start = Instant::now();
+        let mut next = start;
+        let mut last_sample = start;
+        let release = scope.spawn(|| d.press(false).map_err(|error| error.to_string()));
+        while start.elapsed() < Duration::from_millis(600) {
+            let position = thumb()?;
+            let now = Instant::now();
+            longest_gap = longest_gap.max(now - last_sample);
+            last_sample = now;
+            if let Some(x) = position
+                && trace.last().is_none_or(|&(_, previous)| previous != x)
+            {
+                trace.push(((now - start).as_millis(), x));
+            }
+            next = (next + Duration::from_millis(5)).max(now);
+            sleep(next.saturating_duration_since(Instant::now()));
         }
-    }
+        release
+            .join()
+            .map_err(|_| "Panel mouse release panicked")??;
+        Ok(())
+    })?;
     let reached = trace
         .last()
         .is_some_and(|&(elapsed, x)| x == initial + distance && elapsed < 550);
     let progressed = trace.windows(2).all(|pair| pair[0].1 < pair[1].1);
     if !reached || !progressed || (reduced && trace.len() != 2) || (!reduced && trace.len() < 4) {
         return Err(
-            format!("Unexpected segmented-control pixels, reduced={reduced}, expected travel {distance}: {trace:?}").into(),
+            format!("Unexpected segmented-control pixels, reduced={reduced}, expected travel {distance}: {trace:?}. Longest sampling gap: {} ms", longest_gap.as_millis()).into(),
         );
     }
+    control("--wait", "heading", "Changes")?;
+    // Park the pointer before sending the final input. Info selection then
+    // acknowledges the last input, including any queued pointer motion.
+    d.point_at(id, 600, 650)?;
+    control("--focused", "page tab", "History")?;
+    d.chord(&d.keys(&[0xff51])?)?;
+    control("--selected", "page tab", "Info")?;
+    control("--focused", "page tab", "Info")?;
+    control("--wait", "push button", "Turn On Smart Search")?;
+    wait(
+        || Ok(thumb()?.is_some_and(|x| x < 16)),
+        "Info thumb painted at the left edge",
+    )?;
     // GPUI intentionally presents its current scene for one second after input.
-    // Return to Info, park over the empty file area and wait out that interval.
-    let (info_center, info_y) = d.control_center(id, "page tab", "Info")?;
-    d.click(id, info_center, info_y)?;
-    d.prepare(id)?;
     sleep(Duration::from_millis(1600));
     let idle = d.idle_frames(id, Duration::from_millis(1600))?;
     if idle > 0 {
-        return Err(
-            format!("Quiet file window presented {idle} frames after the panel settled").into(),
-        );
+        return Err(format!(
+            "Quiet file window presented {idle} frames after the panel settled (reduced={reduced})"
+        )
+        .into());
     }
     Ok(
         json!({"reducedMotion": reduced, "edgeChangesMsAndPx": trace, "expectedTravelPx": distance, "idleSampleMs": 1600, "idleFrames": idle}),

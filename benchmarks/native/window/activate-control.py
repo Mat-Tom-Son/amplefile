@@ -12,6 +12,7 @@ ROLES = {
     "check box": Atspi.Role.CHECK_BOX,
     "combo box": Atspi.Role.COMBO_BOX,
     "entry": Atspi.Role.ENTRY,
+    "heading": Atspi.Role.HEADING,
     "list box": Atspi.Role.LIST_BOX,
     "list item": Atspi.Role.LIST_ITEM,
     "menu item": Atspi.Role.MENU_ITEM,

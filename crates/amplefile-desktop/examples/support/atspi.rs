@@ -23,11 +23,13 @@ pub(crate) enum Role {
     ProgressBar = 42,
     Button = 43,
     RadioMenuItem = 45,
+    Separator = 50,
     StatusBar = 54,
     ToggleButton = 62,
     Entry = 79,
     Heading = 83,
     ListBox = 98,
+    Notification = 101,
     BlockQuote = 105,
 }
 
@@ -121,7 +123,7 @@ impl Session {
         label: &str,
         mut ready: impl FnMut(&Proxy<'_>) -> Result<bool>,
     ) -> Result<Item> {
-        wait_for_matching(&self.bus, label, |item| {
+        wait_for_matching(&self.bus, &[label], |item| {
             let proxy = item.proxy(&self.bus, "org.a11y.atspi.Accessible")?;
             let actual: u32 = proxy.call("GetRole", &())?;
             Ok(actual == role as u32 && ready(&proxy)?)
@@ -129,7 +131,38 @@ impl Session {
     }
 
     pub(crate) fn activate(&self, role: Role, label: &str) -> Result<()> {
-        self.find(role, label)?.activate(&self.bus)
+        activate_named_when(&self.bus, &[label], |item| item.has_role(&self.bus, role))
+    }
+
+    pub(crate) fn activate_one_of(&self, role: Role, labels: &[&str]) -> Result<()> {
+        activate_named_when(&self.bus, labels, |item| {
+            Ok(item.has_role(&self.bus, role)? && item.in_active_window(&self.bus)?)
+        })
+    }
+
+    pub(crate) fn bounds_when(
+        &self,
+        role: Role,
+        label: &str,
+        mut ready: impl FnMut(&Proxy<'_>) -> Result<bool>,
+    ) -> Result<(i32, i32, i32, i32)> {
+        let mut bounds = None;
+        self.find_when(role, label, |item| {
+            if !ready(item)? {
+                return Ok(false);
+            }
+            let component = Proxy::new(
+                item.connection(),
+                item.destination().clone(),
+                item.path().clone(),
+                "org.a11y.atspi.Component",
+            )?;
+            let (rect @ (_, _, width, height),): ((i32, i32, i32, i32),) =
+                component.call("GetExtents", &(0u32,))?;
+            bounds = (width > 0 && height > 0).then_some(rect);
+            Ok(bounds.is_some())
+        })?;
+        bounds.ok_or_else(|| format!("No screen bounds for {label:?}").into())
     }
 
     pub(crate) fn select_menu_option(&self, menu: &str, option: &str) -> Result<()> {
@@ -171,9 +204,7 @@ impl Item {
 
     pub(crate) fn activate(&self, bus: &Connection) -> Result<()> {
         let action = self.proxy(bus, "org.a11y.atspi.Action")?;
-        let accepted: bool = action
-            .call("DoAction", &(0i32,))
-            .map_err(|error| format!("AT-SPI could not activate {:?}: {error}", self.name))?;
+        let accepted: bool = action.call("DoAction", &(0i32,))?;
         if !accepted {
             return Err(format!("AT-SPI rejected activation of {:?}", self.name).into());
         }
@@ -188,21 +219,11 @@ impl Item {
     }
 
     pub(crate) fn is_selected(&self, bus: &Connection) -> Result<bool> {
-        // ATSPI_STATE_SELECTED
-        const SELECTED: u32 = 1 << 23;
-        let state: Vec<u32> = self
-            .proxy(bus, "org.a11y.atspi.Accessible")?
-            .call("GetState", &())?;
-        Ok(state.first().is_some_and(|part| part & SELECTED != 0))
+        is_selected(&self.proxy(bus, "org.a11y.atspi.Accessible")?)
     }
 
     pub(crate) fn is_focused(&self, bus: &Connection) -> Result<bool> {
-        // ATSPI_STATE_FOCUSED
-        const FOCUSED: u32 = 1 << 12;
-        let state: Vec<u32> = self
-            .proxy(bus, "org.a11y.atspi.Accessible")?
-            .call("GetState", &())?;
-        Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
+        is_focused(&self.proxy(bus, "org.a11y.atspi.Accessible")?)
     }
 
     pub(crate) fn in_active_window(&self, bus: &Connection) -> Result<bool> {
@@ -220,6 +241,15 @@ impl Item {
         Ok(self
             .proxy(bus, "org.a11y.atspi.Text")?
             .call("GetText", &(0_i32, -1_i32))?)
+    }
+
+    pub(crate) fn set_text(&self, bus: &Connection, text: &str) -> Result<()> {
+        let editable = self.proxy(bus, "org.a11y.atspi.EditableText")?;
+        let accepted: bool = editable.call("SetTextContents", &(text,))?;
+        if !accepted {
+            return Err(format!("AT-SPI rejected text entry for {:?}", self.name).into());
+        }
+        Ok(())
     }
 
     pub(crate) fn grab_focus(&self, bus: &Connection) -> Result<()> {
@@ -296,6 +326,18 @@ pub(crate) fn inside(item: &Proxy<'_>, ancestor: &str) -> Result<bool> {
     })
 }
 
+pub(crate) fn is_selected(item: &Proxy<'_>) -> Result<bool> {
+    const SELECTED: u32 = 1 << 23;
+    let state: Vec<u32> = item.call("GetState", &())?;
+    Ok(state.first().is_some_and(|part| part & SELECTED != 0))
+}
+
+pub(crate) fn is_focused(item: &Proxy<'_>) -> Result<bool> {
+    const FOCUSED: u32 = 1 << 12;
+    let state: Vec<u32> = item.call("GetState", &())?;
+    Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
+}
+
 pub(crate) fn in_active_window(item: &Proxy<'_>) -> Result<bool> {
     const FRAME: u32 = 23;
     const ACTIVE: u32 = 1 << 1;
@@ -331,12 +373,44 @@ fn ancestor_matches(
 }
 
 pub(crate) fn wait_for(bus: &Connection, label: &str) -> Result<Item> {
-    wait_for_matching(bus, label, |_| Ok(true))
+    wait_for_matching(bus, &[label], |_| Ok(true))
+}
+
+pub(crate) fn activate_named(bus: &Connection, label: &str) -> Result<()> {
+    activate_named_when(bus, &[label], |_| Ok(true))
+}
+
+fn activate_named_when(
+    bus: &Connection,
+    labels: &[&str],
+    mut ready: impl FnMut(&Item) -> Result<bool>,
+) -> Result<()> {
+    let mut outcome = None;
+    wait_for_matching(bus, labels, |item| {
+        if !ready(item)? {
+            return Ok(false);
+        }
+        let result = item.activate(bus);
+        // The control can be replaced between reading the tree and calling
+        // it. UnknownObject proves this action was never dispatched.
+        if result.as_ref().is_err_and(|error| {
+            matches!(error.downcast_ref::<zbus::Error>(),
+                Some(zbus::Error::MethodError(name, _, _))
+                    if name.as_str() == "org.freedesktop.DBus.Error.UnknownObject")
+        }) {
+            return Ok(false);
+        }
+        outcome = Some(result);
+        Ok(true)
+    })?;
+    outcome
+        .ok_or("Missing AT-SPI action result")?
+        .map_err(|error| format!("AT-SPI could not activate {labels:?}: {error}").into())
 }
 
 fn wait_for_matching(
     bus: &Connection,
-    label: &str,
+    labels: &[&str],
     mut matches: impl FnMut(&Item) -> Result<bool>,
 ) -> Result<Item> {
     let end = Instant::now() + Duration::from_secs(25);
@@ -344,7 +418,10 @@ fn wait_for_matching(
     while Instant::now() < end {
         match flat(bus) {
             Ok(tree) => {
-                for item in tree.iter().filter(|item| item.name == label) {
+                for item in tree
+                    .iter()
+                    .filter(|item| labels.contains(&item.name.as_str()))
+                {
                     if matches(item).unwrap_or(false) {
                         return Ok(item.clone());
                     }
@@ -355,5 +432,5 @@ fn wait_for_matching(
         }
         sleep(Duration::from_millis(80));
     }
-    Err(format!("Missing {label:?} in the real accessibility tree: {last:?}").into())
+    Err(format!("Missing {labels:?} in the real accessibility tree: {last:?}").into())
 }
