@@ -44,6 +44,7 @@ PATCHES = (
     "patches/24-glyph-patch-transfer.patch",
     "patches/25-x11-glyph-damage.patch",
     "patches/26-glyph-ramp-pipeline.patch",
+    "patches/window-27-inset-outline.patch",
 )
 
 

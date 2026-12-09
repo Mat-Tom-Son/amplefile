@@ -16,7 +16,7 @@ struct Progress {
     title: &'static str,
     status: Option<FileOperationStatus>,
     shown: bool,
-    width: Option<crate::motion::WidthMotion>,
+    width: Option<crate::motion::ScalarTransition>,
 }
 
 const SHOW_AFTER: Duration = Duration::from_millis(600);
@@ -218,27 +218,29 @@ impl Render for FileJobs {
                     })
             });
             let fill_id = gpui::SharedString::from(format!("file-operation-sweep-{id}"));
-            let fill = gpui::div().h_full().bg(rgb(Color::AccentText));
-            let fill = if let Some((done, total)) = amount {
-                let width = crate::motion::WidthMotion::sample(
-                    &mut job.width,
-                    done.min(total) as f32 / total as f32,
-                    window,
-                );
-                fill.w(gpui::relative(width)).into_any_element()
-            } else if crate::appearance::reduce_motion() {
-                job.width = None;
-                fill.w_full().opacity(0.35).into_any_element()
-            } else {
+            let reduced = crate::appearance::reduce_motion();
+            let target_width = amount.map_or(if reduced { 1. } else { 0.3 }, |(done, total)| {
+                done.min(total) as f32 / total as f32
+            });
+            let width =
+                crate::motion::ScalarTransition::sample(&mut job.width, target_width, window);
+            let fill = gpui::div()
+                .absolute()
+                .left_0()
+                .h_full()
+                .w(gpui::relative(width))
+                .rounded_full()
+                .bg(rgb(Color::AccentText));
+            let fill = if amount.is_none() && !reduced {
                 use gpui::AnimationExt;
-                job.width = None;
-                fill.absolute()
-                    .w(gpui::relative(0.3))
-                    .with_animation(
-                        fill_id,
-                        gpui::Animation::new(Duration::from_millis(1200)).repeat(),
-                        |fill, t| fill.left(gpui::relative(crate::motion::operation_sweep(t))),
-                    )
+                fill.with_animation(
+                    fill_id,
+                    gpui::Animation::new(Duration::from_millis(1200)).repeat(),
+                    |fill, t| fill.left(gpui::relative(crate::motion::operation_sweep(t))),
+                )
+                .into_any_element()
+            } else {
+                fill.when(amount.is_none(), |fill| fill.opacity(0.35))
                     .into_any_element()
             };
             list = list.child(crate::motion::operation_entry(

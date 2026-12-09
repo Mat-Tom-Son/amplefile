@@ -59,7 +59,6 @@ impl FileManager {
             None
         };
         let RowLayout {
-            scrolling,
             focused,
             grid,
             accessible,
@@ -118,14 +117,15 @@ impl FileManager {
             .min_w_0()
             .items_center()
             .rounded(px(5.))
-            .when(!grid, |d| d.overflow_hidden())
-            .map(|d| {
-                if selected && !grid {
-                    d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
+            .when(!grid, |d| {
+                let fill = if selected {
+                    Some(gpui::rgb(crate::appearance::selection_color(focused)))
                 } else {
-                    let surface = (!grid && i % 2 == 1).then(|| rgb(Color::Stripe));
-                    d.feedback_with_timing(surface, scrolling)
-                }
+                    (i % 2 == 1).then(|| rgb(Color::Stripe))
+                };
+                d.overflow_hidden()
+                    .when_some(fill, |d, color| d.bg(color))
+                    .transition_feedback(110, None)
             })
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 let mods = event.modifiers();
@@ -201,7 +201,7 @@ impl FileManager {
                 })
                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                 .when(changed, |name| {
-                    name.child(worker_change_dot(i, selected && focused))
+                    name.child(worker_change_dot(&file.path, selected && focused))
                 })
                 .child(name_text);
             let name = if selected {
@@ -275,7 +275,7 @@ impl FileManager {
                         .child(name_text),
                 )
                 .when(changed, |r| {
-                    r.child(worker_change_dot(i, selected && focused))
+                    r.child(worker_change_dot(&file.path, selected && focused))
                 });
             if draggable {
                 let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
@@ -332,7 +332,17 @@ impl FileManager {
             out = out.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
         }
         if folder {
-            out = crate::transfers::destination(out, file.path.clone(), cx).on_mouse_down(
+            out = crate::transfers::destination(
+                out.when(grid && layout.drop_feedback, |out| {
+                    out.transition_feedback(110, None)
+                })
+                .when(layout.dragging, |out| {
+                    crate::transfers::drop_feedback(out.occlude(), 1.5, true)
+                }),
+                file.path.clone(),
+                cx,
+            )
+            .on_mouse_down(
                 gpui::MouseButton::Middle,
                 cx.listener(move |this, _, _, cx| {
                     if let Some(entry) = this

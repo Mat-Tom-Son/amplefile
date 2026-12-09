@@ -463,6 +463,8 @@ pub struct FileSearch {
     pub open: bool,
     pub running: bool,
     pub stopped: bool,
+    has_query: bool,
+    focus_motion: crate::motion::Track,
     ordinary: OrdinaryResults,
     pub(super) scope: Scope,
     pages: Pages,
@@ -555,6 +557,10 @@ impl FileSearch {
 
     pub fn new(w: &mut Window, cx: &mut Context<FileManager>) -> Self {
         let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Names and File Text"));
+        let focus = gpui::Focusable::focus_handle(input.read(cx), cx);
+        cx.on_focus_in(&focus, w, |_, _, cx| cx.notify()).detach();
+        cx.on_focus_out(&focus, w, |_, _, _, cx| cx.notify())
+            .detach();
         cx.subscribe_in(&input, w, |this, _, e, _, cx| {
             if matches!(e, InputEvent::Change) && this.search.open {
                 this.search_files(false, cx)
@@ -566,6 +572,8 @@ impl FileSearch {
             open: false,
             running: false,
             stopped: false,
+            has_query: false,
+            focus_motion: crate::motion::Track::settled(false),
             ordinary: OrdinaryResults::default(),
             scope: Scope::default(),
             pages: Default::default(),
@@ -580,6 +588,8 @@ impl FileSearch {
     pub fn close(&mut self, w: &mut Window, cx: &mut Context<FileManager>) {
         self.work.clear();
         self.open = false;
+        self.has_query = false;
+        self.focus_motion = crate::motion::Track::settled(false);
         self.running = false;
         self.stopped = false;
         self.limited = false;
@@ -864,6 +874,9 @@ impl FileManager {
     pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.search.open {
             let was_inspecting = self.search.chosen.is_some();
+            if self.search.has_query {
+                self.settle_file_contents();
+            }
             self.search.close(w, cx);
             if was_inspecting {
                 self.refresh_search_inspector(cx);
@@ -898,6 +911,11 @@ impl FileManager {
             return;
         }
         let query = self.search.input.read(cx).value().trim().to_owned();
+        let has_query = !query.is_empty();
+        if self.search.has_query != has_query {
+            self.search.has_query = has_query;
+            self.settle_file_contents();
+        }
         if !resume {
             let was_inspecting = self.search.chosen.take().is_some();
             self.search.work.clear();

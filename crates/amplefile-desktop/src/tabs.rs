@@ -5,8 +5,9 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
+use crate::motion::{ClosingTab, TAB_GAP, TAB_HEIGHT, TAB_WIDTH, TabEntry, control_glyph};
 use amplefile_platform::OpenTarget;
-use gpui::{EventEmitter, ScrollHandle, Subscription, div, svg};
+use gpui::{EventEmitter, ScrollHandle, Subscription, div};
 use gpui_component::tooltip::Tooltip;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -195,6 +196,8 @@ struct Tab {
     saved: SavedTab,
     view: Option<Entity<FileManager>>,
     _events: Option<Subscription>,
+    paint: gpui::PaintCapture,
+    entry: TabEntry,
 }
 impl Tab {
     fn from(saved: SavedTab) -> Self {
@@ -205,6 +208,8 @@ impl Tab {
             saved,
             view: None,
             _events: None,
+            paint: Default::default(),
+            entry: TabEntry::default(),
         }
     }
     fn path(&self, cx: &App) -> PathBuf {
@@ -225,6 +230,8 @@ pub struct FileTabs {
     strip_focus: FocusHandle,
     strip_scroll: ScrollHandle,
     tab_chrome: Rc<RefCell<crate::motion::TabChrome>>,
+    closing_tabs: Vec<ClosingTab>,
+    revealed_tab: Option<u64>,
     tabs: Vec<Tab>,
     labels: Vec<TabLabel>,
     drop_mark: Option<(u64, DropSide)>,
@@ -302,6 +309,8 @@ impl FileTabs {
             strip_focus: cx.focus_handle().tab_stop(true),
             strip_scroll: ScrollHandle::new(),
             tab_chrome: Rc::default(),
+            closing_tabs: Vec::new(),
+            revealed_tab: None,
             tabs,
             labels: Vec::new(),
             drop_mark: None,
@@ -446,6 +455,7 @@ impl FileTabs {
                 manager.extras.sidebar_chats.filter = self.chats_filter;
                 manager.edits.jobs = Some(self.jobs.clone());
                 if first {
+                    manager.boot_loading = saved.special().is_none();
                     manager.ready_marker =
                         env::var_os("AMPLEFILE_BENCHMARK_READY_FILE").map(PathBuf::from);
                 }
@@ -753,7 +763,27 @@ impl FileTabs {
         if let Some(tab) = self.tabs.get(index).and_then(|tab| tab.view.as_ref()) {
             tab.read(cx).flush_chat_draft(cx);
         }
-        self.tabs.remove(index);
+        let removed = self.tabs.remove(index);
+        if (self.show_bar || self.tabs.len() > 1) && !crate::appearance::reduce_motion() {
+            let before = self.tabs.get(index).map(|tab| tab.id);
+            let position = self
+                .closing_tabs
+                .iter()
+                .position(|exit| exit.before == before);
+            for exit in &mut self.closing_tabs {
+                if exit.before == Some(removed.id) {
+                    exit.before = before;
+                }
+            }
+            if let Some(paint) = removed.paint.snapshot(window) {
+                let exit = ClosingTab::new(before, paint);
+                if let Some(position) = position {
+                    self.closing_tabs.insert(position, exit);
+                } else {
+                    self.closing_tabs.push(exit);
+                }
+            }
+        }
         let next = if index < self.active {
             self.active - 1
         } else {
@@ -820,6 +850,7 @@ impl FileTabs {
         let active = self.tabs[self.active].id;
         let tab = self.tabs.remove(from);
         self.tabs.insert(to, tab);
+        self.revealed_tab = None;
         if let Some(index) = self.index_of(active) {
             self.active = index;
         }
@@ -837,7 +868,6 @@ impl FileTabs {
         if next != self.active {
             self.activate(next, w, cx);
             self.strip_focus.focus(w);
-            self.strip_scroll.scroll_to_item(next);
         }
         cx.stop_propagation();
         w.prevent_default();
@@ -917,7 +947,7 @@ fn hidden_files_path(state: &Path) -> PathBuf {
     state.join("native-window/show-hidden-files.json")
 }
 impl Render for FileTabs {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = div()
             .size_full()
             .flex()
@@ -986,7 +1016,7 @@ impl Render for FileTabs {
             if let Some(view) = self.front_view() {
                 let menus = crate::application_menu::bar(&view, self.show_bar, cx);
                 body = body.child(crate::window_titlebar::titlebar(
-                    _window,
+                    window,
                     cx,
                     badge,
                     menus.into_any_element(),
@@ -998,34 +1028,70 @@ impl Render for FileTabs {
             self.drop_mark = None;
         }
         if self.show_bar || self.tabs.len() > 1 {
+            let now = std::time::Instant::now();
+            let reduced = crate::appearance::reduce_motion();
+            let (tab_hover, control_hover) = crate::appearance::tab_hover_colors();
+            self.closing_tabs
+                .retain(|exit| !reduced && exit.active(now));
+            if !self.closing_tabs.is_empty() {
+                window.request_animation_frame();
+            }
             let mut strip = div()
                 .id("folder-tab-strip")
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(px(TAB_GAP))
+                .min_w_0()
                 .overflow_x_scroll()
                 .track_scroll(&self.strip_scroll)
                 .track_focus(&self.strip_focus)
                 .on_key_down(cx.listener(Self::strip_keys))
-                .px(px(8.))
-                .h(px(35.))
+                .px(px(3.))
+                .h(px(38.))
                 .text_size(px(12.))
-                .text_color(rgb(Color::Text))
-                .flex_shrink_0();
+                .text_color(rgb(Color::Text));
             use crate::semantics::Description;
             use accesskit::Role;
             let owner = cx.entity_id();
-            for (i, (tab, label)) in self.tabs.iter().zip(&self.labels).enumerate() {
+            let mut item_index = 0;
+            let mut active_item = 0;
+            let mut tab_slots = Vec::with_capacity(self.tabs.len());
+            // An auto-sized scrolling flexbox can shrink the remaining tabs
+            // during collapse and overshoot the Add tool's final position.
+            let mut preferred_width = 6. - TAB_GAP
+                + self
+                    .closing_tabs
+                    .iter()
+                    .map(|exit| exit.width_with_gap(now))
+                    .sum::<f32>();
+            for (i, (tab, label)) in self.tabs.iter_mut().zip(&self.labels).enumerate() {
                 let tab_id = tab.id;
+                let entry = &mut tab.entry;
+                for exit in self
+                    .closing_tabs
+                    .iter()
+                    .filter(|exit| exit.before == Some(tab_id))
+                {
+                    strip = strip.child(exit.element(now, true));
+                    item_index += 1;
+                }
                 let name = label.name.clone();
                 let tooltip = label.tooltip.clone();
                 let selected = i == self.active;
+                if selected {
+                    active_item = item_index;
+                }
+                tab_slots.push((tab_id, item_index));
+                item_index += 1;
+                let minimum = if selected { 132. } else { 38. };
+                let compact = self.tab_chrome.borrow().compact(tab_id);
+                let hover_group = gpui::SharedString::from(format!("folder-tab-{tab_id}"));
                 let drag_source = cx.weak_entity();
                 let marker = self
                     .drop_mark
                     .filter(|(id, _)| *id == tab_id)
                     .map(|(_, side)| side);
-                let close =
+                let close = (!compact).then(|| {
                     Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
                         .press(
                             div()
@@ -1033,28 +1099,50 @@ impl Render for FileTabs {
                                 .flex()
                                 .justify_center()
                                 .items_center()
-                                .size(px(22.))
+                                .size(px(18.))
+                                .mr(px(5.))
+                                .flex_none()
                                 .rounded_full()
-                                .control_feedback()
-                                .child(svg().path("close").size(px(12.))),
+                                .opacity(if selected { 1. } else { 0. })
+                                .group_hover(hover_group.clone(), |s| s.opacity(1.))
+                                .in_focus(|s| s.opacity(1.))
+                                .child(
+                                    div()
+                                        .id(("close-tab-ink", tab_id))
+                                        .size_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_full()
+                                        .text_color(rgb(Color::TextMuted))
+                                        .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
+                                        .transition_feedback(110, None)
+                                        .child(control_glyph("close", 10., 0.)),
+                                ),
                             cx.listener(move |this, _, w, cx| {
                                 cx.stop_propagation();
                                 if let Some(index) = this.index_of(tab_id) {
                                     this.close(index, w, cx);
                                 }
                             }),
-                        );
+                        )
+                });
                 let tab = div()
                     .id(("folder-tab", tab_id))
+                    .group(hover_group)
                     .relative()
                     .flex()
                     .items_center()
-                    .min_w(px(85.))
-                    .max_w(px(205.))
-                    .flex_1()
-                    .flex_shrink_0()
-                    .h(px(26.))
-                    .rounded_md()
+                    .flex_initial()
+                    .flex_basis(px(TAB_WIDTH))
+                    .w(px(TAB_WIDTH))
+                    .min_w(px(minimum))
+                    .max_w(px(TAB_WIDTH))
+                    .h(px(TAB_HEIGHT))
+                    .rounded(px(7.))
+                    .when(!reduced, |tab_view| {
+                        tab_view.capture_paint(tab.paint.clone())
+                    })
                     .when_some(tooltip.clone(), |tab, text| {
                         tab.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
                     })
@@ -1110,16 +1198,17 @@ impl Render for FileTabs {
                             cx.stop_propagation();
                         }
                     }))
-                    .control_feedback()
+                    .when(!selected, |tab| tab.hover(|s| s.bg(tab_hover)))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .pl(px(9.))
+                            .pr(px(if compact { 9. } else { 4. }))
                             .truncate()
                             .child(name.clone()),
                     )
-                    .child(close)
+                    .children(close)
                     .when_some(marker, |tab, side| {
                         let line = div()
                             .absolute()
@@ -1177,8 +1266,18 @@ impl Render for FileTabs {
                             }
                         }),
                     );
-                strip = strip.child(crate::motion::tab_entry(tab, tab_id));
+                let (tab, width) = entry.apply(tab, minimum, window);
+                preferred_width += width + TAB_GAP;
+                strip = strip.child(tab);
             }
+            for exit in self
+                .closing_tabs
+                .iter()
+                .filter(|exit| exit.before.is_none())
+            {
+                strip = strip.child(exit.element(now, false));
+            }
+            strip = strip.w(px(preferred_width));
             let add = Description::new("add-tab-control", Role::Button, "New Tab").press(
                 div()
                     .id("add-tab")
@@ -1187,8 +1286,21 @@ impl Render for FileTabs {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .control_feedback()
-                    .child(svg().path("plus").size(px(15.))),
+                    .flex_none()
+                    .text_color(rgb(Color::TextMuted))
+                    .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
+                    .map(|mut tool| {
+                        let mut transition = crate::controls::transition(110, Some(0.94));
+                        if let Some(press) = transition.press.as_mut() {
+                            // The themed button selector in styles.css
+                            // overrides the scale transition, but not :active.
+                            press.down = std::time::Duration::ZERO;
+                            press.up = std::time::Duration::ZERO;
+                        }
+                        tool.interactivity().set_style_transition(transition);
+                        tool
+                    })
+                    .child(control_glyph("plus", 16., 0.)),
                 cx.listener(|this, _, w, cx| {
                     if let Some(place) = this.tabs[this.active]
                         .view
@@ -1203,21 +1315,32 @@ impl Render for FileTabs {
             );
             let chrome = self.tab_chrome.clone();
             let scroll = self.strip_scroll.clone();
-            let active = self.active;
-            let selected = self.tabs[active].id;
+            let selected = self.tabs[self.active].id;
+            if self.revealed_tab != Some(selected) {
+                self.strip_scroll.scroll_to_item(active_item);
+                self.revealed_tab = Some(selected);
+            }
             let frame = gpui::canvas(
                 |_, _, _| (),
                 move |viewport, (), window, _| {
-                    let Some(bounds) = scroll.bounds_for_item(active) else {
+                    let mut chrome = chrome.borrow_mut();
+                    let compact = tab_slots.iter().filter_map(|&(id, slot)| {
+                        let bounds = scroll.bounds_for_item(slot)?;
+                        (bounds.size.width <= px(72.)).then_some(id)
+                    });
+                    if chrome.sync_compact(compact) {
+                        window.request_animation_frame();
+                    }
+                    let Some(bounds) = scroll.bounds_for_item(active_item) else {
                         return;
                     };
-                    let mut frame = chrome.borrow_mut().sample(selected, bounds, window);
+                    let mut frame = chrome.sample(selected, bounds, window);
                     frame.origin += scroll.offset();
-                    let frame = frame.intersect(&viewport);
+                    let frame = frame.intersect(&viewport.intersect(&scroll.bounds()));
                     if !frame.is_empty() {
                         window.paint_quad(gpui::quad(
                             frame,
-                            px(6.),
+                            px(7.),
                             rgb(Color::Button),
                             px(0.),
                             gpui::transparent_black(),
@@ -1229,14 +1352,30 @@ impl Render for FileTabs {
             .absolute()
             .inset_0();
             body = body.child(
-                div().relative().bg(rgb(Color::Stripe)).child(frame).child(
-                    Description::new("folder-tabs", Role::TabList, "Folder Tabs")
-                        .focused_with(self.strip_focus.clone())
-                        .wrap(strip.child(add)),
-                ),
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap(px(4.))
+                    .pl(px(5.))
+                    .pr(px(10.))
+                    .bg(rgb(Color::Stripe))
+                    .child(frame)
+                    .child(
+                        Description::new("folder-tabs", Role::TabList, "Folder Tabs")
+                            .focused_with(self.strip_focus.clone())
+                            .wrap(strip),
+                    )
+                    .child(add),
             );
         } else {
             *self.tab_chrome.borrow_mut() = Default::default();
+            self.closing_tabs.clear();
+            self.revealed_tab = None;
+            for tab in &mut self.tabs {
+                tab.entry = TabEntry::default();
+            }
         }
         let body = body.child(div().flex_1().min_h_0().children(self.front_view()));
         crate::accessibility::file_window(

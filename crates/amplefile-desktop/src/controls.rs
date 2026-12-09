@@ -48,14 +48,7 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     }
 
     fn feedback_over(self, surface: Option<Rgba>) -> Self {
-        self.feedback_with_timing(surface, false)
-    }
-
-    fn feedback_with_timing(mut self, surface: Option<Rgba>, immediate: bool) -> Self {
-        let mut style_transition = transition(110, None);
-        style_transition.reduced |= immediate;
-        self.interactivity().set_style_transition(style_transition);
-        self.pointer_tint(surface)
+        self.pointer_tint(surface).transition_feedback(110, None)
     }
 
     fn pointer_tint(mut self, surface: Option<Rgba>) -> Self {

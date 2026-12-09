@@ -64,26 +64,72 @@ fn search_columns(
 }
 
 impl FileManager {
-    pub(crate) fn search_results(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn search_results(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+        let focus = gpui::Focusable::focus_handle(self.search.input.read(cx), cx);
+        let fraction = self
+            .search
+            .focus_motion
+            .focus(focus.is_focused(window), window);
+        let capsule = rgb(CONTROL);
+        let field = gpui::Rgba {
+            a: fraction,
+            ..rgb(crate::appearance::theme::Color::Field)
+        };
+        let accent = gpui::rgb(crate::appearance::selection_color(true));
+        let soft = if crate::appearance::is_light() {
+            0.14
+        } else {
+            0.30
+        };
+        let search = div()
+            .flex_1()
+            .min_w_0()
+            .h(px(32.))
+            .rounded_full()
+            .bg(capsule.blend(field))
+            .when(fraction > 0., |search| {
+                search
+                    .inset_outline(
+                        px(fraction),
+                        gpui::Rgba {
+                            a: fraction,
+                            ..accent
+                        },
+                    )
+                    .shadow(vec![gpui::BoxShadow {
+                        color: gpui::Rgba {
+                            a: soft * fraction,
+                            ..accent
+                        }
+                        .into(),
+                        offset: gpui::point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(3. * fraction),
+                    }])
+            })
+            .child(semantics::input(
+                "file-search",
+                format!("Search {}", self.place_name()),
+                &self.search.input,
+                cx,
+                Input::new(&self.search.input)
+                    .w_full()
+                    .h(px(32.))
+                    .appearance(false),
+            ));
         let controls = row()
             .w_full()
             .gap(px(5.))
             .px(px(8.))
             .py(px(5.))
-            .child(div().flex_1().min_w_0().relative().child(semantics::input(
-                "file-search",
-                format!("Search {}", self.place_name()),
-                &self.search.input,
-                cx,
-                Input::new(&self.search.input).w_full(),
-            )))
+            .child(search)
             .child(
                 Description::new("close-search-control", Role::Button, "Close Search").press(
                     button("close-search", "Close Search", "close", false),
                     cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
                 ),
             );
-        let mut body = column()
+        let shell = column()
             .key_context("SearchFiles")
             .capture_action(cx.listener(|s, _: &MoveDown, w, cx| {
                 s.choose_search_result(true, w, cx);
@@ -119,8 +165,22 @@ impl FileManager {
             .min_h_0()
             .child(controls)
             .when(self.special != Some(SpecialPlace::Recents), |body| {
-                body.child(self.search_scope_bar(cx))
+                use gpui::AnimationExt;
+                let scope = self.search_scope_bar(cx);
+                if crate::appearance::reduce_motion() {
+                    body.child(scope)
+                } else {
+                    body.child(
+                        scope.with_animation(
+                            "search-scope-in",
+                            gpui::Animation::new(std::time::Duration::from_millis(180))
+                                .with_easing(crate::motion::ease_out),
+                            |scope, opacity| scope.opacity(opacity),
+                        ),
+                    )
+                }
             });
+        let mut body = column().flex_1().min_h_0();
         let query = self.search.input.read(cx).value();
         let recents = self.special == Some(SpecialPlace::Recents);
         let where_label = if self.folder.is_none() && self.search.scope == Scope::Here || recents {
@@ -356,7 +416,7 @@ impl FileManager {
                     ),
             ),
         );
-        body.when_some(self.search_progress(cx), |body, progress| body.child(progress))
+        let body = body.when_some(self.search_progress(cx), |body, progress| body.child(progress))
         .when(self.search.pages.partial && self.search.pages.error.is_none(), |body| {
             body.child(caption("Some items were skipped because they couldn’t be read or changed during the search.").m(px(8.)))
         })
@@ -395,7 +455,8 @@ impl FileManager {
                     cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
                 ))
             },
-        )
+        );
+        shell.child(self.paint_file_contents(window, body))
     }
 
     fn search_progress(&self, cx: &Context<Self>) -> Option<Div> {

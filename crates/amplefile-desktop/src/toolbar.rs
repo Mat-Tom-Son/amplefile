@@ -138,6 +138,9 @@ impl FileManager {
                                 .press(
                                     button(label, label, glyph, selected),
                                     cx.listener(move |this, _, _, cx| {
+                                        if this.mode != mode {
+                                            this.settle_file_contents();
+                                        }
                                         this.mode = mode;
                                         this.save_view(cx);
                                         this.scroll = Default::default();

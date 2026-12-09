@@ -121,7 +121,7 @@ impl FolderTree {
         &'a self,
         folders: &'a [ConnectedFolder],
         expanded: &Rc<BTreeSet<String>>,
-    ) -> impl Iterator<Item = VisibleFolder<'a>> {
+    ) -> impl Iterator<Item = VisibleFolder<'a>> + Clone {
         let rows = {
             let mut cache = self.visible.borrow_mut();
             if let Some(current) = cache.as_ref().filter(|c| Rc::ptr_eq(&c.expanded, expanded)) {
@@ -192,6 +192,25 @@ impl FileManager {
             .visible(&self.folders, &cx.global::<ExpandedFolders>().0)
     }
 
+    pub(super) fn sync_sidebar_motion(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> std::time::Instant {
+        let expanded = cx.global::<ExpandedFolders>().0.clone();
+        let rows = self
+            .sidebar_tree
+            .visible(&self.folders, &expanded)
+            .map(|item| {
+                (
+                    item.folder.id.as_str(),
+                    item.row.depth > 0,
+                    item.parent.then_some(item.open),
+                )
+            });
+        self.sidebar_motion.update(rows, window, cx)
+    }
+
     pub(crate) fn reveal_sidebar_parents(&mut self, cx: &mut Context<Self>) {
         let next = self.folder.as_ref().map(|f| f.root.clone());
         if self.sidebar_location == next {
@@ -211,7 +230,7 @@ impl FileManager {
         }
         if changed {
             match ExpandedFolders::save(open, &self.state, cx) {
-                Ok(()) => self.sidebar_arrivals(&before, cx),
+                Ok(()) => (),
                 Err(error) => {
                     self.operation_notice = Some(OperationNotice::Error(error.to_string()))
                 }
@@ -240,31 +259,7 @@ impl FileManager {
             cx.notify();
             return false;
         }
-        self.sidebar_motion
-            .disclosure(folder, open, std::time::Instant::now());
-        if open {
-            self.sidebar_arrivals(&before, cx);
-        }
         true
-    }
-
-    fn sidebar_arrivals(&mut self, before: &Rc<BTreeSet<String>>, cx: &App) {
-        if crate::appearance::reduce_motion() {
-            return;
-        }
-        let after = &cx.global::<ExpandedFolders>().0;
-        let before = self
-            .sidebar_tree
-            .visible(&self.folders, before)
-            .map(|row| row.folder.id.as_str())
-            .collect::<std::collections::HashSet<_>>();
-        let arriving = self
-            .sidebar_tree
-            .visible(&self.folders, after)
-            .filter(|row| !before.contains(row.folder.id.as_str()))
-            .map(|row| row.folder.id.clone());
-        self.sidebar_motion
-            .arrive(arriving, std::time::Instant::now());
     }
 }
 

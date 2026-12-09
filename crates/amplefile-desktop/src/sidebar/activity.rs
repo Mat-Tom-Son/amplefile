@@ -1,10 +1,7 @@
 use super::*;
 use crate::appearance::theme::{SIDEBAR_UNREAD_REPLY_DOT, SIDEBAR_WORKING_DOT};
-use gpui::{AnyElement, Task, rgb};
-use std::{
-    cell::RefCell,
-    time::{Duration, Instant},
-};
+use gpui::{AnyElement, rgb};
+use std::{cell::RefCell, time::Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Activity {
@@ -43,6 +40,11 @@ impl Activity {
             .size(px(12.))
             .justify_center()
             .tooltip(move |w, cx| Tooltip::new(self.label()).build(w, cx))
+            .children(
+                frame
+                    .halo
+                    .map(|halo| paint_activity_ring(halo, SIDEBAR_WORKING_DOT)),
+            )
             .child(
                 div()
                     .size(px(6. * frame.scale))
@@ -50,30 +52,11 @@ impl Activity {
                     .bg(rgb(color))
                     .opacity(frame.opacity),
             )
-            .children(frame.ring.map(|ring| {
-                gpui::canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, _| {
-                        let radius = px(ring.diameter / 2.);
-                        let bounds = gpui::Bounds::centered_at(
-                            bounds.center(),
-                            gpui::size(radius * 2., radius * 2.),
-                        );
-                        let mut color = rgb(SIDEBAR_UNREAD_REPLY_DOT);
-                        color.a *= ring.opacity;
-                        window.paint_quad(gpui::quad(
-                            bounds,
-                            radius,
-                            gpui::transparent_black(),
-                            px(ring.border),
-                            color,
-                            gpui::BorderStyle::Solid,
-                        ));
-                    },
-                )
-                .absolute()
-                .inset_0()
-            }))
+            .children(
+                frame
+                    .ring
+                    .map(|ring| paint_activity_ring(ring, SIDEBAR_UNREAD_REPLY_DOT)),
+            )
             .into_any_element()
     }
 }
@@ -83,6 +66,30 @@ struct DotFrame {
     scale: f32,
     opacity: f32,
     ring: Option<RingFrame>,
+    halo: Option<RingFrame>,
+}
+
+fn paint_activity_ring(ring: RingFrame, ink: u32) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let radius = px(ring.diameter / 2.);
+            let bounds =
+                gpui::Bounds::centered_at(bounds.center(), gpui::size(radius * 2., radius * 2.));
+            let mut color = rgb(ink);
+            color.a *= ring.opacity;
+            window.paint_quad(gpui::quad(
+                bounds,
+                radius,
+                gpui::transparent_black(),
+                px(ring.border),
+                color,
+                gpui::BorderStyle::Solid,
+            ));
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 #[derive(Clone, Copy)]
@@ -118,6 +125,7 @@ impl DotEffect {
                     scale,
                     opacity: scale.min(1.),
                     ring: None,
+                    halo: None,
                 }
             }
             Self::Reply => {
@@ -132,6 +140,7 @@ impl DotEffect {
                         border: 1.5 * ring_scale,
                         opacity,
                     }),
+                    halo: None,
                 }
             }
         }
@@ -142,6 +151,7 @@ impl DotEffect {
 struct DotMotion {
     previous: Option<Activity>,
     running: Option<(DotEffect, Instant)>,
+    pulse_started: Option<Instant>,
 }
 
 impl DotMotion {
@@ -150,6 +160,7 @@ impl DotMotion {
             self.running =
                 DotEffect::between(self.previous, next).map(|effect| (effect, Instant::now()));
             self.previous = next;
+            self.pulse_started = None;
         }
         if let Some((effect, started)) = self.running {
             let duration = match effect {
@@ -166,7 +177,32 @@ impl DotMotion {
             scale: 1.,
             opacity: 1.,
             ring: None,
+            halo: None,
         }
+    }
+
+    fn pulse(&mut self, frame: &mut DotFrame, window: &Window) {
+        if crate::appearance::reduce_motion() {
+            self.pulse_started = None;
+            if crate::appearance::system_reduce_motion() {
+                frame.opacity = 0.8;
+            }
+            return;
+        }
+        let start = self.pulse_started.get_or_insert_with(Instant::now);
+        let phase = (start.elapsed().as_secs_f64() / 1.6).fract() as f32;
+        let level = crate::motion::activity_pulse(phase);
+        frame.scale *= 0.8 + 0.2 * level;
+        frame.opacity *= 0.38 + 0.62 * level;
+        if level > 0. {
+            let spread = 3. * level * frame.scale;
+            frame.halo = Some(RingFrame {
+                diameter: 6. * frame.scale + 2. * spread,
+                border: spread,
+                opacity: 0.2 * level * frame.opacity,
+            });
+        }
+        window.request_animation_frame();
     }
 }
 
@@ -174,9 +210,6 @@ impl DotMotion {
 pub(crate) struct FolderActivity {
     folders: HashMap<String, Activity>,
     motion: RefCell<HashMap<PathBuf, DotMotion>>,
-    working: bool,
-    phase: usize,
-    pulse: Option<Task<()>>,
 }
 
 impl FolderActivity {
@@ -196,12 +229,10 @@ impl FolderActivity {
             states.remove(path);
             return None;
         };
-        let mut frame = states
-            .entry(path.to_owned())
-            .or_default()
-            .sample(status, window);
+        let motion = states.entry(path.to_owned()).or_default();
+        let mut frame = motion.sample(status, window);
         if activity == Activity::Working {
-            frame.opacity *= [1., 0.68, 0.38, 0.68][self.phase];
+            motion.pulse(&mut frame, window);
         }
         Some(activity.dot(id, frame))
     }
@@ -231,7 +262,6 @@ impl FileManager {
             .motion
             .get_mut()
             .retain(|path, _| self.folders.iter().any(|folder| folder.root == *path));
-        self.sidebar_activity.working = folders.values().any(|status| *status == Activity::Working);
         self.sidebar_activity.folders = folders;
     }
 
@@ -240,40 +270,6 @@ impl FileManager {
             .as_ref()
             .filter(|_| self.chat.running().is_some())
             .map(|folder| folder.id.as_str())
-    }
-
-    fn animate_folder_activity(&self) -> bool {
-        self.front_tab
-            && !crate::appearance::reduce_motion()
-            && (self.sidebar_activity.working || self.running_folder_for_dot().is_some())
-    }
-
-    pub(super) fn update_folder_activity_pulse(&mut self, cx: &mut Context<Self>) {
-        if !self.animate_folder_activity() {
-            self.sidebar_activity.pulse = None;
-            self.sidebar_activity.phase = 0;
-        } else if self.sidebar_activity.pulse.is_none() {
-            self.sidebar_activity.pulse = Some(cx.spawn(async move |view, cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(400))
-                        .await;
-                    let keep = view.update(cx, |view, cx| {
-                        if !view.animate_folder_activity() {
-                            view.sidebar_activity.pulse = None;
-                            view.sidebar_activity.phase = 0;
-                            return false;
-                        }
-                        view.sidebar_activity.phase = (view.sidebar_activity.phase + 1) % 4;
-                        cx.notify();
-                        true
-                    });
-                    if !matches!(keep, Ok(true)) {
-                        break;
-                    }
-                }
-            }));
-        }
     }
 }
 

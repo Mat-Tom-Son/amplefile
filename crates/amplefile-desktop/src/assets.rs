@@ -1,5 +1,5 @@
-use gpui::{AssetSource, SharedString};
-use std::borrow::Cow;
+use gpui::{AssetSource, RenderImage, SharedString};
+use std::{borrow::Cow, cell::OnceCell, sync::Arc};
 
 pub struct Assets;
 
@@ -74,4 +74,45 @@ impl AssetSource for Assets {
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
         gpui_component_assets::Assets.list(path)
     }
+}
+
+pub(super) fn brand_lockup(dark: bool) -> Option<Arc<RenderImage>> {
+    thread_local! {
+        static IMAGES: [OnceCell<Option<Arc<RenderImage>>>; 2] = const { [const { OnceCell::new() }; 2] };
+    }
+    IMAGES.with(|images| {
+        images[usize::from(dark)]
+            .get_or_init(|| {
+                let svg = if dark {
+                    include_bytes!("../../../desktop/assets/brand/amplefile-lockup-dark.svg")
+                        .as_slice()
+                } else {
+                    include_bytes!("../../../desktop/assets/brand/amplefile-lockup.svg").as_slice()
+                };
+                let tree = resvg::usvg::Tree::from_data(svg, &Default::default()).ok()?;
+                let scale = 260. / tree.size().width();
+                let mut pixels = resvg::tiny_skia::Pixmap::new(
+                    260,
+                    (tree.size().height() * scale).ceil() as u32,
+                )?;
+                resvg::render(
+                    &tree,
+                    resvg::tiny_skia::Transform::from_scale(scale, scale),
+                    &mut pixels.as_mut(),
+                );
+                // Supply ready pixels on the first frame so image decoding
+                // cannot consume the opacity and translation entrance.
+                let bgra = pixels
+                    .pixels()
+                    .iter()
+                    .flat_map(|pixel| {
+                        let color = pixel.demultiply();
+                        [color.blue(), color.green(), color.red(), color.alpha()]
+                    })
+                    .collect();
+                let buffer = image::RgbaImage::from_raw(pixels.width(), pixels.height(), bgra)?;
+                Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
+            })
+            .clone()
+    })
 }

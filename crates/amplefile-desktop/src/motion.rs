@@ -12,7 +12,7 @@ mod folder_sidebar;
 mod tab_strip;
 pub(crate) use composer::{ComposerMotion, InlineCatalog, MotionPopover, SendMotion};
 pub(crate) use folder_sidebar::FolderSidebarMotion;
-pub(crate) use tab_strip::{TabChrome, tab_entry};
+pub(crate) use tab_strip::{ClosingTab, TAB_GAP, TAB_HEIGHT, TAB_WIDTH, TabChrome, TabEntry};
 
 const BASE: Duration = Duration::from_millis(180);
 const PAGE: Duration = Duration::from_millis(240);
@@ -42,6 +42,10 @@ pub(crate) fn ease_out(t: f32) -> f32 {
 
 pub(crate) fn ease(t: f32) -> f32 {
     bezier(t, (0.25, 0.1), (0.25, 1.))
+}
+
+pub(crate) fn brand_entrance(t: f32) -> f32 {
+    bezier(t, (0.2, 0.75), (0.2, 1.))
 }
 
 fn ease_in_out(t: f32) -> f32 {
@@ -151,6 +155,7 @@ pub enum FolderSlide {
     Left,
     Right,
     InPlace,
+    Settle,
 }
 
 impl FolderSlide {
@@ -180,9 +185,295 @@ impl FolderSlide {
         let (x, y) = match self {
             Self::Left => (-14., 0.),
             Self::Right => (14., 0.),
-            Self::InPlace => (0., 3.),
+            Self::InPlace | Self::Settle => (0., 3.),
         };
-        (x * remaining, y * remaining, 1. - 0.8 * remaining)
+        let fade = if self == Self::Settle { 0.75 } else { 0.8 };
+        (x * remaining, y * remaining, 1. - fade * remaining)
+    }
+}
+
+pub(super) fn replay_in_slot(paint: PaintSnapshot, opacity: f32) -> gpui::AnyElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |slot, (), window, _| {
+            paint.replay(
+                window,
+                PaintTransform::new(1., slot.origin - paint.bounds().origin, point(0., 0.)),
+                opacity,
+            );
+        },
+    )
+    .size_full()
+    .into_any_element()
+}
+
+/// Draw a glyph using the parent's resolved color on this paint.
+pub(super) fn control_glyph(path: &'static str, size: f32, angle: f32) -> gpui::Canvas<()> {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, (), window, cx| {
+            let color = window.text_style().color;
+            let center = bounds.center().scale(window.scale_factor());
+            let transform = gpui::TransformationMatrix::unit()
+                .translate(center)
+                .rotate(gpui::Radians(angle))
+                .translate(gpui::Negate::negate(center));
+            let _ = window.paint_svg(bounds, path.into(), transform, color, cx);
+        },
+    )
+    .size(px(size))
+}
+
+pub(super) fn sidebar_chat_entrance(
+    element: gpui::Div,
+    key: impl Into<gpui::ElementId>,
+    badge: bool,
+) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    if appearance::reduce_motion() {
+        return element.into_any_element();
+    }
+    element
+        .with_animation(key, gpui::Animation::new(BASE), move |element, t| {
+            if badge {
+                let t = smooth(t);
+                element
+                    .paint_transform(PaintTransform::new(
+                        0.96 + 0.04 * t,
+                        point(px(0.), px(0.)),
+                        point(0.5, 0.5),
+                    ))
+                    .opacity(t)
+            } else {
+                element.opacity(ease_out(t))
+            }
+        })
+        .into_any_element()
+}
+
+/// Keeps the last painted slot while an unmounted sidebar card or section folds.
+#[derive(Default)]
+pub(crate) struct CollapsingPaint {
+    capture: Option<gpui::PaintCapture>,
+    outgoing: Option<(Instant, PaintSnapshot)>,
+}
+
+impl CollapsingPaint {
+    pub(crate) fn mounted(&mut self) -> Option<gpui::PaintCapture> {
+        self.outgoing = None;
+        if appearance::reduce_motion() {
+            self.capture = None;
+            return None;
+        }
+        Some(self.capture.get_or_insert_with(Default::default).clone())
+    }
+
+    pub(crate) fn departing(&mut self, window: &Window) -> Option<gpui::Div> {
+        if self.capture.is_none() && self.outgoing.is_none() {
+            return None;
+        }
+        if appearance::reduce_motion() {
+            *self = Self::default();
+            return None;
+        }
+        let now = Instant::now();
+        if let Some(capture) = self.capture.take()
+            && let Some(paint) = capture.snapshot(window)
+        {
+            self.outgoing = Some((now, paint));
+        }
+        let (started, paint) = self.outgoing.as_ref()?;
+        let progress = now.duration_since(*started).as_secs_f32() / BASE.as_secs_f32();
+        if progress >= 1. {
+            self.outgoing = None;
+            return None;
+        }
+        window.request_animation_frame();
+        Some(
+            gpui::div()
+                .flex_none()
+                .h(paint.bounds().size.height * (1. - smooth(progress)))
+                .overflow_hidden()
+                .child(replay_in_slot(paint.clone(), 1. - ease_out(progress))),
+        )
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ChatsDisclosure {
+    body: gpui::PaintCapture,
+    leaving: Option<PaintSnapshot>,
+    height: Track,
+    opacity: Track,
+    list_height: Option<ScalarTransition>,
+    selection: Option<ScalarTransition>,
+    rows: std::collections::HashMap<String, ChatRowMotion>,
+    outgoing: Vec<DepartingChatRow>,
+    outgoing_marks: Vec<DepartingChatRow>,
+}
+
+#[derive(Default)]
+struct ChatRowMotion {
+    position: Option<ScalarTransition>,
+    seen: bool,
+    paint: gpui::PaintCapture,
+    marks: Option<ChatMarks>,
+}
+
+struct ChatMarks {
+    label: &'static str,
+    badge: gpui::PaintCapture,
+    words: gpui::PaintCapture,
+}
+struct DepartingChatRow {
+    id: String,
+    paint: PaintSnapshot,
+    started: Instant,
+}
+
+impl ChatsDisclosure {
+    pub(crate) fn sample(&mut self, open: bool, window: &Window) -> (f32, f32) {
+        let allowed = !appearance::reduce_motion();
+        if open || !allowed {
+            self.leaving = None;
+        } else if self.height.target == Some(true) {
+            self.leaving = self.body.snapshot(window);
+        }
+        let now = Instant::now();
+        let height = self.height.sample(open, BASE, now, allowed);
+        let opacity = self.opacity.sample_with(open, BASE, now, allowed, ease_out);
+        if self.height.travel.is_some() || self.opacity.travel.is_some() {
+            window.request_animation_frame();
+        } else {
+            self.leaving = None;
+        }
+        (height, opacity)
+    }
+
+    pub(crate) fn capture(&self) -> gpui::PaintCapture {
+        self.body.clone()
+    }
+
+    pub(crate) fn row(&mut self, id: &str, top: f32, window: &Window) -> (f32, gpui::PaintCapture) {
+        let row = self.rows.entry(id.to_owned()).or_default();
+        row.seen = true;
+        self.outgoing.retain(|exit| exit.id != id);
+        let position = ScalarTransition::sample_with(&mut row.position, top, BASE, smooth, window);
+        (position - top, row.paint.clone())
+    }
+
+    pub(crate) fn marks(
+        &mut self,
+        id: &str,
+        status: Option<&'static str>,
+        window: &Window,
+    ) -> (gpui::PaintCapture, gpui::PaintCapture) {
+        let Some(row) = self.rows.get_mut(id) else {
+            return Default::default();
+        };
+        if row.marks.as_ref().map(|marks| marks.label) != status {
+            if let Some(old) = row.marks.take()
+                && !appearance::reduce_motion()
+            {
+                let started = Instant::now();
+                for paint in [old.badge, old.words] {
+                    if let Some(paint) = paint.snapshot(window) {
+                        self.outgoing_marks.push(DepartingChatRow {
+                            id: id.to_owned(),
+                            paint,
+                            started,
+                        });
+                    }
+                }
+            }
+            row.marks = status.map(|label| ChatMarks {
+                label,
+                badge: gpui::PaintCapture::default(),
+                words: gpui::PaintCapture::default(),
+            });
+        }
+        row.marks.as_ref().map_or_else(Default::default, |marks| {
+            (marks.badge.clone(), marks.words.clone())
+        })
+    }
+
+    pub(crate) fn layout(
+        &mut self,
+        list_height: f32,
+        selected: Option<(f32, f32)>,
+        window: &Window,
+    ) -> (f32, Option<(f32, f32)>) {
+        let now = Instant::now();
+        let reduced = appearance::reduce_motion();
+        self.rows.retain(|id, row| {
+            if std::mem::take(&mut row.seen) {
+                return true;
+            }
+            if !reduced && let Some(paint) = row.paint.snapshot(window) {
+                self.outgoing.push(DepartingChatRow {
+                    id: id.clone(),
+                    paint,
+                    started: now,
+                });
+            }
+            false
+        });
+        let height =
+            ScalarTransition::sample_with(&mut self.list_height, list_height, BASE, smooth, window);
+        let marker = selected.map(|(top, height)| {
+            (
+                ScalarTransition::sample_with(&mut self.selection, top, BASE, smooth, window),
+                height,
+            )
+        });
+        if marker.is_none() {
+            self.selection = None;
+        }
+        (height, marker)
+    }
+
+    pub(crate) fn row_exits(&mut self, window: &Window) -> impl Iterator<Item = gpui::AnyElement> {
+        let now = Instant::now();
+        let duration = Duration::from_millis(110);
+        let reduced = appearance::reduce_motion();
+        self.outgoing
+            .retain(|row| !reduced && now.duration_since(row.started) < duration);
+        self.outgoing_marks
+            .retain(|mark| !reduced && now.duration_since(mark.started) < duration);
+        if !self.outgoing.is_empty() || !self.outgoing_marks.is_empty() {
+            window.request_animation_frame();
+        }
+        self.outgoing
+            .iter()
+            .chain(&self.outgoing_marks)
+            .map(move |row| {
+                let time = now.duration_since(row.started).as_secs_f32() / duration.as_secs_f32();
+                let paint = row.paint.clone();
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        paint.replay(
+                            window,
+                            PaintTransform::new(1., point(px(0.), px(0.)), point(0., 0.)),
+                            1. - ease_out(time),
+                        );
+                    },
+                )
+                .absolute()
+                .inset_0()
+                .into_any_element()
+            })
+    }
+
+    pub(crate) fn exit(&self, fraction: f32, opacity: f32) -> Option<gpui::Div> {
+        let paint = self.leaving.as_ref()?;
+        Some(
+            gpui::div()
+                .flex_none()
+                .h(paint.bounds().size.height * fraction)
+                .overflow_hidden()
+                .child(replay_in_slot(paint.clone(), opacity)),
+        )
     }
 }
 
@@ -360,47 +651,96 @@ impl Travel {
 }
 
 #[derive(Default)]
-pub(crate) struct WidthMotion {
+pub(crate) struct ScalarTransition {
     target: f32,
-    travel: Option<Travel>,
+    flight: Option<ScalarFlight>,
 }
 
-impl WidthMotion {
+struct ScalarFlight {
+    travel: Travel,
+    reversing_start: f32,
+    shortening: f32,
+}
+
+impl ScalarTransition {
     pub fn sample(width: &mut Option<Self>, value: f32, window: &Window) -> f32 {
+        Self::sample_with(width, value, Duration::from_millis(120), |t| t, window)
+    }
+
+    fn sample_with(
+        width: &mut Option<Self>,
+        value: f32,
+        duration: Duration,
+        curve: fn(f32) -> f32,
+        window: &Window,
+    ) -> f32 {
         let now = Instant::now();
         let motion = width.get_or_insert(Self {
             target: value,
-            travel: None,
+            flight: None,
         });
-        let current = motion.travel.and_then(|t| {
-            let elapsed = now.duration_since(t.start);
-            (elapsed < t.duration).then(|| {
-                t.from + (t.to - t.from) * elapsed.as_secs_f32() / t.duration.as_secs_f32()
-            })
-        });
-        if appearance::reduce_motion() {
-            motion.target = value;
-            motion.travel = None;
+        let visible = motion.update(value, now, appearance::reduce_motion(), duration, curve);
+        if motion.flight.is_some() {
+            window.request_animation_frame();
+        }
+        visible
+    }
+
+    fn update(
+        &mut self,
+        value: f32,
+        now: Instant,
+        reduced: bool,
+        duration: Duration,
+        curve: fn(f32) -> f32,
+    ) -> f32 {
+        if reduced {
+            self.target = value;
+            self.flight = None;
             return value;
         }
-        if motion.target != value {
-            let from = current.unwrap_or(motion.target);
-            motion.target = value;
-            motion.travel = Some(Travel {
-                start: now,
-                duration: Duration::from_millis(120),
-                from,
-                to: value,
-            });
-            window.request_animation_frame();
-            from
-        } else if let Some(visible) = current {
-            window.request_animation_frame();
-            visible
-        } else {
-            motion.travel = None;
-            value
+        if self
+            .flight
+            .as_ref()
+            .is_some_and(|flight| now.duration_since(flight.travel.start) >= flight.travel.duration)
+        {
+            self.flight = None;
         }
+        let current = self.flight.as_ref().map_or(self.target, |flight| {
+            flight.travel.position_with(now, curve)
+        });
+        if self.target != value {
+            // CSS Transitions shorten a reversal by the running transition's
+            // progress and its previous shortening factor. Retargeting to a
+            // third value starts a full-length transition from the painted value.
+            let reversing = self
+                .flight
+                .as_ref()
+                .filter(|flight| value == flight.reversing_start);
+            let shortening = reversing.map_or(1., |flight| {
+                let elapsed = now.duration_since(flight.travel.start).as_secs_f32();
+                let fraction = curve(elapsed / flight.travel.duration.as_secs_f32());
+                fraction * flight.shortening + 1. - flight.shortening
+            });
+            let travel = Travel {
+                start: now,
+                duration: duration.mul_f32(shortening),
+                from: current,
+                to: value,
+            };
+            self.flight =
+                (current != value && !travel.duration.is_zero()).then_some(ScalarFlight {
+                    travel,
+                    reversing_start: if reversing.is_some() {
+                        self.target
+                    } else {
+                        current
+                    },
+                    shortening,
+                });
+            self.target = value;
+        }
+        current
     }
 }
 
@@ -421,6 +761,28 @@ impl Track {
             travel.start += (now - previous).saturating_sub(maximum_step);
         }
         self.sample(target, SLOW, now, animate)
+    }
+
+    pub(super) fn settled(target: bool) -> Self {
+        Self {
+            target: Some(target),
+            travel: None,
+            last_thumb_frame: None,
+        }
+    }
+
+    pub(super) fn focus(&mut self, focused: bool, window: &Window) -> f32 {
+        let value = self.sample_with(
+            focused,
+            BASE,
+            Instant::now(),
+            !appearance::reduce_motion(),
+            ease_out,
+        );
+        if self.travel.is_some() {
+            window.request_animation_frame();
+        }
+        value
     }
 
     fn sample(&mut self, target: bool, duration: Duration, now: Instant, animate: bool) -> f32 {
@@ -891,6 +1253,41 @@ mod tests {
                 near(frame.2, opacity);
             }
         }
+        for (progress, y, opacity) in [
+            (0., 3., 0.25),
+            (0.25, 1.17834, 0.705415),
+            (0.5, 0.366498, 0.9083755),
+            (1., 0., 1.),
+        ] {
+            let (_, actual_y, actual_opacity) = FolderSlide::Settle.position(progress);
+            near(actual_y, y);
+            near(actual_opacity, opacity);
+        }
+    }
+
+    #[test]
+    fn operation_width_resumes_from_the_visible_width_with_shortened_reversals() {
+        let mut width = ScalarTransition::default();
+        let start = Instant::now();
+        let sample = |width: &mut ScalarTransition, elapsed, value, reduced| {
+            width.update(
+                value,
+                start + Duration::from_millis(elapsed),
+                reduced,
+                Duration::from_millis(120),
+                |time| time,
+            )
+        };
+        near(sample(&mut width, 0, 1., false), 0.);
+        near(sample(&mut width, 30, 0., false), 0.25);
+        near(sample(&mut width, 45, 1., false), 0.125);
+        near(sample(&mut width, 75, 1., false), 0.375);
+        near(sample(&mut width, 145, 1., false), 0.9583333);
+        near(sample(&mut width, 150, 1., false), 1.);
+        assert!(width.flight.is_none());
+        near(sample(&mut width, 160, 0.3, false), 1.);
+        near(sample(&mut width, 165, 0.3, true), 0.3);
+        assert!(width.flight.is_none());
     }
 
     #[test]

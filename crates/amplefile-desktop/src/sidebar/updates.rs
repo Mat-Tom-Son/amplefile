@@ -3,11 +3,20 @@ use super::*;
 use crate::controls::Button;
 use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
 use amplefile_host::HostClient;
+use gpui::SharedString;
 use gpui_component::{Disableable, Sizable};
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
+
+#[derive(Default)]
+pub(crate) struct UpdateCards(HashMap<Harness, UpdateCard>);
+
+struct UpdateCard {
+    focus: gpui::FocusHandle,
+    motion: crate::motion::CollapsingPaint,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 enum Update {
@@ -247,13 +256,35 @@ fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
     )
 }
 
-pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement {
+pub(super) fn footer(
+    _width: f32,
+    cards: &mut UpdateCards,
+    window: &Window,
+    cx: &Context<FileManager>,
+) -> impl IntoElement {
     let updates = cx.global::<Updates>();
-    let providers = column().children(updates.rows.iter().filter_map(|(harness, update)| {
-        let harness = *harness;
-        if !updates.visible(harness, update) {
-            return None;
-        }
+    let mut providers = column();
+    for harness in Harness::ALL {
+        let update = updates.rows.iter().find_map(|(key, row)| {
+            (*key == harness && updates.visible(harness, row)).then_some(row)
+        });
+        let Some(update) = update else {
+            if let Some(slot) = cards
+                .0
+                .get_mut(&harness)
+                .and_then(|card| card.motion.departing(window))
+            {
+                providers = providers.child(slot);
+            } else {
+                cards.0.remove(&harness);
+            }
+            continue;
+        };
+        let card = cards.0.entry(harness).or_insert_with(|| UpdateCard {
+            focus: cx.focus_handle(),
+            motion: Default::default(),
+        });
+        let focused_inside = card.focus.contains_focused(window, cx);
         let app = harness.label();
         let (label, action) = match update {
             Update::Available(_) => (format!("Update {app}"), None),
@@ -267,7 +298,15 @@ pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement
             ),
             Update::Failed => (format!("{app} Update Failed"), Some("Try Again")),
         };
-        let mut line = row().gap(px(4.)).mx(px(11.)).mb(px(4.)).justify_between();
+        let group = SharedString::from(format!("sidebar-update-{}", harness.label()));
+        let mut line = row()
+            .id(("sidebar-update-line", harness as usize))
+            .group(group.clone())
+            .track_focus(&card.focus)
+            .gap(px(4.))
+            .mx(px(11.))
+            .mb(px(4.))
+            .justify_between();
         if action.is_some() {
             line = line.child(
                 Description::new(
@@ -310,23 +349,42 @@ pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement
         if let Some(version) = available_version {
             let version = version.clone();
             line = line.child(
-                Button::new(("sidebar-dismiss-update", harness as usize))
-                    .xsmall()
-                    .ghost()
-                    .flex_shrink_0()
-                    .label("×")
-                    .tooltip("Hide")
-                    .accessible_as(Role::Button, format!("Hide {app} Update"))
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                Description::new(
+                    ("sidebar-dismiss-update-button", harness as usize),
+                    Role::Button,
+                    format!("Hide {app} Update"),
+                )
+                .press(
+                    row()
+                        .id(("sidebar-dismiss-update", harness as usize))
+                        .size(px(20.))
+                        .justify_center()
+                        .flex_shrink_0()
+                        .rounded(px(5.))
+                        .opacity(if focused_inside { 1. } else { 0. })
+                        .group_hover(group, |style| style.opacity(1.))
+                        .in_focus(|style| style.opacity(1.))
+                        .transition_feedback(120, None)
+                        .tooltip(|window, cx| Tooltip::new("Hide").build(window, cx))
+                        .child("×"),
+                    cx.listener(move |view, _, _, cx| {
                         if let Err(error) = Updates::dismiss(harness, &version, &view.state, cx) {
                             view.error = Some(error.to_string());
                             cx.notify();
                         }
-                    })),
+                    }),
+                ),
             );
         }
-        Some(line)
-    }));
+        providers = providers.child(
+            div()
+                .flex_none()
+                .child(line)
+                .when_some(card.motion.mounted(), |slot, paint| {
+                    slot.capture_paint(paint)
+                }),
+        );
+    }
     #[cfg(target_os = "linux")]
     let providers = providers.children(installed_update(_width, cx));
     providers
