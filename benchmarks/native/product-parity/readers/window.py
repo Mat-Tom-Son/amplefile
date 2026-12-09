@@ -63,7 +63,7 @@ with at["process"]("dbus-daemon", "--session", "--nofork", "--print-address=1",
                            "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1"):
         with at["process"](bins / "amplefile-desktop", folder):
             try:
-                at["focus_window"]("Workshop", (1280, 800))
+                at["focus_window"]("AmpleFile", (1280, 800), (1280, 800))
                 at["eventually"]("window Engine session",
                                  (state / "native-host/cli-session").is_file, timeout=25)
                 reply = subprocess.check_output([
