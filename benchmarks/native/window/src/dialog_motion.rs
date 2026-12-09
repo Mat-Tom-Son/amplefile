@@ -127,7 +127,10 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     })?;
     let still_present = fs::read(log)
         .map_err(|error| format!("Read Chat after Cancel at {}: {error}", log.display()))?;
-    if cancel.len() != 2 || cancel.last().unwrap().1 != bare_window || still_present != renamed_chat
+    if (reduced && cancel.len() != 2)
+        || (!reduced && cancel.len() < 3)
+        || cancel.last().unwrap().1 != bare_window
+        || still_present != renamed_chat
     {
         return Err(format!(
             "Cancel failed to return to the unchanged chat: {}",
@@ -207,19 +210,19 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     // Reopening the window-local dialog must focus its field and select the original path.
     let dest = folder.join("Oak");
     fs::create_dir(&dest)?;
+    let marker = "Navigation marker.txt";
+    fs::write(dest.join(marker), b"")?;
     d.chord(&open)?;
     control("--focused", "combo box", "Folder or file path")?;
-    xd(&["type", dest.to_str().ok_or("non-UTF8 fixture")?])?;
-    xd(&["key", "Return"])?;
+    let path = dest.to_str().ok_or("non-UTF8 fixture")?;
+    xd(&["type", "--clearmodifiers", path])?;
     wait(
-        || {
-            let title = Command::new("xdotool")
-                .args(["getwindowname", &id.to_string()])
-                .output()?;
-            Ok(String::from_utf8_lossy(&title.stdout).starts_with("Oak"))
-        },
-        "completed path after reopening the dialog",
+        || Ok(control("--text", "combo box", "Folder or file path")? == path),
+        "typing replaced the selected path",
     )?;
+    xd(&["key", "Return"])?;
+    // The native title follows the Connected Folder even inside a subfolder.
+    control("--wait", "list item", marker)?;
     Ok(
         json!({"appearance":mode, "reduceMotion":reduced,"presentations":samples,"confirmations":confirmations,"reopenSelectedInputAndNavigated":true}),
     )
