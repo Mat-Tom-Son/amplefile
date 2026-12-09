@@ -92,18 +92,17 @@ hidden files. The file grid exposes its focused row when the arrow keys move.
 Escape closes an open file-type or option dropdown and returns to the
 chooser. When the Save name is selected, Escape cancels the request. A Save
 request asks for confirmation before returning an existing filename to the
-calling app. X11 choosers use the preview app ID from their first map.
+calling app. X11 choosers use the build's app ID from their first map.
 Caret-only frames reuse the chooser’s sidebar,
 header, and file grid layout and paint. Focus, scrolling and listing changes
 refresh the relevant layout and accessibility state.
 
-**Settings → File Manager** shows the released AmpleFile's **Show Files from
-Other Apps** status. It reads the current session bus owner and service entries
-to name the active, system, or replaced file manager. While the status is
-unknown, the rows show **Checking** and the read error appears under
-**Show Files from Other Apps**. Change this setting in the
-released AmpleFile. **Open Folders with This Preview** can restore the previous
-folder handler and is unavailable while the release owns that default.
+**Settings → File Manager** shows **Show Files from Other Apps** status. It
+reads the current session bus owner and service entries to identify the
+active file manager. A packaged build uses **Open Folders with AmpleFile**
+and restores the previously selected handler when turned off. The development
+build offers **Open Folders with This Preview** and leaves a folder default
+owned by the packaged app to that app.
 
 [Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
 
@@ -123,7 +122,7 @@ Settings opens over its file window. The AmpleFile Agent brings its file window 
 
 The packaged Linux app reads inherited 0.4.1 image-provider keys in place using Electron’s Secret Service or KWallet password. It leaves the password, encrypted files and backup available for rollback. An explicit new key is stored in the Rust per-profile keyring. A missing password or locked keyring leaves the released records available for a later retry.
 
-A local development build can import from an explicitly selected disposable copy. Development accounts are bound to the profile directory, so renames on the same filesystem preserve access. The Engine checks the current revision before a Settings window can replace or remove a key. [Profile compatibility](linux-build.md#profile-continuity) [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+Development accounts are bound to the profile directory, so renames on the same filesystem preserve access. The Engine checks the current revision before a Settings window can replace or remove a key. [Profile compatibility](linux-build.md#profile-continuity) [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
 On Linux, the desktop reads its appearance preferences from the Settings
 portal and applies changes while the window is open. The portal supplies
