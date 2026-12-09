@@ -567,8 +567,14 @@ def child_chats(window, folder, reduced, in_agent):
             folded = frames(window, area, lambda: x11.click(*point), .6)
             for name, trace, start, end in (("Open", opened, anchor, moved),
                                              ("Close", folded, moved, anchor)):
-                test("branchHeight" + name, moving_row(trace, start, end), 180, SMOOTH)
-                test("branchChevron" + name, chevron_samples(trace, chevron_box), 180, SMOOTH)
+                for metric, sample in (
+                    ("branchHeight", lambda: moving_row(trace, start, end)),
+                    ("branchChevron", lambda: chevron_samples(trace, chevron_box)),
+                ):
+                    try:
+                        test(metric + name, sample(), 180, SMOOTH)
+                    except AssertionError as error:
+                        evidence["errors"].append(f"{metric}{name}: {error}")
             try:
                 test("branchFadeOpen", after_mount(row_samples(opened, child_label, 0)), 180, SMOOTH)
             except AssertionError as error:
