@@ -256,6 +256,7 @@ pub fn codex(
                     };
                     if kind == "mcpToolCall" && item["server"] == "amplefile" {
                         sink.bind_picture_call(id, label, &item["arguments"])?;
+                        sink.bind_picture_result(id, &item["result"])?;
                     }
                     let status = if m == "item/started" {
                         "running"
@@ -519,15 +520,19 @@ pub fn claude(
                         };
                         sink.tool_paths(id, name, "running", detail, path.into_iter())?;
                     }
-                    Some("tool_result") => sink.tool(
-                        part["tool_use_id"].as_str().unwrap_or(""),
-                        "",
-                        if part["is_error"] == true {
-                            "failed"
-                        } else {
-                            "succeeded"
-                        },
-                    )?,
+                    Some("tool_result") => {
+                        let id = part["tool_use_id"].as_str().unwrap_or("");
+                        sink.bind_picture_result(id, part)?;
+                        sink.tool(
+                            id,
+                            "",
+                            if part["is_error"] == true {
+                                "failed"
+                            } else {
+                                "succeeded"
+                            },
+                        )?;
+                    }
                     _ => {}
                 }
             }
@@ -1068,6 +1073,7 @@ pub fn pi(
                 let id = event["toolCallId"].as_str().unwrap_or("");
                 let name = event["toolName"].as_str().unwrap_or("");
                 sink.bind_picture_call(id, name, &event["args"])?;
+                sink.bind_picture_result(id, &event["result"])?;
                 let starting = event["type"] == "tool_execution_start";
                 if starting && matches!(name, "write" | "edit") {
                     sink.files

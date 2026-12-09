@@ -397,6 +397,21 @@ pub(super) fn peer(mode: &str) {
         }
         if mode == "pi" && v["type"] == "prompt" {
             let prompt = v["message"].as_str().unwrap_or_default();
+            if prompt.ends_with("late picture result fixture") {
+                emit(json!({"type":"response","id":"start","command":"prompt","success":true}));
+                emit(
+                    json!({"type":"tool_execution_start","toolCallId":"late-picture",
+                    "toolName":"generate_image","args":{}}),
+                );
+                background_fixture_gate("picture-result.json");
+                let image = fs::read_to_string("picture-result.json").unwrap();
+                emit(
+                    json!({"type":"tool_execution_end","toolCallId":"late-picture",
+                    "toolName":"generate_image","result":{"structuredContent":{"imageId":image}}}),
+                );
+                emit(json!({"type":"agent_settled"}));
+                return;
+            }
             if let Some(call) = prompt
                 .rsplit("\n\n")
                 .next()
@@ -988,14 +1003,18 @@ pub(super) fn peer(mode: &str) {
                     );
                     continue;
                 }
-                if input.contains("generate-fixture-picture")
+                let native_picture = prompt == "native picture step";
+                if native_picture
+                    || input.contains("generate-fixture-picture")
                     || input.ends_with("A calm teal banner, no text\n</description>")
                 {
-                    assert!(input.starts_with("# Make one picture"), "{input}");
-                    assert!(input.contains("Shape: wide, about 21:9 (a banner)."));
-                    assert!(input.contains("Do not draw it with code or commands."));
-                    assert!(input.contains("Do not create, edit, move, or delete any file."));
-                    assert!(input.contains("reply with one sentence saying what it shows."));
+                    if !native_picture {
+                        assert!(input.starts_with("# Make one picture"), "{input}");
+                        assert!(input.contains("Shape: wide, about 21:9 (a banner)."));
+                        assert!(input.contains("Do not draw it with code or commands."));
+                        assert!(input.contains("Do not create, edit, move, or delete any file."));
+                        assert!(input.contains("reply with one sentence saying what it shows."));
+                    }
                     use base64::{Engine as _, engine::general_purpose::STANDARD};
                     let mut bytes = std::io::Cursor::new(Vec::new());
                     image::RgbImage::from_pixel(2, 3, image::Rgb([5, 14, 29]))
@@ -1016,6 +1035,7 @@ pub(super) fn peer(mode: &str) {
                             "item": {
                                 "id": "fixture-picture",
                                 "type": "imageGeneration",
+                                "tool": "image_gen.imagegen",
                                 "status": "completed",
                                 "result": STANDARD.encode(bytes.get_ref())
                             }

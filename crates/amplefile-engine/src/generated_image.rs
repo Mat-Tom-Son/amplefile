@@ -721,26 +721,7 @@ impl crate::Engine {
                 &serde_json::to_vec(&record)?,
             )?;
         }
-        self.update(r.request.id, true, |turn| {
-            let step_id = activity_id(id);
-            if let Some(step) = turn.tools.iter_mut().find(|step| step.id == step_id) {
-                step.image = Some(image.clone());
-                step.status = "succeeded".into();
-                return;
-            }
-            if turn.tools.len() >= 128 {
-                turn.tools.remove(0);
-            }
-            turn.tools.push(crate::ToolActivity {
-                id: step_id,
-                name: "generate_image".into(),
-                status: "succeeded".into(),
-                image: Some(image.clone()),
-                detail: None,
-                paths: Vec::new(),
-                duration_ms: None,
-            })
-        })?;
+        self.publish_picture_activity(r.request.id, id, image.clone())?;
         let mut result = json!({
             "imageId": image.id,
             "file": file,
@@ -757,6 +738,40 @@ impl crate::Engine {
         Ok(result)
     }
 
+    fn publish_picture_activity(
+        &self,
+        turn: Uuid,
+        call: Uuid,
+        image: ChatToolImage,
+    ) -> io::Result<()> {
+        let id = activity_id(call);
+        let mut state = crate::lock(&self.inner.state);
+        let active = state
+            .active
+            .get_mut(&turn)
+            .ok_or_else(crate::requests::missing)?;
+        if let Some(step) = active.record.tools.iter_mut().find(|step| step.id == id) {
+            step.image = Some(image);
+            step.status = "succeeded".into();
+            return self.inner.store.save(&active.record);
+        }
+        // Some providers send the MCP result without identifying the original
+        // invocation in their start event. Wait to attach to that step.
+        if active.pending_pictures.len() == 128 {
+            active.pending_pictures.remove(0);
+        }
+        active.pending_pictures.push(crate::ToolActivity {
+            id,
+            name: "generate_image".into(),
+            status: "succeeded".into(),
+            image: Some(image),
+            detail: None,
+            paths: Vec::new(),
+            duration_ms: None,
+        });
+        Ok(())
+    }
+
     #[cfg(target_os = "linux")]
     fn picture_cancellation(
         &self,
@@ -768,6 +783,13 @@ impl crate::Engine {
             .map(|turn| turn.cancelled.clone())
             .ok_or_else(crate::requests::missing)
     }
+}
+
+pub(super) fn push_activity(record: &mut crate::TurnRecord, activity: crate::ToolActivity) {
+    if record.tools.len() >= 128 {
+        record.tools.remove(0);
+    }
+    record.tools.push(activity);
 }
 
 pub(super) fn activity_id(id: Uuid) -> String {
