@@ -23,6 +23,12 @@ adding the Mutter outbound gesture. The full sweep also reported an X11
 window-manager prerequisite, inotify exhaustion, missing executables and
 assertion failures in existing window journeys.
 
+Two aggregate AT-SPI runs each passed 26 of 27 walks. Chat Status Order
+passed after adding the private `xdotool` build to `PATH`. Listing Details
+missed its initial tree in that repeat and passed in both the first
+aggregate and a focused recheck. Both aggregates exercised the two idle
+caret checks.
+
 ## 100,000-file samples
 
 The unpatched rebuild at `654f44ae` and the merged GPUI build ran in
