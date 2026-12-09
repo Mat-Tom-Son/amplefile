@@ -366,3 +366,16 @@ model state, and File Manager recovery after its inline alert. The walk
 also checked the Context name and expansion, the default and waiting
 options, and the Turn Steps group after the reply settled. The tour walk
 made Documents unreadable before Make and read the released listing error.
+
+### Integration and domain5 merge
+
+Merge `26fca252` brings in `96c78601`. The qualified desktop SHA-256 was
+`5ebb7b42679d61df4cf09b62e65427b5b249092dd4500e7eb13f471814e9f474`.
+The locked workspace check passed. Desktop passed 90 tests with the
+existing timing test ignored, and AccessKit passed seven.
+
+One aggregate AT-SPI run passed all 21 journeys, including the caret
+samplers. All six Settings modes and the release and native Agent
+journeys passed. The native Agent rerun used the installed Tesseract
+library with the overlay capture enlarged for OCR. The driver's copy
+assertion passed. The isolated runs left no lane mounts.

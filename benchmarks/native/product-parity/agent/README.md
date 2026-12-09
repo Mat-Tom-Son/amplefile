@@ -25,6 +25,6 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_SESSION_TYPE=x11 VK_DRIVER_FILES=/u
 env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_SESSION_TYPE=x11 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' python3 benchmarks/native/product-parity/agent/run.py release target/agent-parity
 ```
 
-The native driver uses the system GTK 3 and AT-SPI introspection bindings to check the File and View commands and activate **Toggle AmpleFile Agent**. Supply `--through-drops` for the geometry, draft and drop journey alone, or `--ocr /path/to/tesseract` for the painted View menu and drop overlay assertions. The tray scenario is `window-smoke --tray-display <evidence-folder>` under the same isolation, with `xdotool` or an XTest adapter for its keyboard and pointer input.
+The native driver uses the system GTK 3 and AT-SPI introspection bindings to check the File and View commands and activate **Toggle AmpleFile Agent**. Supply `--through-drops` for the geometry, draft and drop journey alone, or `--ocr /path/to/tesseract` for the painted drop overlay assertions. The tray scenario is `window-smoke --tray-display <evidence-folder>` under the same isolation, with `xdotool` or an XTest adapter for its keyboard and pointer input.
 
 The `window-smoke --still-running-display <evidence-folder>` journey checks the file-window notification with a private D-Bus Notifications service and real screenshot OCR.
