@@ -15,7 +15,7 @@ fn end(s: &str, n: usize) -> usize {
     s.floor_char_boundary(n.min(s.len()))
 }
 impl Pages {
-    pub fn bound(&mut self, result: &mut Value) {
+    pub fn bound(&mut self, tool: &str, result: &mut Value) {
         let Some(parts) = result["content"].as_array_mut() else {
             return;
         };
@@ -25,7 +25,7 @@ impl Pages {
             .filter_map(|v| v["text"].as_str())
             .collect::<Vec<_>>()
             .join("\n");
-        if text.len() <= 48 * 1024 && text.lines().count() <= 2000 {
+        if text.len() <= 48 * 1024 && text.split('\n').count() <= 2000 {
             return;
         }
         self.counter += 1;
@@ -33,7 +33,16 @@ impl Pages {
         let retained = end(&text, FIELD_MAX);
         let prefix = &text[..end(&text, PAGE)];
         let preview = prefix.split('\n').take(1996).collect::<Vec<_>>().join("\n");
-        let message = format!("{preview}{}", continuation(&key, preview.len()));
+        let mut availability = continue_line(&key, preview.len());
+        if retained < text.len() {
+            availability.push_str(&format!(
+                "; only the first {retained} bytes were stored, so refine for the remainder"
+            ));
+        }
+        let message = format!(
+            "{preview}\n\noutput truncated: returned {} of {} utf-8 bytes\nrefine: {}\n{availability}",
+            preview.len(), text.len(), refinement(tool),
+        );
         self.entries
             .push_back((key, text[..retained].to_string(), retained == text.len()));
         self.bytes += retained;
@@ -57,10 +66,10 @@ impl Pages {
                     "Output ref '{key}' is unavailable or was evicted. Rerun the focused query."
                 ))
             })?;
-        let offset = args["offset"].as_u64().unwrap_or(0).min(s.len() as u64) as usize;
-        if !s.is_char_boundary(offset) {
-            return Err(bad("Choose a UTF-8 byte offset from the previous page."));
-        }
+        let requested = args["offset"].as_u64().unwrap_or(0).min(s.len() as u64) as usize;
+        let offset = (requested..=s.len())
+            .find(|&offset| s.is_char_boundary(offset))
+            .unwrap_or(s.len());
         let next = end(s, offset + PAGE);
         let text = if offset == next {
             "(empty output page)"
@@ -68,7 +77,7 @@ impl Pages {
             &s[offset..next]
         };
         let suffix = if next < s.len() {
-            continuation(key, next)
+            format!("\n\n{}", continue_line(key, next))
         } else if *complete {
             String::new()
         } else {
@@ -83,8 +92,17 @@ impl Pages {
     }
 }
 
-fn continuation(key: &str, offset: usize) -> String {
-    format!("\n\ncontinue: read_text({{ ref: \"{key}\", offset: {offset} }})")
+fn continue_line(key: &str, offset: usize) -> String {
+    format!("continue: read_text({{ ref: \"{key}\", offset: {offset} }})")
+}
+
+fn refinement(tool: &str) -> &'static str {
+    match tool {
+        "search_ui" => "use a more selective text, role, or capability predicate",
+        "find_roots" => "use a more selective text, app, bundleId, pid, or kind filter",
+        "observe_ui" | "expand_ui" => "use search_ui or expand a more specific ref",
+        _ => "request a smaller or more focused result",
+    }
 }
 
 pub(super) fn root_reply(mut reply: Value, args: &Value) -> Result<Value> {
@@ -134,15 +152,46 @@ fn root_text(result: &Value, args: &Value) -> String {
             .map(|pid| format!(" pid {pid}"))
             .unwrap_or_default();
         let bounds = &root["bounds"];
-        let geometry = if bounds.is_object() {
-            format!(
-                " (frame {},{} {}x{})",
-                bounds["x"], bounds["y"], bounds["width"], bounds["height"]
-            )
-        } else {
+        let axis = |key| bounds[key].as_f64().map_or(0.0, |n| (n + 0.5).floor());
+        let mut flags = Vec::new();
+        for (flag, enabled) in [
+            ("focused", root["focused"] == true),
+            ("main", root["main"] == true),
+            ("modal", root["modal"] == true),
+        ] {
+            if enabled {
+                flags.push(flag.to_owned());
+            }
+        }
+        if let Some(sheets) = root["sheetCount"].as_u64().filter(|count| *count > 0) {
+            flags.push(format!("sheets={sheets}"));
+        }
+        for flag in ["onscreen", "minimized"] {
+            if root[flag] == true {
+                flags.push(flag.to_owned());
+            }
+        }
+        let flags = if flags.is_empty() {
             String::new()
+        } else {
+            format!(", {}", flags.join(", "))
         };
-        let _ = write!(text, "\n- {id} {kind} {app}{pid} — {title}{geometry}");
+        let identity = if let Some(window) = root["windowId"].as_u64().filter(|window| *window != 0)
+        {
+            format!("windowId {window}")
+        } else if let Some(reference) = root["nativeRootRef"].as_str() {
+            format!("nativeRootRef {reference}")
+        } else {
+            "unstable root id".into()
+        };
+        let pairing = root["pairing"]["confidence"]
+            .as_str()
+            .zip(root["pairing"]["score"].as_f64())
+            .map(|(label, score)| format!(", pairing {label}/{}", (score + 0.5).floor()))
+            .unwrap_or_default();
+        let z = root["zOrder"].as_u64().unwrap_or(0);
+        let _ = write!(text, "\n- {id} {kind} {app}{pid} — {title} (z {z}, {identity}, frame {},{} {}x{height}{pairing}{flags})",
+            axis("x"), axis("y"), axis("width"), height = axis("height"));
     }
     if let Some(detail) = result["detail"].as_str() {
         let _ = write!(text, "\n{detail}");
@@ -157,11 +206,12 @@ mod tests {
     fn root_results_include_public_ref_and_native_frame() {
         let data = json!({"totalMatches":1,"roots":[{
             "ref":"@r5","kind":"window","app":"Files","pid":3,"title":"Documents",
+            "windowId":123,"zOrder":2,"focused":true,"onscreen":true,
             "bounds":{"x":12,"y":14,"width":500,"height":600}
         }]});
         assert_eq!(
             root_text(&data, &json!({})),
-            "Found 1 matching root; returned 1. Use @r refs with observe_ui({ root: \"@rN\" }).\n- @r5 window Files pid 3 — Documents (frame 12,14 500x600)"
+            "Found 1 matching root; returned 1. Use @r refs with observe_ui({ root: \"@rN\" }).\n- @r5 window Files pid 3 — Documents (z 2, windowId 123, frame 12,14 500x600, focused, onscreen)"
         );
         assert_eq!(
             root_text(&json!({"roots":[]}), &json!({"app":"Files"})),
@@ -174,11 +224,13 @@ mod tests {
         let text = "界".repeat(30000);
         let mut result = json!({"content":[{"type":"text","text":text}]});
         let mut pages = Pages::default();
-        pages.bound(&mut result);
+        pages.bound("search_ui", &mut result);
         assert!(result["content"][0]["text"]
             .as_str()
             .unwrap()
             .contains("@o1"));
+        let preview = result["content"][0]["text"].as_str().unwrap();
+        assert!(preview.ends_with("output truncated: returned 16383 of 90000 utf-8 bytes\nrefine: use a more selective text, role, or capability predicate\ncontinue: read_text({ ref: \"@o1\", offset: 16383 })"));
         let page = pages.read(&json!({"ref":"@o1"})).unwrap();
         let value = &page["structuredContent"];
         let next = value["nextOffset"].as_u64().unwrap() as usize;

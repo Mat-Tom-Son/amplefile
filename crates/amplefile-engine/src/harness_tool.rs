@@ -276,7 +276,8 @@ impl Engine {
         if name == "job_start" {
             use crate::{
                 EngineOperation as Op,
-                jobs::{JobSurface, output_pattern},
+                job_pattern::output_pattern,
+                jobs::{JobSurface, OutputWait},
             };
             let until = arguments["until"].as_str();
             let pattern = output_pattern(until)?;
@@ -301,23 +302,23 @@ impl Engine {
                 JobSurface::Tool { fractional_timeout },
             )?;
             let job = crate::child_tools::field(&accepted["job"], "jobId")?.to_owned();
-            let output = self.inner.jobs.operate(
+            let (output, matched) = self.inner.jobs.wait_output(
                 self,
-                id,
                 scope,
-                Op::JobOutput {
-                    job,
+                OutputWait {
+                    job: &job,
                     offset: None,
                     limit: None,
-                    wait: Some(arguments["wait"].as_f64().unwrap_or(3.0)),
-                    until: until.map(str::to_owned),
+                    wait: arguments["wait"].as_f64().unwrap_or(3.0),
+                    pattern: pattern.as_ref(),
                     task: Some(task),
                 },
             )?;
             return Ok(crate::job_tool_reply::started(
                 &output,
                 &arguments["wait"],
-                pattern.as_ref(),
+                until.is_some_and(|pattern| !pattern.is_empty()),
+                matched.as_ref().map(|(line, text)| (*line, text.as_str())),
             ));
         }
         let result = match name.as_str() {

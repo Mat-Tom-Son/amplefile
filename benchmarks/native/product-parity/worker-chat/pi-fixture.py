@@ -64,7 +64,7 @@ for line in sys.stdin:
             data["models"].append(dict(model, id="chat-secondary", name="Second Fixture Model"))
     else:
         data = {}
-    if method in ("steer", "abort"):
+    if method in ("steer", "compact", "abort"):
         pause(method)
     if method in ("prompt", "steer", "compact", "abort"):
         with (state / "calls.jsonl").open("a") as log:

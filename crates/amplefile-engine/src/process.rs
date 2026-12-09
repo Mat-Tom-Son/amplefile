@@ -136,6 +136,13 @@ impl Wire {
             })?;
         Ok(wire)
     }
+    pub(crate) fn provider_pid(&self) -> u32 {
+        self.child.id()
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn stopped(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
     pub fn send(&mut self, value: Value) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
@@ -618,16 +625,21 @@ impl Sink<'_> {
         if id.is_empty() || id.len() > 1024 || self.picture_calls.contains_key(id) {
             return Ok(());
         }
-        let Some(image_id) = result["structuredContent"]["imageId"].as_str() else {
+        let Some(image_id) = result["structuredContent"]["imageId"]
+            .as_str()
+            .or_else(|| result["structured_content"]["imageId"].as_str())
+        else {
             return Ok(());
         };
-        // Some ACP implementations first send the tool title, then the result
-        // with its structured MCP data. Match only a saved picture in this turn.
-        let mut canonical = None;
-        self.engine.update(self.id, false, |turn| {
-            canonical = turn
-                .tools
+        let canonical = {
+            let state = crate::lock(&self.engine.inner.state);
+            let Some(active) = state.active.get(&self.id) else {
+                return Ok(());
+            };
+            active
+                .pending_pictures
                 .iter()
+                .chain(&active.record.tools)
                 .find(|step| {
                     step.id.starts_with("picture-")
                         && step
@@ -635,8 +647,8 @@ impl Sink<'_> {
                             .as_ref()
                             .is_some_and(|image| image.id == image_id)
                 })
-                .map(|step| step.id.clone());
-        })?;
+                .map(|step| step.id.clone())
+        };
         if let Some(canonical) = canonical {
             self.bind_picture_activity(id, canonical)?;
         }
@@ -644,16 +656,37 @@ impl Sink<'_> {
     }
 
     fn bind_picture_activity(&mut self, id: &str, canonical: String) -> io::Result<()> {
-        self.engine.update(self.id, false, |record| {
-            if let Some(index) = record.tools.iter().position(|step| step.id == id) {
-                if record.tools.iter().any(|step| step.id == canonical) {
-                    record.tools.remove(index);
-                } else {
-                    record.tools[index].id = canonical.clone();
-                    record.tools[index].name = "generate_image".into();
-                }
+        let mut state = crate::lock(&self.engine.inner.state);
+        let Some(active) = state.active.get_mut(&self.id) else {
+            return Ok(());
+        };
+        let record = &mut active.record;
+        let image = active
+            .pending_pictures
+            .iter()
+            .position(|step| step.id == canonical)
+            .map(|idx| active.pending_pictures.remove(idx));
+        if let Some(index) = record
+            .tools
+            .iter()
+            .position(|step| step.id == id && step.id != canonical)
+        {
+            if record.tools.iter().any(|step| step.id == canonical) {
+                record.tools.remove(index);
+            } else {
+                record.tools[index].id = canonical.clone();
+                record.tools[index].name = "generate_image".into();
             }
-        })?;
+        }
+        if let Some(image) = image {
+            if let Some(step) = record.tools.iter_mut().find(|step| step.id == canonical) {
+                step.image = image.image;
+                step.status = image.status;
+            } else {
+                crate::generated_image::push_activity(record, image);
+            }
+            self.engine.inner.store.save(record)?;
+        }
         self.picture_calls.insert(id.to_owned(), canonical);
         Ok(())
     }

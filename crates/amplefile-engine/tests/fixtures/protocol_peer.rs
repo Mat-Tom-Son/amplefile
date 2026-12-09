@@ -206,7 +206,21 @@ pub(super) fn peer(mode: &str) {
                     {"type":"tool_result","tool_use_id":"write","content":"report"}
                 ]}}));
             }
-            if prompt.ends_with("verify native background wait") {
+            if prompt.ends_with("verify native background wait")
+                || prompt.ends_with("verify detached background wait")
+            {
+                let detached = prompt.ends_with("verify detached background wait");
+                let pid = detached.then(|| {
+                    let child = std::process::Command::new("/bin/sh")
+                        .args(["-c", "for i in $(seq 1 400); do if test -f finish-background; then touch detached-finished; exit; fi; sleep .02; done"])
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn().unwrap();
+                    let pid = child.id();
+                    drop(child);
+                    pid
+                });
                 emit(json!({"type":"system","subtype":"init","session_id":"background-claude"}));
                 emit(
                     json!({"type":"system","subtype":"task_started","session_id":"background-claude",
@@ -214,7 +228,7 @@ pub(super) fn peer(mode: &str) {
                 );
                 emit(
                     json!({"type":"system","subtype":"task_started","session_id":"background-claude",
-                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true}),
+                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true,"pid":pid}),
                 );
                 emit(
                     json!({"type":"stream_event","event":{"type":"content_block_delta",
@@ -223,6 +237,10 @@ pub(super) fn peer(mode: &str) {
                 background_fixture_gate("return-from-prompt");
                 emit(json!({"type":"result","subtype":"success","is_error":false,
                     "result":"The prompt returned","session_id":"background-claude"}));
+                if detached {
+                    fs::write("provider-returning", []).unwrap();
+                    return;
+                }
                 background_fixture_gate("finish-background");
                 emit(
                     json!({"type":"system","subtype":"task_notification","session_id":"background-claude",
@@ -379,6 +397,21 @@ pub(super) fn peer(mode: &str) {
         }
         if mode == "pi" && v["type"] == "prompt" {
             let prompt = v["message"].as_str().unwrap_or_default();
+            if prompt.ends_with("late picture result fixture") {
+                emit(json!({"type":"response","id":"start","command":"prompt","success":true}));
+                emit(
+                    json!({"type":"tool_execution_start","toolCallId":"late-picture",
+                    "toolName":"generate_image","args":{}}),
+                );
+                background_fixture_gate("picture-result.json");
+                let image = fs::read_to_string("picture-result.json").unwrap();
+                emit(
+                    json!({"type":"tool_execution_end","toolCallId":"late-picture",
+                    "toolName":"generate_image","result":{"structuredContent":{"imageId":image}}}),
+                );
+                emit(json!({"type":"agent_settled"}));
+                return;
+            }
             if let Some(call) = prompt
                 .rsplit("\n\n")
                 .next()
@@ -684,6 +717,10 @@ pub(super) fn peer(mode: &str) {
                             let fixture: Value =
                                 serde_json::from_str(include_str!("linux-0.4.1-turn-context.json"))
                                     .unwrap();
+                            let preference = standing
+                                .lines()
+                                .find(|line| line.starts_with("- Remember what lasts:"));
+                            assert_eq!(preference, fixture["outputs"]["workerPreference"].as_str());
                             let golden = fixture["outputs"]["worker"].as_str().unwrap();
                             let seed = &fixture["seed"];
                             let current = input.strip_suffix("\n\ninspect Worker context").unwrap();
@@ -966,14 +1003,18 @@ pub(super) fn peer(mode: &str) {
                     );
                     continue;
                 }
-                if input.contains("generate-fixture-picture")
+                let native_picture = prompt == "native picture step";
+                if native_picture
+                    || input.contains("generate-fixture-picture")
                     || input.ends_with("A calm teal banner, no text\n</description>")
                 {
-                    assert!(input.starts_with("# Make one picture"), "{input}");
-                    assert!(input.contains("Shape: wide, about 21:9 (a banner)."));
-                    assert!(input.contains("Do not draw it with code or commands."));
-                    assert!(input.contains("Do not create, edit, move, or delete any file."));
-                    assert!(input.contains("reply with one sentence saying what it shows."));
+                    if !native_picture {
+                        assert!(input.starts_with("# Make one picture"), "{input}");
+                        assert!(input.contains("Shape: wide, about 21:9 (a banner)."));
+                        assert!(input.contains("Do not draw it with code or commands."));
+                        assert!(input.contains("Do not create, edit, move, or delete any file."));
+                        assert!(input.contains("reply with one sentence saying what it shows."));
+                    }
                     use base64::{Engine as _, engine::general_purpose::STANDARD};
                     let mut bytes = std::io::Cursor::new(Vec::new());
                     image::RgbImage::from_pixel(2, 3, image::Rgb([5, 14, 29]))
@@ -994,6 +1035,7 @@ pub(super) fn peer(mode: &str) {
                             "item": {
                                 "id": "fixture-picture",
                                 "type": "imageGeneration",
+                                "tool": "image_gen.imagegen",
                                 "status": "completed",
                                 "result": STANDARD.encode(bytes.get_ref())
                             }

@@ -178,13 +178,13 @@ The Platform suite checks that window rename requires the shared claim record.
 
 | ID | Status | Remaining evidence or implementation |
 | --- | --- | --- |
-| BE-ENG-006 | Partial | Managed Node works in the no-system-Node fixture. Real vendor package installs and signed-in turns on a Node-free machine remain unqualified. |
-| BE-ENG-024 | Partial | The Claude Code and Antigravity harness journeys wait while the provider process reports completion. A task that outlives that process still needs a durable completion source. |
-| BE-ENG-029 | Partial | The private Pi turn wrote and reread the metric preference, and the resume fixture propagated changed instructions. Independent model behavior remains unqualified. |
-| BE-ENG-073 | Partial | Asynchronous uncertain-effect errors exist. Synchronous native X11 still needs bounded process isolation. |
-| BE-ENG-078 | Partial | The Pi fixture checks preflight, per-line matching, exit output and service behavior. The `job_start` wait field accepts the released nonnegative numbers. The runtime wait cap, fractional job lifetimes, regex and output-window semantics still differ. |
-| BE-ENG-113 | Partial | The Engine4 Pi fixture records one picture step. Live Claude Code and ACP picture step rendering remains unqualified. |
-| BE-ENG-121 | Partial | Some Computer Control results have prose. Root lists, text reads and full action formatting still differ. |
+| BE-ENG-006 | Partial | Bundled Node and npm install both local registry fixtures with system Node and npm absent. Live installation and authenticated turns remain unqualified. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-024 | Partial | PID-backed Linux waits survive the event stream in the detached-shell fixture. Live vendors without a reported process still need a completion event. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-029 | Closed | The released preference instruction matches byte for byte with the preview command. The real Engine and CLI fixture persists it for later Chats. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-073 | Closed | A process-isolated X11 action times out in 15 seconds, invalidates its references and allows the next observation. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-078 | Closed | Released job_start teaching and schema match. The Engine uses a validated JavaScript regex subset and scans kept output beyond the model tail. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-113 | Closed | Protocol fixtures show one picture step for a native Codex item and a late-identified MCP result. Live Claude Code and ACP remain unqualified. [Engine5 evidence](../engine5/README.md). |
+| BE-ENG-121 | Partial | The native window verifies action and diff prose, postconditions, text and the condition reply. Search and observation notes and Wayland and macOS annotation parity remain partial. [Engine5 evidence](../engine5/README.md). |
 | BE-DOM-012 | Closed | The compatibility suite reads the released registry shape, preserves the written path and identity, repairs a missing manifest, and fences the original after a retarget. The interrupted reconnect test recovers History. The preview window sends a Worker Chat through the written path. |
 | BE-DOM-041 | Per-item receipts | The Host Cut fixture checks three separate departures including an error for the original the filesystem refused to release. |
 | BE-DOM-050 | Journal exclusions | The Host fixture checks both journals across plain Copy, Trash listing, Move to Trash, and Put Back. |

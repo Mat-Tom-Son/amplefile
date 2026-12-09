@@ -59,6 +59,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         manifest["files"][file] = copy(&bin.join(file), &stage.path().join(file), true)?;
     }
+    #[cfg(target_os = "linux")]
+    {
+        let name = "installed-update.json";
+        let path = stage.path().join(name);
+        fs::write(
+            &path,
+            serde_json::to_vec(&json!({
+                "version": 1,
+                "packageName": amplefile_core::identity::PACKAGE,
+                "appId": amplefile_core::identity::APP_ID,
+                "applicationVersion": env!("CARGO_PKG_VERSION"),
+                "files": {
+                    "amplefile-desktop": manifest["files"]["amplefile-desktop"],
+                    "amplefile-engine": manifest["files"]["amplefile-engine"],
+                },
+            }))?,
+        )?;
+        manifest["files"][name] = json!({"sha256":digest(&path)?,"bytes":path.metadata()?.len()});
+    }
     #[cfg(target_os = "macos")]
     {
         use std::process::Command;

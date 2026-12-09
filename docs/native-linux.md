@@ -35,6 +35,14 @@ records, and `SHA256SUMS`. Run `sha256sum -c SHA256SUMS` inside that directory.
 
 Install a local RPM on a machine or package-test root you intend to use for the preview. On a Fedora desktop, open **AmpleFile Rust Development** from the launcher. Launch an AppImage from a stable path and use **Settings → Command Line** to add its preview command to Terminal. The chooser registers the stable AppImage launcher for later activation. Settings → File Manager offers the preview's desktop integrations. Package installation leaves existing folder defaults and the released launcher in place.
 
+When a system package replaces the running preview, **Settings → About** and
+the sidebar offer **Restart to Update**. This also applies to a replacement
+with the same version or an older version. The confirmation names running
+Worker Chats and the AmpleFile Agent while it is working or compacting a Chat.
+About and the sidebar show restart progress while the Engine settles work and
+retires its session. The desktop logs a shutdown error and opens the installed
+preview even if the Engine does not finish within 30 seconds.
+
 Before uninstalling the preview package or removing its AppImage, turn off its integrations and remove its Terminal link in Settings. Removing a package does not clean up those per-user desktop registrations and links. Application state and ordinary Connected Folder files remain on disk.
 
 On Linux, **Open Terminal Here** prefers the default configured with

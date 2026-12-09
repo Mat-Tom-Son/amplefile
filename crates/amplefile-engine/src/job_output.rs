@@ -77,33 +77,115 @@ impl Writer {
         })
     }
 }
-fn clean(bytes: &[u8]) -> String {
-    let mut s = String::new();
-    let mut state = 0;
-    for c in String::from_utf8_lossy(bytes).chars() {
-        if state == 0 {
-            if c == '\u{1b}' {
-                state = 1;
-            } else if c == '\t' || !c.is_control() {
-                s.push(c);
-            }
-        } else if state == 1 {
-            state = match c {
-                '[' => 2,
-                ']' => 3,
-                _ => 0,
-            };
-        } else if (state == 2 && ('@'..='~').contains(&c))
-            || (state == 3 && c == '\u{7}')
-            || (state == 4 && c == '\\')
-        {
-            state = 0;
-        } else if state == 3 && c == '\u{1b}' {
-            state = 4;
+fn clean(bytes: &[u8]) -> io::Result<String> {
+    static ESCAPES: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =
+        std::sync::LazyLock::new(|| {
+            regex::Regex::new(
+                r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]",
+            )
+        });
+    let input = String::from_utf8_lossy(bytes);
+    let text = ESCAPES
+        .as_ref()
+        .map_err(io::Error::other)?
+        .replace_all(&input, "");
+    Ok(text.rsplit('\r').find(|part| !part.is_empty()).unwrap_or("")
+        .chars()
+        .filter(|ch| !matches!(ch, '\x00'..='\x08' | '\x0b' | '\x0c' | '\x0e'..='\x1f' | '\x7f' | '\u{fff9}'..='\u{fffb}'))
+        .collect())
+}
+
+pub(super) fn segments(dir: &Path) -> io::Result<Vec<File>> {
+    let mut parts = Vec::new();
+    for name in ["output.1.log", "output.log"] {
+        match File::open(dir.join(name)) {
+            Ok(file) => parts.push(file),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
     }
-    s
+    Ok(parts)
 }
+
+#[derive(Default)]
+pub(super) struct Scan {
+    bytes: u64,
+    line: u64,
+    pending: Vec<u8>,
+    oversize: bool,
+}
+
+impl Scan {
+    pub(super) fn find(
+        &mut self,
+        parts: Vec<File>,
+        output: &Value,
+        offset: Option<u64>,
+        pattern: &super::job_pattern::Pattern,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<Option<(u64, String)>> {
+        let dropped = output["droppedBytes"].as_u64().unwrap_or(0);
+        let total = output["bytes"].as_u64().unwrap_or(0);
+        if self.line == 0 || self.bytes < dropped {
+            self.bytes = dropped;
+            self.line = output["droppedLines"].as_u64().unwrap_or(0) + 1;
+            self.pending.clear();
+            self.oversize = false;
+        }
+        let mut skip = self.bytes - dropped;
+        for mut file in parts {
+            let len = file.metadata()?.len();
+            if skip >= len {
+                skip -= len;
+                continue;
+            }
+            file.seek(SeekFrom::Start(skip))?;
+            skip = 0;
+            let mut reader = BufReader::new(file.take(total.saturating_sub(self.bytes)));
+            loop {
+                if cancelled() {
+                    return Ok(None);
+                }
+                let chunk = reader.fill_buf()?;
+                if chunk.is_empty() {
+                    break;
+                }
+                let newline = chunk.iter().position(|byte| *byte == b'\n');
+                let len = newline.unwrap_or(chunk.len());
+                if self.line >= offset.unwrap_or(1) && !self.oversize {
+                    if self.pending.len() + len <= 4 * BYTES {
+                        self.pending.extend_from_slice(&chunk[..len]);
+                    } else {
+                        self.pending.clear();
+                        self.oversize = true;
+                    }
+                }
+                let consumed = len + usize::from(newline.is_some());
+                reader.consume(consumed);
+                self.bytes += consumed as u64;
+                if newline.is_some() {
+                    if self.line >= offset.unwrap_or(1) && !self.oversize {
+                        let line = clean(&self.pending)?;
+                        if pattern.is_match(&line) {
+                            return Ok(Some((self.line, line)));
+                        }
+                    }
+                    self.line += 1;
+                    self.pending.clear();
+                    self.oversize = false;
+                }
+            }
+        }
+        if !self.pending.is_empty() && !self.oversize {
+            let line = clean(&self.pending)?;
+            if pattern.is_match(&line) {
+                return Ok(Some((self.line, line)));
+            }
+        }
+        Ok(None)
+    }
+}
+
 pub(super) fn read(
     dir: &Path,
     counters: &Value,
@@ -113,14 +195,7 @@ pub(super) fn read(
     let first = counters["droppedLines"].as_u64().unwrap_or(0) + 1;
     let total = counters["lines"].as_u64().unwrap_or(0);
     let max_lines = limit.unwrap_or(LINES as u64).clamp(1, LINES as u64) as usize;
-    let mut parts = vec![];
-    for name in ["output.1.log", "output.log"] {
-        match File::open(dir.join(name)) {
-            Ok(f) => parts.push(f),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-    }
+    let parts = segments(dir)?;
     let (lines, start, end, cut) = if let Some(offset) = offset {
         let wanted = offset.max(first);
         let mut n = first;
@@ -148,7 +223,7 @@ pub(super) fn read(
                 if end.is_some() {
                     if n >= wanted {
                         size += bytes.len() + 1;
-                        out.push(clean(&bytes));
+                        out.push(clean(&bytes)?);
                         bytes.clear();
                         if out.len() == max_lines || size >= BYTES {
                             break 'files;
@@ -160,7 +235,7 @@ pub(super) fn read(
             }
         }
         if pending && n >= wanted && out.len() < max_lines && size < BYTES {
-            out.push(clean(&bytes));
+            out.push(clean(&bytes)?);
         }
         let start = if out.is_empty() { 0 } else { wanted };
         let end = if out.is_empty() {
@@ -202,7 +277,7 @@ pub(super) fn read(
             .rev()
             .take(max_lines)
             .map(|b| clean(b.strip_suffix(b"\n").unwrap_or(b)))
-            .collect::<Vec<_>>();
+            .collect::<io::Result<Vec<_>>>()?;
         lines.reverse();
         let end = if lines.is_empty() {
             0
@@ -227,4 +302,54 @@ pub(super) fn read(
         "truncated": cut||start>first||end<total,
         "nextOffset": if end==0{total+1}else{end+1}
     }))
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::*;
+
+    #[test]
+    fn scans_retained_output_before_the_model_tail_and_resumes_a_partial_line() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let mut writer = Writer::new(fixture.path())?;
+        writer.write(b"old\r\x1b]0;job title\x07\x1b[32mready\x1b[0m\n")?;
+        for n in 1..=3000 {
+            writer.write(format!("{n}\n").as_bytes())?;
+        }
+        writer.write(b"bui")?;
+        let output = writer.counters();
+        let tail = read(fixture.path(), &output, None, None)?;
+        assert_eq!(tail["fromLine"], 1003);
+        let mut scan = Scan::default();
+        let pattern = crate::job_pattern::output_pattern(Some("^ready$"))?.unwrap();
+        assert_eq!(
+            scan.find(segments(fixture.path())?, &output, None, &pattern, || false)?,
+            Some((1, "ready".into()))
+        );
+
+        let pattern = crate::job_pattern::output_pattern(Some("^built$"))?.unwrap();
+        let mut scan = Scan::default();
+        assert_eq!(
+            scan.find(
+                segments(fixture.path())?,
+                &output,
+                Some(3002),
+                &pattern,
+                || false
+            )?,
+            None
+        );
+        writer.write(b"lt")?;
+        assert_eq!(
+            scan.find(
+                segments(fixture.path())?,
+                &writer.counters(),
+                Some(3002),
+                &pattern,
+                || false
+            )?,
+            Some((3002, "built".into()))
+        );
+        Ok(())
+    }
 }

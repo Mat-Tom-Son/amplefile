@@ -1,10 +1,10 @@
 //! One reference space per active turn. Track epochs by native application and
 //! serialize physical effects across Chats. No raw bus names, window IDs, or
 //! helper commands are model-selectable.
+#[cfg(target_os = "linux")]
+use crate::linux_helper::{self as platform, HelperState};
 #[cfg(target_os = "macos")]
 use crate::mac::{self as platform, HelperState};
-#[cfg(target_os = "linux")]
-use crate::{linux as platform, state::HelperState};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -71,12 +71,18 @@ pub struct Service {
 struct Session {
     used: std::sync::atomic::AtomicBool,
     outputs: Mutex<outputs::Pages>,
-    native: Arc<Mutex<HelperState>>,
+    native: Native,
     data: AsyncMutex<Data>,
     stop: watch::Sender<bool>,
 }
+#[cfg(target_os = "linux")]
+type Native = Arc<HelperState>;
+#[cfg(target_os = "macos")]
+type Native = Arc<Mutex<HelperState>>;
 #[derive(Default)]
 struct Data {
+    #[cfg(target_os = "linux")]
+    generation: u64,
     roots: HashMap<String, Window>,
     next_root: usize,
     captures: Vec<Capture>,
@@ -165,7 +171,7 @@ impl Service {
                 used: Default::default(),
                 outputs: Default::default(),
                 #[cfg(target_os = "linux")]
-                native: Arc::new(Mutex::new(HelperState::new()?)),
+                native: Arc::new(HelperState::default()),
                 #[cfg(target_os = "macos")]
                 native: Arc::new(Mutex::new(HelperState {
                     bridge: self.mac.clone(),
@@ -230,15 +236,6 @@ impl Service {
         let result=runtime()?.block_on(async {
             let mut stop=live.stop.subscribe();
             if *stop.borrow(){return Err(bad("Computer Control stopped."));}
-            #[cfg(target_os = "linux")]
-            let execute = crate::x11_transport::ACTIVE.scope(
-                crate::x11_transport::Budget::new(
-                    Duration::from_secs(if name == "observe_ui" { 33 } else { 15 }),
-                    Some(live.stop.subscribe()),
-                ),
-                self.execute(&live, name, &args),
-            );
-            #[cfg(target_os = "macos")]
             let execute = self.execute(&live, name, &args);
             if name == "act_ui" {
                 return tokio::time::timeout(Duration::from_secs(100), execute)
@@ -297,11 +294,21 @@ impl Service {
         live.outputs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .bound(&mut result);
+            .bound(name, &mut result);
         Ok(result)
     }
     async fn execute(&self, s: &Session, name: &str, args: &Value) -> Result<Value> {
         let mut data = s.data.lock().await;
+        #[cfg(target_os = "linux")]
+        {
+            let generation = s.native.generation().await;
+            if data.generation != generation {
+                data.generation = generation;
+                data.roots.clear();
+                data.captures.clear();
+            }
+        }
+
         if name == "find_roots" {
             return data.find(&s.native, args).await;
         }
@@ -413,12 +420,11 @@ impl Service {
                         self.epoch(cap.root.pid),
                     )
                     .await?;
-                if let Some(successor) = data.captures.last() {
-                    observations::replace_with_diff(&mut observed, &cap, successor);
-                }
-                if let Some(text) = observed["content"][0]["text"].as_str() {
-                    observed["content"][0]["text"] = format!("{headline}\n{text}").into();
-                }
+                let successor = data.captures.last().ok_or_else(|| {
+                    bad("No observation state is available. Call observe_ui first.")
+                })?;
+                let view = observations::wait_view(&cap, successor);
+                observed["content"] = json!([{"type":"text","text":format!("{headline}\n{view}")}]);
                 Ok(observed)
             }
             "act_ui" => {
@@ -437,6 +443,7 @@ impl Service {
                     return Err(bad("The observation is stale. Observe the window again."));
                 }
                 self.changed(cap.root.pid);
+                let action_count = ops.len();
                 let mut results = Vec::new();
                 let mut interrupted = false;
                 let dispatch_deadline = Instant::now() + Duration::from_secs(90);
@@ -452,11 +459,6 @@ impl Service {
                         (text_units as u64 * 25 + 4000).max(15000),
                     ));
                     let delivery = action::deliver(&s.native, op, &s.stop);
-                    #[cfg(target_os = "linux")]
-                    let delivery = crate::x11_transport::ACTIVE.scope(
-                        crate::x11_transport::Budget::new(timeout, Some(s.stop.subscribe())),
-                        delivery,
-                    );
                     let result = tokio::select! {
                         biased;
                         _ = stop.changed() => return Ok(action::stopped(results, true)),
@@ -465,11 +467,13 @@ impl Service {
                     let result = match result {
                         Err(_) => return Ok(action::uncertain(
                             results,
+                            action_count,
                             "Computer helper 'act' timed out; its external effects are uncertain.",
                         )),
                         Ok(Err(error)) if error["code"] == "interrupted_unknown" => {
                             return Ok(action::uncertain(
                                 results,
+                                action_count,
                                 error["message"]
                                     .as_str()
                                     .unwrap_or("The action may have been delivered."),
@@ -534,10 +538,16 @@ impl Service {
                     Err(error) => {
                         data.captures
                             .retain(|capture| capture.root.id != cap.root.id);
+                        #[cfg(target_os = "linux")]
+                        let backend =
+                            (data.generation == s.native.generation().await).then_some(&s.native);
+                        #[cfg(target_os = "macos")]
+                        let backend = Some(&s.native);
                         return action::without_successor(
-                            &s.native,
+                            backend,
                             &cap.root,
                             results,
+                            action_count,
                             condition.as_ref(),
                             error,
                             interrupted,
@@ -578,23 +588,32 @@ impl Service {
                         );
                     }
                 }
-                let mut headline = format!("Outcome: {outcome}.");
-                if let Some(message) = results
-                    .iter()
-                    .find_map(|step| step["error"]["message"].as_str())
-                {
-                    headline.push_str(&format!("\n{message}"));
+                let attempts = results.len();
+                let plural = if attempts == 1 { "" } else { "s" };
+                let mut headline = format!(
+                    "Attempted {attempts} checked UI action{plural} in {} — {}. Returned state {}.",
+                    cap.root.app,
+                    cap.root.title,
+                    next["structuredContent"]["stateId"]
+                        .as_str()
+                        .unwrap_or_default(),
+                );
+                let lines = action::outcome_lines(
+                    outcome,
+                    &results,
+                    interrupted.then(|| attempts.saturating_sub(1)),
+                    action_count,
+                    verification,
+                    condition.as_ref(),
+                );
+                for line in lines {
+                    headline.push('\n');
+                    headline.push_str(&line);
                 }
-                if let Some(status) = verification {
-                    headline.push_str(&format!("\nPostcondition: {status}."));
+                if let Some(text) = next["content"][0]["text"].as_str() {
+                    let rest = text.split_once("\n\n").map_or("", |(_, rest)| rest);
+                    next["content"][0]["text"] = format!("{headline}\n\n{rest}").into();
                 }
-                if interrupted && results.len() > 1 {
-                    headline.push_str("\nEarlier actions may have been delivered. Do not repeat them automatically.");
-                }
-                next["content"]
-                    .as_array_mut()
-                    .ok_or_else(|| bad("Invalid Computer Control result content."))?
-                    .insert(0, json!({"type":"text","text":headline}));
                 next["structuredContent"]["steps"] = json!(results);
                 next["structuredContent"]["postcondition"] = json!(verification);
                 next["structuredContent"]["outcome"] = json!(outcome);

@@ -118,6 +118,8 @@ impl FileManager {
         AddedFolders::observe(&self.state, cx);
         folder_tree::ExpandedFolders::observe(&self.state, cx);
         updates::Updates::observe(&self.state, cx);
+        #[cfg(target_os = "linux")]
+        crate::installed_updates::InstalledUpdate::observe(cx);
     }
 
     pub(super) fn added_places<'a>(cx: &'a App) -> impl Iterator<Item = &'a PathBuf> {

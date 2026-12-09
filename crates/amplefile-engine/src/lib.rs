@@ -54,6 +54,7 @@ pub use collaboration::{QuestionInput, SettledChatChange};
 mod copy_chat;
 mod interactions;
 mod job_output;
+mod job_pattern;
 mod job_tool_reply;
 mod jobs;
 mod journal;
@@ -228,6 +229,7 @@ struct ActiveTurn {
     harness_token: String,
     tool_calls: harness_tool::Calls,
     background: background_wait::Work,
+    pending_pictures: Vec<ToolActivity>,
     runtime_mode: &'static str,
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
@@ -640,6 +642,7 @@ impl Engine {
                 harness_token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
                 tool_calls: Default::default(),
                 background: Default::default(),
+                pending_pictures: Vec::new(),
                 record: record.clone(),
                 asking: false,
                 steer: None,
@@ -839,6 +842,9 @@ impl Engine {
         };
         let asking = active.asking;
         let mut record = active.record.clone();
+        for activity in &active.pending_pictures {
+            generated_image::push_activity(&mut record, activity.clone());
+        }
         record.status = if asking {
             TurnStatus::Succeeded
         } else if active.cancelled.load(Ordering::Acquire) {
@@ -949,3 +955,6 @@ impl Engine {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+pub use amplefile_computer::run_linux_helper;

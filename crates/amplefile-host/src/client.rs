@@ -765,7 +765,16 @@ impl HostClient {
     /// A desktop Quit is complete once the Engine has settled work and
     /// withdrawn this session. An acknowledgment alone only starts shutdown.
     pub fn shutdown_desktop(root: &Path) -> io::Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(3);
+        Self::shutdown_desktop_with_timeout(root, Duration::from_secs(3))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn shutdown_desktop_for_restart(root: &Path) -> io::Result<()> {
+        Self::shutdown_desktop_with_timeout(root, Duration::from_secs(30))
+    }
+
+    fn shutdown_desktop_with_timeout(root: &Path, timeout: Duration) -> io::Result<()> {
+        let deadline = Instant::now() + timeout;
         let session = state_directory(root)?.join("session");
         let client = match Self::client_for(root, "session") {
             Ok(client) => client,

@@ -281,7 +281,11 @@ toplevel whose position and taskbar treatment are controlled by the
 compositor. StatusNotifier does not expose the tray icon rectangle. The Agent menu
 entry uses the current pointer on X11. Clicking the tray item itself
 brings the file manager forward. **Open AmpleFile** and **Quit AmpleFile**
-are in the same menu. The system package manager supplies RPM updates.
+are in the same menu. When the system replaces the installed preview package,
+**Settings → About** and the sidebar offer **Restart to Update**. The
+confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
+the windows, lets the Engine settle its work, and opens the installed preview
+again. The release package and its profile are separate.
 
 The popover closes on focus loss or Escape. Escape first closes any open
 Chat actions or clears the **Search Chats** field, then returns from **Chats**
@@ -438,7 +442,9 @@ The separate `vendor_loopback` Engine example exercises real installed provider 
 Managed Pi and GitHub Copilot use the Node and npm bundled beside the Linux
 Engine. Assembly reads the redistributable Node and npm files and licenses
 from an explicit Linux 0.4.1 Engine directory. This takes no network access.
-The vendor's package and sign-in still use its normal setup path. Standalone
+The vendor's package and sign-in still use its normal setup path. An opt-in
+loopback fixture exercises npm package installation, managed entry points and
+terminal sign-in launch with only the bundled runtime on PATH. Standalone
 development builds can prepare the profile's pinned Node and npm on Linux
 x86-64 and macOS arm64. The archive qualification test installs into a disposable profile, checks exactly which paths were extracted, and runs both binaries for their version. It downloads the pinned archive by default. Set `AMPLEFILE_TEST_NODE_ARCHIVE` to the absolute path of a local copy of the official archive to run without a download. Either path verifies the pinned SHA-256.
 
@@ -449,6 +455,11 @@ cargo test -p amplefile-engine --lib --locked --offline -j 3 setup::node_runtime
 ```
 
 ## Computer Control on Linux
+
+The Engine runs AT-SPI and X11 in a separate process using its exact running
+executable and a versioned protocol. An interrupted or timed-out native action
+can have external effects. The Engine retires the helper, rejects its old
+references and asks the Worker to observe again before sending more input.
 
 The person chooses the monitor in the desktop's Wayland chooser. Stop on a controlling turn, screen lock and a sleep notification revoke the grant. Normal turn settlement releases the input lease while the person's grant stays available. Archiving or removing the last controlling Chat, or removing its Connected Folder, revokes that grant. A malformed action or an ordinary helper refusal leaves the grant active. The model uses the current image's pixel coordinates and follows successful actions with their successor image. The tool catalog only offers a Shared Screen root in Wayland sessions. [Wayland qualification](../benchmarks/native/computer-control/wayland-parity.json)
 
