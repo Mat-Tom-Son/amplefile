@@ -159,6 +159,7 @@ struct FileManager {
     path: PathBuf,
     active_connected_folder: Rc<RefCell<Option<String>>>,
     folder: Option<ConnectedFolder>,
+    folder_title: String,
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
     worker_registry: chat_mentions::WorkerRegistry,
@@ -250,6 +251,7 @@ impl FileManager {
             active_connected_folder: Default::default(),
             path,
             folder: None,
+            folder_title: "AmpleFile".into(),
             folders: Vec::new(),
             worker_registry: Default::default(),
             entries: Default::default(),
@@ -365,12 +367,21 @@ impl FileManager {
     }
 
     fn window_title(&self) -> &str {
-        if self.special.is_none()
-            && let Some(folder) = &self.folder
-        {
-            return &folder.name;
+        if self.special.is_some() {
+            "AmpleFile"
+        } else {
+            &self.folder_title
         }
-        "AmpleFile"
+    }
+
+    fn resolve_folder_title(&mut self, window: &mut Window) {
+        let title = self.folder.as_ref().map_or("AmpleFile", |folder| folder.name.as_str());
+        if self.folder_title != title {
+            self.folder_title = title.to_owned();
+            if self.front_tab && !self.agent {
+                window.set_window_title(title);
+            }
+        }
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -443,9 +454,7 @@ impl FileManager {
                         this.extras.setup_offer = snapshot.setup_offer;
                         this.folder = snapshot.folder;
                         this.remember_connected_folder();
-                        if this.front_tab && !this.agent {
-                            window.set_window_title(this.window_title());
-                        }
+                        this.resolve_folder_title(window);
                         this.read_smart_search(cx);
                         this.replace_folders(snapshot.folders, cx);
                         this.reveal_sidebar_parents(cx);
@@ -508,6 +517,7 @@ impl FileManager {
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;
+                        this.resolve_folder_title(window);
                         this.chat.reset(window, cx);
                         this.error = Some(error.to_string());
                     }
@@ -534,12 +544,17 @@ impl FileManager {
         self.sidebar_location = None;
         self.stash_draft(cx);
         if self.front_tab {
-            window.set_window_title("AmpleFile");
+            if self.special.is_some() {
+                window.set_window_title("AmpleFile");
+            }
             self.clear_name(window, cx);
             self.focus.focus(window);
         }
         self.operation_notice = None;
         self.clear_folder_warning();
+        if self.special.is_some() {
+            self.folder_title = "AmpleFile".into();
+        }
         self.path = path;
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
