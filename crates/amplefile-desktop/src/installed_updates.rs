@@ -12,22 +12,24 @@ impl gpui::Global for InstalledUpdate {}
 
 #[derive(PartialEq, Eq)]
 pub(super) enum Status {
-    Idle,
+    Unavailable,
+    Enrolled,
     Ready(String),
     Restarting,
 }
 
 impl InstalledUpdate {
     pub(super) fn watch(cx: &mut App, restart: impl Fn() + 'static) {
+        let monitor = amplefile_platform::installed_update::Monitor::for_running_installation();
         cx.set_global(Self {
-            status: Status::Idle,
+            status: if monitor.is_some() {
+                Status::Enrolled
+            } else {
+                Status::Unavailable
+            },
             restart: Box::new(restart),
         });
-        let Some(mut monitor) =
-            amplefile_platform::installed_update::Monitor::for_running_installation(
-                amplefile_core::identity::VERSION,
-            )
-        else {
+        let Some(mut monitor) = monitor else {
             return;
         };
         cx.spawn(async move |cx| {
@@ -47,7 +49,7 @@ impl InstalledUpdate {
                         if *current == Status::Restarting {
                             return false;
                         }
-                        let status = version.map_or(Status::Idle, Status::Ready);
+                        let status = version.map_or(Status::Enrolled, Status::Ready);
                         if *current != status {
                             cx.update_global::<Self, _>(|current, _| current.status = status);
                         }
@@ -64,7 +66,7 @@ impl InstalledUpdate {
 
     pub(super) fn status(cx: &App) -> &Status {
         cx.try_global::<Self>()
-            .map_or(&Status::Idle, |update| &update.status)
+            .map_or(&Status::Unavailable, |update| &update.status)
     }
 
     pub(super) fn restarting(cx: &mut App) {

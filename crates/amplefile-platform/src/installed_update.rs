@@ -1,5 +1,8 @@
 //! A system package can replace the installed preview while it is running.
-use amplefile_core::identity::{APP_ID, INSTALLED_DESKTOP, PACKAGE};
+use amplefile_core::{
+    identity::{APP_ID, INSTALLED_DESKTOP, PACKAGE, RPM_REPO_ID, RPM_REPO_PATH, VERSION},
+    rpm_installation,
+};
 use serde_json::Value;
 use std::{
     fs::{self, File},
@@ -15,7 +18,7 @@ fn identity(meta: &fs::Metadata) -> FileIdentity {
 }
 
 fn executable(path: &Path) -> Option<(FileIdentity, u64)> {
-    let meta = fs::symlink_metadata(path).ok()?;
+    let meta = fs::metadata(path).ok()?;
     (meta.is_file() && meta.permissions().mode() & 0o111 != 0)
         .then_some((identity(&meta), meta.len()))
 }
@@ -39,18 +42,42 @@ pub struct Monitor {
     seen: Option<(FileIdentity, FileIdentity, FileIdentity, String)>,
 }
 
+fn repository_enabled(text: &str, id: &str) -> bool {
+    let mut section = None;
+    let mut found = false;
+    let mut enabled = true;
+    for line in text.lines().map(str::trim) {
+        if let Some(header) = line
+            .strip_prefix('[')
+            .and_then(|line| line.strip_suffix(']'))
+        {
+            section = Some(header.trim());
+            found |= section == Some(id);
+        } else if section == Some(id)
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("enabled")
+        {
+            enabled = !matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "0" | "no" | "false" | "off"
+            );
+        }
+    }
+    found && enabled
+}
+
 impl Monitor {
-    pub fn for_running_installation(current: &str) -> Option<Self> {
-        let running = fs::read_link("/proc/self/exe").ok()?;
-        if running != Path::new(INSTALLED_DESKTOP)
-            && running.as_os_str() != format!("{INSTALLED_DESKTOP} (deleted)").as_str()
+    pub fn for_running_installation() -> Option<Self> {
+        rpm_installation::running()?;
+        if !fs::read_to_string(RPM_REPO_PATH)
+            .is_ok_and(|repo| repository_enabled(&repo, RPM_REPO_ID))
         {
             return None;
         }
         Self::new(
             Path::new(INSTALLED_DESKTOP),
             Path::new("/proc/self/exe"),
-            current,
+            VERSION,
         )
     }
 
@@ -90,8 +117,13 @@ impl Monitor {
 
     fn candidate(&self) -> Option<(FileIdentity, FileIdentity, FileIdentity, String)> {
         let parent = self.desktop.parent()?;
-        let (desktop, bytes) = executable(&self.desktop)?;
-        let (engine, engine_bytes) = executable(&parent.join("amplefile-engine"))?;
+        let installed_desktop = self.desktop.canonicalize().ok()?;
+        let installed_engine = parent.join("amplefile-engine").canonicalize().ok()?;
+        if installed_desktop.parent() != installed_engine.parent() {
+            return None;
+        }
+        let (desktop, bytes) = executable(&installed_desktop)?;
+        let (engine, engine_bytes) = executable(&installed_engine)?;
         if desktop == self.running && self.running_engine == Some(engine) {
             return None;
         }
@@ -120,6 +152,25 @@ fn read_installation(parent: &Path) -> Option<(FileIdentity, Value)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn enrollment_requires_amplefiles_enabled_repository_section() {
+        for (entry, enabled) in [
+            ("", false),
+            ("[another]\nenabled=1\n", false),
+            ("[amplefile]\n# enabled=0\n", true),
+            ("[amplefile]\nenabled = 0\n[another]\nenabled=1\n", false),
+            ("[another]\nenabled=0\n[ amplefile ]\nEnabled=1\n", true),
+            (
+                "[amplefile]\nenabled=yes\n[amplefile]\nEnabled=Off\n",
+                false,
+            ),
+            ("[amplefile]\nENABLED=FALSE\n", false),
+            ("[amplefile]\nenabled=No\n", false),
+        ] {
+            assert_eq!(repository_enabled(entry, "amplefile"), enabled, "{entry}");
+        }
+    }
 
     #[test]
     fn offers_stable_preview_installations_on_either_side_of_current_version() -> std::io::Result<()>

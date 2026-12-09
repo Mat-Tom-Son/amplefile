@@ -436,31 +436,25 @@ impl Settings {
             )
             .child(
                 settings_card().child(details("License", "MIT")).child({
-                    let updates = details(
-                        "Updates",
-                        if cfg!(target_os = "linux")
-                            && std::env::current_exe()
-                                .is_ok_and(|p| p.starts_with(amplefile_core::identity::INSTALL_PREFIX))
-                        {
-                            "AmpleFile updates arrive with your system's software updates."
-                        } else {
-                            "Replace this local build with a newer version to update."
-                        },
-                    );
+                    let unavailable = "Updates are not available in this build.";
+                    #[cfg(not(target_os = "linux"))]
+                    let updates = details("Updates", unavailable);
                     #[cfg(target_os = "linux")]
                     let updates = {
                         use crate::installed_updates::{InstalledUpdate, Status};
-                        let message = match InstalledUpdate::status(cx) {
-                            Status::Idle => None,
-                            Status::Ready(version) if version == amplefile_core::identity::VERSION => Some((
-                                "AmpleFile was updated. Restart AmpleFile to use the update.".into(), false,
-                            )),
-                            Status::Ready(version) => Some((
-                                format!("AmpleFile {version} was installed. Restart AmpleFile to use it."), false,
-                            )),
-                            Status::Restarting => Some(("Restarting AmpleFile...".into(), true)),
+                        let status = InstalledUpdate::status(cx);
+                        let message = match status {
+                            Status::Unavailable | Status::Enrolled => None,
+                            Status::Ready(version) if version == amplefile_core::identity::VERSION => {
+                                Some(amplefile_core::rpm_installation::RESTART_REQUIRED.into())
+                            }
+                            Status::Ready(version) => Some(
+                                format!("AmpleFile {version} was installed. Restart AmpleFile to use it."),
+                            ),
+                            Status::Restarting => Some("Restarting AmpleFile...".into()),
                         };
-                        if let Some((message, restarting)) = message {
+                        if let Some(message) = message {
+                            let restarting = *status == Status::Restarting;
                             row().justify_between().px(px(14.)).min_h(px(42.))
                                 .child(col().child("Updates").child(semantics::text(
                                     "installed-update-status", message.clone(), note(message),
@@ -469,7 +463,11 @@ impl Settings {
                                     .disabled(restarting)
                                     .on_click(cx.listener(|s, _, window, cx| crate::installed_updates::confirm(&s.state, window, cx))))
                         } else {
-                            updates
+                            details("Updates", if *status == Status::Enrolled {
+                                "AmpleFile updates arrive with your system's software updates."
+                            } else {
+                                unavailable
+                            })
                         }
                     };
                     updates.border_t_1().border_color(crate::appearance::rgb(Color::Border))
