@@ -21,7 +21,7 @@ def pointer(x, y, kind="abs"):
     at.at.Registry.generateMouseEvent(x, y, kind)
 
 
-def drag(source, destination, *, cancel=False, ready=None):
+def drag(source, destination, *, cancel=False, ready=None, over=None):
     x, y = source
     dx, dy = destination
     pointer(x, y)
@@ -38,6 +38,8 @@ def drag(source, destination, *, cancel=False, ready=None):
             pointer(x + 25 + (dx - x - 25) * step // 10, y + (dy - y) * step // 10)
             time.sleep(.035)
         time.sleep(.25)
+        if over is not None:
+            over()
         if cancel:
             at.key("Escape")
             time.sleep(.2)
@@ -200,8 +202,10 @@ upload.ondrop = (event) => {
 
 
 def links(receipt):
-    for mode, link in [("text", "https://example.org/plain"),
-                       ("uris", "https://example.org/uri?id=1")]:
+    file = receipt.parent / "Dropped Reference #1.txt"
+    file.write_text("fixture")
+    for mode, label in [("text", "https://example.org/plain"),
+                        ("uris", "https://example.org/uri?id=1"), ("file", file.name)]:
         with show_fixture(receipt, mode) as fixture:
             wait_for_fixture(fixture)
             at.focus_window("AmpleFile", (980, 760))
@@ -209,15 +213,16 @@ def links(receipt):
             agent = at.named("AmpleFile Agent", "frame")
             x, y, width, height = extents(agent)
             destination = x + width // 2, y + height // 2
-            drag((1280, 240), destination)
-            at.eventually(f"an inert reference chip for {link}", lambda: any(
-                link in node.name or link in (node.description or "") for node in at.tree()
+            drag((1280, 240), destination, over=lambda: at.named(
+                "Drop to Add. Files, folders, or links", "status bar", agent))
+            at.eventually(f"an inert reference chip for {label}", lambda: any(
+                label in node.name or label in (node.description or "") for node in at.tree(agent)
             ))
             at.key("j", "Control_L")
             at.eventually("the Agent closed before the next source starts", lambda: not any(
                 node.name == "AmpleFile Agent" and node.getRoleName() == "frame" for node in at.tree()
             ))
-    print("The Agent staged both a text/plain and text/uri-list drop.")
+    print("The Agent showed the drop overlay and staged a file and both link formats.")
 
 
 def zoom():
@@ -252,6 +257,7 @@ def agent_popover():
     at.key("j", "Control_L")
     agent = at.named("AmpleFile Agent", "frame")
     assert extents(agent)[2:] == (400, 560), extents(agent)
+    at.focus_window("AmpleFile Agent")
     at.key("Escape")
     at.eventually("Escape dismisses the Agent", lambda: not any(
         node.name == "AmpleFile Agent" and node.getRoleName() == "frame" for node in at.tree()
