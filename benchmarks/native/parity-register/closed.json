@@ -35,6 +35,10 @@
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
  },
+ "BE-DOM-012": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-013": {
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
@@ -91,6 +95,10 @@
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
  },
+ "BE-DOM-027": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-028": {
   "merge": "8ae0d3d8",
   "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
@@ -143,6 +151,10 @@
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
  },
+ "BE-DOM-041": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-042": {
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
@@ -150,6 +162,10 @@
  "BE-DOM-043": {
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
+ },
+ "BE-DOM-044": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-045": {
   "merge": "00aeb483",
@@ -167,6 +183,14 @@
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
  },
+ "BE-DOM-049": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
+ "BE-DOM-050": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-051": {
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
@@ -182,6 +206,10 @@
  "BE-DOM-054": {
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
+ },
+ "BE-DOM-055": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-056": {
   "merge": "ca2f2a81",
@@ -202,6 +230,10 @@
  "BE-DOM-060": {
   "merge": "d25a6a92",
   "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-061": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-062": {
   "merge": "4a5030b5",
@@ -294,6 +326,10 @@
   "merge": "ce057a9b",
   "note": "Domain parity, second pass"
  },
+ "BE-DOM-084": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-085": {
   "merge": "8ae0d3d8",
   "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
@@ -310,6 +346,10 @@
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
  },
+ "BE-DOM-089": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
  "BE-DOM-090": {
   "merge": "d25a6a92",
   "note": "Domain parity, fourth pass"
@@ -321,6 +361,14 @@
  "BE-DOM-092": {
   "merge": "ca2f2a81",
   "note": "Domain parity, third pass"
+ },
+ "BE-DOM-093": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
+ },
+ "BE-DOM-094": {
+  "merge": "20e341b8",
+  "note": "Domain services, fifth pass"
  },
  "BE-DOM-095": {
   "merge": "ca2f2a81",
