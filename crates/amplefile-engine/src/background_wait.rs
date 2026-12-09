@@ -1,6 +1,9 @@
 //! Wait registration belongs to the active provider turn. Vendor task ids
 //! never resolve to another Chat or to AmpleFile's delegated requests.
-use crate::{Engine, Harness, TurnRecord, invalid, lock, process::Wire};
+use crate::{
+    Engine, Harness, TurnRecord, invalid, lock,
+    process::{Sink, Wire},
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,11 +21,20 @@ pub(super) fn supported(harness: Harness) -> bool {
 #[derive(Default)]
 struct Task {
     awaited: bool,
+    tool_id: Option<String>,
+    detail: Option<String>,
     #[cfg(target_os = "linux")]
     process: Option<ProcessExit>,
 }
 
 impl Task {
+    fn observe_claude(&mut self, provider: u32, event: &Value) {
+        if let Some(id) = event["tool_use_id"].as_str().filter(|id| !id.is_empty()) {
+            self.tool_id.get_or_insert_with(|| id.to_owned());
+        }
+        self.observe_process(provider, &event["pid"]);
+    }
+
     fn observe_process(&mut self, provider: u32, event: &Value) {
         #[cfg(target_os = "linux")]
         if self.process.is_none()
@@ -39,9 +51,9 @@ impl Task {
 pub(super) struct Work(BTreeMap<String, Task>);
 
 impl Work {
-    fn claude(&mut self, provider: u32, event: &Value) {
+    fn claude(&mut self, provider: u32, event: &Value) -> Option<Completion> {
         if event["type"] != "system" || event["parent_tool_use_id"].is_string() {
-            return;
+            return None;
         }
         match event["subtype"].as_str() {
             Some("background_tasks_changed") => {
@@ -50,7 +62,7 @@ impl Work {
                     for entry in tasks.iter().filter(|entry| claude_shell(entry)) {
                         if let Some(id) = task_name(&entry["task_id"]) {
                             let mut task = self.0.remove(id).unwrap_or_default();
-                            task.observe_process(provider, &entry["pid"]);
+                            task.observe_claude(provider, entry);
                             next.insert(id.to_owned(), task);
                         }
                     }
@@ -62,37 +74,112 @@ impl Work {
                     self.0
                         .entry(id.to_owned())
                         .or_default()
-                        .observe_process(provider, &event["pid"]);
+                        .observe_claude(provider, event);
                 }
             }
             Some("task_notification") => {
-                if let Some(id) = task_name(&event["task_id"]) {
-                    self.0.remove(id);
-                }
+                let id = task_name(&event["task_id"])?;
+                let status = match event["status"].as_str()? {
+                    "completed" => "succeeded",
+                    "failed" => "failed",
+                    "stopped" => "interrupted",
+                    _ => return None,
+                };
+                let task = self.0.remove(id)?;
+                return task.awaited.then(|| Completion {
+                    tool_id: task
+                        .tool_id
+                        .or_else(|| event["tool_use_id"].as_str().map(str::to_owned)),
+                    task_id: id.to_owned(),
+                    status,
+                    detail: bounded_detail(&event["summary"]),
+                });
             }
             _ => {}
         }
+        None
     }
 
-    fn antigravity(&mut self, provider: u32, event: &Value) {
-        let Some(id) = task_name(&event["toolCallId"]) else {
-            return;
-        };
-        if matches!(event["status"].as_str(), Some("completed" | "failed"))
-            || event["rawInput"]["IsDaemon"] == true
-        {
+    fn antigravity(&mut self, provider: u32, event: &Value) -> Option<Completion> {
+        let id = task_name(&event["toolCallId"])?;
+        if event["rawInput"]["IsDaemon"] == true {
             self.0.remove(id);
-        } else if event["kind"] == "execute"
-            && matches!(event["status"].as_str(), Some("pending" | "in_progress"))
-        {
-            self.0
-                .entry(id.to_owned())
-                .or_insert_with(|| Task {
-                    awaited: true,
-                    ..Task::default()
-                })
-                .observe_process(provider, &event["rawOutput"]["pid"]);
+            return None;
         }
+        let status = match event["status"].as_str() {
+            Some("completed") => "succeeded",
+            Some("failed") => "failed",
+            _ => {
+                if event["kind"] == "execute"
+                    && matches!(event["status"].as_str(), Some("pending" | "in_progress"))
+                {
+                    self.0.entry(id.to_owned()).or_insert_with(|| Task {
+                        awaited: true,
+                        tool_id: Some(id.to_owned()),
+                        ..Task::default()
+                    });
+                }
+                // ACP updates may supply output and omit the original kind and status.
+                if let Some(task) = self.0.get_mut(id) {
+                    task.observe_process(provider, &event["rawOutput"]["pid"]);
+                    if !event["rawOutput"].is_null() {
+                        task.detail = antigravity_result(&event["rawOutput"]);
+                    }
+                }
+                return None;
+            }
+        };
+        let task = self.0.remove(id)?;
+        task.awaited.then(|| Completion {
+            tool_id: task.tool_id,
+            task_id: id.to_owned(),
+            status,
+            detail: if event["rawOutput"].is_null() {
+                task.detail
+            } else {
+                antigravity_result(&event["rawOutput"])
+            },
+        })
+    }
+}
+
+fn antigravity_result(output: &Value) -> Option<String> {
+    let text = ["combinedOutput", "combined_output"]
+        .into_iter()
+        .find_map(|key| bounded_detail(&output[key]));
+    match output["exitCode"]
+        .as_i64()
+        .or_else(|| output["exit_code"].as_i64())
+    {
+        Some(code) => Some(match text {
+            Some(text) => format!("Exit code {code}\n{text}"),
+            None => format!("Exit code {code}"),
+        }),
+        None => text,
+    }
+}
+
+fn bounded_detail(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(|text| text.chars().take(8192).collect())
+}
+
+pub(super) struct Completion {
+    tool_id: Option<String>,
+    task_id: String,
+    status: &'static str,
+    detail: Option<String>,
+}
+
+impl Completion {
+    pub(super) fn record(self, sink: &mut Sink<'_>, title: &str) -> io::Result<()> {
+        let (id, label) = match self.tool_id {
+            Some(id) => (id, title),
+            None => (format!("background-{}", self.task_id), "Background Work"),
+        };
+        sink.tool_detail(&id, label, self.status, self.detail.as_deref())
     }
 }
 
@@ -216,24 +303,23 @@ impl Engine {
     }
 }
 
-pub(super) fn observe(wire: &Wire, harness: Harness, event: &Value) {
-    if let Some((engine, task)) = &wire.turn
-        && let Some(turn) = lock(&engine.inner.state).active.get_mut(task)
-    {
-        match harness {
-            Harness::ClaudeCode => {
-                if event["session_id"].as_str().is_none_or(|session| {
-                    turn.record
-                        .session_id
-                        .as_deref()
-                        .is_none_or(|active| session == active)
-                }) {
-                    turn.background.claude(wire.provider_pid(), event);
-                }
-            }
-            Harness::Antigravity => turn.background.antigravity(wire.provider_pid(), event),
-            _ => {}
+pub(super) fn observe(wire: &Wire, harness: Harness, event: &Value) -> Option<Completion> {
+    let (engine, task) = wire.turn.as_ref()?;
+    let mut state = lock(&engine.inner.state);
+    let turn = state.active.get_mut(task)?;
+    match harness {
+        Harness::ClaudeCode
+            if event["session_id"].as_str().is_none_or(|session| {
+                turn.record
+                    .session_id
+                    .as_deref()
+                    .is_none_or(|active| session == active)
+            }) =>
+        {
+            turn.background.claude(wire.provider_pid(), event)
         }
+        Harness::Antigravity => turn.background.antigravity(wire.provider_pid(), event),
+        _ => None,
     }
 }
 
@@ -247,9 +333,9 @@ fn waiting(wire: &Wire) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn wait_for_pinned_processes(wire: &Wire, until: Instant) -> io::Result<bool> {
+fn wait_for_pinned_processes(wire: &Wire, until: Instant) -> io::Result<Option<Vec<Completion>>> {
     let Some((engine, id)) = &wire.turn else {
-        return Ok(false);
+        return Ok(None);
     };
     loop {
         if wire.stopped() {
@@ -261,7 +347,7 @@ fn wait_for_pinned_processes(wire: &Wire, until: Instant) -> io::Result<bool> {
         {
             let state = lock(&engine.inner.state);
             let Some(turn) = state.active.get(id) else {
-                return Ok(false);
+                return Ok(None);
             };
             let mut processes = turn
                 .background
@@ -270,10 +356,16 @@ fn wait_for_pinned_processes(wire: &Wire, until: Instant) -> io::Result<bool> {
                 .filter(|task| task.awaited)
                 .map(|task| task.process.as_ref());
             if processes.clone().any(|process| process.is_none()) {
-                return Ok(false);
+                return Ok(None);
             }
             if processes.all(|process| process.is_some_and(ProcessExit::exited)) {
-                return Ok(true);
+                return Ok(Some(turn.background.0.iter().filter(|(_, task)| task.awaited)
+                    .map(|(id, task)| Completion {
+                        tool_id: task.tool_id.clone(),
+                        task_id: id.clone(),
+                        status: "complete",
+                        detail: Some("The background process exited. The harness did not report its output or exit status.".into()),
+                    }).collect()));
             }
         }
         let remaining = until.saturating_duration_since(Instant::now());
@@ -305,8 +397,11 @@ impl Drain {
     pub(super) fn next(
         &self,
         wire: &mut Wire,
+        sink: &mut Sink<'_>,
         other: Option<Instant>,
     ) -> io::Result<Option<Value>> {
+        #[cfg(not(target_os = "linux"))]
+        let _ = sink;
         let Some(until) = self.0 else {
             return wire.next(other).map(Some);
         };
@@ -329,7 +424,10 @@ impl Drain {
                     ) =>
                 {
                     #[cfg(target_os = "linux")]
-                    if wait_for_pinned_processes(wire, until)? {
+                    if let Some(completions) = wait_for_pinned_processes(wire, until)? {
+                        for completion in completions {
+                            completion.record(sink, "")?;
+                        }
                         return Ok(None);
                     }
                     return Err(io::Error::new(

@@ -208,8 +208,10 @@ pub(super) fn peer(mode: &str) {
             }
             if prompt.ends_with("verify native background wait")
                 || prompt.ends_with("verify detached background wait")
+                || prompt.ends_with("verify opaque background disconnect")
             {
                 let detached = prompt.ends_with("verify detached background wait");
+                let opaque = prompt.ends_with("verify opaque background disconnect");
                 let pid = detached.then(|| {
                     let child = std::process::Command::new("/bin/sh")
                         .args(["-c", "for i in $(seq 1 400); do if test -f finish-background; then touch detached-finished; exit; fi; sleep .02; done"])
@@ -228,7 +230,8 @@ pub(super) fn peer(mode: &str) {
                 );
                 emit(
                     json!({"type":"system","subtype":"task_started","session_id":"background-claude",
-                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true,"pid":pid}),
+                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true,"pid":pid,
+                    "tool_use_id":"fixture-bash"}),
                 );
                 emit(
                     json!({"type":"stream_event","event":{"type":"content_block_delta",
@@ -237,14 +240,15 @@ pub(super) fn peer(mode: &str) {
                 background_fixture_gate("return-from-prompt");
                 emit(json!({"type":"result","subtype":"success","is_error":false,
                     "result":"The prompt returned","session_id":"background-claude"}));
-                if detached {
+                if detached || opaque {
                     fs::write("provider-returning", []).unwrap();
                     return;
                 }
                 background_fixture_gate("finish-background");
                 emit(
                     json!({"type":"system","subtype":"task_notification","session_id":"background-claude",
-                    "task_id":"fixture-shell","status":"completed"}),
+                    "task_id":"fixture-shell","status":"completed",
+                    "summary":"Fixture shell finished with code 0"}),
                 );
                 return;
             }
@@ -1275,6 +1279,11 @@ pub(super) fn peer(mode: &str) {
                     update(json!({"sessionUpdate":"agent_message_chunk",
                         "content":{"type":"text","text":"\nThe prompt returned"}}));
                     background_fixture_gate("finish-background");
+                    update(json!({
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": "fixture-shell",
+                        "rawOutput":{"combinedOutput":"Fixture command output","exitCode":0}
+                    }));
                     update(json!({
                         "sessionUpdate": "tool_call_update",
                         "toolCallId": "fixture-shell",
