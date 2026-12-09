@@ -110,6 +110,48 @@ format. Its keyboard action focuses the window and opens Settings before
 it reads About through AT-SPI. The AppImage runs mounted under the same
 UID mapping as its private session bus.
 
+## CLI rollback
+
+The Fedora 44 round trip used `8055b94b` after merging `7fae869f`. The
+host built RPM and DEB candidates from debug compilations tagged
+`linux-0.4.4`. DNF 5.4.6.0 and RPM 6.0.2 ran in the reused 1500 MiB
+container. The production key verified the published RPM. A disposable
+key signed the 0.4.4-1 RPM and its local repository metadata.
+
+Start [the rollback replay](container-rollback.sh) with the published
+0.4.1-1 installed and `/proof` mounted read-only. Put the published RPM
+in `/proof/downloads`, its verified replacement and signed metadata in
+`/proof/rollback/repo`, and the disposable public key in
+`/proof/rollback/public.asc`. The replay runs the system command as
+`nobody` with a fresh profile, Xvfb and a private D-Bus session at every
+step.
+
+| DNF state | Installed RPM | `/usr/bin/amplefile` target | `amplefile version --json` |
+| --- | --- | --- | --- |
+| Baseline | 0.4.1-1 | `/opt/AmpleFile/bin/amplefile` | `ok: true`, 0.4.1 |
+| Signed upgrade | 0.4.4-1 | `/opt/AmpleFile/amplefile` | `ok: true`, 0.4.4 |
+| Downgrade to published RPM | 0.4.1-1 | `/opt/AmpleFile/bin/amplefile` | `ok: true`, 0.4.1 |
+| Signed upgrade again | 0.4.4-1 | `/opt/AmpleFile/amplefile` | `ok: true`, 0.4.4 |
+
+During the downgrade, the published `%post` reported that it left the
+existing link in place. The outgoing Rust `%postun` restored the legacy
+link after RPM removed the owned path. The extracted RPM `%postun` and
+DEB `postrm` also passed disposable filesystem checks for both target
+paths, regular files, dangling symlinks, full removal, and a missing target.
+
+| Verified artifact | SHA-256 |
+| --- | --- |
+| Packaged 0.4.4-1 RPM | `91016ba9ac3cba411aef7258d24e5c50b38b2622b407bcb1f4dca8c6d8f436b9` |
+| Signed 0.4.4-1 RPM | `6f86d07ef397208971da3fb99b76bd4abd529197bcda8f89a46a705277907793` |
+| Signed repository `repomd.xml` | `956bf28156ac684c7e0d355f7bc7ca2180772b8999efbf60b954ec05b916516b` |
+| Repository `repomd.xml.asc` | `b038729be92d41c2d1be19ce1505d243a0640e677f09b0ab0a6b376d77e1bed8` |
+| Packaged 0.4.4 DEB | `e7e638a36643a596fd80cc34a5066cd2f753daa6796c63dc1e9f58ddbd14a957` |
+
+The takeover container and its writable layer were removed after replay.
+The pre-existing Fedora 44 base layer is shared with the GNOME Fedora
+and wlroots acceptance images. The takeover container and mount audits
+were empty.
+
 ## Downloaded inputs
 
 | Input | Version and license | SHA-256 |
@@ -147,13 +189,6 @@ GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local \
     -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-platform -p amplefile-desktop
 rg -F 'amplefile-rust-lanes/takeover' /proc/mounts
 ```
-
-The replay's downgrade back to 0.4.1 needed the legacy CLI link restored
-inside the container. The published package's
-`linux-0.4.1:desktop/linux/after-install.sh:5` saw Rust's RPM-owned link
-during the old package's post-install script. RPM then removed the Rust
-link. The signed upgrade checks use 0.4.1's normal link as their starting
-point.
 
 Formatting, workspace checking, strict backend Clippy and all five complete
 crate suites passed. The custom Engine harness passed 34 scenarios. The
