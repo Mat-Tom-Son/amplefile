@@ -546,7 +546,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 parked.insert(id);
                 continue;
             }
-            signals.pending().battery.remove(&id);
+            // The power sample applies to every parked folder. They become
+            // queued as soon as the first scan resumes.
+            signals.pending().battery.clear();
             let Some(scan) = signals.begin_scan(&id) else {
                 continue;
             };
