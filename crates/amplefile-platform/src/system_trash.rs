@@ -123,7 +123,7 @@ mod linux {
         }
         Ok(())
     }
-    pub fn put_with_id(entry: &Entry) -> io::Result<String> {
+    pub fn put_with_id(state: &Path, entry: &Entry) -> io::Result<String> {
         let home = data_home()?;
         fs::DirBuilder::new()
             .recursive(true)
@@ -203,7 +203,7 @@ mod linux {
                 let _ = fs::remove_file(&info_path);
                 return Err(e);
             }
-            match entry.move_into(&files, &name) {
+            match entry.move_into(state, &files, &name) {
                 Ok(path) => {
                     let payload = fs::symlink_metadata(&path)?;
                     if (payload.dev(), payload.ino()) != entry.identity() {
@@ -241,15 +241,15 @@ mod linux {
 #[cfg(target_os = "linux")]
 pub use linux::put_with_id;
 #[cfg(target_os = "linux")]
-pub fn put(entry: &Entry) -> io::Result<()> {
-    put_with_id(entry).map(|_| ())
+pub fn put(state: &Path, entry: &Entry) -> io::Result<()> {
+    put_with_id(state, entry).map(|_| ())
 }
 #[cfg(target_os = "linux")]
 use linux::records;
 #[cfg(target_os = "linux")]
 pub use linux_records::{PutBackFiles, PutBackPlan, prepare_put_back};
 #[cfg(target_os = "macos")]
-pub fn put(entry: &Entry) -> io::Result<()> {
+pub fn put(_state: &Path, entry: &Entry) -> io::Result<()> {
     entry.check()?;
     trash::delete(&entry.path).map_err(io::Error::other)
 }
@@ -557,12 +557,12 @@ fn purge_records(
 /// The person chose Replace for a pinned item in an ordinary folder. Preserve
 /// it in the system Trash when possible. If the system refuses the move, only
 /// the same selected item can be removed, and the result reports that fact.
-pub fn dispose_replaced(path: &Path, device: u64, inode: u64) -> io::Result<String> {
+pub fn dispose_replaced(state: &Path, path: &Path, device: u64, inode: u64) -> io::Result<String> {
     let selected = Entry::open(path)?;
     if selected.identity() != (device, inode) {
         return Err(conflict());
     }
-    match put(&selected) {
+    match put(state, &selected) {
         Ok(()) => Ok("trash".into()),
         Err(error) => {
             // An ambiguous Trash move may have already placed the original.

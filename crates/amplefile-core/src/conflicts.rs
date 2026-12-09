@@ -1,6 +1,6 @@
 //! A read-only review followed by a pinned, no-clobber placement. Only the
 //! interactive host supplies disposal of a plain destination through system Trash.
-use super::transfer::Endpoint;
+use super::{recovery::DeletionVerification, transfer::Endpoint};
 #[path = "transfer_recovery.rs"]
 mod recovery_notes;
 use super::*;
@@ -93,6 +93,56 @@ pub struct TransferAnswer {
     pub left_in_target: Vec<PathBuf>,
     pub failed: Option<Value>,
     pub partial: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<Value>,
+}
+
+impl TransferAnswer {
+    fn warn_after_effect(&mut self, path: &Path, action: &str, error: io::Error) {
+        self.warnings
+            .push(json!({"path":path,"message":format!("{action}: {error}")}));
+    }
+
+    fn settle_departure(
+        &mut self,
+        journal: &mut Option<&mut dyn DepartureJournal>,
+        receipt: Option<&str>,
+        path: &Path,
+        result: io::Result<Value>,
+    ) -> io::Result<()> {
+        if let (Some(journal), Some(receipt)) = (journal.as_deref_mut(), receipt) {
+            let recorded = result
+                .as_ref()
+                .cloned()
+                .map_err(|error| io::Error::new(error.kind(), error.to_string()));
+            if let Err(error) = journal.finish(receipt, recorded) {
+                self.warn_after_effect(path, "Could not finish the departure receipt", error);
+            }
+        }
+        result.map(|_| ())
+    }
+}
+
+fn sync_move(
+    source: (&Path, &OwnedFd),
+    destination: (&Path, &OwnedFd),
+    answer: &mut TransferAnswer,
+) {
+    for (path, directory) in [source, destination] {
+        if let Err(error) = fs::fsync(directory) {
+            answer.warn_after_effect(
+                path,
+                "Could not sync the folder after moving the item",
+                error.into(),
+            );
+        }
+    }
+}
+
+/// The Host journals each original released across a place boundary.
+pub trait DepartureJournal {
+    fn begin(&mut self, source: &Path, from: Option<&str>, to: Option<&str>) -> io::Result<String>;
+    fn finish(&mut self, receipt: &str, result: io::Result<Value>) -> io::Result<()>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -387,6 +437,35 @@ struct Unit {
     target_tree: Option<Vec<u8>>,
 }
 impl Unit {
+    fn crosses_places(&self) -> bool {
+        self.source_owner != self.target_owner
+    }
+
+    fn begin_departure(
+        &self,
+        journal: &mut Option<&mut dyn DepartureJournal>,
+    ) -> io::Result<Option<String>> {
+        if let Some(journal) = journal.as_deref_mut()
+            && self.crosses_places()
+        {
+            return journal
+                .begin(
+                    &self.source,
+                    self.source_owner.as_deref(),
+                    self.target_owner.as_deref(),
+                )
+                .map(Some);
+        }
+        Ok(None)
+    }
+
+    fn departure_data(&self) -> Value {
+        json!({
+            "connectedFolderId": self.source_owner.as_ref().or(self.target_owner.as_ref()),
+            "path": self.source,
+        })
+    }
+
     fn release_after_copy(&self) -> bool {
         !self.same_mount && self.source_owner.is_some() && self.source_owner != self.target_owner
     }
@@ -448,7 +527,7 @@ impl Planner<'_> {
             .registry
             .folders()
             .iter()
-            .any(|f| f.root.starts_with(key.join(base)));
+            .any(|f| f.occupies(&key.join(base), true));
         if protected && action != ConflictChoice::Skip {
             action = ConflictChoice::KeepBoth;
         }
@@ -542,6 +621,8 @@ struct Staged {
     moved: Option<transfer::Transfer>,
     deferred_departure: Option<Vec<u8>>,
     released: bool,
+    departure_receipt: Option<String>,
+    departure_result: Option<Value>,
     placed: bool,
     journal: Option<Note>,
     landed: Option<PathBuf>,
@@ -591,7 +672,7 @@ impl Staged {
         let mut deferred_departure = None;
         let moved = if cut && unit.release_after_copy() {
             let copy = transfer::prepare_verified_copy_with_progress(
-                &src.dir, &src.name, &stage.dir, c"item", progress,
+                &src.dir, &src.name, &stage.dir, c"item", progress, false,
             );
             let (source_stamp, copy_stamp) = match copy {
                 Ok(stamps) => stamps,
@@ -619,7 +700,7 @@ impl Staged {
                     src.check()?;
                     dest.check()
                 },
-                (progress, |side, stamp| match &mut journal {
+                (progress, false, |side, stamp| match &mut journal {
                     Some(note) => note.cross(side, stamp),
                     None => Err(invalid("The archive cannot be placed across a mount.")),
                 }),
@@ -645,6 +726,7 @@ impl Staged {
                 source_owner: src.scope.as_ref(),
                 allow_top_link: true,
                 preserve_whole_tree: false,
+                preserve_attributes: false,
                 destination: (crate::portable::device(&pin), pin.st_ino),
                 progress,
             };
@@ -662,6 +744,8 @@ impl Staged {
             moved,
             deferred_departure,
             released: false,
+            departure_receipt: None,
+            departure_result: None,
             placed: false,
             journal,
             landed: None,
@@ -720,7 +804,7 @@ impl Staged {
         }
         self.stage.preserve = false;
         if let Some(note) = &self.journal {
-            note.finish()?
+            note.finish()?;
         }
         Ok(())
     }
@@ -729,6 +813,7 @@ impl Staged {
         state: &Path,
         reg: &Registry,
         receipt: &str,
+        journal: &mut Option<&mut dyn DepartureJournal>,
         dispose: &mut impl FnMut(&Path, u64, u64) -> io::Result<String>,
         answer: &mut TransferAnswer,
     ) -> io::Result<()> {
@@ -745,24 +830,49 @@ impl Staged {
             pin.same_entry(&dest.dir, &dest.name)?;
             let record = if let Some(scope) = &dest.scope {
                 let folder = reg.select(&scope.id)?;
-                let relative = dest
-                    .path
-                    .strip_prefix(&scope.path)
-                    .map_err(io::Error::other)?;
-                let r = super::super::recovery::delete_pinned(
+                let relative = scope.physical_relative(&dest.path)?;
+                let replacement = journal
+                    .as_deref_mut()
+                    .map(|journal| journal.begin(&dest.path, Some(&scope.id), None))
+                    .transpose()?;
+                let deleted = super::super::recovery::delete_pinned(
                     state,
                     folder,
                     relative,
-                    receipt,
-                    Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
-                    None,
+                    replacement.as_deref().unwrap_or(receipt),
+                    DeletionVerification {
+                        pin: Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+                        ..Default::default()
+                    },
                     || Ok(()),
-                )?;
+                );
+                let settlement = match &deleted {
+                    Ok(row) if row.deleted => Ok(json!({
+                        "connectedFolderId": scope.id,
+                        "path": row.path,
+                        "safetyCheckpointId": row.safety_checkpoint_id,
+                        "recovery": row.recovery,
+                    })),
+                    Ok(_) => Err(invalid(
+                        "The prior item was only partly moved to Recently Deleted.",
+                    )),
+                    Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+                };
+                let settled = answer.settle_departure(
+                    journal,
+                    replacement.as_deref(),
+                    &dest.path,
+                    settlement,
+                );
+                let r = deleted?;
                 let mut record = r.recovery;
                 record["recovery"] = record["kind"].take();
                 record["path"] = json!(&dest.path);
                 record["checkpointId"] = json!(&r.safety_checkpoint_id);
                 record["connectedFolderId"] = json!(&scope.id);
+                if let Some(replacement) = replacement {
+                    record["receiptId"] = json!(replacement);
+                }
                 answer.restore_points.push(
                     json!({"connectedFolderId":scope.id,"checkpointId":r.safety_checkpoint_id}),
                 );
@@ -772,6 +882,7 @@ impl Staged {
                         "The prior item was only partly moved to Recently Deleted.",
                     ));
                 }
+                settled?;
                 record
             } else {
                 let recovery = dispose(&dest.path, pin.device, pin.inode)?;
@@ -793,19 +904,20 @@ impl Staged {
         let mut written = None;
         for _ in 0..128 {
             let available = fresh_name(&dest.dir, &HashSet::new(), original)?;
-            match fs::renameat_with(
-                &self.stage.dir,
-                c"item",
-                &dest.dir,
-                available.as_str(),
-                RenameFlags::NOREPLACE,
-            ) {
+            let leaf = CString::new(available.as_str())?;
+            match rename_exclusive(state, &self.stage.dir, c"item", &dest.dir, &leaf, || {
+                dest.check()?;
+                if fingerprint(&self.stage.dir, c"item")? != self.stamp {
+                    return Err(invalid("A staged item changed before it could be placed."));
+                }
+                Ok(())
+            }) {
                 Ok(()) => {
                     written = Some(folder.join(available));
                     break;
                 }
-                Err(rustix::io::Errno::EXIST) => continue,
-                Err(e) => return Err(e.into()),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
             }
         }
         let written = written.ok_or_else(|| invalid("The destination kept changing."))?;
@@ -816,7 +928,12 @@ impl Staged {
         if let Some(result) = &self.moved {
             let movement = json!({"from":self.unit.source,"to":written});
             if result.original_removed {
-                answer.moves.push(movement)
+                answer.moves.push(movement);
+                if let Some(note) = &result.note {
+                    answer
+                        .warnings
+                        .push(json!({"path":self.unit.source,"message":note}));
+                }
             } else {
                 answer.partial = true;
                 if result.partly_removed {
@@ -832,10 +949,28 @@ impl Staged {
                 }
             }
         }
-        fs::fsync(&dest.dir)?;
+        if let Err(error) = fs::fsync(&dest.dir) {
+            if self.deferred_departure.is_some() {
+                answer
+                    .copies
+                    .push(json!({"from":self.unit.source,"to":written}));
+                answer.not_removed.push(self.unit.source.clone());
+                return Err(error.into());
+            }
+            answer.warn_after_effect(
+                &written,
+                "Could not sync the destination after placement",
+                error.into(),
+            );
+        }
         if let Some(source_stamp) = &self.deferred_departure {
-            let departure =
-                self.release_connected_source(state, reg, receipt, &written, source_stamp);
+            let departure = self.release_connected_source(
+                state,
+                reg,
+                self.departure_receipt.as_deref().unwrap_or(receipt),
+                &written,
+                source_stamp,
+            );
             let movement = json!({"from": self.unit.source, "to": written});
             match departure {
                 Ok(removed) => {
@@ -853,6 +988,10 @@ impl Staged {
                     }
                     if removed.deleted {
                         self.released = true;
+                        let mut data = self.unit.departure_data();
+                        data["safetyCheckpointId"] = json!(removed.safety_checkpoint_id);
+                        data["recovery"] = removed.recovery;
+                        self.departure_result = Some(data);
                         answer.moves.push(movement);
                     } else if recovery["sourceRemoval"] == "partial" {
                         answer.partial = true;
@@ -871,15 +1010,23 @@ impl Staged {
                 Err(error) => {
                     answer.copies.push(movement);
                     answer.not_removed.push(self.unit.source.clone());
-                    if let Some(note) = &self.journal {
-                        note.finish()?;
+                    if let Some(note) = &self.journal
+                        && let Err(error) = note.finish()
+                    {
+                        answer.warn_after_effect(
+                            &written,
+                            "Could not finish the transfer record",
+                            error,
+                        );
                     }
                     return Err(error);
                 }
             }
         }
-        if let Some(note) = &self.journal {
-            note.finish()?
+        if let Some(note) = &self.journal
+            && let Err(error) = note.finish()
+        {
+            answer.warn_after_effect(&written, "Could not finish the transfer record", error);
         }
         Ok(())
     }
@@ -909,6 +1056,12 @@ impl Staged {
             Ok(())
         };
         check_copy()?;
+        let verify_attributes = || {
+            transfer::verify_complete_copy(
+                (&source.dir, &source.name),
+                (&destination.dir, &destination.name),
+            )
+        };
         let owner = source
             .scope
             .as_ref()
@@ -916,18 +1069,18 @@ impl Staged {
         if self.unit.source_owner.as_deref() != Some(&owner.id) {
             return Err(invalid("The source Connected Folder changed."));
         }
-        let path = source
-            .path
-            .strip_prefix(&owner.path)
-            .map_err(io::Error::other)?;
+        let path = owner.physical_relative(&source.path)?;
         let pin = self.unit.source_pin;
         super::super::recovery::delete_pinned(
             state,
             reg.select(&owner.id)?,
             path,
             receipt,
-            Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
-            Some(source_stamp),
+            DeletionVerification {
+                pin: Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+                tree: Some(source_stamp),
+                before_erasing: Some(&verify_attributes),
+            },
             check_copy,
         )
     }
@@ -1025,10 +1178,7 @@ fn capture_departures<'a>(
         if let Some(scope) = &source.scope
             && target.scope.as_ref().is_none_or(|f| f.id != scope.id)
         {
-            let rel = source
-                .path
-                .strip_prefix(&scope.path)
-                .map_err(io::Error::other)?;
+            let rel = scope.physical_relative(&source.path)?;
             leaving
                 .entry(scope.id.clone())
                 .or_default()
@@ -1107,13 +1257,10 @@ fn finish_arrivals(
             ) else {
                 continue;
             };
-            let to = relative(landed.strip_prefix(&owner.root).map_err(io::Error::other)?)?;
+            let to = relative(owner.relative_path(landed)?)?;
             let (delete, moves) = affected.entry(owner.id.clone()).or_default();
             if item.moved && item.owner.as_deref() == Some(&owner.id) {
-                let path = item
-                    .source
-                    .strip_prefix(&owner.root)
-                    .map_err(io::Error::other)?;
+                let path = owner.relative_path(&item.source)?;
                 moves.push(json!({"fromPath":to,"toPath":relative(path)?}));
             } else {
                 delete.push(to.into());
@@ -1190,6 +1337,62 @@ fn execute(
     receipt: &str,
     generated: Option<&str>,
     progress: Option<&FileOperation>,
+    dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
+) -> io::Result<TransferAnswer> {
+    execute_transfer_plan(
+        state,
+        review,
+        policy,
+        Execution {
+            receipt,
+            generated,
+            progress,
+            departures: None,
+        },
+        dispose_plain,
+    )
+}
+
+pub fn execute_receipted_transfer(
+    state: &Path,
+    review: &TransferReview,
+    policy: &ConflictPolicy,
+    receipt: &str,
+    progress: &FileOperation,
+    departures: &mut dyn DepartureJournal,
+    dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
+) -> io::Result<TransferAnswer> {
+    execute_transfer_plan(
+        state,
+        review,
+        policy,
+        Execution {
+            receipt,
+            generated: None,
+            progress: Some(progress),
+            departures: Some(departures),
+        },
+        dispose_plain,
+    )
+}
+
+struct Execution<'a> {
+    receipt: &'a str,
+    generated: Option<&'a str>,
+    progress: Option<&'a FileOperation>,
+    departures: Option<&'a mut dyn DepartureJournal>,
+}
+
+fn execute_transfer_plan(
+    state: &Path,
+    review: &TransferReview,
+    policy: &ConflictPolicy,
+    Execution {
+        receipt,
+        generated,
+        progress,
+        mut departures,
+    }: Execution<'_>,
     mut dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
 ) -> io::Result<TransferAnswer> {
     let lease = root_dir(state)?;
@@ -1257,8 +1460,10 @@ fn execute(
     if cut && units.iter().all(|u| u.existing.is_none() && u.same_mount) {
         let mut arrivals = Vec::new();
         for (index, u) in units.iter().enumerate() {
+            let mut child = None;
             let result = (|| -> io::Result<PathBuf> {
                 begin_unit(progress, index, &u.source)?;
+                child = u.begin_departure(&mut departures)?;
                 let source = Endpoint::new(state, &reg, &u.source, true)?;
                 let to = Endpoint::new(state, &reg, &u.target, false)?;
                 source.check()?;
@@ -1287,8 +1492,7 @@ fn execute(
                             arrivals.push(Arrival::from_unit(u, &path, true));
                             answer.written.push(path.clone());
                             answer.moves.push(json!({"from":u.source,"to":path}));
-                            fs::fsync(&source.dir)?;
-                            fs::fsync(&to.dir)?;
+                            sync_move((&u.source, &source.dir), (&path, &to.dir), &mut answer);
                             return Ok(path);
                         }
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -1297,10 +1501,26 @@ fn execute(
                 }
                 Err(invalid("The destination kept changing."))
             })();
-            if let Err(e) = result {
+            let result =
+                result.map(|_| {
+                    let mut data = u.departure_data();
+                    if let Some(point) = answer.restore_points.iter().find(|point| {
+                        point["connectedFolderId"].as_str() == u.source_owner.as_deref()
+                    }) {
+                        data["safetyCheckpointId"] = point["checkpointId"].clone();
+                    }
+                    data
+                });
+            if let Err(e) =
+                answer.settle_departure(&mut departures, child.as_deref(), &u.source, result)
+            {
                 answer.partial = true;
-                answer.failed = Some(json!({"path":u.source,"error":e.to_string()}));
-                break;
+                answer
+                    .failed
+                    .get_or_insert_with(|| json!({"path":u.source,"error":e.to_string()}));
+                if child.is_none() || progress.is_some_and(|progress| progress.status().stopping) {
+                    break;
+                }
             }
         }
         finish_direct_move(state, &reg, &arrivals, merged, progress, &mut answer);
@@ -1309,21 +1529,32 @@ fn execute(
     let mut staged = Vec::new();
     for (index, unit) in units.into_iter().enumerate() {
         let path = unit.source.clone();
+        let mut child = None;
         let ready = begin_unit(progress, index, &path).and_then(|()| {
+            if cut {
+                child = unit.begin_departure(&mut departures)?;
+            }
             Staged::make(
                 state,
                 &reg,
                 unit,
                 cut,
-                receipt,
+                child.as_deref().unwrap_or(receipt),
                 generated.is_some(),
                 progress,
             )
         });
         match ready {
-            Ok(v) => staged.push(v),
+            Ok(mut v) => {
+                v.departure_receipt = child;
+                staged.push(v);
+            }
             Err(e) => {
-                answer.failed = Some(json!({"path":path,"error":e.to_string()}));
+                let result =
+                    answer.settle_departure(&mut departures, child.as_deref(), &path, Err(e));
+                if let Err(e) = result {
+                    answer.failed = Some(json!({"path":path,"error":e.to_string()}));
+                }
                 break;
             }
         }
@@ -1331,7 +1562,7 @@ fn execute(
     if publish_staged(
         state,
         &reg,
-        receipt,
+        (receipt, &mut departures),
         progress,
         &mut staged,
         &mut dispose_plain,
@@ -1340,6 +1571,32 @@ fn execute(
     {
         answer.partial = true;
         answer.failed = Some(json!({"error":e.to_string()}));
+    }
+    for item in &mut staged {
+        let Some(child) = &item.departure_receipt else {
+            continue;
+        };
+        let result = if let Some(data) = item.departure_result.take() {
+            Ok(data)
+        } else if item.placed && item.moved.as_ref().is_some_and(|m| m.original_removed) {
+            Ok(item.unit.departure_data())
+        } else {
+            let reason = answer
+                .failed
+                .as_ref()
+                .and_then(|failed| failed["error"].as_str())
+                .or_else(|| item.moved.as_ref().and_then(|m| m.note.as_deref()))
+                .unwrap_or("The original could not be moved.");
+            Err(io::Error::other(reason))
+        };
+        if let Err(error) =
+            answer.settle_departure(&mut departures, Some(child), &item.unit.source, result)
+        {
+            answer.partial = true;
+            answer
+                .failed
+                .get_or_insert_with(|| json!({"path":item.unit.source,"error":error.to_string()}));
+        }
     }
     finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
     Ok(answer)
@@ -1370,7 +1627,7 @@ fn finish_direct_move(
 fn publish_staged(
     state: &Path,
     reg: &Registry,
-    receipt: &str,
+    (receipt, journal): (&str, &mut Option<&mut dyn DepartureJournal>),
     progress: Option<&FileOperation>,
     staged: &mut [Staged],
     dispose_plain: &mut impl FnMut(&Path, u64, u64) -> io::Result<String>,
@@ -1407,7 +1664,7 @@ fn publish_staged(
     if answer.failed.is_none() {
         staged.sort_by_key(|s| s.unit.existing.is_some());
         for s in staged.iter_mut() {
-            if let Err(e) = s.commit(state, reg, receipt, dispose_plain, answer) {
+            if let Err(e) = s.commit(state, reg, receipt, journal, dispose_plain, answer) {
                 answer.failed = Some(json!({"path":s.unit.target,"error":e.to_string()}));
                 break;
             }
@@ -1488,6 +1745,15 @@ pub fn move_back(
     let mut moved = move_path(state, source, target, identity.0, identity.1)?;
     let arrival = Arrival::from_unit(&u, &moved.path, moved.original_removed);
     finish_arrivals(state, &reg, &[arrival], &mut answer);
+    moved.safety_checkpoint_id = answer
+        .restore_points
+        .iter()
+        .find(|point| {
+            point["connectedFolderId"].as_str()
+                == u.source_owner.as_deref().or(u.target_owner.as_deref())
+        })
+        .and_then(|point| point["checkpointId"].as_str())
+        .map(str::to_owned);
     if let Some(error) = answer.failed {
         moved.note = Some(format!(
             "The item was placed, but History could not save its restore point. {}",
@@ -1591,7 +1857,7 @@ mod tests {
         assert!(!publish_staged(
             &state,
             &registry,
-            &receipt,
+            (&receipt, &mut None),
             Some(&progress),
             &mut staged,
             &mut |_, _, _| panic!("a stopped transfer cannot dispose of the original target"),
@@ -1673,6 +1939,39 @@ mod tests {
             ("finishing", 1, false)
         );
         assert!(!progress.stop());
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod settlement_tests {
+    use super::*;
+
+    #[test]
+    fn final_directory_sync_reports_a_warning_after_the_rename_landed() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let source = scratch.path().join("before");
+        let destination = scratch.path().join("after");
+        std::fs::write(&source, b"moved")?;
+        std::fs::rename(&source, &destination)?;
+        let dir = crate::portable::root_dir(scratch.path())?;
+        // An O_PATH descriptor gives the real fsync call an EBADF after
+        // placement, without changing the filesystem or invoking a mock.
+        let unsyncable = fs::openat(&dir, c".", OFlags::PATH | OFlags::CLOEXEC, Mode::empty())?;
+        let mut answer = TransferAnswer {
+            written: vec![destination.clone()],
+            ..Default::default()
+        };
+        sync_move((&source, &unsyncable), (&destination, &dir), &mut answer);
+        assert_eq!(
+            answer.written.as_slice(),
+            std::slice::from_ref(&destination)
+        );
+        assert_eq!(std::fs::read(destination)?, b"moved");
+        assert!(!source.exists());
+        assert!(answer.failed.is_none());
+        assert_eq!(answer.warnings.len(), 1);
+        assert_eq!(answer.warnings[0]["path"], json!(source));
         Ok(())
     }
 }

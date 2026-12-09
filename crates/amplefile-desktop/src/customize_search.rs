@@ -137,44 +137,57 @@ impl Customize {
             );
         }
     }
+
+    fn search_switch(
+        &self,
+        label: &'static str,
+        id: &'static str,
+        checked: bool,
+        pictures: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let disabled = self.search_saving;
+        crate::semantics::Description::new(id, accesskit::Role::Switch, label)
+            .properties(|node| {
+                node.set_toggled(checked.into());
+                if disabled {
+                    node.set_disabled();
+                }
+            })
+            .click(std::rc::Rc::new(cx.listener(move |view, _, w, cx| {
+                view.toggle_search(pictures, w, cx)
+            })))
+            .wrap(crate::controls::toggle_switch(
+                id,
+                checked,
+                disabled,
+                cx.listener(move |view, _, w, cx| view.toggle_search(pictures, w, cx)),
+            ))
+    }
+
     pub(super) fn search_section(&self, cx: &Context<Self>) -> gpui::Div {
         let mut section = div().flex().flex_col().gap(px(7.));
         if let Some(status) = self.search.as_ref().filter(|s| s.master_enabled) {
             let enabled = status.enabled;
             let pictures = status.pictures;
-            section = section
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Smart Search"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child("Smart Search for This Folder")
-                        .child(crate::controls::toggle_switch(
-                            "folder-index",
-                            enabled,
-                            self.search_saving,
-                            cx.listener(move |s, _, w, cx| s.toggle_search(false, w, cx)),
-                        )),
-                );
+            let index_label = "Smart Search for This Folder";
+            let pictures_label = "Read Text in Pictures and Scans";
+            section =
+                section
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Smart Search"),
+                    )
+                    .child(div().flex().justify_between().child(index_label).child(
+                        self.search_switch(index_label, "folder-index", enabled, false, cx),
+                    ));
             if enabled {
                 section = section.child(self.search_status(status, cx));
                 section = section
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child("Read Text in Pictures and Scans")
-                            .child(crate::controls::toggle_switch(
-                                "folder-pictures",
-                                pictures,
-                                self.search_saving,
-                                cx.listener(move |s, _, w, cx| s.toggle_search(true, w, cx)),
-                            )),
-                    )
+                    .child(div().flex().justify_between().child(pictures_label).child(
+                        self.search_switch(pictures_label, "folder-pictures", pictures, true, cx),
+                    ))
                     .child(
                         div()
                             .text_color(rgb(Color::TextMuted))

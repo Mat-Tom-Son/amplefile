@@ -1,5 +1,5 @@
 use super::*;
-use amplefile_engine::{Harness, TurnRequest};
+use amplefile_engine::{Harness, TurnRequest, TurnStatus};
 use amplefile_host::{ConversationAct, HostClient, Surface};
 use std::os::unix::ffi::OsStrExt;
 
@@ -58,17 +58,11 @@ pub(super) fn private_manager(evidence: &Path) -> Result<Manager> {
     wait_until(managed, "the private window manager")?;
     Ok(wm)
 }
-fn option_ink(w: &str) -> usize {
+#[cfg(target_os = "linux")]
+fn option_ink((x, y, width, height): (i32, i32, i32, i32)) -> usize {
+    let crop = format!("{width}x{height}+{x}+{y}");
     Command::new("import")
-        .args([
-            "-window",
-            w,
-            "-crop",
-            "125x16+984+635",
-            "-depth",
-            "8",
-            "rgb:-",
-        ])
+        .args(["-window", "root", "-crop", &crop, "-depth", "8", "rgb:-"])
         .output()
         .ok()
         .filter(|o| o.status.success())
@@ -79,6 +73,7 @@ fn option_ink(w: &str) -> usize {
                 .count()
         })
 }
+#[cfg(target_os = "linux")]
 pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     let _manager = private_manager(evidence)?;
     let exe = env::current_exe()?;
@@ -122,25 +117,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     for name in ["tabs.json".into(), format!("tabs-{second_id}.json")] {
         fs::write(win.join(name), tab.to_string())?;
     }
-    #[cfg(target_os = "linux")]
-    let mut accessibility = if accessible {
-        use zbus::blocking::{Connection, Proxy, connection::Builder};
-        let session = Connection::session()?;
-        Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?
-            .set_property("IsEnabled", true)?;
-        let address: String =
-            Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")?
-                .call("GetAddress", &())?;
-        let registry = Command::new("/usr/libexec/at-spi2-registryd")
-            .env("AT_SPI_BUS_ADDRESS", &address)
-            .spawn()?;
-        Some((
-            Builder::address(address.as_str())?.build()?,
-            Manager(Some(registry)),
-        ))
-    } else {
-        None
-    };
+    let accessibility = atspi::Session::start()?;
     let child = Command::new(&desktop)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join(".local/share"))
@@ -166,6 +143,9 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         },
         "two windows restored to the same Worker",
     )?;
+    for window in &wins {
+        xd(&["windowactivate", "--sync", window])?;
+    }
     let host = HostClient::connect(&profile)?;
     let fresh = Uuid::new_v4();
     let request = TurnRequest {
@@ -201,23 +181,19 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         host.person_questions(Some(&folder.id), "other-chat")?
             .is_empty()
     );
-    thread::sleep(Duration::from_millis(550));
-    for (i, w) in wins.iter().enumerate() {
-        xd(&["windowactivate", "--sync", w])?;
+    let option = |name| accessibility.find(atspi::Role::Button, name);
+    let amber = option("Choose Amber")?.screen_bounds(&accessibility.bus)?;
+    let indigo = option("Choose Indigo")?.screen_bounds(&accessibility.bus)?;
+    for (i, window) in wins.iter().enumerate() {
+        xd(&["windowactivate", "--sync", window])?;
         wait_until(
-            || option_ink(w) > 160,
+            || option_ink(amber) > 160 && option_ink(indigo) > 160,
             "the same durable answer options visible in both windows",
         )
         .inspect_err(|_| {
-            eprintln!(
-                "Window {} {:?} option ink {}",
-                i + 1,
-                xd(&["getwindowgeometry", w]),
-                option_ink(w)
-            );
-            let _ = capture(w, evidence, &format!("failed-question-{}.png", i + 1));
+            let _ = capture(window, evidence, &format!("failed-question-{}.png", i + 1));
         })?;
-        capture(w, evidence, &format!("durable-question-{}.png", i + 1))?;
+        capture(window, evidence, &format!("durable-question-{}.png", i + 1))?;
     }
     let second = &wins[1];
     let answer = if accessible {
@@ -226,48 +202,58 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         "Choose Amber"
     };
     if accessible {
-        #[cfg(target_os = "linux")]
-        {
-            use zbus::blocking::Proxy;
-            let bus = &mut accessibility.as_mut().unwrap().0;
-            let prompt = "Your answer to Choose a color for the fixture.";
-            atspi::wait_for(bus, prompt)?;
-            for name in ["Choose Amber", "Choose Indigo", "Send Answer"] {
-                atspi::wait_for(bus, name)?;
-            }
-            let inputs: Vec<_> = atspi::flat(bus)?
-                .into_iter()
-                .filter(|n| n.name == prompt)
-                .collect();
-            assert_eq!(inputs.len(), 2, "One answer field in each window");
-            for item in inputs {
-                let component = Proxy::new(
-                    bus,
-                    item.bus.as_str(),
-                    item.path.as_str(),
-                    "org.a11y.atspi.Component",
-                )?;
-                let focused: bool = component.call("GrabFocus", &())?;
-                if !focused {
-                    return Err("AT-SPI refused focus for the answer input".into());
-                }
-            }
-            xd(&["windowactivate", "--sync", second])?;
-            thread::sleep(Duration::from_millis(125));
-            xd(&["type", "--clearmodifiers", answer])?;
-            xd(&["key", "Return"])?;
+        let bus = &accessibility.bus;
+        let prompt = "Your answer to Choose a color for the fixture.";
+        accessibility.find(atspi::Role::Entry, prompt)?;
+        for name in ["Choose Amber", "Choose Indigo", "Send Answer"] {
+            accessibility.find(atspi::Role::Button, name)?;
         }
-        #[cfg(not(target_os = "linux"))]
-        return Err("AT-SPI requires Linux".into());
+        let inputs: Vec<_> = atspi::flat(bus)?
+            .into_iter()
+            .filter(|item| {
+                item.name == prompt && item.has_role(bus, atspi::Role::Entry).unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(inputs.len(), 2, "One answer field in each window");
+        xd(&["windowactivate", "--sync", second])?;
+        let input = accessibility.find_when(atspi::Role::Entry, prompt, atspi::in_active_window)?;
+        input.grab_focus(bus)?;
+        wait_until(
+            || input.is_focused(bus).unwrap_or(false),
+            "the answer field focused in the second window",
+        )?;
+        xd(&["type", "--clearmodifiers", answer])?;
+        wait_until(
+            || input.text(bus).is_ok_and(|text| text == answer),
+            "the exact free-text answer before Send",
+        )?;
+        accessibility.find_when(atspi::Role::Button, "Send Answer", |button| {
+            const ENABLED: u32 = 1 << 8;
+            let state: Vec<u32> = button.call("GetState", &())?;
+            Ok(state.first().is_some_and(|bits| bits & ENABLED != 0)
+                && atspi::in_active_window(button)?)
+        })?;
+        xd(&["key", "Return"])?;
     } else {
-        xd(&["mousemove", "--window", second, "1040", "644", "click", "1"])?;
+        let (x, y, width, height) = amber;
+        xd(&[
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "1",
+        ])?;
     }
     wait_until(
         || {
             host.person_questions(Some(&folder.id), chat)
-                .is_ok_and(|q| q.is_empty())
+                .is_ok_and(|rows| {
+                    rows.iter().any(|row| {
+                        row.question_id == qid && row.saved_answer.as_deref() == Some(answer)
+                    })
+                })
         },
-        "the option clicked in the second Chat",
+        "the exact saved answer while its turn remains active",
     )?;
     let history = || -> Result<Vec<Value>> {
         let raw = fs::read_to_string(profile.join("requests/questions.jsonl"))?;
@@ -283,17 +269,39 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         .ok_or("Missing answer")?;
     assert_eq!(answered["answer"], answer);
     assert!(answered["continuationTaskId"].is_null());
+    assert_eq!(host.get(fresh)?.status, TurnStatus::Running);
+    assert_eq!(host.list(Some(chat))?.len(), 1);
     xd(&["windowactivate", "--sync", &wins[0]])?;
-    wait_until(
-        || option_ink(&wins[0]) < 60,
-        "the answered question removed from the other window",
+    accessibility.find_when(
+        atspi::Role::Label,
+        &format!("Your saved answer, {answer}"),
+        atspi::in_active_window,
     )?;
+    wait_until(
+        || {
+            ["Choose Amber", "Choose Indigo"].iter().all(|option| {
+                matches!(
+                    accessibility.visible(atspi::Role::Button, option),
+                    Ok(false)
+                )
+            })
+        },
+        "the answer options removed from both windows",
+    )?;
+    accessibility.find_when(atspi::Role::Button, "Continue with Saved Answer", |proxy| {
+        const ENABLED: u32 = 1 << 8;
+        let state: Vec<u32> = proxy.call("GetState", &())?;
+        Ok(
+            atspi::in_active_window(proxy)?
+                && state.first().is_some_and(|part| part & ENABLED == 0),
+        )
+    })?;
     capture(&wins[0], evidence, "after-answer-other-window.png")?;
     fs::write(home.join("release-turn"), "Continue")?;
     wait_until(
         || {
             host.list(Some(chat))
-                .is_ok_and(|r| r.len() == 2 && r.iter().all(|t| t.status.is_terminal()))
+                .is_ok_and(|r| r.len() == 2 && r.iter().all(|t| t.status == TurnStatus::Succeeded))
         },
         "exactly one continuation after releasing the active turn",
     )?;
@@ -302,10 +310,18 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         .filter(|q| q["questionId"] == qid)
         .last()
         .ok_or("Missing continuation")?;
-    assert!(answered["continuationTaskId"].as_str().is_some());
+    let continuation: Uuid = serde_json::from_value(answered["continuationTaskId"].clone())?;
+    assert_ne!(continuation, fresh);
+    assert_eq!(host.get(continuation)?.request.prompt, answer);
+    assert!(host.person_questions(Some(&folder.id), chat)?.is_empty());
     println!(
         "{}",
-        json!({"evidence":evidence,"twoWindows":true,"otherScopesEmpty":true,"removedFromBothWindows":true,"queuedDuringActiveTurn":true,"userAnswer":answer,"atspiFocusedTextInput":accessible,"exactlyOneContinuation":true})
+        json!({"evidence":evidence,"twoWindows":true,"otherScopesEmpty":true,"optionsRemovedFromBothWindows":true,"savedAnswerVisibleWhileQueued":true,"queuedDuringActiveTurn":true,"userAnswer":answer,"atspiFocusedTextInput":accessible,"exactlyOneContinuation":true})
     );
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn scenario(_evidence: &Path, _accessible: bool) -> Result<()> {
+    Err("The two-window question journey requires Linux AT-SPI".into())
 }

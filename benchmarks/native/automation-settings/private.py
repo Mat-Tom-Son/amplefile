@@ -92,7 +92,9 @@ assertions=[]
 app=subprocess.Popen([build/"amplefile-desktop",inbox],stdout=open(out/"desktop.log","w"),stderr=subprocess.STDOUT)
 try:
     main=xwindow("Intake");focus(main);press("Settings")
-    dialog=xwindow("^Settings");focus(dialog);press("Automations",role=Atspi.Role.PAGE_TAB)
+    dialog = main
+    on("Close Settings")
+    press("Automations", role=Atspi.Role.PAGE_TAB)
     on("Limits")
     press("Appearance",role=Atspi.Role.PAGE_TAB)
     def register(path):
@@ -109,9 +111,13 @@ try:
     focus(dialog);press("Automations",role=Atspi.Role.PAGE_TAB)
     for title in [primary,other]:press("Turn On Proposal, "+title);on(title)
     f="Filter by Connected Folder, "
-    press(f+"Dispatch");on("Run "+primary);assert not tree(other)
-    press(f+"Intake");on("Run "+primary);assert not tree(other)
-    press(f+"Archive");on("Run "+other);assert not tree(primary)
+    def filter_to(folder, included, excluded):
+        press(f+folder)
+        until(lambda:tree("Run "+included) and not tree(excluded),
+              f"{folder} shows {included} and hides {excluded}")
+    filter_to("Dispatch", primary, other)
+    filter_to("Intake", primary, other)
+    filter_to("Archive", other, primary)
     press(f+"All");on("Run "+other);on(primary)
     press(primary);on("Run "+primary)
     frame(dialog,"folder-filter")
@@ -133,6 +139,7 @@ try:
     call(xd,"key","Right","shift+Return");call(xd,"type","A second paragraph.")
     until(lambda:"my note\nA second paragraph." in draft(),"Shift+Enter inserted a paragraph")
     focus(dialog);press("Edit with AmpleFile Agent")
+    agent=xwindow("^AmpleFile Agent");on("Message the AmpleFile Agent")
     final=until(lambda:(v if (v:=draft()).count("Review the automation")==2 else None),"appended Agent draft")
     assert final==text+" -- my note\nA second paragraph.\n"+text,repr(final)
     assert not [p for p in (state/"requests").glob("*.json") if p.name!="settings.json"] and not list((stages/".amplefile/conversations").glob("*.jsonl"))
@@ -172,6 +179,9 @@ try:
     (base/"home/release-turn").touch()
     on("Succeeded · ",prefix=True);on("Run "+other)
     attest("Settings discovered a run started by the external CLI after the page was already open, then observed its settlement.")
+    call(build/"amplefile-desktop","--agent")
+    agent=xwindow("^AmpleFile Agent")
+    until(lambda:draft()==final,"the exact Agent draft after reopening")
     focus(agent);call(xd,"key","Right","Return")
     def sent():
         for path in (stages/".amplefile/conversations").glob("*.jsonl"):

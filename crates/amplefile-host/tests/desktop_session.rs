@@ -40,22 +40,23 @@ fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> 
         env!("CARGO_BIN_EXE_amplefile-engine"),
         scratch.path().join("amplefile-engine"),
     )?;
-    let result = Command::new(launcher)
-        .args([
-            "--exact",
-            "desktop_engine_readiness_starts_after_a_slow_login_shell",
-        ])
-        .env(FIXTURE, &profile)
-        .env("HOME", &home)
-        .env("XDG_DATA_HOME", home.join("data"))
-        .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("XDG_CACHE_HOME", home.join("cache"))
-        .env("SHELL", &shell)
-        .env_remove("TERM")
-        .env_remove("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV")
-        .env_remove("AMPLEFILE_RESOLVING_LOGIN_SHELL")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .output()?;
+    let result = output_of(
+        Command::new(launcher)
+            .args([
+                "--exact",
+                "desktop_engine_readiness_starts_after_a_slow_login_shell",
+            ])
+            .env(FIXTURE, &profile)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("SHELL", &shell)
+            .env_remove("TERM")
+            .env_remove("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV")
+            .env_remove("AMPLEFILE_RESOLVING_LOGIN_SHELL")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS"),
+    )?;
     assert!(
         result.status.success(),
         "{}{}",
@@ -111,16 +112,17 @@ fn concurrent_desktop_launches_share_one_failed_attempt() -> io::Result<()> {
         "#!/bin/sh\nprintf 'start\\n' >> \"$2/attempts\"\nexit 1\n",
     )?;
     fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
-    let result = Command::new(launcher)
-        .args(["--exact", TEST])
-        .env(FIXTURE, &profile)
-        .env("HOME", &home)
-        .env("XDG_DATA_HOME", home.join("data"))
-        .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("XDG_CACHE_HOME", home.join("cache"))
-        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .output()?;
+    let result = output_of(
+        Command::new(launcher)
+            .args(["--exact", TEST])
+            .env(FIXTURE, &profile)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS"),
+    )?;
     assert!(
         result.status.success(),
         "{}{}",
@@ -128,6 +130,24 @@ fn concurrent_desktop_launches_share_one_failed_attempt() -> io::Result<()> {
         String::from_utf8_lossy(&result.stderr)
     );
     Ok(())
+}
+
+/// Run a freshly written fixture executable. Another test thread may fork while the
+/// copy is still open for writing; that child holds the handle until it execs, so
+/// exec briefly fails with "text file busy". Retry only that error, for a bounded time.
+fn output_of(command: &mut Command) -> io::Result<std::process::Output> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match command.output() {
+            Err(error)
+                if error.kind() == io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
 }
 
 fn copy_desktop_fixture(launcher: &Path) -> io::Result<()> {
@@ -1631,7 +1651,7 @@ fn trash_stop_preserves_the_unfinished_items_and_reports_the_partial_result() ->
     assert_eq!(fs::read(files.join(&names[2]))?, b"keep me");
     assert!(!directory.exists() && !files.join(&names[0]).exists());
     assert!(window.file_operation_status(id)?.is_none());
-    assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "ok");
+    assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "not_found");
     window.shutdown()?;
     assert!(session.child.wait()?.success());
     Ok(())
@@ -1678,7 +1698,7 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
     let held = fs::File::open(history)?;
     flock(&held, FlockOperation::LockExclusive)?;
     let id = Uuid::new_v4();
-    let result = thread::scope(|scope| -> io::Result<Value> {
+    let result = thread::scope(|scope| -> io::Result<(Value, Value)> {
         let job = scope.spawn(|| window.window_action_with_id(id, action));
         let observed = (|| -> io::Result<_> {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -1686,7 +1706,12 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
                 if let Some(status) = window.file_operation_status(id)?
                     && status.stage == "finishing"
                 {
-                    let accepted = cli.receipt(Uuid::new_v4(), id)?;
+                    let rows = fs::read_to_string(profile.join("cli/receipts/act.jsonl"))?;
+                    let accepted: Value = rows
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .find(|row| row["command"] == "files.move" && row["outcome"] == "accepted")
+                        .expect("per-item departure receipt");
                     let staged = !source.exists() && fs::read(&target)? == b"original";
                     let stop =
                         window.window_action(WindowAction::StopOperation { operation: id })?;
@@ -1702,10 +1727,11 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
         let (staged, done, accepted, stop) = observed?;
         assert!(staged);
         assert_eq!(done, 1);
-        assert_eq!(accepted["state"], "accepted");
+        assert_eq!(accepted["outcome"], "accepted");
         assert_eq!(stop["stopping"], false);
-        job.join().expect("move thread panicked")
+        Ok((job.join().expect("move thread panicked")?, accepted))
     })?;
+    let (result, accepted) = result;
     assert_eq!(result["partial"], false);
     assert!(result["failed"].is_null() && result["stopped"].is_null());
     assert_eq!(result["moves"], json!([{"from":source,"to":target}]));
@@ -1717,10 +1743,14 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
             .next()
             .is_none()
     );
-    let receipt = cli.receipt(Uuid::new_v4(), id)?;
-    assert_eq!(receipt["requestId"], id.to_string());
+    assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "not_found");
+    let receipt = cli.receipt(Uuid::new_v4(), accepted["requestId"].as_str().unwrap())?;
     assert_eq!(receipt["command"], "files.move");
     assert_eq!(receipt["state"], "ok");
+    let replaced = result["replaced"][0]["receiptId"].as_str().unwrap();
+    let deletion = cli.receipt(Uuid::new_v4(), replaced)?;
+    assert_eq!(deletion["command"], "files.delete");
+    assert_eq!(deletion["receipt"]["connectedFolderId"], folder.id);
     assert!(window.file_operation_status(id)?.is_none());
     window.shutdown()?;
     assert!(session.child.wait()?.success());
@@ -1758,7 +1788,7 @@ fn receipt_lookup_normalizes_a_target_sent_directly_to_the_host() -> io::Result<
 }
 
 #[test]
-fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result<()> {
+fn window_archives_are_cancellable_while_streaming() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let state = temp.path().join("state");
     let home = temp.path().join("home");
@@ -1773,9 +1803,7 @@ fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result
     })?;
     let archive = doc.join("note.md.zip");
     assert_eq!(copied["path"], archive.to_str().unwrap());
-    let receipt: Uuid = serde_json::from_value(copied["receiptId"].clone())?;
-    let saved = cli.receipt(Uuid::new_v4(), receipt)?;
-    assert_eq!(saved["state"], "ok", "{saved}");
+    assert!(copied.get("receiptId").is_none());
     let review = window.window_action(WindowAction::ReviewExtract {
         path: archive.clone(),
     })?;
@@ -1853,7 +1881,7 @@ fn window_search_settings_write_the_released_marker_and_resume_its_index() -> io
 
 #[test]
 #[cfg(target_os = "linux")]
-fn grouping_siblings_is_one_receipted_change_with_undo_and_redo() -> io::Result<()> {
+fn grouping_siblings_is_one_window_change_with_undo_and_redo() -> io::Result<()> {
     let tmp = tempfile::tempdir()?;
     let home = tmp.path().join("home");
     let state = tmp.path().join("state");
@@ -1893,7 +1921,7 @@ fn grouping_siblings_is_one_receipted_change_with_undo_and_redo() -> io::Result<
         fs::remove_dir(&group)?;
         let id = Uuid::new_v4();
         let created = win.window_action_with_id(id, request.clone())?;
-        assert_eq!(created["receiptId"], serde_json::json!(id));
+        assert!(created.get("receiptId").is_none());
         assert_eq!(created["path"], serde_json::json!(group));
         assert_eq!(created["moves"].as_array().unwrap().len(), 2);
         assert_eq!(
@@ -2049,12 +2077,30 @@ fn window_undo_redo_preserves_exact_plain_and_connected_items() -> io::Result<()
     })?;
     let dest = destination.join("link");
     assert_eq!(fs::read_link(&dest)?, renamed);
+    let journal = state.join("cli/receipts/act.jsonl");
+    let offset = fs::metadata(&journal)?.len() as usize;
     let redo = reverse(&moved)?;
     assert_eq!(fs::read_link(&source)?, renamed);
     assert!(!dest.exists());
     reverse(&redo)?;
     assert_eq!(fs::read_link(&dest)?, renamed);
     assert!(!source.exists());
+    let rows: Vec<Value> = fs::read_to_string(journal)?[offset..]
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["outcome"] == "ok")
+            .map(|row| row["command"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["files.move", "files.delete"]
+    );
+    assert!(
+        rows.iter()
+            .filter(|row| row["outcome"] == "ok")
+            .all(|row| row["checkpointId"].is_string())
+    );
     let copy = win.window_action(WindowAction::Paste {
         sources: vec![renamed.clone()],
         destination: destination.clone(),
@@ -2647,8 +2693,7 @@ done
             "find_roots".into(),
             json!({"kind":"shared_screen"}),
         )?;
-        let output: Value = serde_json::from_str(roots["content"][0]["text"].as_str().unwrap())?;
-        assert_eq!(output["totalMatches"], 1);
+        assert_eq!(roots["structuredContent"]["totalMatches"], 1);
         let finish = home.join("finish-turn");
         fs::write(&finish, [])?;
         wait_for_worker_state(|| {
@@ -2732,5 +2777,223 @@ done
     }
     window.shutdown()?;
     assert!(session.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn a_cut_out_of_a_connected_folder_receipts_each_departure_and_refusal() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let project = home.join("Project");
+    let locked = project.join("Locked");
+    let target = home.join("Target");
+    fs::create_dir_all(&locked)?;
+    fs::create_dir(&target)?;
+    let folder = amplefile_core::Registry::connect(&profile, &project)?;
+    let paths = [
+        project.join("first"),
+        locked.join("retained"),
+        project.join("last"),
+    ];
+    for path in &paths {
+        fs::write(path, path.file_name().unwrap().as_encoded_bytes())?;
+    }
+    let (_session, window, _) = start(&profile, &home, &home.join("data"))?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500))?;
+    let cut = window.window_action(WindowAction::Paste {
+        sources: paths.to_vec(),
+        destination: target.clone(),
+        cut: true,
+    });
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700))?;
+    let result = cut?;
+    assert_eq!(result["partial"], true);
+    assert_eq!(result["failedPath"], serde_json::json!(&paths[1]));
+    assert_eq!(fs::read(target.join("first"))?, b"first");
+    assert_eq!(fs::read(target.join("last"))?, b"last");
+    assert_eq!(fs::read(&paths[1])?, b"retained");
+
+    let rows: Vec<Value> = fs::read_to_string(profile.join("cli/receipts/act.jsonl"))?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    let departures: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            row["command"] == "files.delete"
+                && row["surface"] == "main-window"
+                && row["outcome"] != "accepted"
+        })
+        .collect();
+    assert_eq!(departures.len(), 3);
+    assert_eq!(
+        departures
+            .iter()
+            .map(|row| row["outcome"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["ok", "error", "ok"]
+    );
+    assert_eq!(
+        departures
+            .iter()
+            .filter(|row| row["connectedFolderId"] == folder.id)
+            .count(),
+        3
+    );
+    assert!(
+        departures[1]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("retained")
+    );
+    for row in departures {
+        assert!(
+            rows.iter()
+                .any(|admission| admission["outcome"] == "accepted"
+                    && admission["requestId"] == row["requestId"])
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_connect_refuses_hidden_and_owned_locations_in_the_parent_window() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let parent = home.join("Parent");
+    let child = parent.join("Nested");
+    fs::create_dir_all(child.join("Inside"))?;
+    fs::create_dir(parent.join(".pi"))?;
+    fs::create_dir(parent.join("New"))?;
+    let folder = amplefile_core::Registry::connect(&state, &parent)?;
+    amplefile_core::Registry::connect(&state, &child)?;
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    for (relative, message) in [
+        (".pi", "That folder is hidden AmpleFile or Pi data."),
+        ("Nested", "Nested already has its own Worker."),
+        (
+            "Nested/Inside",
+            "Nested/Inside belongs to the Nested Connected Folder. Open that Connected Folder to do this.",
+        ),
+    ] {
+        let path = parent.join(relative);
+        assert_eq!(
+            window
+                .register_nested(Uuid::new_v4(), folder.id.clone(), &path)
+                .unwrap_err()
+                .to_string(),
+            message
+        );
+    }
+    let registered = window.register_nested(Uuid::new_v4(), folder.id, &parent.join("New"))?;
+    assert_eq!(registered["name"], "New");
+    assert!(!child.join("Inside/.amplefile").exists());
+    Ok(())
+}
+
+#[test]
+fn plain_copy_and_system_trash_actions_leave_the_act_journals_untouched() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let from = home.join("First");
+    let to = home.join("Second");
+    fs::create_dir_all(&from)?;
+    fs::create_dir(&to)?;
+    let source = from.join("file");
+    fs::write(&source, b"contents")?;
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    let journals = || {
+        ["act.jsonl", "act-reads.jsonl"]
+            .map(|file| fs::read(state.join("cli/receipts").join(file)).unwrap_or_default())
+    };
+    let initial = journals();
+    window.window_action(WindowAction::ReviewTransfer {
+        sources: vec![source.clone()],
+        destination: to.clone(),
+        cut: false,
+    })?;
+    let copy = window.window_action(WindowAction::Paste {
+        sources: vec![source],
+        destination: to.clone(),
+        cut: false,
+    })?;
+    assert!(copy.get("receiptId").is_none());
+    let copied = to.join("file");
+    assert_eq!(fs::read(&copied)?, b"contents");
+    window.window_action(WindowAction::ListTrash)?;
+    #[cfg(target_os = "linux")]
+    {
+        let removed = window.window_action(WindowAction::Trash {
+            paths: vec![copied.clone()],
+        })?;
+        assert!(!copied.exists());
+        let id = removed["recoveries"][0]["trashId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        window.window_action(WindowAction::PutBack { id })?;
+        assert_eq!(fs::read(&copied)?, b"contents");
+    }
+    assert_eq!(journals(), initial);
+    Ok(())
+}
+
+#[test]
+fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let project = home.join("Project");
+    fs::create_dir_all(&project)?;
+    let folder = amplefile_core::Registry::connect(&state, &project)?;
+    let paths = ["one", "two", "three"].map(|name| project.join(name));
+    for path in &paths {
+        fs::write(path, path.file_name().unwrap().as_encoded_bytes())?;
+    }
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    let deleted = window.window_action(WindowAction::Trash {
+        paths: paths.to_vec(),
+    })?;
+    assert!(paths.iter().all(|path| !path.exists()));
+    let checkpoints = amplefile_core::list_checkpoints(&state, &project)?;
+    assert_eq!(checkpoints.len(), 1);
+    let id = &checkpoints[0].checkpoint_id;
+    let rows = deleted["recoveries"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| row["safetyCheckpointId"] == *id));
+    window.window_action(WindowAction::RestoreHistory {
+        folder: folder.id,
+        version: id.clone(),
+        path: None,
+    })?;
+    for path in &paths {
+        assert_eq!(
+            fs::read(path)?,
+            path.file_name().unwrap().as_encoded_bytes()
+        );
+    }
+
+    // History restores deletions with owner-only modes. Recreate the
+    // original permissions so this selection also uses History for every row.
+    use std::os::unix::fs::PermissionsExt;
+    for path in &paths {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o644))?;
+    }
+    let again = window.window_action(WindowAction::Trash {
+        paths: paths.to_vec(),
+    })?;
+    let token = again["fileUndo"]["token"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let undo = window.window_action(WindowAction::ReverseFileChange { token })?;
+    assert_eq!(undo["completed"], 1);
+    assert_ne!(undo["partial"], true);
+    assert!(paths.iter().all(|path| path.is_file()));
     Ok(())
 }

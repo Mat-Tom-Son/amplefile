@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "connectedFolders": [
+    {
+      "name": "Project",
+      "connectedFolderRoot": "/fixtures/As Chosen/Project",
+      "location": {
+        "kind": "local",
+        "storage": "linked"
+      },
+      "id": "space-d21dfb7f22367726",
+      "createdAt": "2026-12-08T23:38:54.467Z",
+      "updatedAt": "2026-12-08T23:39:04.946Z"
+    }
+  ],
+  "pendingRemovals": []
+}

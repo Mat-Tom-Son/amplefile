@@ -3,6 +3,14 @@ use amplefile_host::{HostClient, Surface};
 use std::os::unix::ffi::OsStrExt;
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _wm = super::questions::private_manager(evidence)?;
+    #[cfg(target_os = "linux")]
+    let accessibility = atspi::Session::start()?;
+    #[cfg(target_os = "linux")]
+    let activate = |role, name| {
+        accessibility
+            .find_when(role, name, atspi::in_active_window)?
+            .activate(&accessibility.bus)
+    };
     let exe = env::current_exe()?;
     let desktop = exe
         .parent()
@@ -59,7 +67,16 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let first = &windows[0];
     let second = &windows[1];
-    xd(&["windowactivate", first])?;
+    xd(&["windowactivate", "--sync", first])?;
+    #[cfg(target_os = "linux")]
+    let first_files = accessibility.find_when(
+        atspi::Role::ListBox,
+        "Setup Workshop contents",
+        atspi::in_active_window,
+    )?;
+    #[cfg(target_os = "linux")]
+    activate(atspi::Role::Button, "Connect This Folder")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(first, evidence, &["Connect", "This", "Folder"], None)?;
     wait_until(
         || {
@@ -72,8 +89,28 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let registry = amplefile_core::Registry::load(&state)?;
     let ctx = registry.context(&folder).unwrap();
-    xd(&["windowactivate", second, "key", "ctrl+r"])?;
-    click_label(second, evidence, &["Set", "Up", "for", "Me"], None)?;
+    #[cfg(target_os = "linux")]
+    accessibility.find_when(
+        atspi::Role::Button,
+        "Set Up for Me",
+        atspi::in_active_window,
+    )?;
+    xd(&["windowactivate", "--sync", second])?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.find_when(atspi::Role::ListBox, "Setup Workshop contents", |proxy| {
+            Ok(proxy.path().as_str() != first_files.path.as_str()
+                && atspi::in_active_window(proxy)?)
+        })?;
+        activate(atspi::Role::MenuItem, "File")?;
+        activate(atspi::Role::MenuItem, "Refresh")?;
+        activate(atspi::Role::Button, "Set Up for Me")?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        xd(&["key", "ctrl+r"])?;
+        click_label(second, evidence, &["Set", "Up", "for", "Me"], None)?;
+    }
     let host = HostClient::connect(&state)?;
     wait_until(
         || {
@@ -93,21 +130,82 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || amplefile_host::folder_setup::offered(&state, &ctx.id).is_ok_and(|v| !v),
         "consumed setup card",
     )?;
-    xd(&["windowactivate", first])?;
-    wait_until(|| {
-        if capture(first,evidence,"after-setup.png").is_err(){return false;}
-        Command::new("tesseract").arg(evidence.join("after-setup.png")).args(["stdout","--psm","11"]).output().is_ok_and(|r|{
-            let text=String::from_utf8_lossy(&r.stdout);
-            text.contains("Weekly Tidy") && !text.contains("No Thanks") && !text.contains("Set Up for Me")
-        })
-    },"other window repaints without the answered setup card")?;
+    xd(&["windowactivate", "--sync", first])?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.find_when(atspi::Role::ListBox, "Setup Workshop contents", |proxy| {
+            Ok(proxy.path().as_str() == first_files.path.as_str()
+                && atspi::in_active_window(proxy)?)
+        })?;
+        accessibility.find_when(
+            atspi::Role::ToggleButton,
+            "Weekly Tidy-Up",
+            atspi::in_active_window,
+        )?;
+        wait_until(
+            || {
+                atspi::flat(&accessibility.bus).is_ok_and(|tree| {
+                    !tree.iter().any(|item| {
+                        matches!(item.name.as_str(), "No Thanks" | "Set Up for Me")
+                            && item.in_active_window(&accessibility.bus).unwrap_or(true)
+                    })
+                })
+            },
+            "the other window loses the answered setup card",
+        )?;
+        capture(first, evidence, "after-setup.png")?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    wait_until(
+        || {
+            if capture(first, evidence, "after-setup.png").is_err() {
+                return false;
+            }
+            Command::new("tesseract")
+                .arg(evidence.join("after-setup.png"))
+                .args(["stdout", "--psm", "11"])
+                .output()
+                .is_ok_and(|r| {
+                    let text = String::from_utf8_lossy(&r.stdout);
+                    text.contains("Weekly Tidy")
+                        && !text.contains("No Thanks")
+                        && !text.contains("Set Up for Me")
+                })
+        },
+        "other window repaints without the answered setup card",
+    )?;
     let clipboard = host.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
     if clipboard.is_null() || amplefile_host::folder_setup::offered(&state, &ctx.id)? {
         return Err("A repeated registration reopened the offer".into());
     }
-    // The folder name also appears in the title, toolbar and Info pane.
-    click_label_in(first,evidence,&["Setup","Workshop"],None,Some((10,150,230,490)),"3")?;
-    click_label(first, evidence, &["Organize"], None)?;
+    #[cfg(target_os = "linux")]
+    {
+        let sidebar_folder =
+            accessibility.find_when(atspi::Role::Button, "Setup Workshop", |proxy| {
+                Ok(atspi::in_active_window(proxy)? && atspi::inside(proxy, "Sidebar")?)
+            })?;
+        let (x, y, width, height) = sidebar_folder.screen_bounds(&accessibility.bus)?;
+        xd(&[
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "3",
+        ])?;
+        activate(atspi::Role::MenuItem, "Organize")?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        click_label_in(
+            first,
+            evidence,
+            &["Setup", "Workshop"],
+            None,
+            Some((10, 150, 230, 490)),
+            "3",
+        )?;
+        click_label(first, evidence, &["Organize"], None)?;
+    }
     wait_until(
         || {
             host.list(None).is_ok_and(|v| {

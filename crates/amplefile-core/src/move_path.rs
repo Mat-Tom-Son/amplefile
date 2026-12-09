@@ -13,6 +13,8 @@ pub struct MovedPath {
     pub original_removed: bool,
     pub partly_removed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub safety_checkpoint_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub retained_original: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -191,7 +193,7 @@ impl EntryStamp {
 }
 
 impl Pair<'_> {
-    fn verify(&self, depth: usize) -> io::Result<VerifiedPair> {
+    fn verify(&self, depth: usize, require_attributes: bool) -> io::Result<VerifiedPair> {
         if depth > 256 {
             return Err(invalid(
                 "This tree is too deep to verify a cross-disk move.",
@@ -212,16 +214,18 @@ impl Pair<'_> {
                 "The copy does not preserve the source's ownership, permissions, modification time, or link identity.",
             ));
         }
-        let source_attrs = attrs(self.src, self.s)?;
-        let dest_attrs = attrs(self.dst, self.d)?;
-        if source_attrs
-            .iter()
-            .any(|(k, v)| dest_attrs.get(k) != Some(v))
-            || flags(self.src, self.s, &a)? & !flags(self.dst, self.d, &b)? != 0
-        {
-            return Err(invalid(
-                "The copy does not preserve every original attribute and flag.",
-            ));
+        if require_attributes {
+            let source_attrs = attrs(self.src, self.s)?;
+            let dest_attrs = attrs(self.dst, self.d)?;
+            if source_attrs
+                .iter()
+                .any(|(k, v)| dest_attrs.get(k) != Some(v))
+                || flags(self.src, self.s, &a)? & !flags(self.dst, self.d, &b)? != 0
+            {
+                return Err(invalid(
+                    "The copy does not preserve every original attribute and flag.",
+                ));
+            }
         }
         let mut verified = VerifiedPair {
             source: EntryStamp::from(&a),
@@ -273,7 +277,7 @@ impl Pair<'_> {
                         dst: &right,
                         d: &name,
                     }
-                    .verify(depth + 1)?;
+                    .verify(depth + 1, require_attributes)?;
                     verified.children.push((name, child));
                 }
             }
@@ -358,7 +362,7 @@ pub(crate) fn prepare_verified_copy(
     dst: &OwnedFd,
     d: &CStr,
 ) -> io::Result<(Vec<u8>, Vec<u8>)> {
-    prepare_verified_copy_with_progress(src, s, dst, d, None)
+    prepare_verified_copy_with_progress(src, s, dst, d, None, true)
 }
 
 pub(super) fn prepare_verified_copy_with_progress(
@@ -367,6 +371,7 @@ pub(super) fn prepare_verified_copy_with_progress(
     dst: &OwnedFd,
     d: &CStr,
     progress: Option<&FileOperation>,
+    preserve_attributes: bool,
 ) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let original = fingerprint(src, s)?;
     let outroot = fs::fstat(dst)?;
@@ -374,16 +379,25 @@ pub(super) fn prepare_verified_copy_with_progress(
         source_owner: None,
         allow_top_link: true,
         preserve_whole_tree: true,
+        preserve_attributes,
         destination: (crate::portable::device(&outroot), outroot.st_ino),
         progress,
     };
     copy_tree(&policy, src, s, dst, d, 0)?;
-    Pair { src, s, dst, d }.verify(0)?;
+    Pair { src, s, dst, d }.verify(0, preserve_attributes)?;
     if fingerprint(src, s)? != original {
         return Err(invalid("The source changed before publication."));
     }
     let destination_stamp = fingerprint(dst, d)?;
     Ok((original, destination_stamp))
+}
+
+pub(super) fn verify_complete_copy(
+    (src, s): (&OwnedFd, &CStr),
+    (dst, d): (&OwnedFd, &CStr),
+) -> io::Result<()> {
+    Pair { src, s, dst, d }.verify(0, true)?;
+    Ok(())
 }
 
 /// File manager and Recently Deleted share the same verified cross-volume fallback.
@@ -402,7 +416,7 @@ pub(in super::super) fn move_checked(
         (dst, d),
         check,
         check_locations,
-        (None, |_, _| Ok(())),
+        (None, true, |_, _| Ok(())),
     )
 }
 pub(super) fn move_witnessed(
@@ -411,8 +425,9 @@ pub(super) fn move_witnessed(
     (dst, d): (&OwnedFd, &CStr),
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
-    (progress, cross_verified): (
+    (progress, preserve_attributes, cross_verified): (
         Option<&FileOperation>,
+        bool,
         impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
     ),
 ) -> io::Result<Transfer> {
@@ -422,30 +437,42 @@ pub(super) fn move_witnessed(
     }
     match rename_exclusive(state, src, s, dst, d, &check) {
         Ok(()) => {
-            fs::fsync(dst)?;
-            fs::fsync(src)?;
-            return Ok(Transfer::moved());
+            let sync_dst = fs::fsync(dst);
+            let sync_src = fs::fsync(src);
+            let mut result = Transfer::moved();
+            if let Err(error) = sync_dst.and(sync_src) {
+                result.note = Some(format!(
+                    "Could not sync the folders after moving the item: {error}"
+                ));
+            }
+            return Ok(result);
         }
         Err(e) if e.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error()) => {}
         Err(e) => return Err(e),
     }
     let dest_stage = Stage::new(dst)?;
-    let (original, destination_stamp) =
-        prepare_verified_copy_with_progress(src, s, &dest_stage.dir, d, progress)?;
+    let (original, destination_stamp) = prepare_verified_copy_with_progress(
+        src,
+        s,
+        &dest_stage.dir,
+        d,
+        progress,
+        preserve_attributes,
+    )?;
     if let Some(progress) = progress {
         progress.update(|_| {})?;
     }
     let mut source_stage = Stage::new(src)?;
     cross_verified(&source_stage, &destination_stamp)?;
     check()?;
-    fs::renameat_with(&dest_stage.dir, d, dst, d, RenameFlags::NOREPLACE)?;
+    rename_exclusive(state, &dest_stage.dir, d, dst, d, &check)?;
     if let Err(e) = fs::fsync(dst)
         .map_err(io::Error::from)
         .and_then(|_| check())
     {
         return Ok(Transfer::kept(e));
     }
-    if let Err(e) = fs::renameat_with(src, s, &source_stage.dir, s, RenameFlags::NOREPLACE) {
+    if let Err(e) = rename_exclusive(state, src, s, &source_stage.dir, s, &check) {
         return Ok(Transfer::kept(e));
     }
     source_stage.preserve = true;
@@ -460,12 +487,12 @@ pub(super) fn move_witnessed(
             dst,
             d,
         };
-        let verified = pair.verify(0)?;
+        let verified = pair.verify(0, true)?;
         check_locations()?;
         pair.remove_checked(&verified, &mut removed, &|_| Ok(()))?;
         Ok(())
     };
-    let result = match cross() {
+    let mut result = match cross() {
         Ok(()) => Transfer {
             landed_stamp: Some(destination_stamp),
             ..Transfer::moved()
@@ -473,7 +500,7 @@ pub(super) fn move_witnessed(
         Err(e) => {
             let mut result = Transfer::kept(e);
             result.partly_removed = removed > 0;
-            if fs::renameat_with(&source_stage.dir, s, src, s, RenameFlags::NOREPLACE).is_err() {
+            if rename_exclusive(state, &source_stage.dir, s, src, s, &check_locations).is_err() {
                 result.retained = Some(source_stage.name.clone());
                 return Ok(result);
             }
@@ -481,7 +508,13 @@ pub(super) fn move_witnessed(
         }
     };
     source_stage.preserve = false;
-    fs::fsync(src)?;
+    if let Err(error) = fs::fsync(src)
+        && result.original_removed
+    {
+        result.note = Some(format!(
+            "Could not sync the source after moving the item: {error}"
+        ));
+    }
     Ok(result)
 }
 pub(super) struct Endpoint<'a> {
@@ -527,11 +560,7 @@ impl<'a> Endpoint<'a> {
                 "The item has different written and resolved Connected Folder ownership.",
             ));
         }
-        if registry
-            .folders()
-            .iter()
-            .any(|f| f.root == path || whole && f.root.starts_with(&path))
-        {
+        if registry.folders().iter().any(|f| f.occupies(&path, whole)) {
             return Err(invalid(
                 "Disconnect the contained Connected Folder before moving it.",
             ));
@@ -562,10 +591,7 @@ impl<'a> Endpoint<'a> {
             return Err(invalid("A transfer's parent folder changed."));
         }
         if let Some(scope) = &self.scope {
-            let rel = self
-                .path
-                .strip_prefix(&scope.path)
-                .map_err(io::Error::other)?;
+            let rel = scope.physical_relative(&self.path)?;
             check_parent(scope, &self.dir, rel, &scope.id)?;
             scope.contains(rel)
         } else {
@@ -607,23 +633,23 @@ pub fn move_path(
         }
         Ok(())
     };
-    let r = move_checked(
+    let r = move_witnessed(
         state,
-        &source.dir,
-        &source.name,
-        &target.dir,
-        &target.name,
+        (&source.dir, &source.name),
+        (&target.dir, &target.name),
         check,
         || {
             source.check()?;
             target.check()
         },
+        (None, false, |_, _| Ok(())),
     )?;
     Ok(MovedPath {
         source: source.path.clone(),
         path: target.path,
         original_removed: r.original_removed,
         partly_removed: r.partly_removed,
+        safety_checkpoint_id: None,
         retained_original: r
             .retained
             .map(|stage| source.dir_path.join(stage).join(source_name)),
@@ -667,7 +693,7 @@ pub(crate) fn discard_duplicate_with_verification(
         dst: original,
         d: original_name,
     };
-    let verified = verify_tree(&|| pair.verify(0))?;
+    let verified = verify_tree(&|| pair.verify(0, true))?;
     check()?;
     pair.remove_checked(&verified, &mut 0, &after_unlink)?;
     fs::fsync(copy)?;

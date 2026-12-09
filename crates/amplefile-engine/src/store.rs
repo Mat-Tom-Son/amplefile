@@ -133,7 +133,7 @@ impl Store {
     }
     pub fn folder_id(&self, cwd: &Path) -> io::Result<Option<String>> {
         let registry = amplefile_core::Registry::load(&self.base)?;
-        let Some(folder) = registry.folders().iter().find(|f| f.root == cwd) else {
+        let Some(folder) = registry.root_at(cwd) else {
             return Ok(None);
         };
         if amplefile_core::read_identity(cwd)?.is_none_or(|m| m.id != folder.id) {

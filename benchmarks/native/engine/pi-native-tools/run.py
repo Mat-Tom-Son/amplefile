@@ -1,6 +1,7 @@
 import json
 import re
 from pathlib import Path
+import re
 import subprocess
 import shutil
 import sys
@@ -27,7 +28,8 @@ seen = []
 class Model(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        tools = [t["function"]["name"] for t in body.get("tools", [])]
+        catalog = {tool["function"]["name"]: tool["function"] for tool in body.get("tools", [])}
+        tools = list(catalog)
         if "orchestrator_capabilities" not in tools:
             self.send_error(400, "Fixture expected AmpleFile tools")
             return
@@ -35,6 +37,8 @@ class Model(BaseHTTPRequestHandler):
             assert required in tools, required
         last = next((m for m in reversed(body["messages"]) if m["role"] == "tool"), None)
         if last is None:
+            parameters = catalog["orchestrator_capabilities"]["parameters"]
+            assert "amplefileCall" in parameters["required"], parameters
             messages = [
                 part["text"] if isinstance(part, dict) else part
                 for row in body["messages"]
@@ -43,7 +47,7 @@ class Model(BaseHTTPRequestHandler):
             ]
             call = re.search(r'Start amplefileCall at "([^"]+)"', "\n".join(messages))
             assert call, "Expected the Engine's MCP call identifier in the model instructions"
-            arguments = json.dumps({"amplefileCall": call[1]})
+            arguments = json.dumps({"amplefileCall": str(uuid.UUID(call[1]))})
             delta = {"role":"assistant","tool_calls":[{"index":0,"id":"workflow-caps","type":"function","function":{"name":"orchestrator_capabilities","arguments":arguments}}]}
             finish = "tool_calls"
             seen.append({"advertised":tools})

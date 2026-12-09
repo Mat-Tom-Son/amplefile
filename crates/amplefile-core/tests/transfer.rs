@@ -5,6 +5,10 @@ use std::{
     path::Path,
 };
 
+#[cfg(target_os = "linux")]
+#[path = "support/noreplace_mount.rs"]
+mod noreplace_mount;
+
 #[test]
 fn window_transfer_reports_the_staged_bytes_and_can_stop_before_publication() -> io::Result<()> {
     use amplefile_core::{FileOperation, execute_transfer_with_progress, review_transfer};
@@ -89,8 +93,43 @@ fn moves_are_pinned_to_ownership_and_original_inode() -> io::Result<()> {
 }
 #[cfg(target_os = "linux")]
 #[test]
-fn cross_device_move_verifies_every_file_link_and_attribute_before_removing_any_source()
--> io::Result<()> {
+fn window_copy_keeps_bytes_mode_and_mtime_without_copying_extended_attributes() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("profile");
+    fs::create_dir(&state)?;
+    let from = temp.path().join("source");
+    let to = temp.path().join("target");
+    fs::create_dir(&from)?;
+    fs::create_dir(&to)?;
+    let source = from.join("notes");
+    fs::write(&source, b"notes")?;
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o640))?;
+    xattr::set(&source, "user.amplefile-test", b"attribute")?;
+    let review =
+        amplefile_core::review_transfer(&state, std::slice::from_ref(&source), &to, false)?;
+    let answer = amplefile_core::execute_transfer(
+        &state,
+        &review,
+        &Default::default(),
+        "copy",
+        |_, _, _| unreachable!(),
+    )?;
+    assert!(!answer.partial);
+    let copy = to.join("notes");
+    assert_eq!(fs::read(&copy)?, b"notes");
+    assert_eq!(fs::metadata(&copy)?.mode() & 0o777, 0o640);
+    assert_eq!(
+        fs::metadata(&copy)?.modified()?,
+        fs::metadata(&source)?.modified()?
+    );
+    assert_eq!(xattr::get(copy, "user.amplefile-test")?, None);
+    assert!(xattr::get(source, "user.amplefile-test")?.is_some());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cross_device_move_keeps_the_original_when_its_copy_lacks_an_attribute() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let other = tempfile::Builder::new()
         .prefix("amplefile-transfer-")
@@ -116,13 +155,14 @@ fn cross_device_move_verifies_every_file_link_and_attribute_before_removing_any_
     let dest = other.path().join("move");
     let m = fs::metadata(&item)?;
     let r = move_path(&state, &item, &dest, m.dev(), m.ino())?;
-    assert!(r.original_removed, "{:?}", r.note);
-    assert!(!item.exists());
+    assert!(!r.original_removed, "{r:?}");
+    assert_eq!(fs::read(item.join("note"))?, b"all bytes");
+    assert_eq!(fs::read(dest.join("note"))?, b"all bytes");
     assert_eq!(fs::read_link(dest.join("link"))?, Path::new("note"));
-    assert!(dest.join(".amplefile/portable").is_file());
+    assert_eq!(xattr::get(dest.join("note"), "user.amplefile-test")?, None);
     assert_eq!(
-        xattr::get(dest.join("note"), "user.amplefile-test")?.unwrap(),
-        b"kept"
+        xattr::get(item.join("note"), "user.amplefile-test")?.as_deref(),
+        Some(b"kept".as_slice())
     );
     assert_eq!(fs::metadata(dest.join("note"))?.mode() & 0o777, 0o640);
     let protected = root.join("hardlink");
@@ -452,6 +492,14 @@ fn restart_returns_interrupted_staged_originals_on_both_volumes_without_displaci
         let prior = target.join("test");
         fs::write(&prior, "destination-original")?;
         fs::write(&src, "move-original")?;
+        // This fixture interrupts a move that can release its original.
+        // Give disposable files the same SELinux label across both mounts.
+        #[cfg(target_os = "linux")]
+        if let Some(label) = xattr::get(&prior, "security.selinux")?
+            && xattr::get(&src, "security.selinux")?.as_ref() != Some(&label)
+        {
+            xattr::set(&src, "security.selinux", &label)?;
+        }
         let identity = fs::metadata(&src)?.ino();
         let exit=Command::new(std::env::current_exe()?).arg("--exact").arg("restart_returns_interrupted_staged_originals_on_both_volumes_without_displacing_arrivals").env("AMPLEFILE_TEST_INTERRUPTED_STATE",&state).env("AMPLEFILE_TEST_INTERRUPTED_SOURCE",&src).env("AMPLEFILE_TEST_INTERRUPTED_TARGET",&target).status()?;
         assert_eq!(exit.code(), Some(71));
@@ -579,5 +627,222 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
         restored.metadata()?.len()
     );
     assert_eq!(fs::read(arrived.join("note.txt"))?, b"smaller neighbor");
+    Ok(())
+}
+
+/// Set this to a disposable mount whose renameat2 rejects RENAME_NOREPLACE.
+#[cfg(target_os = "linux")]
+#[test]
+fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use std::os::unix::fs::MetadataExt;
+    let Some(volume) = noreplace_mount::NoReplaceMount::open()? else {
+        return Ok(());
+    };
+    let profile = tempfile::tempdir()?;
+    let mount = tempfile::tempdir_in(volume.path())?;
+    let file = mount.path().join("original");
+    let free = mount.path().join("renamed");
+    let occupied = mount.path().join("occupied");
+    let destination = mount.path().join("destination");
+    fs::write(&file, b"source")?;
+    fs::write(&occupied, b"keep")?;
+    fs::create_dir(&destination)?;
+
+    let unsupported = renameat_with(CWD, &file, CWD, &free, RenameFlags::NOREPLACE);
+    assert!(
+        matches!(
+            unsupported,
+            Err(rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOSYS)
+        ),
+        "{unsupported:?}"
+    );
+    let pin = fs::metadata(&file)?;
+    let error = amplefile_core::move_path(profile.path(), &file, &occupied, pin.dev(), pin.ino())
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&occupied)?, b"keep");
+    amplefile_core::move_path(profile.path(), &file, &free, pin.dev(), pin.ino())?;
+    assert_eq!(fs::read(&free)?, b"source");
+    assert!(!file.exists());
+
+    let folder = mount.path().join("folder");
+    fs::create_dir(&folder)?;
+    fs::write(folder.join("child"), b"child")?;
+    let review = amplefile_core::review_transfer(
+        profile.path(),
+        std::slice::from_ref(&folder),
+        &destination,
+        true,
+    )?;
+    let moved = amplefile_core::execute_transfer(
+        profile.path(),
+        &review,
+        &Default::default(),
+        "mount-test",
+        |_, _, _| panic!("unexpected replacement"),
+    )?;
+    assert!(!moved.partial, "{:?}", moved.failed);
+    assert!(!folder.exists());
+    assert_eq!(fs::read(destination.join("folder/child"))?, b"child");
+
+    let review = amplefile_core::review_transfer(
+        profile.path(),
+        std::slice::from_ref(&free),
+        &destination,
+        false,
+    )?;
+    let copied = amplefile_core::execute_transfer(
+        profile.path(),
+        &review,
+        &Default::default(),
+        "mount-copy-test",
+        |_, _, _| panic!("unexpected replacement"),
+    )?;
+    assert!(!copied.partial, "{:?}", copied.failed);
+    assert_eq!(fs::read(destination.join("renamed"))?, b"source");
+
+    let connected = mount.path().join("Connected");
+    fs::create_dir_all(connected.join("Inbox"))?;
+    let folder = Registry::connect(profile.path(), &connected)?;
+    fs::write(connected.join("notes"), b"registered content")?;
+    amplefile_core::rename_entry(profile.path(), &folder, Path::new("notes"), "renamed")?;
+    amplefile_core::move_entry(
+        profile.path(),
+        &folder,
+        Path::new("renamed"),
+        Path::new("Inbox"),
+    )?;
+    assert_eq!(
+        fs::read(connected.join("Inbox/renamed"))?,
+        b"registered content"
+    );
+
+    let tracked = connected.join("Inbox/renamed");
+    let added = connected.join("Inbox/added");
+    let saved = amplefile_core::save_checkpoint(profile.path(), &folder, Some("Before editing"))?;
+    fs::write(&tracked, b"edited content")?;
+    fs::write(&added, b"added after saving")?;
+    let restored = amplefile_core::restore_checkpoint(
+        profile.path(),
+        &folder,
+        &saved.checkpoint.checkpoint_id,
+    )?;
+    assert_eq!(fs::read(&tracked)?, b"registered content");
+    assert!(!added.exists());
+    amplefile_core::restore_checkpoint(profile.path(), &folder, &restored.safety_checkpoint_id)?;
+    assert_eq!(fs::read(&tracked)?, b"edited content");
+    assert_eq!(fs::read(&added)?, b"added after saving");
+    assert!(
+        fs::read_dir(&connected)?.all(|entry| entry.is_ok_and(|entry| {
+            !entry
+                .file_name()
+                .as_encoded_bytes()
+                .starts_with(b".amplefile-copy-")
+        }))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_terminal_receipt_failure_preserves_the_report_of_a_completed_departure() -> io::Result<()> {
+    use amplefile_core::{
+        ConflictPolicy, DepartureJournal, FileOperation, execute_receipted_transfer,
+        review_transfer,
+    };
+    use serde_json::Value;
+    struct BrokenJournal(Vec<Value>);
+    impl DepartureJournal for BrokenJournal {
+        fn begin(
+            &mut self,
+            source: &Path,
+            from: Option<&str>,
+            to: Option<&str>,
+        ) -> io::Result<String> {
+            assert_eq!(source.file_name().unwrap(), "departing.txt");
+            assert!(from.is_some() && to.is_none());
+            Ok("fixture-departure".into())
+        }
+        fn finish(&mut self, receipt: &str, result: io::Result<Value>) -> io::Result<()> {
+            assert_eq!(receipt, "fixture-departure");
+            self.0.push(result?);
+            Err(io::Error::other(
+                "receipt filesystem stopped accepting writes",
+            ))
+        }
+    }
+
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let project = scratch.path().join("Project");
+    let destination = scratch.path().join("Destination");
+    fs::create_dir(&project)?;
+    fs::create_dir(&destination)?;
+    let registered = Registry::connect(&state, &project)?;
+    let item = project.join("departing.txt");
+    fs::write(&item, b"the file moved")?;
+    let review = review_transfer(&state, std::slice::from_ref(&item), &destination, true)?;
+    let mut journal = BrokenJournal(Vec::new());
+    let answer = execute_receipted_transfer(
+        &state,
+        &review,
+        &ConflictPolicy::default(),
+        "fixture",
+        &FileOperation::default(),
+        &mut journal,
+        |_, _, _| unreachable!(),
+    )?;
+
+    let landed = destination.join("departing.txt");
+    assert!(!item.exists());
+    assert_eq!(fs::read(&landed)?, b"the file moved");
+    assert_eq!(answer.written, [landed]);
+    assert_eq!(answer.moves.len(), 1);
+    assert_eq!(journal.0[0]["connectedFolderId"], registered.id);
+    assert!(!answer.partial);
+    assert!(answer.failed.is_none());
+    assert_eq!(answer.warnings[0]["path"], serde_json::json!(item));
+    assert!(
+        answer.warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("receipt filesystem stopped accepting writes")
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cross_device_move_retains_a_differently_labelled_selinux_original() -> io::Result<()> {
+    let source_dir = tempfile::tempdir()?;
+    let target_dir = tempfile::tempdir_in("/dev/shm")?;
+    let state = source_dir.path().join("profile");
+    fs::create_dir(&state)?;
+    let source = source_dir.path().join("labelled");
+    let expected = target_dir.path().join("label-probe");
+    fs::write(&source, b"keep both labelled copies")?;
+    fs::write(&expected, b"probe")?;
+    let label = xattr::get(&source, "security.selinux")?;
+    let target_label = xattr::get(&expected, "security.selinux")?;
+    let pin = fs::metadata(&source)?;
+    if label.is_none()
+        || target_label.is_none()
+        || label == target_label
+        || pin.dev() == fs::metadata(&expected)?.dev()
+    {
+        use std::io::Write;
+        writeln!(
+            io::stderr(),
+            "SKIP labelled move: the fixture needs two mounts with different SELinux labels"
+        )?;
+        return Ok(());
+    }
+    let target = target_dir.path().join("labelled");
+    let result = move_path(&state, &source, &target, pin.dev(), pin.ino())?;
+    assert!(!result.original_removed, "{result:?}");
+    assert_eq!(fs::read(&source)?, b"keep both labelled copies");
+    assert_eq!(fs::read(&target)?, b"keep both labelled copies");
+    assert_eq!(xattr::get(&source, "security.selinux")?, label);
+    assert_eq!(xattr::get(&target, "security.selinux")?, target_label);
     Ok(())
 }

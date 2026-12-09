@@ -36,7 +36,7 @@ impl Proof {
             | StatxFlags::SIZE
             | StatxFlags::MTIME
             | StatxFlags::CTIME;
-        // Force the NFS client to revalidate rather than comparing cached
+        // Force network clients to revalidate rather than comparing cached
         // timestamps against another client's edits.
         let stat = fs::statx(
             dir,

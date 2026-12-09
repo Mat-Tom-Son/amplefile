@@ -60,7 +60,8 @@ fn check_dividers(window: &str, bus: &zbus::blocking::Connection) -> Result<()> 
 
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _wm = questions::private_manager(evidence)?;
-    let (bus, mut registry) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let state = evidence.join("profile");
     previously_onboarded(&state)?;
     let home = evidence.join("home");
@@ -157,20 +158,18 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "native file window",
     )?;
     xd(&["windowactivate", "--sync", &win])?;
-    tour::press_control(&bus, "First Workshop Chat")?;
+    tour::press_control(&bus, "First Workshop Chat — Focus Workshop")?;
     atspi::wait_for(&bus, "Back to Info")?;
-    let (x, y) = label_position(&win, evidence, &["Second", "Workshop", "Chat"], None)?;
-    let (input_x, input_y) = label_position(&win, evidence, &["Message", "Worker"], None)?;
-    let focus_composer = || {
-        xd(&[
-            "mousemove",
-            "--window",
-            &win,
-            &input_x.to_string(),
-            &input_y.to_string(),
-            "click",
-            "1",
-        ])
+    let second =
+        accessibility.find(atspi::Role::Button, "Second Workshop Chat — Focus Workshop")?;
+    let (x, y, width, height) = second.screen_bounds(&bus)?;
+    let focus_composer = |label| {
+        let input = accessibility.find_when(atspi::Role::Entry, label, atspi::in_active_window)?;
+        input.grab_focus(&bus)?;
+        wait_until(
+            || input.is_focused(&bus).unwrap_or(false),
+            "the Worker Message Box has focus",
+        )
     };
     let pid = engine.0.id().to_string();
     // Only stop the child launched above, and resume before any host assertion.
@@ -189,49 +188,24 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let resume = Resume(pid.clone());
     xd(&[
         "mousemove",
-        "--window",
-        &win,
-        &x.to_string(),
-        &y.to_string(),
+        &(x + width / 2).to_string(),
+        &(y + height / 2).to_string(),
         "click",
         "1",
     ])?;
-    focus_composer()?;
+    focus_composer("Message Worker")?;
     xd(&["type", "Shortcut sends once"])?;
-    atspi::wait_for(&bus, "Send")?;
-    let crop = evidence.join("typed-crop.png");
+    atspi::wait_for(&bus, "Send Message")?;
+    let composer = accessibility.find(atspi::Role::Entry, "Message Worker")?;
     wait_until(
         || {
-            if capture(&win, evidence, "typed-draft.png").is_err() {
-                return false;
-            }
-            if !Command::new("magick")
-                .arg(evidence.join("typed-draft.png"))
-                .args([
-                    "-crop",
-                    "242x32+984+688",
-                    "+repage",
-                    "-colorspace",
-                    "Gray",
-                    "-negate",
-                    "-resize",
-                    "300%",
-                    "-auto-level",
-                ])
-                .arg(&crop)
-                .status()
-                .is_ok_and(|v| v.success())
-            {
-                return false;
-            }
-            Command::new("tesseract")
-                .arg(&crop)
-                .args(["stdout", "--psm", "7"])
-                .output()
-                .is_ok_and(|r| String::from_utf8_lossy(&r.stdout).contains("Shortcut sends once"))
+            composer
+                .text(&bus)
+                .is_ok_and(|text| text == "Shortcut sends once")
         },
-        "typed draft visibly painted while the Engine is suspended",
+        "the exact draft in the visible Message Box while the Engine is suspended",
     )?;
+    capture(&win, evidence, "typed-draft.png")?;
     xd(&["key", "Return", "Return"])?;
     capture(&win, evidence, "draft-during-initial-read.png")?;
     drop(resume);
@@ -268,10 +242,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     );
     // After the live reply settles in the window, submit again through the focused Chat.
     wait_until(
-        || atspi::flat(&bus).is_ok_and(|nodes| !nodes.iter().any(|n| n.name == "Stop")),
+        || atspi::flat(&bus).is_ok_and(|nodes| !nodes.iter().any(|n| n.name == "Stop Worker")),
         "window observes the settled reply",
     )?;
-    focus_composer()?;
+    focus_composer("Message Worker")?;
     xd(&["type", "Focus still here"])?;
     xd(&["key", "Return"])?;
     wait_until(
@@ -290,24 +264,24 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     tour::press_control(&bus, "Back to Info")?;
     tour::press_control(&bus, "History")?;
-    tour::press_control(&bus, "Second Workshop Chat")?;
+    tour::press_control(&bus, "Second Workshop Chat — Focus Workshop")?;
     atspi::wait_for(&bus, "Back to History")?;
     assert!(
         !atspi::flat(&bus)?
             .iter()
             .any(|n| n.name == "Info" || n.name == "History")
     );
-    focus_composer()?;
+    focus_composer("Message Worker")?;
     xd(&["type", "Wait across closed windows during Back"])?;
     xd(&["key", "Return"])?;
-    atspi::wait_for(&bus, "Stop")?;
+    atspi::wait_for(&bus, "Stop Worker")?;
     tour::press_control(&bus, "Back to History")?;
     atspi::wait_for(&bus, "History")?;
     assert!(client.list(Some(target))?.iter().any(|t| t.request.prompt
         == "Wait across closed windows during Back"
         && !t.status.is_terminal()));
     fs::write(home.join("release-turn"), b"continue")?;
-    focus_composer()?;
+    focus_composer("Work in Focus Workshop")?;
     xd(&["type", "Start a separate Chat from History"])?;
     xd(&["key", "Return"])?;
     wait_until(
@@ -336,7 +310,5 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         serde_json::to_vec_pretty(&result)?,
     )?;
     println!("{result}");
-    let _ = registry.kill();
-    let _ = registry.wait();
     Ok(())
 }

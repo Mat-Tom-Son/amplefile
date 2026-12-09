@@ -205,18 +205,19 @@ mod restore;
 #[path = "restore_recovery.rs"]
 pub(crate) mod restore_recovery;
 pub use restore::{
-    CheckpointGuard, RestoredCheckpoint, checkpoint_guard, restore_checkpoint,
+    CheckpointGuard, RestorePreview, RestoredCheckpoint, checkpoint_guard,
+    checkpoint_guard_except_recovery, preview_checkpoint_restore, restore_checkpoint,
     restore_guarded_checkpoint, undo_worker_changes, worker_changes,
 };
 
 #[path = "recovery.rs"]
 mod recovery;
 pub use recovery::{
-    DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
-    delete_agent_chat, delete_chat, delete_entry, delete_recently_deleted, list_recently_deleted,
-    move_recovery_payload, purge_expired_recently_deleted, recreate_move_parents,
-    restore_deleted_file_checkpoint, restore_recently_deleted, set_recently_deleted_retention,
-    with_put_back_checkpoint,
+    DeletedEntry, DeletedSelection, MoveParents, RecentlyDeletedListing, RecoveryMove,
+    RestoredEntry, RetentionPurge, delete_agent_chat, delete_chat, delete_entry,
+    delete_recently_deleted, delete_selection, list_recently_deleted, move_recovery_payload,
+    purge_expired_recently_deleted, recreate_move_parents, restore_deleted_file_checkpoint,
+    restore_recently_deleted, set_recently_deleted_retention, with_put_back_checkpoint,
 };
 
 #[cfg(target_os = "linux")]
@@ -250,6 +251,10 @@ struct Scope {
 }
 impl Scope {
     fn new(state: &Path, folder: &ConnectedFolder, write: bool) -> io::Result<Self> {
+        Self::open(state, folder, write, true)
+    }
+
+    fn open(state: &Path, folder: &ConnectedFolder, write: bool, repair: bool) -> io::Result<Self> {
         let lease = root_dir(state)?;
         fs::flock(&lease, FlockOperation::LockShared)?;
         let registry = Registry::load(state)?;
@@ -265,12 +270,14 @@ impl Scope {
         {
             return Err(invalid("Connected Folder ownership is changing."));
         }
+        let physical = folder.root.canonicalize()?;
         let nested: Vec<PathBuf> = raw
             .connected_folders
             .iter()
             .filter_map(|f| {
-                f.root
-                    .strip_prefix(&folder.root)
+                let nested_root = f.physical_root().ok()?;
+                nested_root
+                    .strip_prefix(&physical)
                     .ok()
                     .filter(|p| !p.as_os_str().is_empty())
                     .map(Path::to_owned)
@@ -280,13 +287,23 @@ impl Scope {
             .connected_folders
             .iter()
             .filter(|f| f.id != folder.id)
-            .filter_map(|f| {
-                let meta = std::fs::metadata(&f.root).ok()?;
-                Some((meta.dev(), meta.ino()))
-            })
+            .filter_map(ConnectedFolder::root_id)
             .collect();
         let root = crate::portable::root_dir_no_link(&folder.root)?;
-        crate::connect::ensure_identity(&root, registered)?;
+        registered.verify_open_root(&root)?;
+        if repair {
+            crate::connect::ensure_identity(&root, registered)?;
+        } else {
+            let identity = json_at::<serde_json::Value>(
+                &child_dir(&root, ".amplefile")?,
+                crate::registry::MANIFEST,
+                1024 * 1024,
+            )
+            .and_then(crate::registry::identity_from)?;
+            if identity.id != registered.id {
+                return Err(invalid("The portable Connected Folder identity changed."));
+            }
+        }
         let open = if write { ensure_dir_at } else { child_dir };
         let folder_state = optional((|| {
             open(
@@ -305,6 +322,11 @@ impl Scope {
             agent_chats: false,
         })
     }
+    fn physical_relative<'a>(&self, path: &'a Path) -> io::Result<&'a Path> {
+        path.strip_prefix(self.path.canonicalize()?)
+            .map_err(io::Error::other)
+    }
+
     fn check_nested(&self, path: &Path, whole: bool) -> io::Result<()> {
         let conflict = |message| io::Error::new(io::ErrorKind::WouldBlock, message);
         for nested in &self.nested {
@@ -536,6 +558,24 @@ fn capture_file(
     capture_open_file(history, parent, name, path, source, before)
 }
 
+fn inspect_file(dir: &OwnedFd, name: &str, path: &str) -> io::Result<RecordedFile> {
+    let mut source = file_at(dir, name)?;
+    let before = source.metadata()?;
+    if before.len() > limit() {
+        return Err(invalid("The file exceeds the History size limit."));
+    }
+    let hash = sha(&mut source)?;
+    if !same(&before, &file_at(dir, name)?.metadata()?) {
+        return Err(invalid("File changed during History capture."));
+    }
+    Ok(RecordedFile {
+        path: path.into(),
+        hash_sha256: hash,
+        size_bytes: before.len(),
+        modified_at: date(before.modified()?),
+    })
+}
+
 fn capture_open_file(
     history: &OwnedFd,
     parent: &OwnedFd,
@@ -658,7 +698,7 @@ fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
 }
 struct Walker<'a> {
     scope: &'a Scope,
-    history: &'a OwnedFd,
+    history: Option<&'a OwnedFd>,
     configured: IgnoreRules,
     git: Vec<Gitignore>,
     capture: Capture,
@@ -758,11 +798,14 @@ impl Walker<'_> {
                         self.capture.skip(text, size, "not_downloaded");
                         continue;
                     }
-                    let captured = match &mut self.cache {
-                        Some(cache) => cache.capture(self.scope, self.history, dir, name, text),
-                        None => {
-                            capture_file(self.history, dir, name, text).map(|(record, _)| record)
+                    let captured = match (self.history, &mut self.cache) {
+                        (Some(history), Some(cache)) => {
+                            cache.capture(self.scope, history, dir, name, text)
                         }
+                        (Some(history), None) => {
+                            capture_file(history, dir, name, text).map(|(record, _)| record)
+                        }
+                        (None, _) => inspect_file(dir, name, text),
                     };
                     match captured {
                         Ok(record) => self.capture.files.push(record),
@@ -1045,7 +1088,7 @@ fn full_checkpoint(
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let mut walker = Walker {
         scope: &scope,
-        history: &history,
+        history: Some(&history),
         configured: IgnoreRules::new(&read_patterns(
             scope
                 .folder_state
@@ -1204,10 +1247,10 @@ pub use review::{
 };
 
 pub use entries::{
-    ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
-    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
-    transfer_settled_folders,
+    ConflictChoice, ConflictItemSummary, ConflictPolicy, DepartureJournal, InsideChoice,
+    InterruptedTransfer, TransferAnswer, TransferConflict, TransferReview,
+    execute_receipted_transfer, execute_transfer, execute_transfer_with_progress,
+    recover_pending_transfers, review_transfer, transfer_settled_folders,
 };
 
 pub use entries::{

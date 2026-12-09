@@ -276,7 +276,7 @@ pub(crate) fn submit_owned(owner: EntityId, w: &mut Window, cx: &mut App) {
 }
 
 pub fn active(w: &Window, cx: &App) -> bool {
-    layer(w, cx).is_some_and(|layer| !layer.read(cx).stack.is_empty())
+    layer(w, cx).is_some_and(|layer| layer.read(cx).is_active())
 }
 
 pub fn settings(w: &Window, cx: &App) -> Option<Entity<crate::settings::Settings>> {
@@ -338,6 +338,10 @@ fn dismiss(w: &mut Window, cx: &mut App) {
 }
 
 impl DialogLayer {
+    pub(super) fn is_active(&self) -> bool {
+        !self.stack.is_empty()
+    }
+
     fn is_top(&self, scope: &FocusHandle) -> bool {
         self.stack.last().is_some_and(|entry| &entry.focus == scope)
     }

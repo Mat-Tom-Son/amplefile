@@ -1,6 +1,7 @@
 //! Public writes and their effects on two otherwise ordinary scratch folders.
 use super::*;
 use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
 struct Journey<'a> {
     app: &'a App,
     checks: BTreeMap<String, Value>,
@@ -35,6 +36,7 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
     let data = b"Exact public command compatibility fixture.\n";
     let input = temp.path().join("sample.txt");
     fs::write(&input, data)?;
+    fs::set_permissions(&input, fs::Permissions::from_mode(0o644))?;
     let a = j.act(
         "register",
         &[
@@ -250,17 +252,19 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
         })
         .ok_or("Missing files hop")?;
     let timeline = receipts["data"]["receipts"].as_array().unwrap();
+    let timestamps = timeline
+        .iter()
+        .map(|row| string(row, "at"))
+        .collect::<Result<Vec<_>>>()?;
     ensure(
-        timeline.windows(2).all(|rows| {
-            let first = rows[0]["at"].as_str();
-            let second = rows[1]["at"].as_str();
+        timestamps.windows(2).all(|rows| {
             if app.release {
-                first <= second
+                rows[0] <= rows[1]
             } else {
-                first >= second
+                rows[0] >= rows[1]
             }
         }),
-        "Unexpected Automation receipt ordering",
+        "Automation receipts must follow the order for the tested build",
     )?;
     ensure(
         hop["fileCount"] == 1
@@ -282,7 +286,10 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
         "automation-delete",
         &["automations", "delete", "--automation", id],
     )?;
-    j.act(
+    // Exercise the shared History-covered deletion path. The preview's
+    // metadata-sensitive recovery has its own Recently Deleted journey.
+    fs::set_permissions(source.join("sample.txt"), fs::Permissions::from_mode(0o644))?;
+    let deleted = j.act(
         "delete",
         &[
             "files",
@@ -292,6 +299,10 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
             "--path",
             "sample.txt",
         ],
+    )?;
+    ensure(
+        deleted["data"]["recovery"] == json!({"kind": "history"}),
+        "Deleting the ordinary file should use only a History restore point",
     )?;
     ensure(
         !source.join("sample.txt").exists(),

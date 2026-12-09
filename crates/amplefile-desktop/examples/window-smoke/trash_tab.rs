@@ -2,7 +2,6 @@
 use super::*;
 use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::Listing;
-use zbus::{blocking::Proxy, zvariant::OwnedObjectPath};
 
 fn title(w: &str, name: &str) -> Result<()> {
     wait_until(
@@ -32,29 +31,6 @@ fn listing(host: &HostClient) -> Result<Listing> {
         host.window_action(WindowAction::ListTrash)?,
     )?)
 }
-fn visible_items(bus: &zbus::blocking::Connection) -> Result<Vec<atspi::Item>> {
-    let tree = atspi::flat(bus)?;
-    let list = tree
-        .iter()
-        .find(|node| node.name == "Trash contents")
-        .ok_or("Trash list is not visible")?;
-    let proxy = Proxy::new(
-        bus,
-        list.bus.as_str(),
-        list.path.as_str(),
-        "org.a11y.atspi.Accessible",
-    )?;
-    let children: Vec<(String, OwnedObjectPath)> = proxy.call("GetChildren", &())?;
-    children
-        .into_iter()
-        .map(|(bus, path)| {
-            tree.iter()
-                .find(|node| node.bus == bus && node.path == path)
-                .cloned()
-                .ok_or_else(|| "Trash row is not visible".into())
-        })
-        .collect()
-}
 fn only_owned(host: &HostClient, originals: &[PathBuf]) -> Result<()> {
     let entries = listing(host)?;
     if entries.stray_records != 0
@@ -77,7 +53,8 @@ pub fn scenario(ev: &Path) -> Result<()> {
         return Err("Trash verification needs a fresh evidence directory.".into());
     }
     let _wm = questions::private_manager(ev)?;
-    let (bus, mut reg) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let executable = env::current_exe()?;
     let bundle = executable
         .parent()
@@ -136,56 +113,34 @@ pub fn scenario(ev: &Path) -> Result<()> {
         paths: vec![notes.clone(), budget.clone()],
     })?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
-    let press = |name: &str| {
-        tour::press_control(&bus, name)
-            .map_err(|error| format!("Could not press {name:?}: {error}"))
-    };
     let both = ["Field notes.txt", "Trip budget.csv"];
     let filtered = ["Trip budget.csv"];
-    let rows = |names: &[&str]| -> Result<()> {
-        let mut observed = Ok(Vec::new());
+    let rows = |expected: &[&str], selected: bool| {
         wait_until(
             || {
-                observed = visible_items(&bus).map(|items| {
-                    let mut actual: Vec<_> = items.into_iter().map(|item| item.name).collect();
-                    actual.sort_unstable();
-                    actual
-                });
-                observed.as_ref().is_ok_and(|actual| actual == names)
+                atspi::flat(&bus).is_ok_and(|tree| {
+                    let items: Vec<_> = tree
+                        .iter()
+                        .filter(|item| item.has_role(&bus, atspi::Role::ListItem).unwrap_or(false))
+                        .collect();
+                    items.len() == expected.len()
+                        && expected.iter().all(|name| {
+                            items.iter().any(|item| {
+                                item.name == *name
+                                    && (!selected || item.is_selected(&bus).unwrap_or(false))
+                            })
+                        })
+                })
             },
-            &format!("visible Trash rows {names:?}"),
-        )
-        .map_err(|error| format!("{error}. Last observed: {observed:?}").into())
-    };
-    let press_row = |name: &str| -> Result<()> {
-        let mut row = None;
-        wait_until(
-            || {
-                row = visible_items(&bus)
-                    .ok()
-                    .and_then(|items| items.into_iter().find(|item| item.name == name));
-                row.is_some()
-            },
-            &format!("Trash row {name:?}"),
-        )?;
-        tour::press_item(&bus, &row.ok_or("Missing Trash row")?)
-    };
-    let empty = |id: &str| {
-        label_position(
-            id,
-            ev,
-            &["The", "Trash", "is", "empty"],
-            Some((230, 165, 930, 680)),
+            &format!("the exact Trash rows {expected:?}, selected when requested"),
         )
     };
-    let open_trash =
-        |id: &str| click_label_in(id, ev, &["Trash"], None, Some((0, 79, 220, 152)), "1");
-    open_trash(&id)?;
+    accessibility.activate(atspi::Role::Button, "Trash")?;
     title(&id, "Trash")?;
-    rows(&both)?;
+    rows(&both, false)?;
     std::thread::sleep(Duration::from_millis(140));
     capture(&id, ev, "trash-list.png")?;
-    press_row("Field notes.txt")?;
+    accessibility.activate(atspi::Role::ListItem, "Field notes.txt")?;
     atspi::wait_for(&bus, "Put Back")?;
     capture(&id, ev, "trash-selected.png")?;
     xd(&["mousemove", "--window", &id, "420", "360", "click", "1"])?;
@@ -193,7 +148,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         || atspi::flat(&bus).is_ok_and(|tree| !tree.iter().any(|n| n.name == "Put Back")),
         "clear Trash selection by clicking the list background",
     )?;
-    press_row("Field notes.txt")?;
+    accessibility.activate(atspi::Role::ListItem, "Field notes.txt")?;
     atspi::wait_for(&bus, "Put Back")?;
     xd(&["windowsize", "--sync", &id, "860", "640"])?;
     std::thread::sleep(Duration::from_millis(150));
@@ -205,24 +160,40 @@ pub fn scenario(ev: &Path) -> Result<()> {
         return Err("Trash keyboard commands changed its backing folder".into());
     }
 
+    accessibility
+        .find(atspi::Role::ListItem, "Field notes.txt")?
+        .grab_focus(&bus)?;
     xd(&["key", "Delete"])?;
-    atspi::wait_for(&bus, "Cancel")?;
+    accessibility.find(atspi::Role::Button, "Cancel")?;
+    accessibility.find(atspi::Role::Button, "Delete Immediately")?;
     capture(&id, ev, "trash-confirm.png")?;
     xd(&["key", "Escape"])?;
+    wait_until(
+        || {
+            atspi::flat(&bus).is_ok_and(|tree| {
+                !tree.iter().any(|item| item.name == "Cancel")
+                    && tree.iter().any(|item| {
+                        matches!(item.name.as_str(), "Trash contents" | "Field notes.txt")
+                            && item.is_focused(&bus).unwrap_or(false)
+                    })
+            })
+        },
+        "Delete confirmation closed and keyboard focus returned to the Trash list",
+    )?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     xd(&["key", "ctrl+a"])?;
-    atspi::wait_for(&bus, "2 items")?;
-    click_label_in(&id, ev, &["Name"], None, Some((230, 126, 430, 155)), "1")?;
+    rows(&both, true)?;
+    accessibility.activate(atspi::Role::ColumnHeader, "Name")?;
     xd(&["key", "ctrl+f"])?;
     xd(&["type", "budget"])?;
-    rows(&filtered)?;
-    press_row("Trip budget.csv")?;
+    rows(&filtered, false)?;
+    accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
     xd(&["key", "ctrl+t"])?;
     title(&id, "Trash")?;
-    rows(&both)?;
+    rows(&both, false)?;
     xd(&["key", "ctrl+Tab"])?;
-    rows(&filtered)?;
-    press_row("Trip budget.csv")?;
+    rows(&filtered, false)?;
+    accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
     capture(&id, ev, "trash-two-tabs.png")?;
     xd(&["key", "ctrl+q"])?;
     wait_until(
@@ -238,15 +209,12 @@ pub fn scenario(ev: &Path) -> Result<()> {
     let id = named("Trash")?;
     xd(&["windowactivate", "--sync", &id])?;
     tour::set_accessibility_enabled(true)?;
-    if let Err(error) = rows(&filtered) {
-        capture(&id, ev, "trash-restored-failure.png")?;
-        return Err(error);
-    }
+    rows(&filtered, true)?;
     atspi::wait_for(&bus, "Put Back")?;
     xd(&["key", "ctrl+Tab"])?;
-    rows(&both)?;
+    rows(&both, false)?;
     xd(&["key", "ctrl+w"])?;
-    rows(&filtered)?;
+    rows(&filtered, false)?;
     xd(&["key", "ctrl+bracketleft"])?;
     title(&id, "Documents")?;
     xd(&["key", "ctrl+bracketright"])?;
@@ -257,18 +225,19 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     let host = HostClient::connect(&state)?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
-    press_row("Field notes.txt")?;
-    press("Delete Immediately…")?;
-    press("Delete Immediately")?;
+    accessibility.activate(atspi::Role::ListItem, "Field notes.txt")?;
+    accessibility.activate(atspi::Role::Button, "Delete Immediately…")?;
+    accessibility.find(atspi::Role::Button, "Cancel")?;
+    accessibility.activate(atspi::Role::Button, "Delete Immediately")?;
     wait_until(
         || listing(&host).is_ok_and(|l| l.total_items == 1),
         "Confirmed delete",
     )?;
     only_owned(&host, std::slice::from_ref(&budget))?;
-    press_row("Trip budget.csv")?;
+    accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
     fs::write(&budget, b"keep me")?;
-    press("Put Back")?;
-    press("Show")?;
+    accessibility.activate(atspi::Role::Button, "Put Back")?;
+    accessibility.activate(atspi::Role::Button, "Show")?;
     title(&id, "Documents")?;
     if fs::read(&budget)? != b"keep me" {
         return Err("Put Back overwrote a file".into());
@@ -282,24 +251,25 @@ pub fn scenario(ev: &Path) -> Result<()> {
     host.window_action(WindowAction::Trash {
         paths: vec![restored.clone()],
     })?;
-    open_trash(&id)?;
+    accessibility.activate(atspi::Role::Button, "Trash")?;
     title(&id, "Trash")?;
-    rows(&[restored
+    let restored_name = restored
         .file_name()
-        .and_then(OsStr::to_str)
-        .ok_or("Invalid restored filename")?])?;
+        .ok_or("Missing restored filename")?
+        .to_string_lossy();
+    rows(&[restored_name.as_ref()], false)?;
     only_owned(&host, std::slice::from_ref(&restored))?;
-    press("Empty Trash…")?;
-    atspi::wait_for(&bus, "Cancel")?;
+    accessibility.activate(atspi::Role::Button, "Empty Trash…")?;
+    accessibility.find(atspi::Role::Button, "Cancel")?;
     xd(&["key", "Escape"])?;
     only_owned(&host, std::slice::from_ref(&restored))?;
-    press("Empty Trash…")?;
-    press("Empty Trash")?;
+    accessibility.activate(atspi::Role::Button, "Empty Trash…")?;
+    accessibility.activate(atspi::Role::Button, "Empty Trash")?;
     wait_until(
         || listing(&host).is_ok_and(|l| l.total_items == 0),
         "Empty completed",
     )?;
-    empty(&id)?;
+    rows(&[], false)?;
     capture(&id, ev, "trash-empty.png")?;
     // A broken private Trash metadata directory must be reported as a read
     // failure. Recover it in place and activate the offered retry.
@@ -312,7 +282,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     capture(&id, ev, "trash-read-error.png")?;
     fs::remove_file(&info)?;
     fs::rename(&saved_info, &info)?;
-    press("Try Again")?;
+    accessibility.activate(atspi::Role::Button, "Try Again")?;
     wait_until(
         || {
             atspi::flat(&bus).is_ok_and(|tree| {
@@ -323,21 +293,39 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     only_owned(&host, &[])?;
     // A sidebar menu creates another Trash tab. Closing it returns to the first.
-    xd(&["mousemove", "--window", &id, "67", "93", "click", "3"])?;
-    click_label_in(
-        &id,
-        ev,
-        &["Open", "in", "New", "Tab"],
-        None,
-        Some((12, 87, 420, 270)),
-        "1",
-    )?;
-    empty(&id)?;
+    let trash = accessibility.find(atspi::Role::Button, "Trash")?;
+    let (x, y, width, height) = trash.screen_bounds(&bus)?;
+    xd(&[
+        "mousemove",
+        &(x + width / 2).to_string(),
+        &(y + height / 2).to_string(),
+        "click",
+        "3",
+    ])?;
+    accessibility.activate(atspi::Role::MenuItem, "Open in New Tab")?;
+    rows(&[], false)?;
     xd(&["key", "ctrl+w"])?;
     title(&id, "Trash")?;
     xd(&["key", "ctrl+n"])?;
-    let other = named("Documents")?;
-    assert_ne!(other, id, "New Window used the folder underlying Trash");
+    let mut other = String::new();
+    wait_until(
+        || {
+            other = xd(&[
+                "search",
+                "--onlyvisible",
+                "--class",
+                "com.amplefile.desktop.rust-development",
+            ])
+            .unwrap_or_default()
+            .lines()
+            .find(|window| *window != id)
+            .unwrap_or_default()
+            .to_owned();
+            !other.is_empty()
+        },
+        "an independent second native file window",
+    )?;
+    assert_eq!(xd(&["getwindowname", &other])?, "Documents — AmpleFile");
     xd(&["windowactivate", "--sync", &other])?;
     // Keyboard commands are routed to the front window; Trash stays in place.
     title(&id, "Trash")?;
@@ -347,12 +335,10 @@ pub fn scenario(ev: &Path) -> Result<()> {
         "second window closed",
     )?;
     xd(&["windowactivate", "--sync", &id])?;
-    empty(&id)?;
+    rows(&[], false)?;
 
     xd(&["key", "ctrl+q"])?;
     wait_until(|| app.0.try_wait().is_ok_and(|s| s.is_some()), "Quit")?;
-    let _ = reg.kill();
-    let _ = reg.wait();
     let proof = json!({"sameMainWindow":true,"inspectorSelection":true,"keyboardMultiselection":true,"search":true,"duplicateTrashTab":true,"restoredSelectionAndQuery":true,"backAndForward":true,"deleteCancelledThenConfirmed":true,"putBackPreservedConflictAndShow":true,"emptyCancelledThenConfirmed":true,"privateListingCheckedBeforeDestruction":true,"readErrorAndRetry":true,"openInNewTabMenu":true,"secondWindowIndependent":true,"fileShortcutsIsolated":true});
     fs::write(
         ev.join("trash-journey.json"),

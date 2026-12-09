@@ -22,11 +22,15 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
         "private file window",
     )?;
     let id = id.unwrap();
-    wait(|| d.painted(id), "first file window paint")?;
+    d.first_frame(id, "first file window paint")?;
     d.prepare(id)?;
-    // The rail is centered in the default 320 px inspector at 1280 x 800.
-    // Scan above the text so letter shapes cannot cross the moving edge.
-    let thumb = || d.color_x(id, 984, 54, 274, [0x4c, 0x46, 0x46]);
+    // A single tab-list rectangle avoids mixing separately sampled tab bounds
+    // while the file window settles on its final layout.
+    let (x, y, width, _) = d.control_bounds(id, "page tab list", "Panel")?;
+    let (history_x, history_y) = d.control_center(id, "page tab", "History")?;
+    const TRACK_INSET: i16 = 2;
+    let distance = ((width - 2 * TRACK_INSET) / 2) as usize;
+    let thumb = || d.color_x(id, x, y + TRACK_INSET + 3, width as u16, [0x4c, 0x47, 0x47]);
     wait(
         || Ok(thumb()?.is_some_and(|x| x < 60)),
         "Info thumb painted",
@@ -34,7 +38,8 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let initial = thumb()?.ok_or("Info thumb disappeared")?;
     let mut trace = vec![(0, initial)];
     let start = Instant::now();
-    d.click(id, 1180, 64)?;
+    d.click(id, history_x, history_y)?;
+    d.point_at(id, 600, 650)?;
     for tick in 1..=120 {
         sleep((start + Duration::from_millis(tick * 5)).saturating_duration_since(Instant::now()));
         if let Some(x) = thumb()?
@@ -45,16 +50,17 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     }
     let reached = trace
         .last()
-        .is_some_and(|&(elapsed, x)| x == initial + 118 && elapsed < 550);
+        .is_some_and(|&(elapsed, x)| x == initial + distance && elapsed < 550);
     let progressed = trace.windows(2).all(|pair| pair[0].1 < pair[1].1);
     if !reached || !progressed || (reduced && trace.len() != 2) || (!reduced && trace.len() < 4) {
         return Err(
-            format!("Unexpected segmented-control pixels, reduced={reduced}: {trace:?}").into(),
+            format!("Unexpected segmented-control pixels, reduced={reduced}, expected travel {distance}: {trace:?}").into(),
         );
     }
     // GPUI intentionally presents its current scene for one second after input.
     // Return to Info, park over the empty file area and wait out that interval.
-    d.click(id, 1050, 64)?;
+    let (info_center, info_y) = d.control_center(id, "page tab", "Info")?;
+    d.click(id, info_center, info_y)?;
     d.prepare(id)?;
     sleep(Duration::from_millis(1600));
     let idle = d.idle_frames(id, Duration::from_millis(1600))?;
@@ -64,7 +70,7 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
         );
     }
     Ok(
-        json!({"reducedMotion": reduced, "edgeChangesMsAndPx": trace, "idleSampleMs": 1600, "idleFrames": idle}),
+        json!({"reducedMotion": reduced, "edgeChangesMsAndPx": trace, "expectedTravelPx": distance, "idleSampleMs": 1600, "idleFrames": idle}),
     )
 }
 

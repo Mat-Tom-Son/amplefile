@@ -24,6 +24,7 @@ pub use registry::{
 #[cfg(target_os = "linux")]
 pub use checkpoint::ImagePublication;
 
+pub use checkpoint::exclusive_rename::rename_exclusive;
 pub use checkpoint::{IgnoreUpdate, set_ignored};
 
 pub use checkpoint::{
@@ -55,14 +56,15 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_agent_chat,
-    delete_chat, delete_entry, delete_recently_deleted, list_recently_deleted,
-    purge_expired_recently_deleted, restore_deleted_file_checkpoint, restore_recently_deleted,
-    set_recently_deleted_retention,
+    DeletedEntry, DeletedSelection, RecentlyDeletedListing, RestoredEntry, RetentionPurge,
+    delete_agent_chat, delete_chat, delete_entry, delete_recently_deleted, delete_selection,
+    list_recently_deleted, purge_expired_recently_deleted, restore_deleted_file_checkpoint,
+    restore_recently_deleted, set_recently_deleted_retention,
 };
 
 pub use checkpoint::{
-    CheckpointGuard, RestoredCheckpoint, checkpoint_guard, restore_checkpoint,
+    CheckpointGuard, RestorePreview, RestoredCheckpoint, checkpoint_guard,
+    checkpoint_guard_except_recovery, preview_checkpoint_restore, restore_checkpoint,
     restore_guarded_checkpoint, undo_worker_changes, worker_changes,
 };
 
@@ -104,10 +106,10 @@ pub use appearance::{
 };
 
 pub use checkpoint::{
-    ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
-    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
-    transfer_settled_folders,
+    ConflictChoice, ConflictItemSummary, ConflictPolicy, DepartureJournal, InsideChoice,
+    InterruptedTransfer, TransferAnswer, TransferConflict, TransferReview,
+    execute_receipted_transfer, execute_transfer, execute_transfer_with_progress,
+    recover_pending_transfers, review_transfer, transfer_settled_folders,
 };
 
 pub use checkpoint::{

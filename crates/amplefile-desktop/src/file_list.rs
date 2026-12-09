@@ -729,9 +729,13 @@ impl FileManager {
                     .when(
                         !self.loading && !unavailable && self.special.is_none(),
                         |empty| {
-                            empty.child(text_button("empty-new-folder", "New Folder…").on_click(
-                                cx.listener(|this, _, w, cx| this.new_folder_here(w, cx)),
-                            ))
+                            empty.child(
+                                Description::new("empty-new-folder", Role::Button, "New Folder…")
+                                    .press(
+                                        text_button("empty-new-folder", "New Folder…"),
+                                        cx.listener(|this, _, w, cx| this.new_folder_here(w, cx)),
+                                    ),
+                            )
                         },
                     ),
             );

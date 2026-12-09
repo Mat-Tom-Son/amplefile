@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the installed-reference or native Worker Chat on private Xvfb."""
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -10,12 +11,13 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
 
 from PIL import Image
-from x11 import Display
+from x11 import Display, WindowAttributes
 
 HERE = Path(__file__).resolve().parent
 CHAT = "conversation-workshop"
@@ -160,10 +162,60 @@ def run(options, accessibility=None):
         display.focus(until(lambda: display.client(displayed), "1280×800 client window"))
         time.sleep(.4)
 
-    child = launch()
+    child = None
     restarted_host = None
     complete = False
     try:
+        if not release:
+            named, activate = accessibility["named"], accessibility["activate"]
+            import gi
+            gi.require_version("Atspi", "2.0")
+            from gi.repository import Atspi, GLib
+
+            def native_control(name, role, chat_status=False):
+                todo = [Atspi.get_desktop(0)]
+                try:
+                    while todo:
+                        node = todo.pop()
+                        label = node.get_name() or ""
+                        if chat_status:
+                            label = label.partition(" · ")[0]
+                        if node.get_role() == role and label == name:
+                            return node
+                        todo.extend(child for i in range(node.get_child_count())
+                                    if (child := node.get_child_at_index(i)) is not None)
+                except GLib.Error:
+                    return None
+
+            def native_bounds(node):
+                return node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+
+            def native_box(node):
+                bounds = native_bounds(node)
+                return (bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height)
+
+            def composer_height():
+                composer = native_control("Message Worker", Atspi.Role.ENTRY)
+                return native_bounds(composer).height if composer else None
+
+            def native_button(name, chat_status=False):
+                return until(lambda: native_control(name, Atspi.Role.PUSH_BUTTON, chat_status), name)
+
+            def send_draft():
+                def action():
+                    node = native_control("Send Message", Atspi.Role.PUSH_BUTTON)
+                    if node:
+                        node.clear_cache_single()
+                        if node.get_state_set().contains(Atspi.StateType.SENSITIVE):
+                            return node.get_action_iface()
+                assert until(action, "the enabled Send Message button").do_action(0)
+
+            def open_workshop_chat():
+                item = native_button("Workshop Plan — Workshop", chat_status=True)
+                assert item.get_action_iface().do_action(0)
+                until(lambda: display.client("Workshop"), "opening Workshop Plan")
+
+        child = launch()
         token = state / ("cli/act-token.json" if release else "native-host/cli-session")
         until(token.exists, "the interactive host")
         focus()
@@ -261,8 +313,38 @@ def run(options, accessibility=None):
                 except FileNotFoundError:
                     return ""
 
+            def queue_follow_up(text):
+                native_button("Stop Worker")
+                def message_box():
+                    return native_control("Message Worker", Atspi.Role.ENTRY)
+
+                composer = until(message_box, "the active Worker Message Box")
+                assert composer.get_component_iface().grab_focus()
+
+                def focused_message_box():
+                    if node := message_box():
+                        node.clear_cache_single()
+                        return node.get_state_set().contains(Atspi.StateType.FOCUSED)
+
+                until(focused_message_box, "keyboard focus in the active Worker Message Box")
+                display.type(text)
+                until(lambda: saved_draft() == text, f"the exact draft {text!r} in the Message Box")
+                display.key("Control_L+Return")
+                until(lambda: (draft := queue()["draft"]) and draft["content"] == text,
+                      f"the follow-up queued as {text!r}")
+
             def stored(content):
                 return next((row for row in lines(log) if row["content"] == content), None)
+
+            def settled_message(content):
+                message = until(lambda: stored(content), f"the saved message {content!r}")
+                def settled():
+                    result = act("chat", "status", "--connected-folder", "Workshop",
+                                 "--task", message["turnId"])
+                    return result["task"] if result["waitState"] == "settled" else None
+                task = until(settled, f"the reply to {content!r} finishing")
+                assert task["state"] == "succeeded", task
+                return message
 
             def called(kind, suffix):
                 trace = home / "peer/calls.jsonl"
@@ -290,15 +372,13 @@ def run(options, accessibility=None):
             display.type("@")
             time.sleep(.25)
             display.key("Down", "Tab")
-            time.sleep(.3)
+            one_line = until(composer_height, "the one-line composer bounds")
             capture("one-line-composer")
             display.key("Shift_L+Return")
             time.sleep(.2)
             display.type("gather")
-            time.sleep(.3)
+            until(lambda: (composer_height() or 0) > one_line, "the composer grows for a second line")
             capture("two-line-composer")
-            box = (996, 675, 1005, 750)
-            assert ink("two-line-composer", box, menu_color) > ink("one-line-composer", box, menu_color) + 30
             checks["composerGrowsForTwoLines"] = True
             display.click(1237, 730)
             sent = until(lambda: stored("@Research \ngather"), "the multiline mentioned send")
@@ -319,41 +399,51 @@ def run(options, accessibility=None):
             assert [step["paths"] for step in steps[3:]] == [
                 ["notes.md"], *[[f"extra-{i:02}.txt"] for i in range(1, 7)],
             ]
-            assert steps[1]["detail"].startswith("printf")
+            assert steps[0]["paths"] == ["ideas.md"]
+            assert steps[1]["detail"] == "printf 'Read the Workshop notes' "
             assert steps[2]["detail"] == "- Draft\n+ Workshop draft"
-            time.sleep(.5)
+            assert steps[2]["paths"] == ["ideas.md"]
+            command = steps[1]["detail"]
+            diff = steps[2]["detail"]
+            summary = "Read a file, ran a command, edited a file, wrote 7 files"
+            group = native_button(summary)
+            assert not native_control(f"Ran {command}", Atspi.Role.PUSH_BUTTON)
+            assert not native_control(command, Atspi.Role.LABEL)
+            assert not native_control(diff, Atspi.Role.LABEL)
             capture("saved-steps")
-            display.click(1080, 419)
-            work_area = (996, 105, 1245, 705)
-            collapsed = ink_bands("saved-steps", work_area)
-            capture("expanded-steps",
-                    ready=lambda: ink_bands("expanded-steps", work_area) >= collapsed + 5)
+            assert group.get_action_iface().do_action(0)
+            for action, detail in ((f"Ran {command}", command), ("Edited ideas.md", diff)):
+                assert native_button(action).get_action_iface().do_action(0)
+                until(lambda: native_control(detail, Atspi.Role.LABEL), f"the exact detail for {action}")
+            capture("expanded-steps")
+            assert native_button(summary).get_action_iface().do_action(0)
+            until(lambda: not native_control(diff, Atspi.Role.LABEL), "the saved command and edit collapsed")
             checks["expandSavedSteps"] = True
             display.click(1055, 730)
             checks["portableWorkTrail"] = True
             act("chat", "send", *chat, "--message", "fixture waiting")
             until(lambda: called("prompt", "fixture waiting"), "a running turn")
-            time.sleep(.4)
-            display.click(75, 250)
-            time.sleep(.6)
+            assert native_button("Research").get_action_iface().do_action(0)
+            until(lambda: display.client("Research"), "the Worker running behind another folder")
+            running_chat = native_button("Workshop Plan — Workshop · Working")
             capture("working-in-background")
             assert display.client("Research"), "The Worker must be running behind another folder"
             working = lambda rgb: rgb[2] > rgb[0] + 25 and rgb[1] > rgb[0] + 12
-            assert ink("working-in-background", (46, 443, 104, 461), working) > 35
+            assert ink("working-in-background", native_box(running_chat), working) > 35
             checks["backgroundWorking"] = True
-            display.click(80, 449)
+            assert running_chat.get_action_iface().do_action(0)
             time.sleep(.4)
             pause_steer = home / "peer/pause-steer"
             pause_steer.touch()
             display.type("redirect")
             display.key("Return")
             until((home / "peer/steer-entered").exists, "steering acknowledgement barrier")
-            display.click(75, 250)
-            assert display.client("Research")
+            assert native_button("Research").get_action_iface().do_action(0)
+            until(lambda: display.client("Research"), "Research while steering is acknowledged")
             pause_steer.unlink()
             assert until(lambda: stored("redirect"), "the same-turn message")["delivery"] == "steer"
             until(lambda: stored("The steered reply is finished."), "the steered reply")
-            display.click(80, 449)
+            open_workshop_chat()
             time.sleep(.4)
             display.key("Return")
             time.sleep(.3)
@@ -378,12 +468,14 @@ def run(options, accessibility=None):
             assert not stored(draft_text)
             # The label and both lines sit inside the transcript bubble, left of Edit.
             assert ink_bands("queued", (1122, 603, 1200, 674)) >= 3
-            display.click(1227, 679)
+            assert native_button("Edit Queued Message").get_action_iface().do_action(0)
             until(lambda: queue()["draft"] is None, "Edit returning the full bubble to the Message Box")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "requeuing the full bubble")
-            time.sleep(.35)
-            display.click(1055, 736)
+            display.key("Control_L+l")
+            until(lambda: (composer := native_control("Message Worker", Atspi.Role.ENTRY))
+                  and composer.get_state_set().contains(Atspi.StateType.FOCUSED),
+                  "the Message Box focused for Up")
             display.key("Up")
             until(lambda: queue()["draft"] is None and saved_draft() == draft_text,
                   "Up returning the queued message to the Message Box")
@@ -395,7 +487,7 @@ def run(options, accessibility=None):
             until(lambda: (draft := queue()["draft"]) and draft["content"] == follow_up,
                   "queuing the edited composer text")
             (home / "peer/settle").touch()
-            until(lambda: stored(follow_up), "edited queued follow-up after settlement")
+            settled_message(follow_up)
             checks["queueAndUpArrow"] = True
             until(lambda: sum(row["role"] == "assistant" for row in lines(log)) >= 5, "the queued reply")
             trace = lines(home / "peer/calls.jsonl")
@@ -426,7 +518,8 @@ def run(options, accessibility=None):
 
             display.click(1050, 730)
             display.type("draft through quit")
-            display.click(50, 401)
+            chat_box = native_box(native_button("Workshop Plan — Workshop", chat_status=True))
+            assert native_button("Hide Chats").get_action_iface().do_action(0)
             until(lambda: (state / "native-window/chats-folded.json").exists(), "the Chats disclosure")
             assert json.loads((state / "native-window/chats-folded.json").read_text()) is True
             previous_token = token.read_bytes()
@@ -436,9 +529,10 @@ def run(options, accessibility=None):
                   "the restarted interactive host")
 
             focus()
-            time.sleep(1)
+            folded = native_button("Show Chats")
+            heading_box = native_box(folded)
             def restored_sidebar_painted():
-                if ink("folded-after-quit", (26, 392, 65, 410)) > 10:
+                if ink("folded-after-quit", heading_box) > 10:
                     return True
                 if client := display.client("Workshop"):
                     # Xvfb has no window manager to request an expose on a remap.
@@ -446,42 +540,37 @@ def run(options, accessibility=None):
                 return False
 
             capture("folded-after-quit", ready=restored_sidebar_painted)
-            assert ink("folded-after-quit", (46, 441, 140, 477)) == 0, "Folded rows returned after Quit"
-            display.click(50, 401)
+            assert ink("folded-after-quit", chat_box) == 0, "Folded rows returned after Quit"
+            assert not native_control("Workshop Plan — Workshop", Atspi.Role.PUSH_BUTTON, chat_status=True)
+            assert folded.get_action_iface().do_action(0)
             until(lambda: json.loads((state / "native-window/chats-folded.json").read_text()) is False,
                   "the reopened Chats disclosure")
-            display.click(80, 449)
+            open_workshop_chat()
             display.key("Return")
-            until(lambda: stored("draft through quit"), "the draft after relaunch")
+            settled_message("draft through quit")
             checks["draftAfterQuit"] = True
             checks["disclosureAfterQuit"] = True
             time.sleep(.4)
 
             stopping = act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.5)
-            display.type("return to composer")
-            display.key("Control_L+Return")
-            until(lambda: (draft := queue()["draft"]) and draft["content"] == "return to composer",
-                  "queuing the draft before Stop")
-            until(lambda: not saved_draft(), "the queued draft leaving the composer")
-            capture("queued-before-stop",
-                    ready=lambda: ink_bands("queued-before-stop", (1110, 594, 1203, 703)) >= 2)
+            queue_follow_up("return to composer")
+            native_button("Edit Queued Message")
             display.key("Control_L+period")
-            until(lambda: saved_draft() == "return to composer", "Stop returning the queue to the composer")
+            try:
+                until(lambda: queue()["draft"] is None and saved_draft() == "return to composer",
+                      "Stop restored the follow-up to the Message Box")
+            except AssertionError as error:
+                raise AssertionError(f"{error}. Queue: {queue()!r}. Message Box draft: {saved_draft()!r}") from error
             until(lambda: host_request("get", {"id": stopping["taskId"]})["status"] == "stopped",
                   "the stopped turn settling")
             assert not stored("return to composer")
-            time.sleep(.5)
-            display.click(1238, 738)
-            until(lambda: stored("return to composer"), "the restored draft sending")
+            send_draft()
+            settled_message("return to composer")
             checks["stopRestoresQueue"] = True
             time.sleep(.4)
 
             act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.55)
-            display.type("hold this draft")
-            display.key("Control_L+Return")
-            time.sleep(.4)
+            queue_follow_up("hold this draft")
             act("chat", "abort", *chat)
             time.sleep(.8)
             assert not stored("hold this draft")
@@ -489,7 +578,7 @@ def run(options, accessibility=None):
             display.key("Up")
             time.sleep(.45)
             display.key("Return")
-            until(lambda: stored("hold this draft"), "the held draft retrieved after external Stop")
+            settled_message("hold this draft")
             checks["heldAfterExternalStop"] = True
             time.sleep(.4)
 
@@ -500,88 +589,113 @@ def run(options, accessibility=None):
             until(lambda: act("chat", "status", *task)["waitState"] == "waiting", "a durable question")
             time.sleep(.65)
             capture("waiting-for-answer")
-            display.click(50, 401)
-            capture("folded-with-attention")
-            badge = (80, 392, 95, 411)
-            assert ink("folded-with-attention", badge) > 5, "The folded heading lost its attention count"
-            assert ink("folded-with-attention", (46, 441, 140, 477)) == 0
-            display.click(50, 401)
+            heading = native_button("Hide Chats")
+            chat_box = native_box(native_button("Workshop Plan — Workshop", chat_status=True))
+            assert heading.get_action_iface().do_action(0)
+            waiting = native_button("Show Chats, 1 needing attention")
+            folded_box = native_box(waiting)
+            capture("folded-with-attention", ready=lambda: ink("folded-with-attention", chat_box) == 0)
+            assert waiting.get_action_iface().do_action(0)
             display.click(1050, 730)
             display.key("Control_L+period")
             ended = until(lambda: (status := act("chat", "status", *task))["waitState"] == "settled" and status,
                           "a stopped request")
             assert ended["request"]["state"] == "stopped"
             checks["stopWaitingRequest"] = True
-            display.click(50, 401)
-            capture("folded-without-attention",
-                    ready=lambda: ink("folded-without-attention", badge) == 0)
-            display.click(50, 401)
+            assert native_button("Hide Chats").get_action_iface().do_action(0)
+            settled = native_button("Show Chats")
+            settled_box = native_box(settled)
+            capture("folded-without-attention")
+            # Compare the same folded control before and after settlement. The
+            # expanded button has a different disclosure glyph and width.
+            badge_width = folded_box[2] - settled_box[2]
+            assert badge_width > 0, (folded_box, settled_box)
+            badge = (settled_box[2] - badge_width, folded_box[1], folded_box[2], folded_box[3])
+            with_count = ink("folded-with-attention", badge)
+            without_count = ink("folded-without-attention", badge)
+            assert with_count - without_count > 5, "The folded attention count did not disappear on settlement"
+            assert settled.get_action_iface().do_action(0)
             checks["foldedAttentionCount"] = True
 
             material = workshop / "Material"
             material.mkdir()
-            (material / "notes.txt").write_text("Workshop notes for the reply.")
-            # The Worker composer accepts the file through the window's drag path.
-            display.key("Control_L+Shift_L+g")
-            time.sleep(.4)
-            display.type("~/Workshop/Material")
-            display.key("Return")
-            until(lambda: display.client("Material"), "opening the attachment's folder")
-
-            def show_attachment_chat(place):
-                # Navigating within the Connected Folder can leave its Chat open.
-                name = f"attachment-in-{place}"
-                chat_title = (1035, 60, 1150, 76)
-                capture(name)
-                if ink(name, chat_title) > 10:
-                    return
-                first_chat = (60, 445, 180, 477)
-                if ink(name, first_chat) == 0:
-                    display.click(50, 429)
-                    capture(name, ready=lambda: ink(name, first_chat) > 0)
-                display.click(76, 455)
-                capture(name, ready=lambda: ink(name, chat_title) > 10)
-
-            show_attachment_chat("material")
-            display.drag((283, 134), (1055, 736))
-            until(lambda: draft_file.exists() and "Material/notes.txt" in
-                  json.loads(draft_file.read_text()).get("items", []), "the dropped file staged in the composer")
-            display.click(75, 279)
-            until(lambda: display.client("Workshop"), "returning to Workshop before sending")
-            show_attachment_chat("workshop")
-            display.click(1055, 736)
+            notes = material / "notes.txt"
+            notes.write_text("Workshop notes for the reply.")
+            # The released Worker command rejects --attach. Use the preview's
+            # file drop into the Message Box to create the sent attachment.
+            composer = until(lambda: native_control("Message Worker", Atspi.Role.ENTRY), "Message Worker")
+            target = native_bounds(composer)
+            display.click(target.x + target.width // 2, target.y + target.height // 2)
             display.type("with an attachment")
-            display.click(1238, 738)
-            attachment = until(lambda: stored("with an attachment"), "an attached message")
+            drag_fixture = HERE.parent / "agent" / "drag-source.py"
+            with subprocess.Popen([sys.executable, drag_fixture, notes], env=env) as source:
+                try:
+                    window = until(lambda: display.client("Agent Drop Fixture", (100, 40)), "URI-list drag source")
+                    bounds = WindowAttributes()
+                    assert display.attributes(display.display, window, ctypes.byref(bounds))
+                    display.move(bounds.x + 70, bounds.y + 32)
+                    display.mouse(display.display, 1, 1, 0)
+                    display.sync(display.display, 0)
+                    display.move(bounds.x + 90, bounds.y + 34)
+                    time.sleep(.2)
+                    display.move(target.x + target.width // 2, target.y + target.height // 2)
+                    time.sleep(.4)
+                    display.move(target.x + target.width // 2 + 6, target.y + target.height // 2)
+                    time.sleep(.3)
+                    display.mouse(display.display, 1, 0, 0)
+                    display.sync(display.display, 0)
+                    native_button("Remove notes.txt")
+                finally:
+                    source.terminate()
+            display.focus(display.client("Workshop"))
+            send_draft()
+            attachment = settled_message("with an attachment")
             assert attachment["attachments"][0]["sourcePath"] == "Material/notes.txt"
-            time.sleep(.6)
+            attachment_chip = native_button("notes.txt")
             capture("sent-attachment")
-            display.click(1222, 542)
+            assert attachment_chip.get_action_iface().do_action(0)
             until(lambda: display.client("Material"), "the sent attachment opening its containing folder")
+            assert notes.read_text() == "Workshop notes for the reply."
             checks["sentAttachmentChipOpens"] = True
-            display.click(75, 279)
-            until(lambda: display.client("Workshop"), "returning to Workshop")
+            assert native_button("Workshop").get_action_iface().do_action(0)
+            until(lambda: display.client("Workshop"), "returning to the Workshop folder")
+            open_workshop_chat()
             failed = act("chat", "send", *chat, "--message", "fixture failure")
             def failed_turn():
                 turn = host_request("get", {"id": failed["taskId"]})
                 return turn if turn["status"] == "failed" else None
 
             failed_turn = until(failed_turn, "the failed reply")
-            assert "401" in failed_turn["error"]
-            providers_action = named("Open AI Providers", "button")
+            assert failed_turn["error"] == (
+                "The model provider rejected the harness’s sign-in (HTTP 401). "
+                "Check the AI agent app in Settings → AI Providers, then try again."
+            )
+            named("Sign In Needed", "heading")
+            recover = native_button("Open AI Providers")
             capture("failed-reply")
             file_window = display.client("Workshop")
-            activate(providers_action)
+
+            def selected_providers():
+                providers = native_control("AI Providers", Atspi.Role.PAGE_TAB)
+                if providers:
+                    providers.clear_cache_single()
+                    return providers.get_state_set().contains(Atspi.StateType.SELECTED)
+
+            assert recover.get_action_iface().do_action(0)
+            until(selected_providers, "AI Providers selected through the recovery button")
             named("AI Providers", "scroll pane")
             capture("recovered-providers")
             assert display.client("Workshop") == file_window
-            display.key("Escape")
+            assert native_button("Close Settings").get_action_iface().do_action(0)
+            until(lambda: not native_control("Close Settings", Atspi.Role.PUSH_BUTTON), "Settings closed")
             display.key("Control_L+comma")
-            tabs = named("Settings Pages", "page tab list")
-            activate(named("AI Providers", "page tab", tabs))
-            named("AI Providers", "scroll pane")
+            provider_tab = until(lambda: native_control("AI Providers", Atspi.Role.PAGE_TAB), "the AI Providers tab")
+            assert provider_tab.get_action_iface().do_action(0)
+            until(selected_providers, "AI Providers selected through Settings navigation")
             capture("providers-from-settings")
-            display.key("Escape")
+            assert display.client("Workshop") == file_window
+            assert native_button("Close Settings").get_action_iface().do_action(0)
+            until(lambda: not native_control("Close Settings", Atspi.Role.PUSH_BUTTON), "Settings closed again")
             checks["failedReplyRecoveryAction"] = True
 
             old_version = queue()["version"]
@@ -614,13 +728,8 @@ def run(options, accessibility=None):
             assert version["revision"] == 0
             # File watchers must discover the new turn without switching Chats.
             restarted_turn = act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.6)
-            display.click(1060, 730)
             restarted_draft = "queue after host restart"
-            display.type(restarted_draft)
-            display.key("Control_L+Return")
-            until(lambda: (draft := queue()["draft"]) and draft["content"] == restarted_draft,
-                  "the window's queue edit reaching the restarted host")
+            queue_follow_up(restarted_draft)
 
             def restore_restart_draft():
                 if queue()["draft"] is not None:
@@ -706,7 +815,8 @@ def run(options, accessibility=None):
             checks["sidebarRenameAndDeleteDraft"] = True
         complete = True
     finally:
-        close(child)
+        if child is not None:
+            close(child)
         if restarted_host is not None:
             try:
                 restarted_host.wait(timeout=5)

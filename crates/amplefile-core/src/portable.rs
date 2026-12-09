@@ -144,7 +144,20 @@ pub(crate) fn atomic_file(
         if replace {
             fs::renameat(dir, tmp.as_str(), dir, name)?
         } else {
-            fs::renameat_with(dir, tmp.as_str(), dir, name, fs::RenameFlags::NOREPLACE)?
+            match fs::renameat_with(dir, tmp.as_str(), dir, name, fs::RenameFlags::NOREPLACE) {
+                #[cfg(target_os = "linux")]
+                Err(
+                    rustix::io::Errno::INVAL
+                    | rustix::io::Errno::OPNOTSUPP
+                    | rustix::io::Errno::NOSYS,
+                ) => {
+                    // The temporary file is complete. Linking publishes it at
+                    // the unused name without exposing a partially written record.
+                    fs::linkat(dir, tmp.as_str(), dir, name, fs::AtFlags::empty())?;
+                    fs::unlinkat(dir, tmp.as_str(), fs::AtFlags::empty())?;
+                }
+                result => result?,
+            }
         }
         fs::fsync(dir)?;
         Ok(())

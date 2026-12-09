@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import runpy
+import select
 import shutil
 import signal
 import subprocess
@@ -19,6 +20,9 @@ from xml.sax.saxutils import escape
 
 import pyatspi as at
 from gi.repository import Gio, GLib
+
+# Other journeys load this driver by filename with runpy.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from portal_settings import PortalSettings, portal_frontend
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -957,6 +961,21 @@ def cli(exe, *args, cwd=None, prefix=(), timeout=15):
     return json.loads(result.stdout)
 
 
+@contextmanager
+def file_window_engine(exe, scratch, env):
+    state = scratch / "state"
+    binary = Path(exe).with_name("amplefile-engine")
+    with (scratch / "engine.log").open("w") as log, process(
+        binary, "--state-root", state, env=env, stdout=log, stderr=subprocess.STDOUT,
+    ) as engine:
+        def ready():
+            if (status := engine.poll()) is not None:
+                raise AssertionError(f"Fixture Engine exited before publishing its session: {status}")
+            return (state / "native-host/cli-session").is_file()
+
+        eventually("the fixture Engine completed startup", ready, timeout=30)
+        yield
+
 
 def chats_filter(exe, folder, scratch):
     other = scratch / "home" / "Another Worker"
@@ -1100,7 +1119,9 @@ def file_window(exe, folder, scratch):
     (scroll_fixture / "Measurement fixture.bin").write_bytes(bytes(3072))
     for index in range(48):
         (scroll_fixture / f"Scroll {index:02d}.txt").touch()
-    with process(exe, str(folder), env=app_env, stderr=(scratch / "desktop.log").open("w")):
+    with file_window_engine(exe, scratch, app_env), process(
+        exe, str(folder), env=app_env, stderr=(scratch / "desktop.log").open("w"),
+    ):
         try:
             focus_window("AmpleFile", (1100, 740))
             bar = named("Application Menu", "menu bar")
@@ -1460,8 +1481,7 @@ def domain_controls(exe, folder, scratch):
             role = folder / ".amplefile" / "role.json"
             eventually("Role saved via AT-SPI", lambda: role.exists()
                        and json.loads(role.read_text()).get("purpose") == "Review new notes")
-            activate(named("Close Customize Connected Folder", "button"))
-            focus_window("AmpleFile")
+            activate(named("Close Customize Connected Folder", "button", customize))
             subprocess.run([cli, "files", "delete", "--connected-folder", scope,
                             "--path", note.name, "--json"], cwd=folder, check=True,
                            capture_output=True, timeout=12)
@@ -1500,11 +1520,18 @@ def dialogs(exe, folder, scratch):
             assert has_state(path_field, at.STATE_SUPPORTS_AUTOCOMPLETION)
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict s"))
             completions = named("Completions", "list box", path_dialog)
-            option = named("Conflict source", "list item", completions)
+            named("Conflict source", "list item", completions)
             assert has_state(path_field, at.STATE_EXPANDED)
             assert controls(path_field, completions)
-            eventually("Go to Folder hides the Settings control", lambda:
-                       all(node.name != "Settings" for node in tree(window)))
+
+            def go_to_folder_is_modal():
+                # Read the whole snapshot in one attempt. If a node is retired
+                # while the completion list updates, eventually retries it.
+                snapshot = [(node.getRoleName(), node.name) for node in tree(window)]
+                return ("dialog", "Go to Folder") in snapshot and all(
+                    name != "Settings" for _, name in snapshot)
+
+            eventually("Go to Folder hides the Settings control", go_to_folder_is_modal)
 
             events = []
             def active_descendant(event):
@@ -1515,6 +1542,11 @@ def dialogs(exe, folder, scratch):
                 def suggestion_announced():
                     while GLib.MainContext.default().iteration(False):
                         pass
+                    option = next((node for node in tree(path_dialog)
+                                   if node.getRoleName() == "list item" and node.name == "Conflict source"),
+                                  None)
+                    if option is None:
+                        return False
                     if not has_state(option, at.STATE_SELECTED):
                         if focused(path_field):
                             key("Down")
@@ -1527,7 +1559,8 @@ def dialogs(exe, folder, scratch):
                 eventually("combobox announces its active suggestion", suggestion_announced)
             finally:
                 at.Registry.deregisterEventListener(active_descendant, "object:active-descendant-changed")
-            activate(option)
+            completions = named("Completions", "list box", path_dialog)
+            activate(named("Conflict source", "list item", completions))
             named("Conflict source — AmpleFile", "frame")
             sidebar = named("Sidebar", "landmark")
             activate(named(folder.name, "button", sidebar))
@@ -1574,6 +1607,14 @@ def dialogs(exe, folder, scratch):
             eventually("Preview target selected", lambda: selected(note))
             note_path = folder / "Parity note.txt"
             saved = note_path.read_bytes()
+
+            def version_bytes_are(expected):
+                try:
+                    return note_path.read_bytes() == expected
+                except FileNotFoundError:
+                    # The restore may remove the outgoing file before publishing its replacement.
+                    return False
+
             cli(exe, "history", "save", "--connected-folder", "space-0000000000000001",
                 "--label", "Accessibility fixture", cwd=folder, timeout=45)
             live = b"Current file replacement.\n"
@@ -1597,12 +1638,12 @@ def dialogs(exe, folder, scratch):
             confirm = eventually("restore confirmation", lambda: next(
                 (n for n in tree(window) if n.getRoleName() == "dialog" and n.name.startswith("Restore ")), None))
             activate(named("Restore", "button", confirm))
-            eventually("Version History restored saved bytes", lambda: note_path.read_bytes() == saved)
+            eventually("Version History restored saved bytes", lambda: version_bytes_are(saved))
             versions = named("Version History", "dialog")
             undo = named("Undo", "button", versions)
             eventually("Undo is enabled after restoring", lambda: undo.getState().contains(at.STATE_SENSITIVE))
             activate(undo)
-            eventually("Version History undo restored live bytes", lambda: note_path.read_bytes() == live)
+            eventually("Version History undo restored live bytes", lambda: version_bytes_are(live))
             activate(named("Close Version History", "button", versions))
             named("Settings", "button", named("Sidebar", "landmark"))
             note = named("Parity note.txt", "list item")
@@ -1617,10 +1658,10 @@ def dialogs(exe, folder, scratch):
             activate(named("Parity note.txt", "list item"))
             activate(named("History", "page tab", named("Panel", "page tab list")))
             activate(named("Restore Before restoring", "button"))
-            eventually("History panel restored saved bytes", lambda: note_path.read_bytes() == saved)
+            eventually("History panel restored saved bytes", lambda: version_bytes_are(saved))
             toast = named(f"Restored {note_path.name}", "status bar")
             activate(named("Undo", "button", toast))
-            eventually("History panel undo restored live bytes", lambda: note_path.read_bytes() == live)
+            eventually("History panel undo restored live bytes", lambda: version_bytes_are(live))
             activate(named("Info", "page tab", named("Panel", "page tab list")))
 
             sidebar = named("Sidebar", "landmark")
@@ -2373,14 +2414,21 @@ def chooser_activation(exe, folder, scratch):
                     Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
                 ).unpack()[0]
                 processes.append(pid)
-                focus_window(title)
-                bus.call_sync(
-                    name, PICKER_REQUEST, "org.freedesktop.impl.portal.Request", "Close",
-                    None, None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None,
-                )
-                assert eventually("activated chooser cancelled", reply)[0][0] == 1
-                eventually("idle chooser exited and released its bus name", lambda:
-                           idle() and not Path(f"/proc/{pid}").exists(), timeout=8)
+                pidfd = os.pidfd_open(pid)
+                try:
+                    exited = select.poll()
+                    exited.register(pidfd, select.POLLIN)
+                    focus_window(title)
+                    bus.call_sync(
+                        name, PICKER_REQUEST, "org.freedesktop.impl.portal.Request", "Close",
+                        None, None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None,
+                    )
+                    assert eventually("activated chooser cancelled", reply)[0][0] == 1
+                    # The journey supervisor can still be holding the exited child for reaping.
+                    eventually("idle chooser exited and released its bus name", lambda:
+                               idle() and bool(exited.poll(0)), timeout=8)
+                finally:
+                    os.close(pidfd)
             assert processes[0] != processes[1], processes
         finally:
             bus.close_sync(None)
@@ -2954,7 +3002,7 @@ def isolated(mode, exe):
                 else:
                     raise ValueError(mode)
             except Exception:
-                for log in ("desktop.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
+                for log in ("desktop.log", "engine.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
                     file = scratch / log
                     if file.exists():
                         print(file.read_text(), file=sys.stderr)

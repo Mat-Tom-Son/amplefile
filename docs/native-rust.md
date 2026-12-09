@@ -153,6 +153,50 @@ The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.
 [Settings screenshots and checks](../benchmarks/native/product-parity/settings/README.md)
 
+### Linux integration journeys
+
+Run the [serial journey inventory](../benchmarks/native/run-all-journeys.sh) on
+the merged preview. It records each command's output under `target/`, prints
+the result table and exits with `1` for failures or `77` when a dependency
+blocks a journey and every executed check passes. Each case uses
+a private Xvfb display, D-Bus session and disposable profile. The Wayland
+clipboard journey starts its own nested compositor.
+
+```sh
+cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli \
+  --bins --example window-smoke --example accessibility_smoke
+cargo build --locked --offline -j 3 -p amplefile-host -p amplefile-computer \
+  --example native_smoke --example private_display
+cargo build --locked --offline -j 3 --manifest-path benchmarks/native/window/Cargo.toml \
+  --target-dir target --bin profile_journey --bin record_journeys --bin amplefile-window-pilot
+cargo build --locked --offline -j 3 --manifest-path benchmarks/native/Cargo.toml \
+  --target-dir target --bin compare_contracts
+benchmarks/native/run-all-journeys.sh --list
+benchmarks/native/run-all-journeys.sh window-smoke
+benchmarks/native/run-all-journeys.sh 'accessibility-*'
+benchmarks/native/run-all-journeys.sh
+```
+
+Use the Linux dependencies in the linked driver READMEs, including Xvfb, AT-SPI,
+xdotool, ImageMagick, Tesseract with English training data, GTK 3 Python
+bindings, and Mesa lavapipe. Managed X11 journeys use Openbox, or build their
+local fixture manager with a C compiler and the libX11 development files.
+`AMPLEFILE_PILOT_OPENBOX` can supply a different private window manager. The
+clipboard drivers also need Nautilus and the
+Wayland tools listed in the [window pilot instructions](../benchmarks/native/window/README.md).
+The paired runs use the installed 0.4.1 RPM. For the CLI reads, mutations and
+Chat checks and the profile-upgrade journey, set
+`AMPLEFILE_JOURNEY_RELEASE_SCRIPTS` to the directory containing the
+`linux-0.4.1` versions of `linux-installed-smoke.mjs` and
+`linux-smoke-pi.mjs`. Set `AMPLEFILE_JOURNEY_NPM_CACHE` to a disposable copy
+of a primed npm cache to seed the real Pi fixture offline.
+Set `AMPLEFILE_JOURNEY_PI` to the independently provisioned Pi executable for
+the installed-bundle and Pi native-tool drivers. The Worker permissions driver
+needs Codex, Claude Code and bubblewrap as described in its
+[qualification instructions](../benchmarks/native/engine/worker-permissions/README.md).
+Set `AMPLEFILE_JOURNEY_APPIMAGE` to the built preview AppImage for the cold
+activation journey.
+
 ### File window and Worker Chats
 
 Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer. The window keeps the selected Info or History view when changing Connected Folders and when restoring its tabs.
@@ -163,7 +207,7 @@ The **Standard Folders** heading opens the folder picker from its **+**. Added f
 
 Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. Ordinary name matches appear before text matches. Each run pauses after the page that reaches 10,000 ordinary matches. **Stop** cancels work still in flight and keeps the results already shown, including **Best Matches**. **Keep Searching** continues from the pending page and asks again for outstanding ranked results. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result. Search in **Recents** filters the recent files by name. **Ask the Worker to find** sends a query to a new Chat. In an ordinary folder, **All Connected Folders** offers the Worker from the last Connected Folder shown in the window, or the first Connected Folder if the window has shown none. Return with no result selected runs the same action. Navigating elsewhere or failing to open the destination cancels a pending Ask.
 
-The Standard Folder search reply identifies encountered Connected Folders and leaves their contents to their own search scopes. It returns the first matching text line from each eligible file and counts files skipped for size or a known binary extension. A search continuation cursor is valid for the Engine session that issued it.
+The Standard Folder search reply identifies encountered Connected Folders and leaves their contents to their own search scopes. It visits each folder’s files before its subfolders, returns the first matching line from each eligible file, and counts files skipped for size or a known binary extension. The default page budgets are five seconds, 200,000 entries, 20,000 files, 128 MiB read, and 200 matches. Coverage reports the budget that paused a continued search, including the 512 KiB result limit. A search continuation cursor is valid for the Engine session that issued it.
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
@@ -463,7 +507,7 @@ On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ct
 
 On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → Undo File Change and Redo File Change use the corresponding Command shortcuts. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
 
-**New Folder with Selection** creates **New Folder With Items** beside the selected siblings and moves them into it as one receipted window action. In a Connected Folder, the host checks for unfinished work before it creates a safety checkpoint or a folder. The window selects the new folder and opens the Rename dialog. If placement fails after the folder was created, the window reports the failure and retains the inverse for completed moves. Undo removes the grouping folder only if its identity still matches and it is empty. The inverse is available during the Engine session.
+**New Folder with Selection** creates **New Folder With Items** beside the selected siblings and moves them into it as one window action. In a Connected Folder, the host checks for unfinished work before it creates a safety checkpoint or a folder. The window selects the new folder and opens the Rename dialog. If placement fails after the folder was created, the window reports the failure and retains the inverse for completed moves. Undo removes the grouping folder only if its identity still matches and it is empty. The inverse is available during the Engine session.
 
 Copy and move operations that run for at least 600 ms show progress above the path bar. The strip shows the current item and counts as the Engine stages the transfer. Stop can cancel a staged copy before publication or interrupt a same-volume move between items. A completed move remains eligible for Undo, including the completed portion of a stopped move.
 
@@ -472,14 +516,15 @@ Recents uses Name, Date Modified and Where columns. Search filters Recents by na
 Trash opens in the current file tab. Select an item to see its original location, deletion date and size. Put Back restores the selected items. Delete Immediately and Empty Trash ask for confirmation. Empty Trash reads the current Trash contents after confirmation and checks the identity of each item before removing it. A running deletion can be stopped between items.
 
 Connected Folder changes use targeted History or Recently Deleted. An ordinary file can be renamed or moved back to its original location. On Linux the host can take a new item to the system Trash and put the exact item back on Redo. A newer file occupying the original place stays in place. The window reports partial moves and retains a reverse action for the portion that succeeded. An item that Replace sent to the system Trash is recovered through Trash. A full History restore can be undone while the captured file set and contents still match the result of that restore.
-Deleting a file or folder from a Connected Folder uses History when it captured all the file contents and the item has ordinary permissions. Recently Deleted retains items with private or executable modes, hard links, extended attributes, or other metadata a byte-only checkpoint cannot reproduce. It also keeps the whole item when History skips material. Files restored from a byte-only deletion checkpoint and folders it recreates use owner-only permissions. Window deletions record a receipt for each selected Connected Folder row. An ordinary Recently Deleted item can be restored while a Worker runs. The recovery destination is excluded from the Worker’s changes and from created-files handoffs. **Delete Now** asks for confirmation and records one act. Ordinary recovery uses a 65,536-entry budget for size measurement and marks over-budget trees Held when permanent deletion cannot verify them.
+Deleting a file or folder from a Connected Folder uses History when it captured all the file contents and the item has ordinary permissions. Recently Deleted retains items with private or executable modes, hard links, extended attributes, or other metadata a byte-only checkpoint cannot reproduce. It also keeps the whole item when History skips material. Files restored from a byte-only deletion checkpoint and folders it recreates use owner-only permissions. A window delete checks the selection, saves one restore point per Connected Folder, and records a receipt for each row it attempts. An ordinary Recently Deleted item can be restored while a Worker runs. The recovery destination is excluded from the Worker’s changes and from created-files handoffs. **Delete Now** asks for confirmation and records one act. Ordinary recovery uses a 65,536-entry budget for size measurement and marks over-budget trees Held when permanent deletion cannot verify them.
 
 Renaming or moving a file within its Connected Folder works while a Worker turn is running. The rename and the command-line move leave a restore point. A move that takes an item out of the Connected Folder waits for its work to settle.
 
-Linux uses atomic no-replace rename where available. If the Linux NFS
-client rejects that operation on a single mount, AmpleFile claims an
-empty destination, records its identity, and checks the claim before
-plain rename. Another process can still substitute the name between the
+Linux uses atomic no-replace rename where available. If a Linux filesystem
+rejects that operation on a single mount, window renames, transfers and
+History staging claim an empty destination. AmpleFile records its identity
+and checks the claim before plain rename. A move into its own descendant is
+refused before claiming a name. Another process can still substitute the name between the
 last check and the rename. For a folder, another process can also race
 the creation and the first identity read. Other filesystems must support
 the atomic operation. A crash can leave the empty placeholder behind.
@@ -511,6 +556,10 @@ The preview requires a Connected Folder root that can round-trip through the
 UTF-8 registry and CLI protocol. Connect also rejects roots in reserved
 `.amplefile`, `.pi` and `.work-fold` folders, including through an alias.
 This keeps hidden application and harness data outside a Worker's content scope.
+A linked root keeps the absolute path selected at Connect, including symlinked
+ancestors. Ownership checks also use its physical location. Reconnecting a
+previously resolved preview registration through the chosen path migrates its
+machine-local state and preserves its portable identity.
 
 Window and CLI content acts refresh the Connected Folder's portable and registry timestamps. Copies retain project configuration such as `.pi/` and `.work-fold/` and omit `.amplefile/` identity. Full History captures reuse verified source and blob identities on supported local volumes. Restore checks the stored bytes. [Domain parity pass 3](../benchmarks/native/product-parity/domain3/README.md)
 
@@ -524,12 +573,26 @@ publishes and checks the copy before releasing the original. If History
 cannot recover every part of the original, Recently Deleted keeps it whole
 and the transfer result names the recovery entry. The preview leaves an
 original in place when cross-volume verification cannot preserve ownership,
-extended attributes, flags or hard-link identity.
+extended attributes, flags or hard-link identity. File-window copies carry
+bytes, ordinary permissions, timestamps, and link targets. A cross-volume
+transfer that lands a copy without an original extended attribute retains
+both paths. Recovery-store transfers still verify the original metadata.
 
 The preview reserves `.amplefile-copy-<UUID>` for private transfer staging.
 File listings and search omit these names even with Show Hidden Files, so
 incomplete transfers and recovery stages cannot be selected as ordinary
 content. Other hidden names with that prefix follow the ordinary visibility rule.
+
+A cross-disk move between differently labelled SELinux mounts leaves the item
+in both places when the destination's security label differs. The move
+reports that the original was retained.
+
+Linked registrations keep the written path and remember the original
+directory's device, inode and resolved path. Retargeting a symlinked ancestor
+leaves the original protected and the replacement unavailable to that
+registration. Reconnect can repair missing portable metadata for the same
+directory. A saved reconnect intent lets startup complete a History
+relocation interrupted before the registry was updated.
 
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 

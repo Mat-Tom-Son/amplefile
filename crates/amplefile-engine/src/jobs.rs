@@ -588,6 +588,19 @@ impl Jobs {
                 .is_some_and(|v| v["connectedFolderId"] == folder)
         })
     }
+    pub fn writing_blocker(&self, folder: &str) -> Option<String> {
+        let state = lock(&self.state);
+        let (id, record) = state
+            .live
+            .keys()
+            .filter_map(|id| state.records.get(id).map(|record| (id, record)))
+            .filter(|(_, record)| record["connectedFolderId"] == folder)
+            .min_by_key(|(id, _)| *id)?;
+        let name = record["name"].as_str().unwrap_or("Background Job");
+        Some(format!(
+            "Stop or wait for the background job \"{name}\" ({id}) running in this Connected Folder first: it may still be writing here."
+        ))
+    }
     pub fn close(&self) {
         let mut st = lock(&self.state);
         st.closing = true;

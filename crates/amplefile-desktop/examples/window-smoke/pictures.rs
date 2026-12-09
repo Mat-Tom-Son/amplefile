@@ -1,4 +1,5 @@
 use super::*;
+use amplefile_host::HostClient;
 
 fn marker(pixels: &[u8], rgb: [u8; 3]) -> usize {
     pixels
@@ -8,6 +9,8 @@ fn marker(pixels: &[u8], rgb: [u8; 3]) -> usize {
 }
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _manager = super::questions::private_manager(evidence)?;
+    #[cfg(target_os = "linux")]
+    let accessibility = atspi::Session::start()?;
     let exe = env::current_exe()?
         .parent()
         .and_then(Path::parent)
@@ -24,13 +27,46 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         state.join("native-window/agent-chat.json"),
         serde_json::to_vec(CHAT)?,
     )?;
-    let child = Command::new(&exe)
+    let fixture_process = |binary: &Path, profile: &Path| {
+        let mut process = Command::new(binary);
+        process
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("XDG_DATA_HOME", home.join(".local/share"))
+            .env("XDG_CACHE_HOME", home.join(".cache"))
+            .env("AMPLEFILE_DESKTOP_STATE_DIR", profile)
+            .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1");
+        process
+    };
+    let start_engine = |profile: &Path, log: &str| -> Result<WindowProcess> {
+        let mut engine = WindowProcess(
+            fixture_process(&exe.with_file_name("amplefile-engine"), profile)
+                .arg("--state-root")
+                .arg(profile)
+                .stderr(fs::File::create(evidence.join(log))?)
+                .spawn()?,
+            profile.to_path_buf(),
+        );
+        // Measure picture paint only after the real private Engine has completed journal recovery.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if HostClient::connect(profile).is_ok() {
+                return Ok(engine);
+            }
+            if let Some(exit) = engine.0.try_wait()? {
+                return Err(format!("Picture fixture Engine exited: {exit}. See {log}.").into());
+            }
+            if Instant::now() >= deadline {
+                return Err(
+                    format!("Picture fixture Engine did not become ready. See {log}.").into(),
+                );
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+    };
+    let engine = start_engine(&state, "agent-engine.log")?;
+    let child = fixture_process(&exe, &state)
         .arg("--agent")
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("AMPLEFILE_DESKTOP_STATE_DIR", &state)
         .stderr(fs::File::create(evidence.join("window.log"))?)
         .spawn()?;
     let app = WindowProcess(child, state);
@@ -42,7 +78,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "the picture Chat",
     )?;
-    xd(&["windowfocus", &w])?;
+    xd(&["windowactivate", "--sync", &w])?;
     let mut counts = [0; 3];
     wait_until(
         || {
@@ -56,22 +92,23 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             counts[0] > 1_200 && counts[1] > 1_200 && counts[2] < 60
         },
         "the generated picture's two distinct color regions and rejection of changed bytes",
-    )?;
+    )
+    .inspect_err(|_| {
+        eprintln!("Picture marker pixel counts: {counts:?}");
+        let _ = capture(&w, evidence, "picture-failure.png");
+    })?;
     capture(&w, evidence, "generated-pictures.png")?;
     drop(app);
+    drop(engine);
     let worker_state = evidence.join("worker-profile");
     previously_onboarded(&worker_state)?;
     let folder = evidence.join("Picture Workshop");
     fs::create_dir(&folder)?;
     amplefile_core::Registry::connect(&worker_state, &folder)?;
     let bytes = crate::picture_fixture::seed(&worker_state, &folder)?;
-    let child = Command::new(exe)
+    let _worker_engine = start_engine(&worker_state, "worker-engine.log")?;
+    let child = fixture_process(&exe, &worker_state)
         .arg(&folder)
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("AMPLEFILE_DESKTOP_STATE_DIR", &worker_state)
         .stderr(fs::File::create(evidence.join("worker.log"))?)
         .spawn()?;
     let _worker = WindowProcess(child, worker_state.clone());
@@ -84,18 +121,36 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "the Worker picture window",
     )?;
-    xd(&["windowfocus", &window])?;
+    xd(&["windowactivate", "--sync", &window])?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Generated pictures — Picture Workshop")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&window, evidence, &["Generated", "pictures"], None)?;
     let placed = folder.join("Verified fixture.png");
     if placed.exists() {
         return Err("Rendering a picture added it to the folder".into());
     }
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Add to Folder, Verified fixture.png")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&window, evidence, &["Add", "to", "Folder"], None)?;
     wait_until(
         || fs::read(&placed).is_ok_and(|b| b == bytes),
         "exact verified PNG in the Connected Folder",
     )?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Show in Files, Verified fixture.png")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&window, evidence, &["Show", "in", "Files"], None)?;
+    #[cfg(target_os = "linux")]
+    {
+        let file =
+            accessibility.find_when(atspi::Role::ListItem, "Verified fixture.png", |file| {
+                let state: Vec<u32> = file.call("GetState", &())?;
+                Ok(state.first().is_some_and(|bits| bits & (1 << 23) != 0))
+            })?;
+        file.grab_focus(&accessibility.bus)?;
+    }
     xd(&["key", "ctrl+c"])?;
     #[cfg(target_os = "linux")]
     {
@@ -103,8 +158,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         let uri = url::Url::from_file_path(&placed)
             .map_err(|_| "bad file URI")?
             .to_string();
+        let expected = format!("{uri}\r\n");
         wait_until(
-            || clip.text().ok().as_deref() == Some(uri.as_str()),
+            || clip.uri_list().ok().as_deref() == Some(expected.as_str()),
             "selected picture path on system clipboard",
         )?;
     }

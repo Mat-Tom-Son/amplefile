@@ -95,6 +95,9 @@ fn coverage(v: &Value, empty: bool) -> String {
     let mut notes = Vec::new();
     if v["state"] == "not-indexed" {
         notes.push("This Connected Folder has not been indexed yet; nothing here means unknown, not absent. Use grep or search now.".into());
+        if v["running"] == true {
+            notes.push("The index is catching up now.".into());
+        }
     } else {
         let running = v["running"] == true;
         let files = |status: &str| v["files"][status].as_u64().unwrap_or_default();
@@ -283,22 +286,84 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             "coverage": coverage
         }));
     }
+    recall_folders(base, &reg, root, &opts, q, scope)
+}
+
+#[derive(Default)]
+struct AcrossCoverage {
+    files: std::collections::BTreeMap<String, u64>,
+    indexed: usize,
+    partial: bool,
+    running: bool,
+    hybrid: usize,
+    stale: usize,
+}
+
+impl AcrossCoverage {
+    fn observe(&mut self, coverage: &Value) {
+        self.running |= coverage["running"] == true;
+        if coverage["state"] == "not-indexed" {
+            return;
+        }
+        self.indexed += 1;
+        self.partial |= coverage["wordsComplete"] != true;
+        self.hybrid += usize::from(coverage["ranking"] == "hybrid");
+        for (reason, count) in coverage["files"].as_object().into_iter().flatten() {
+            *self.files.entry(reason.clone()).or_default() += count.as_u64().unwrap_or_default();
+        }
+    }
+
+    fn details(&self) -> Value {
+        let ranking = if self.hybrid == 0 {
+            "lexical"
+        } else if self.hybrid == self.indexed {
+            "hybrid"
+        } else {
+            "mixed"
+        };
+        json!({"files":self.files, "wordsComplete":!self.partial, "running":self.running, "ranking":ranking, "staleHits":self.stale})
+    }
+}
+
+fn folder_names(folders: &[Value]) -> String {
+    let mut names = folders
+        .iter()
+        .take(5)
+        .filter_map(|folder| folder["name"].as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if folders.len() > 5 {
+        names.push_str(", …");
+    }
+    names
+}
+
+fn recall_folders(
+    base: &Path,
+    registry: &Registry,
+    root: &ConnectedFolder,
+    opts: &RecallOptions,
+    q: &str,
+    scope: &str,
+) -> io::Result<Value> {
     let mut refs = std::collections::BTreeMap::new();
     let mut hits = vec![];
     let mut disabled = vec![];
     let mut not_indexed = vec![];
     let mut failed = 0;
-    let mut searched = 0;
+    let mut searched: usize = 0;
+    let mut index = AcrossCoverage::default();
     for f in std::iter::once(root)
         .chain(
-            reg.folders()
+            registry
+                .folders()
                 .iter()
                 .filter(|f| scope == "tree" && f.id != root.id && f.root.starts_with(&root.root)),
         )
         .take(200)
     {
         let prefix = f.root.strip_prefix(&root.root).map_err(io::Error::other)?;
-        let maybe_path = match &a.path {
+        let maybe_path = match &opts.path {
             Some(path) if prefix.starts_with(path) => None,
             Some(path) => match path.strip_prefix(prefix) {
                 Ok(p) => Some(p.to_owned()),
@@ -314,7 +379,7 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
         if !options.chats && !options.files {
             continue;
         }
-        let reference = identity(f, (!r.is_agent).then_some(prefix));
+        let reference = identity(f, (scope == "tree").then_some(prefix));
         searched += 1;
         let result = match amplefile_core::smart_search_scoped(base, f, q, &options) {
             Ok(v) => v,
@@ -327,6 +392,7 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             disabled.push(reference);
             continue;
         }
+        index.observe(&result.coverage);
         if result.coverage["state"] == "not-indexed" {
             not_indexed.push(reference);
             continue;
@@ -336,7 +402,8 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             hits.push((f.id.clone(), h))
         }
     }
-    amplefile_core::order_across_hits(&mut hits, limit);
+    amplefile_core::order_across_hits(&mut hits, opts.limit);
+    index.stale = hits.iter().filter(|(_, hit)| !hit.fresh).count();
     let mut grouped: Vec<(Value, Vec<Value>)> = Vec::new();
     for (id, hit) in hits {
         let Some((reference, prefix)) = refs.get(&id) else {
@@ -359,13 +426,56 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             f
         })
         .collect::<Vec<_>>();
+    let summary = if scope == "tree" {
+        let nested = searched.saturating_sub(1) as u64;
+        let action = if disabled.is_empty() {
+            "Searched"
+        } else {
+            "Checked Smart Search for"
+        };
+        let mut notes = vec![format!(
+            "{action} this Connected Folder and {}; nested Workers' Chats are not searched.",
+            count(nested, "nested Connected Folder")
+        )];
+        if !not_indexed.is_empty() {
+            notes.push(format!("{} not indexed yet ({}): this is not the same as empty, so search again shortly or grep there.",
+                count(not_indexed.len() as u64, "folder"), folder_names(&not_indexed)));
+        }
+        if !disabled.is_empty() {
+            notes.push(format!(
+                "Smart Search is off for {}.",
+                folder_names(&disabled)
+            ));
+        }
+        if failed > 0 {
+            notes.push(format!(
+                "{} could not be read this time.",
+                count(failed, "index")
+            ));
+        }
+        if index.indexed > 0 {
+            notes.push(coverage(&index.details(), groups.is_empty()));
+        } else if disabled.len() != searched {
+            if index.running {
+                notes.push("The index is catching up now.".into());
+            }
+            notes.push("No hits: that does not prove it is not here. Try other words, a wider path, or grep.".into());
+        }
+        notes.join(" ")
+    } else {
+        format!(
+            "Asked {searched} Connected Folders. {} have no index, {} are disabled and {failed} could not be searched.",
+            not_indexed.len(),
+            disabled.len()
+        )
+    };
     Ok(json!({
         "query": q,
         "scope": scope,
         "folders": groups,
         "notIndexed": not_indexed.iter().take(20).collect::<Vec<_>>(),
         "disabledFolders": disabled.iter().take(20).collect::<Vec<_>>(),
-        "coverage": format!("Asked {searched} Connected Folders. {} have no index, {} are disabled and {failed} could not be searched.",not_indexed.len(),disabled.len())
+        "coverage": summary
     }))
 }
 fn is_copy(base: &Path, folder: &Path) -> bool {
@@ -446,6 +556,51 @@ fn agent_chats(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn tree_recall_combines_nested_coverage_and_reports_empty_results() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("profile");
+        let root_path = fixture.path().join("Project");
+        let nested_path = root_path.join("Nested");
+        fs::create_dir_all(&nested_path)?;
+        let root = Registry::connect(&state, &root_path)?;
+        let nested = Registry::connect(&state, &nested_path)?;
+        fs::write(root_path.join("recording.mp3"), [0, 1, 2])?;
+        fs::write(nested_path.join("memo.txt"), "Cobalt archive")?;
+        fs::File::create(nested_path.join("large.txt"))?.set_len(8 * 1024 * 1024)?;
+        for folder in [&root, &nested] {
+            amplefile_core::set_smart_search_enabled(&state, folder, true)?;
+            amplefile_core::refresh_smart_search(&state, folder)?;
+        }
+        fs::write(nested_path.join("memo.txt"), "Changed since it was indexed")?;
+        let registry = Registry::load(&state)?;
+        let options = RecallOptions {
+            files: true,
+            chats: false,
+            ..Default::default()
+        };
+        let hit = recall_folders(&state, &registry, &root, &options, "cobalt", "tree")?;
+        let text = hit["coverage"].as_str().unwrap();
+        for expected in [
+            "1 nested Connected Folder",
+            "1 file indexed",
+            "1 of a kind the index does not read",
+            "1 too large",
+            "1 hit changed since indexed",
+        ] {
+            assert!(text.contains(expected), "{expected}: {text}");
+        }
+        assert_eq!(hit["folders"][0]["hits"][0]["path"], "Nested/memo.txt");
+        let empty = recall_folders(&state, &registry, &root, &options, "gannet", "tree")?;
+        assert!(
+            empty["coverage"]
+                .as_str()
+                .unwrap()
+                .contains("that does not prove it is not here")
+        );
+        Ok(())
+    }
 
     #[test]
     fn worker_coverage_explains_omitted_files_stale_hits_and_empty_results() -> io::Result<()> {

@@ -73,7 +73,9 @@ fn registered_index(raw: &Value, folder: &ConnectedFolder) -> io::Result<usize> 
         })
 }
 pub(crate) fn pinned(folder: &ConnectedFolder) -> io::Result<(OwnedFd, FolderIdentity, Value)> {
-    let dir = child_dir(&root_dir_no_link(&folder.root)?, ".amplefile")?;
+    let root = root_dir_no_link(&folder.root)?;
+    folder.verify_open_root(&root)?;
+    let dir = child_dir(&root, ".amplefile")?;
     let manifest: Value = json_at(&dir, MANIFEST, 1024 * 1024)?;
     let id = identity_from(manifest.clone())?;
     if id.id != folder.id {
@@ -124,6 +126,8 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
 }
 pub fn recover_folder_edits(state: &Path) -> io::Result<()> {
     let lease = locked(state)?;
+    crate::connect::recover_relocation(state, &lease)?;
+    crate::connect::bind_existing_roots(state, &lease)?;
     if let Err(error) = crate::checkpoint::exclusive_rename::recover(state) {
         eprintln!("AmpleFile could not recover rename placeholders: {error}");
     }
@@ -245,6 +249,11 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
             Err(e) => return Err(e.into()),
         }
         let time = now();
+        let dir = child_dir(&parent, &leaf)?;
+        let root_binding = Some(Box::new(crate::registry::RootBinding::new(
+            root.clone(),
+            &dir,
+        )?));
         let f = ConnectedFolder {
             id,
             root,
@@ -256,8 +265,8 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
             },
             created_at: time.clone(),
             updated_at: time,
+            root_binding,
         };
-        let dir = child_dir(&parent, &leaf)?;
         let meta = ensure_dir_at(&dir, ".amplefile")?;
         crate::connect::publish_identity(&meta, &f)?;
         unix::fsync(&parent)?;
