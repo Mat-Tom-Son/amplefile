@@ -71,8 +71,6 @@ mod preferences;
 mod preview;
 mod recents;
 #[cfg(target_os = "linux")]
-mod release_handoff;
-#[cfg(target_os = "linux")]
 mod released_cli;
 mod search;
 mod semantics;
@@ -759,6 +757,10 @@ enum QuitRequest {
 }
 
 fn main() {
+    let state = state_root().unwrap_or_else(|error| {
+        eprintln!("AmpleFile could not locate its profile: {error}");
+        std::process::exit(1)
+    });
     #[cfg(target_os = "linux")]
     if amplefile_platform::appimage::invoked_as_cli()
         && amplefile_platform::appimage::image_for_current_binary().is_some()
@@ -782,7 +784,7 @@ fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     #[cfg(target_os = "linux")]
     if let Some(request) = released_cli::request(&args) {
-        if let Err(error) = request.and_then(|id| released_cli::refuse(&state_root()?, id)) {
+        if let Err(error) = request.and_then(|id| released_cli::refuse(&state, id)) {
             eprintln!("AmpleFile CLI: {error}");
             std::process::exit(1);
         }
@@ -808,17 +810,6 @@ fn main() {
             &env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
         )),
     };
-    let state = state_root().unwrap_or_else(|e| {
-        eprintln!("AmpleFile could not locate its profile: {e}");
-        std::process::exit(1)
-    });
-    #[cfg(target_os = "linux")]
-    if amplefile_core::identity::RELEASED_LINUX
-        && let Err(error) = release_handoff::wait_for_electron(&state)
-    {
-        eprintln!("{error}");
-        std::process::exit(1);
-    }
     let Some((server, requests)) = instance::enter(&state, &intent).unwrap_or_else(|e| {
         eprintln!("Could not reach the AmpleFile window: {e}");
         std::process::exit(1)
@@ -856,6 +847,13 @@ fn main() {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
     });
+    #[cfg(target_os = "linux")]
+    if amplefile_core::identity::RELEASED_LINUX
+        && let Err(error) = amplefile_host::HostClient::launch(&state)
+    {
+        eprintln!("AmpleFile could not open this profile: {error}");
+        std::process::exit(1)
+    }
     #[cfg(target_os = "linux")]
     let _ = amplefile_host::HostClient::desktop_backgrounded(&state, false);
     let home = env::var_os("HOME")
