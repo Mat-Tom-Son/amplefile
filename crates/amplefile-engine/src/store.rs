@@ -1,9 +1,10 @@
 use crate::{TurnRecord, TurnRequest, TurnStatus, Uuid, now};
+pub(crate) use amplefile_core::write_atomic as atomic;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeSet, HashMap},
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io,
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, OpenOptionsExt},
@@ -11,7 +12,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tempfile::NamedTempFile;
 
 #[cfg(test)]
 type SaveBarrier = std::sync::mpsc::Sender<std::sync::mpsc::Sender<()>>;
@@ -506,14 +506,4 @@ impl Store {
             .join("sessions")
             .join(format!("{:x}", hash.finalize()))
     }
-}
-pub(crate) fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| crate::invalid("Missing store folder."))?;
-    let mut temp = NamedTempFile::new_in(dir)?;
-    temp.write_all(data)?;
-    temp.as_file().sync_all()?;
-    temp.persist(path)?;
-    File::open(dir)?.sync_all()
 }

@@ -456,21 +456,15 @@ fn compact_journal<T: Serialize>(
 ) -> io::Result<u64> {
     // Only readable, validated records enter the maps. Compaction drops
     // unparseable lines from the active generation.
-    let directory = path
-        .parent()
-        .ok_or_else(|| invalid("Missing request journal directory."))?;
-    let mut snapshot = tempfile::NamedTempFile::new_in(directory)?;
     let mut rows: Vec<_> = records.iter().collect();
     rows.sort_unstable_by_key(|(id, row)| (updated_at(row), *id));
-    for (_, row) in rows {
-        snapshot.write_all(&canonical_bytes(row)?)?;
-        snapshot.write_all(b"\n")?;
-    }
-    snapshot.as_file().sync_all()?;
-    let size = snapshot.as_file().metadata()?.len();
-    snapshot.persist(path)?;
-    File::open(directory)?.sync_all()?;
-    Ok(size)
+    amplefile_core::write_atomic_with(path, |snapshot| {
+        for (_, row) in rows {
+            snapshot.write_all(&canonical_bytes(row)?)?;
+            snapshot.write_all(b"\n")?;
+        }
+        Ok(snapshot.metadata()?.len())
+    })
 }
 
 impl Graph {
@@ -733,11 +727,18 @@ mod codec_tests {
             Ok(())
         }
 
-        check::<RequestRecord>(include_str!("../../tests/fixtures/request-journal-0.4.1/requests.jsonl"))?;
-        check::<Question>(include_str!("../../tests/fixtures/request-journal-0.4.1/questions.jsonl"))?;
+        check::<RequestRecord>(include_str!(
+            "../../tests/fixtures/request-journal-0.4.1/requests.jsonl"
+        ))?;
+        check::<Question>(include_str!(
+            "../../tests/fixtures/request-journal-0.4.1/questions.jsonl"
+        ))?;
         let source = include_str!("../../tests/fixtures/request-journal-0.4.1/result.json");
         let result: ResultRecord = serde_json::from_str(source)?;
-        assert_eq!(canonical_bytes(&result)?, serde_json::to_vec(&serde_json::from_str::<Value>(source)?)?);
+        assert_eq!(
+            canonical_bytes(&result)?,
+            serde_json::to_vec(&serde_json::from_str::<Value>(source)?)?
+        );
         Ok(())
     }
 

@@ -567,18 +567,8 @@ impl Server {
 }
 
 fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
-    use io::Write;
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-    let temporary = directory.join(format!("session-{}", Uuid::new_v4()));
-    let mut file = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&temporary)?;
-    file.write_all(token.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&temporary, directory.join(name))?;
-    fs::File::open(directory)?.sync_all()?;
+    amplefile_core::write_atomic(&directory.join(name), token.as_bytes())?;
     Ok(token)
 }
 pub fn serve(root: &Path) -> io::Result<()> {

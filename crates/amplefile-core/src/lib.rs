@@ -7,6 +7,7 @@ mod folder;
 pub use error::FolderSelectionError;
 mod history;
 mod portable;
+pub use portable::{write_atomic, write_atomic_with};
 mod registry;
 mod size;
 

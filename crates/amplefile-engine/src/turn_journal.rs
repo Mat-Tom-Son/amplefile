@@ -251,20 +251,13 @@ impl Journal {
                 kept <= TERMINAL_LIMIT
             }
         });
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| crate::invalid("Missing turn journal folder."))?;
-        let mut out = tempfile::NamedTempFile::new_in(parent)?;
-        for row in rows.iter().rev() {
-            serde_json::to_writer(&mut out, row)?;
-            out.write_all(b"\n")?;
-        }
-        out.as_file().sync_all()?;
-        let size = out.as_file().metadata()?.len();
-        out.persist(&self.path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(size)
+        amplefile_core::write_atomic_with(&self.path, |out| {
+            for row in rows.iter().rev() {
+                serde_json::to_writer(&mut *out, row)?;
+                out.write_all(b"\n")?;
+            }
+            Ok(out.metadata()?.len())
+        })
     }
 }
 

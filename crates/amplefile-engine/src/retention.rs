@@ -23,24 +23,20 @@ pub(super) fn discard(path: &Path, ids: &BTreeSet<String>, key: &str) -> io::Res
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let parent = path
-        .parent()
-        .ok_or_else(|| invalid("Missing journal folder."))?;
-    let mut output = tempfile::NamedTempFile::new_in(parent)?;
-    for line in BufReader::new(input).split(b'\n') {
-        let line = line?;
-        let remove = serde_json::from_slice::<Value>(&line)
-            .ok()
-            .and_then(|v| v[key].as_str().map(|s| ids.contains(s)))
-            .unwrap_or(false);
-        if !remove {
-            output.write_all(&line)?;
-            output.write_all(b"\n")?;
+    amplefile_core::write_atomic_with(path, |output| {
+        for line in BufReader::new(input).split(b'\n') {
+            let line = line?;
+            let remove = serde_json::from_slice::<Value>(&line)
+                .ok()
+                .and_then(|v| v[key].as_str().map(|s| ids.contains(s)))
+                .unwrap_or(false);
+            if !remove {
+                output.write_all(&line)?;
+                output.write_all(b"\n")?;
+            }
         }
-    }
-    output.as_file().sync_all()?;
-    output.persist(path)?;
-    File::open(parent)?.sync_all()
+        Ok(())
+    })
 }
 pub(super) fn remove(path: &Path, dir: bool) -> io::Result<()> {
     let result = if dir {
