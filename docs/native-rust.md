@@ -311,8 +311,10 @@ confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
 the windows, lets the Engine settle its work, and opens the installed preview
 again. The release package and its profile are separate.
 
-The popover closes on focus loss or Escape. Escape first closes any open
-Chat actions or clears the **Search Chats** field, then returns from **Chats**
+The X11 popover closes on focus loss or Escape. The Wayland compositor
+dismisses the anchored popup. The floating Wayland Agent stays open when
+another application takes keyboard focus to start a drag. Escape first closes
+any open Chat actions or clears the **Search Chats** field, then returns from **Chats**
 to the current Chat. Dismissing the popover keeps the Chats search and an
 in-progress rename. **New Chat** and Ctrl+N are available after the host
 confirms a send. In **Chats**, search saved titles, browse date groups, and

@@ -92,6 +92,11 @@ fn show(
         return;
     }
     let options = window::options(anchor, source, cx);
+    // Wayland can move keyboard focus to another client on the initial press.
+    // The data offer arrives only when the drag reaches this surface. Keep the
+    // floating Agent available until explicit dismissal. The compositor owns
+    // dismissal of the grabbed Agent popup.
+    let dismiss_on_blur = cx.compositor_name() != "Wayland";
     if let Err(e) = cx.open_window(options, move |w, cx| {
         #[cfg(target_os = "linux")]
         w.on_next_frame(|_, cx| {
@@ -101,14 +106,16 @@ fn show(
         });
         let view = cx.new(|cx| {
             let view = FileManager::surface(state.join("management"), state, true, w, cx);
-            cx.observe_window_activation(w, |this, w, cx| {
-                if w.is_window_active() {
-                    this.agent_state.has_received_focus = true;
-                } else if this.agent_state.has_received_focus {
-                    this.dismiss_agent(w, cx);
-                }
-            })
-            .detach();
+            if dismiss_on_blur {
+                cx.observe_window_activation(w, |this, w, cx| {
+                    if w.is_window_active() {
+                        this.agent_state.has_received_focus = true;
+                    } else if this.agent_state.has_received_focus {
+                        this.dismiss_agent(w, cx);
+                    }
+                })
+                .detach();
+            }
             view
         });
         cx.set_global(AgentHandle(w.window_handle(), view.downgrade()));
