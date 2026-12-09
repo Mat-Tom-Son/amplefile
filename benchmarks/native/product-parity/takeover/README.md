@@ -42,17 +42,19 @@ Both writers invoke the actual 0.4.1 renderer. Its Settings APIs write
 the credentials and desktop-integration entries.
 
 ```sh
-AMPLEFILE_LINUX_RELEASE_TAG=linux-0.4.3 cargo test --locked --offline -j 1 \
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo test --release --locked --offline -j 1 \
   -p amplefile-engine --lib --no-run --message-format=json > target/release-key-tests.jsonl
 ENGINE_TEST=$(jq -r 'select(.target.name == "amplefile_engine" and .profile.test and .executable) | .executable' \
   target/release-key-tests.jsonl | tail -1)
 benchmarks/native/product-parity/takeover/image-key.sh gnome-libsecret "$ENGINE_TEST"
 benchmarks/native/product-parity/takeover/image-key.sh kwallet6 "$ENGINE_TEST"
 benchmarks/native/product-parity/takeover/repository.sh
+benchmarks/native/product-parity/takeover/release-identity.sh
 ```
 
 The [repository fixture](repository.sh) signs and verifies its own RPM in
-a database holding only the generated key. It tests missing signatures,
+a database holding only the generated key. It tests missing, dirty and
+mismatched build records, missing signatures,
 missing releases, a mismatched uploaded RPM, a stale checksum, equal and
 older versions, a production checkout combined with a local URL, and the
 absence of the production secret key. It prepares two consecutive local
@@ -67,14 +69,15 @@ bundle.
 python3 packaging/native/verify-linux.py "$BUNDLE" "$RPM" --scratch target/takeover/inspect
 ```
 
-Sign copies of the RPMs with a disposable signing key in a fresh
-`GNUPGHOME`. Keep the RPMs in separate `release-proof/VERSION-RELEASE/`
-directories in the read-only input mount. Run
-`createrepo_c --workers 1 --checksum sha256 --general-compress-type=gz --no-database DIRECTORY`,
-then create `repodata/repomd.xml.asc` with `gpg --armor --detach-sign`.
-Export the disposable public key as `release-proof/public.asc`.
-Use `rpm -K --dbpath TEMPORARY_RPMDB RPM` with only that public key
-imported into the scratch database.
+Create the signed local repositories with a fresh disposable key. The
+[signing fixture](sign-fixture-repository.sh) verifies the copied RPMs
+against a clean RPM key database and places the public key and detached
+metadata signatures under the read-only input mount.
+
+```sh
+benchmarks/native/product-parity/takeover/sign-fixture-repository.sh \
+  target/takeover/release-proof "$FIRST_RPM" "$SECOND_RPM"
+```
 
 Install the published 0.4.1 RPM in a Fedora container with
 `--memory 1500m`. Verify it with the committed public key. The container

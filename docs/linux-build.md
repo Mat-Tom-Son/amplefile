@@ -40,9 +40,8 @@ package's shell command points to the Rust CLI in the bundle root. The
 0.4.1 removal script only deletes a symlink still pointing at the old
 bundle's `bin/amplefile`. The new bundle also provides that old target for
 existing Terminal links. RPM `%pre` and DEB `preinst` abort installation if
-`/usr/bin/amplefile` exists and points somewhere other than the released CLI.
-Move the unrelated file or symlink before retrying the transaction. During a
-package replacement, the outgoing Rust
+`/usr/bin/amplefile` is an unrelated file or symlink. Move it before retrying
+the transaction. During a package replacement, the outgoing Rust
 package restores a missing command link if the installed CLI is executable.
 On downgrade to 0.4.1 this restores `/opt/AmpleFile/bin/amplefile` as the
 link target. An old shim launched against the Rust desktop receives
