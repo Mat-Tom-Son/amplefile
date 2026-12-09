@@ -109,9 +109,14 @@ impl Element for Ellipsis {
         };
         let line = LabelLayout::shape(&style, font_size, text, window);
         let width = line.width.ceil();
-        let layout = window.request_measured_layout(Style::default(), move |known, _, _, _| {
-            size(known.width.unwrap_or(width), line_height)
-        });
+        let layout = window.request_measured_layout(
+            Style {
+                flex_grow: 1.,
+                min_size: size(Pixels::ZERO.into(), Pixels::ZERO.into()),
+                ..Style::default()
+            },
+            move |known, _, _, _| size(known.width.unwrap_or(width), line_height),
+        );
         (
             layout,
             LabelLayout {

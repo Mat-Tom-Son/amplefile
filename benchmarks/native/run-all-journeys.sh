@@ -7,10 +7,10 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 root=$PWD
 native="$root/benchmarks/native"
 parity="$native/product-parity"
-build="$root/target/debug"
+build=${AMPLEFILE_JOURNEY_BUILD:-"$root/target/debug"}
 smoke="$build/examples/window-smoke"
-release=/opt/AmpleFile/amplefile-desktop
-release_cli=/opt/AmpleFile/bin/amplefile
+release=${AMPLEFILE_JOURNEY_RELEASE:-/opt/AmpleFile/amplefile-desktop}
+release_cli=${AMPLEFILE_JOURNEY_RELEASE_CLI:-/opt/AmpleFile/bin/amplefile}
 filter=${1:-'*'}
 child_entry=${AMPLEFILE_JOURNEY_CHILD:-0}
 if [[ $child_entry != 1 ]] && (( $# > 1 )); then

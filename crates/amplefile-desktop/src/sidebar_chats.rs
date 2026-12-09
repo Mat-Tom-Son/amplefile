@@ -494,13 +494,11 @@ impl FileManager {
             )
             .child(
                 column()
-                    .w_0()
                     .min_w_0()
-                    .flex_1()
+                    .flex_auto()
                     .gap(tokens::SPACE_1)
                     .child(
                         ui.ellipsis(record.chat.title.clone(), tokens::Text::Body)
-                            .w_full()
                             .when(selected, |label| {
                                 label.font_weight(gpui::FontWeight::MEDIUM)
                             }),
@@ -522,7 +520,7 @@ impl FileManager {
                             .child(
                                 ui.ellipsis(folder.name.clone(), tokens::Text::Caption)
                                     .text_color(rgb(MUTED))
-                                    .flex_1(),
+                                    .flex_auto(),
                             ),
                     ),
             )

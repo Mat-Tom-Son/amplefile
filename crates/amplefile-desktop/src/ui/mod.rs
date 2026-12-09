@@ -52,7 +52,7 @@ impl Ui {
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
         self.metrics
             .text(
-                div()
+                row()
                     .min_w_0()
                     .min_h(self.metrics.line(style))
                     .overflow_hidden(),

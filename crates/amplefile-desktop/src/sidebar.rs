@@ -348,7 +348,7 @@ impl FileManager {
         .when(matches!(kind, PlaceKind::Connected { .. }) && active, |d| {
             d.children(self.tour.mark(tour::Step::Storage, cx))
         })
-        .child(ui.ellipsis(label.clone(), tokens::Text::Body).flex_1())
+        .child(ui.ellipsis(label.clone(), tokens::Text::Body).flex_auto())
         .children(self.sidebar_activity.dot(&path, id, activity, window));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {

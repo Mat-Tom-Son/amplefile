@@ -20,26 +20,22 @@ def main():
         "info-composer": ("info", "212x505+638+26"),
         "chat-composer": ("chat", "212x505+638+26"),
     }
+    font = Path(__file__).resolve().parents[4] / "crates/amplefile-desktop/assets/InterVariable.ttf"
     for theme in ("light", "dark"):
         for scale in ("1", "1.2"):
             for feature, (state, crop) in strips.items():
                 prefix = f"{theme}-{scale}"
-                command = ["magick", "-font", "DejaVu-Sans", "-pointsize", "14",
+                command = ["magick", "-font", str(font), "-pointsize", "14",
                            "-background", "white", "-fill", "black", "-gravity", "center"]
+                width = crop.split("x", 1)[0]
                 for base, label in [(args.reference, "0.4.1"), (args.before, "Before"), (args.after, "After")]:
                     command.extend([
-                        "(", str(base / f"{prefix}-{state}.png"), "-crop", crop,
-                        "+repage", "-set", "label", label, "-bordercolor", "white", "-border", "3", ")",
+                        "(", "(", "-size", f"{width}x24", f"label:{label}", ")",
+                        "(", str(base / f"{prefix}-{state}.png"), "-gravity", "northwest", "-crop", crop, "+repage", ")",
+                        "-append", "-bordercolor", "white", "-border", "3", ")",
                     ])
                 command.extend(["-append" if feature == "toolbar" else "+append", "-strip",
                                 "+dither", "-colors", "192", str(args.out / f"{prefix}-{feature}.png")])
-                # Build each labeled strip explicitly. A label property alone is
-                # metadata, so paint a 24-pixel header above each crop.
-                for separator in reversed([i for i, arg in enumerate(command) if arg == "-set"]):
-                    label = command[separator + 2]
-                    command[separator:separator + 3] = [
-                        "(", "-size", f"{crop.split('x')[0]}x24", f"label:{label}", ")", "+swap", "-append",
-                    ]
                 subprocess.run(command, check=True, timeout=20)
 
 

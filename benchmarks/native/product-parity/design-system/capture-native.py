@@ -22,6 +22,19 @@ def snapshot(path, window):
     )
 
 
+def label_pixels(path, rect, *, chat):
+    x, y, width, height = rect
+    ratio = 850 / 1280
+    inset = 48
+    # Exclude the folder icon, the trailing action, and the Chat caption.
+    crop = f"{round((width - inset - 30) * ratio)}x{round((16 if chat else height - 8) * ratio)}"
+    crop += f"+{round((x + inset) * ratio)}+{round((y + 4) * ratio)}"
+    colors = subprocess.check_output(
+        ["magick", path, "-crop", crop, "-format", "%k", "info:"], text=True, timeout=5,
+    )
+    assert int(colors) > 4, f"No label pixels in {path.name} at {crop}"
+
+
 def executable(scratch, destination, text):
     source = scratch / "script-source"
     source.write_text(text)
@@ -138,6 +151,10 @@ def capture_desktop(exe, output, mode, theme, size):
                     assert info["button Back"][2:] == [28, 26]
                     assert info["button Update Codex"][3] == round(28 * float(scale))
                     assert abs(info["button Customize"][3] - 34 * float(scale)) < 1
+                    assert info["button Home projects"][2] == 207
+                    label_pixels(output / f"{prefix}-info.png", info["button Home projects"], chat=False)
+                    label_pixels(output / f"{prefix}-info.png",
+                                 info["button Draft a reply to the contractor — Home projects"], chat=True)
             finally:
                 subprocess.run([exe, "--quit"], timeout=8, check=False)
     (output / f"{prefix}.json").write_text(json.dumps(states, indent=2) + "\n")
