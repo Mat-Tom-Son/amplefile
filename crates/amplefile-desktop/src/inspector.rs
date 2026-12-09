@@ -898,7 +898,16 @@ impl FileManager {
                                 .h_full()
                                 .justify_center()
                                 .rounded(px(5.))
-                                .when(!selected, |tab| tab.control_feedback())
+                                .map(|tab| {
+                                    if selected {
+                                        tab.transition_feedback(
+                                            110,
+                                            Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
+                                        )
+                                    } else {
+                                        tab.file_manager_feedback(None)
+                                    }
+                                })
                                 .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
                                 .children(
                                     history

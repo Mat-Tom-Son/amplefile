@@ -62,7 +62,7 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
 impl ControlFeedback for Stateful<Div> {}
 
 pub(crate) const FILE_MANAGER_PRESS_SCALE: f32 = 0.95;
-const CONTROL_PRESS_SCALE: f32 = 0.96;
+pub(crate) const CONTROL_PRESS_SCALE: f32 = 0.96;
 
 pub(super) fn transition(millis: u64, press: Option<f32>) -> StyleTransition {
     StyleTransition {
@@ -84,6 +84,7 @@ pub(crate) fn icon_button(
     glyph: &'static str,
     selected: bool,
     enabled: bool,
+    press: Option<f32>,
 ) -> Stateful<Div> {
     let surface = crate::appearance::rgb(Color::ButtonHover);
     div()
@@ -96,7 +97,8 @@ pub(crate) fn icon_button(
         .when(selected, |b| b.bg(surface))
         .map(|b| {
             if enabled {
-                b.file_manager_feedback(selected.then_some(surface))
+                b.pointer_tint(selected.then_some(surface))
+                    .transition_feedback(110, press)
             } else {
                 b.opacity(0.45)
             }

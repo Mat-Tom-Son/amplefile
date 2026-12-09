@@ -806,6 +806,7 @@ impl FileManager {
             if running { "stop" } else { "send" },
             running || can_send,
             enabled,
+            Some(crate::controls::CONTROL_PRESS_SCALE),
         )
         .flex_shrink_0();
         let desc =
