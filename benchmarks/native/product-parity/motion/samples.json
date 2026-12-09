@@ -1,0 +1,2049 @@
+{
+  "baselineCommit": "1be0b782",
+  "candidateCommit": "1d3cacfc",
+  "baselineDesktopSha256": "dbd25a1ee5768b864c6fc27694e9ee2a512ee0c94d71a7f4593586d3f2d50f46",
+  "candidateDesktopSha256": "45d98fef14caac74474fa2eb918ebb730bc29b6ca7040ea0d30d20ac602fde36",
+  "display": "Private 1280x800 Xvfb and D-Bus, Mesa lavapipe for Rust",
+  "settings": {
+    "releaseOrdinary": {
+      "width": 1280,
+      "height": 800,
+      "reduced": false,
+      "opening": [
+        {
+          "ms": 0.0,
+          "shadeProgress": -0.0,
+          "leftEdge": [
+            85,
+            228
+          ],
+          "rightEdge": [
+            60,
+            961
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 139.4,
+          "shadeProgress": 0.138,
+          "leftEdge": [
+            67,
+            228
+          ],
+          "rightEdge": [
+            50,
+            961
+          ],
+          "topEdge": [
+            1,
+            92
+          ]
+        },
+        {
+          "ms": 201.3,
+          "shadeProgress": 0.655,
+          "leftEdge": [
+            266,
+            318
+          ],
+          "rightEdge": [
+            34,
+            1043
+          ],
+          "topEdge": [
+            136,
+            186
+          ]
+        },
+        {
+          "ms": 266.9,
+          "shadeProgress": 0.966,
+          "leftEdge": [
+            316,
+            291
+          ],
+          "rightEdge": [
+            66,
+            1045
+          ],
+          "topEdge": [
+            215,
+            127
+          ]
+        },
+        {
+          "ms": 336.3,
+          "shadeProgress": 0.966,
+          "leftEdge": [
+            316,
+            291
+          ],
+          "rightEdge": [
+            66,
+            1045
+          ],
+          "topEdge": [
+            257,
+            125
+          ]
+        },
+        {
+          "ms": 342.4,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            517,
+            257
+          ],
+          "rightEdge": [
+            90,
+            1046
+          ],
+          "topEdge": [
+            257,
+            125
+          ]
+        },
+        {
+          "ms": 407.2,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            569,
+            302
+          ],
+          "rightEdge": [
+            90,
+            1046
+          ],
+          "topEdge": [
+            277,
+            126
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            569,
+            302
+          ],
+          "rightEdge": [
+            90,
+            1046
+          ],
+          "topEdge": [
+            277,
+            126
+          ]
+        },
+        {
+          "ms": 170.8,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            569,
+            302
+          ],
+          "rightEdge": [
+            90,
+            1046
+          ],
+          "topEdge": [
+            277,
+            126
+          ]
+        },
+        {
+          "ms": 250.1,
+          "shadeProgress": 0.207,
+          "leftEdge": [
+            278,
+            328
+          ],
+          "rightEdge": [
+            33,
+            1045
+          ],
+          "topEdge": [
+            153,
+            123
+          ]
+        },
+        {
+          "ms": 327.9,
+          "shadeProgress": 0.966,
+          "leftEdge": [
+            66,
+            228
+          ],
+          "rightEdge": [
+            51,
+            961
+          ],
+          "topEdge": [
+            6,
+            115
+          ]
+        },
+        {
+          "ms": 344.7,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            85,
+            228
+          ],
+          "rightEdge": [
+            60,
+            961
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        }
+      ]
+    },
+    "releaseReduced": {
+      "width": 1280,
+      "height": 800,
+      "reduced": true,
+      "opening": [
+        {
+          "ms": 0.0,
+          "shadeProgress": -0.0,
+          "leftEdge": [
+            85,
+            228
+          ],
+          "rightEdge": [
+            60,
+            961
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 267.1,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            569,
+            302
+          ],
+          "rightEdge": [
+            90,
+            1046
+          ],
+          "topEdge": [
+            277,
+            126
+          ]
+        },
+        {
+          "ms": 356.4,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            569,
+            302
+          ],
+          "rightEdge": [
+            90,
+            1046
+          ],
+          "topEdge": [
+            277,
+            126
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            569,
+            302
+          ],
+          "rightEdge": [
+            90,
+            1046
+          ],
+          "topEdge": [
+            277,
+            126
+          ]
+        },
+        {
+          "ms": 61.8,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            85,
+            228
+          ],
+          "rightEdge": [
+            60,
+            961
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        }
+      ]
+    },
+    "rustReduced": {
+      "width": 1280,
+      "height": 800,
+      "reduced": true,
+      "opening": [
+        {
+          "ms": 0.0,
+          "shadeProgress": -0.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 797.5,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        },
+        {
+          "ms": 48.7,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        }
+      ]
+    },
+    "rustOrdinaryBeforeScrollGuard": {
+      "width": 1280,
+      "height": 800,
+      "reduced": false,
+      "opening": [
+        {
+          "ms": 0.0,
+          "shadeProgress": -0.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 622.7,
+          "shadeProgress": 0.044,
+          "leftEdge": [
+            90,
+            228
+          ],
+          "rightEdge": [
+            82,
+            960
+          ],
+          "topEdge": [
+            2,
+            122
+          ]
+        },
+        {
+          "ms": 774.4,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        },
+        {
+          "ms": 212.2,
+          "shadeProgress": 0.499,
+          "leftEdge": [
+            265,
+            305
+          ],
+          "rightEdge": [
+            50,
+            1074
+          ],
+          "topEdge": [
+            204,
+            87
+          ]
+        },
+        {
+          "ms": 264.8,
+          "shadeProgress": 0.499,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 270.2,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        }
+      ]
+    }
+  },
+  "contextMenu": {
+    "rustOrdinary": {
+      "opening": [
+        {
+          "ms": 0.7,
+          "signal": 0.0,
+          "box": null
+        },
+        {
+          "ms": 257.6,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 1.1,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 83.2,
+          "signal": 4.15,
+          "box": [
+            0,
+            0,
+            153,
+            240
+          ]
+        },
+        {
+          "ms": 132.7,
+          "signal": 0.364,
+          "box": [
+            11,
+            12,
+            128,
+            208
+          ]
+        },
+        {
+          "ms": 179.3,
+          "signal": 0.0,
+          "box": null
+        }
+      ]
+    },
+    "rustReduced": {
+      "opening": [
+        {
+          "ms": 1.0,
+          "signal": 0.0,
+          "box": null
+        },
+        {
+          "ms": 260.2,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 4.2,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 71.7,
+          "signal": 0.0,
+          "box": null
+        }
+      ]
+    }
+  },
+  "fileListing": {
+    "baselineBeforeGuard": {
+      "entries": 100000,
+      "idleDesktopCpuPercent": [
+        1.0,
+        1.33,
+        1.0
+      ],
+      "wheelFirstPixelMs": [
+        76.39,
+        67.43,
+        77.13,
+        67.83,
+        67.72,
+        69.45,
+        66.82,
+        81.84,
+        63.13,
+        79.23,
+        71.85,
+        58.4,
+        76.66,
+        82.76,
+        76.41,
+        73.1
+      ],
+      "wheelMedianMs": 72.47
+    },
+    "candidateBeforeGuard": {
+      "entries": 100000,
+      "idleDesktopCpuPercent": [
+        1.33,
+        1.0,
+        1.33
+      ],
+      "wheelFirstPixelMs": [
+        90.76,
+        14.03,
+        70.35,
+        95.66,
+        92.62,
+        84.81,
+        85.05,
+        72.63,
+        81.74,
+        103.83,
+        93.47,
+        81.0,
+        129.93,
+        103.91,
+        97.8,
+        118.52
+      ],
+      "wheelMedianMs": 91.69
+    },
+    "candidateAfterGuard": {
+      "entries": 100000,
+      "idleDesktopCpuPercent": [
+        1.0,
+        1.67,
+        1.0
+      ],
+      "wheelFirstPixelMs": [
+        74.79,
+        83.17,
+        80.9,
+        77.47,
+        83.5,
+        76.24,
+        83.14,
+        74.02,
+        86.4,
+        96.09,
+        110.56,
+        71.51,
+        112.02,
+        94.54,
+        81.5,
+        105.35
+      ],
+      "wheelMedianMs": 83.16
+    },
+    "baselineAfterGuard": {
+      "entries": 100000,
+      "idleDesktopCpuPercent": [
+        1.0,
+        1.0,
+        0.67
+      ],
+      "wheelFirstPixelMs": [
+        67.68,
+        68.15,
+        58.51,
+        63.36,
+        67.42,
+        62.94,
+        79.4,
+        76.49,
+        77.64,
+        108.18,
+        86.13,
+        77.94,
+        90.11,
+        77.99,
+        75.57,
+        103.42
+      ],
+      "wheelMedianMs": 77.06
+    }
+  },
+  "button": {
+    "rest": [
+      0,
+      68
+    ],
+    "held": [
+      1,
+      67
+    ],
+    "accessibleWidth": 69,
+    "releasedFromStableHitbox": true,
+    "samples": [
+      {
+        "ms": 0.3,
+        "extent": [
+          0,
+          68
+        ]
+      },
+      {
+        "ms": 284.5,
+        "extent": [
+          1,
+          67
+        ]
+      }
+    ]
+  },
+  "folderNavigation": {
+    "slide": {
+      "horizontalOffsetsPx": [
+        14,
+        0
+      ],
+      "verticalOffsetsPx": []
+    },
+    "reduced-slide": {
+      "horizontalOffsetsPx": [
+        0
+      ],
+      "verticalOffsetsPx": []
+    },
+    "place-slide": {
+      "horizontalOffsetsPx": [
+        0
+      ],
+      "verticalOffsetsPx": [
+        0,
+        3
+      ]
+    }
+  },
+  "pointerFeedback": {
+    "binarySha256": "45d98fef14caac74474fa2eb918ebb730bc29b6ca7040ea0d30d20ac602fde36",
+    "runs": [
+      {
+        "appearance": "dark",
+        "arrowOnFileRow": true,
+        "cancelRestoredRow": true,
+        "distinctTextAndResizeCursors": true,
+        "rowRgb": {
+          "hover": 3750204,
+          "press": 3815997,
+          "rest": 2500137
+        }
+      },
+      {
+        "appearance": "light",
+        "arrowOnFileRow": true,
+        "cancelRestoredRow": true,
+        "distinctTextAndResizeCursors": true,
+        "rowRgb": {
+          "hover": 14935013,
+          "press": 14737634,
+          "rest": 16185080
+        }
+      }
+    ]
+  },
+  "laterOverlayBuild": {
+    "commit": "1a5a66fd",
+    "desktopSha256": "3b0c54f473baab6e10e696ca36b944c5a1263aa835b2df76f6926b4054496699",
+    "settingsOrdinary": {
+      "width": 1280,
+      "height": 800,
+      "reduced": false,
+      "opening": [
+        {
+          "ms": 0.0,
+          "shadeProgress": -0.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 598.8,
+          "shadeProgress": 0.044,
+          "leftEdge": [
+            90,
+            228
+          ],
+          "rightEdge": [
+            82,
+            960
+          ],
+          "topEdge": [
+            2,
+            122
+          ]
+        },
+        {
+          "ms": 722.5,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            583,
+            290
+          ],
+          "rightEdge": [
+            183,
+            1080
+          ],
+          "topEdge": [
+            383,
+            108
+          ]
+        },
+        {
+          "ms": 834.6,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        },
+        {
+          "ms": 107.4,
+          "shadeProgress": 0.042,
+          "leftEdge": [
+            550,
+            290
+          ],
+          "rightEdge": [
+            166,
+            1080
+          ],
+          "topEdge": [
+            363,
+            108
+          ]
+        },
+        {
+          "ms": 189.8,
+          "shadeProgress": 0.784,
+          "leftEdge": [
+            111,
+            298
+          ],
+          "rightEdge": [
+            38,
+            960
+          ],
+          "topEdge": [
+            83,
+            89
+          ]
+        },
+        {
+          "ms": 238.9,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        }
+      ]
+    },
+    "settingsReduced": {
+      "width": 1280,
+      "height": 800,
+      "reduced": true,
+      "opening": [
+        {
+          "ms": 0.0,
+          "shadeProgress": -0.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 565.2,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        },
+        {
+          "ms": 32.1,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        }
+      ]
+    },
+    "menuOrdinary": {
+      "opening": [
+        {
+          "ms": 0.8,
+          "signal": 0.0,
+          "box": null
+        },
+        {
+          "ms": 228.3,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 320.2,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 1.2,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 78.8,
+          "signal": 1.082,
+          "box": [
+            -2,
+            0,
+            159,
+            249
+          ]
+        },
+        {
+          "ms": 124.4,
+          "signal": 3.557,
+          "box": [
+            0,
+            11,
+            152,
+            224
+          ]
+        },
+        {
+          "ms": 158.8,
+          "signal": 0.317,
+          "box": [
+            11,
+            12,
+            128,
+            208
+          ]
+        },
+        {
+          "ms": 204.1,
+          "signal": 0.0,
+          "box": null
+        }
+      ]
+    },
+    "menuReduced": {
+      "opening": [
+        {
+          "ms": 0.7,
+          "signal": 0.0,
+          "box": null
+        },
+        {
+          "ms": 152.8,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 1.1,
+          "signal": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 60.8,
+          "signal": 0.0,
+          "box": null
+        }
+      ]
+    },
+    "press": {
+      "rest": [
+        0,
+        68
+      ],
+      "held": [
+        1,
+        67
+      ],
+      "accessibleWidth": 69,
+      "releasedFromStableHitbox": true,
+      "samples": [
+        {
+          "ms": 0.5,
+          "extent": [
+            0,
+            68
+          ]
+        },
+        {
+          "ms": 182.8,
+          "extent": [
+            1,
+            67
+          ]
+        }
+      ]
+    },
+    "fileListing": {
+      "baseline": {
+        "entries": 100000,
+        "idleDesktopCpuPercent": [
+          1.0,
+          1.0,
+          1.33
+        ],
+        "wheelFirstPixelMs": [
+          89.61,
+          89.45,
+          76.17,
+          122.39,
+          306.85,
+          155.76,
+          223.22,
+          203.17,
+          216.76,
+          151.25,
+          142.52,
+          163.04,
+          153.31,
+          121.91,
+          112.67,
+          90.0
+        ],
+        "wheelMedianMs": 146.88
+      },
+      "candidate": {
+        "entries": 100000,
+        "idleDesktopCpuPercent": [
+          1.0,
+          1.33,
+          1.33
+        ],
+        "wheelFirstPixelMs": [
+          107.66,
+          110.69,
+          104.2,
+          85.49,
+          110.67,
+          101.79,
+          86.14,
+          131.93,
+          105.26,
+          80.91,
+          84.03,
+          72.84,
+          64.7,
+          98.68,
+          123.38,
+          72.84
+        ],
+        "wheelMedianMs": 100.24
+      }
+    },
+    "dialogJourney": {
+      "desktopSha256": "3b0c54f473baab6e10e696ca36b944c5a1263aa835b2df76f6926b4054496699",
+      "runs": [
+        {
+          "appearance": "dark",
+          "confirmations": {
+            "cancelKeptChat": true,
+            "cancelMethod": "Tab traversal and Enter",
+            "cancelMsAndPixels": [
+              [
+                0,
+                "c176ef604ceb"
+              ],
+              [
+                94,
+                "56a20903f81f"
+              ]
+            ],
+            "deleteOpeningMsAndPixels": [
+              [
+                0,
+                "56a20903f81f"
+              ],
+              [
+                120,
+                "c176ef604ceb"
+              ]
+            ],
+            "emptyRenameStayedOpen": true,
+            "outsideClickKeptConfirmation": true,
+            "renameOpeningMsAndPixels": [
+              [
+                0,
+                "56a20903f81f"
+              ],
+              [
+                145,
+                "c176ef604ceb"
+              ]
+            ],
+            "savedExactReplacementTitle": true
+          },
+          "presentations": [
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "dc08686a8432"
+                ],
+                [
+                  85,
+                  "e398e72eb97a"
+                ]
+              ],
+              "dismissal": "Escape",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "e398e72eb97a"
+                ],
+                [
+                  320,
+                  "dc08686a8432"
+                ]
+              ]
+            },
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "dc08686a8432"
+                ],
+                [
+                  80,
+                  "e398e72eb97a"
+                ]
+              ],
+              "dismissal": "backdrop click",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "e398e72eb97a"
+                ],
+                [
+                  115,
+                  "dc08686a8432"
+                ]
+              ]
+            }
+          ],
+          "reduceMotion": true,
+          "reopenSelectedInputAndNavigated": true
+        },
+        {
+          "appearance": "dark",
+          "confirmations": {
+            "cancelKeptChat": true,
+            "cancelMethod": "pointer",
+            "cancelMsAndPixels": [
+              [
+                0,
+                "c176ef604ceb"
+              ],
+              [
+                185,
+                "9f1c1748d843"
+              ],
+              [
+                265,
+                "8d1e1e3a35b6"
+              ],
+              [
+                320,
+                "56a20903f81f"
+              ]
+            ],
+            "deleteOpeningMsAndPixels": [
+              [
+                0,
+                "56a20903f81f"
+              ],
+              [
+                241,
+                "d771fa1dbb2c"
+              ],
+              [
+                336,
+                "b0dc0822e325"
+              ],
+              [
+                426,
+                "c176ef604ceb"
+              ]
+            ],
+            "emptyRenameStayedOpen": true,
+            "outsideClickKeptConfirmation": true,
+            "renameOpeningMsAndPixels": [
+              [
+                0,
+                "56a20903f81f"
+              ],
+              [
+                280,
+                "d97d8fcc59aa"
+              ],
+              [
+                385,
+                "c176ef604ceb"
+              ]
+            ],
+            "savedExactReplacementTitle": true
+          },
+          "presentations": [
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "dc08686a8432"
+                ],
+                [
+                  135,
+                  "b3db05556ada"
+                ],
+                [
+                  215,
+                  "e398e72eb97a"
+                ]
+              ],
+              "dismissal": "Escape",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "e398e72eb97a"
+                ],
+                [
+                  390,
+                  "0237a3ed442b"
+                ],
+                [
+                  465,
+                  "dc08686a8432"
+                ]
+              ]
+            },
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "dc08686a8432"
+                ],
+                [
+                  125,
+                  "2ed79bb1e42d"
+                ],
+                [
+                  191,
+                  "e398e72eb97a"
+                ]
+              ],
+              "dismissal": "backdrop click",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "e398e72eb97a"
+                ],
+                [
+                  125,
+                  "ae12357121ec"
+                ],
+                [
+                  190,
+                  "22f51d7cc9dc"
+                ],
+                [
+                  260,
+                  "b4b683cee0f4"
+                ],
+                [
+                  580,
+                  "dc08686a8432"
+                ]
+              ]
+            }
+          ],
+          "reduceMotion": false,
+          "reopenSelectedInputAndNavigated": true
+        },
+        {
+          "appearance": "light",
+          "confirmations": {
+            "cancelKeptChat": true,
+            "cancelMethod": "Tab traversal and Enter",
+            "cancelMsAndPixels": [
+              [
+                0,
+                "ed483d7f109a"
+              ],
+              [
+                208,
+                "161f1f8cd0d5"
+              ]
+            ],
+            "deleteOpeningMsAndPixels": [
+              [
+                0,
+                "161f1f8cd0d5"
+              ],
+              [
+                150,
+                "ed483d7f109a"
+              ]
+            ],
+            "emptyRenameStayedOpen": true,
+            "outsideClickKeptConfirmation": true,
+            "renameOpeningMsAndPixels": [
+              [
+                0,
+                "161f1f8cd0d5"
+              ],
+              [
+                193,
+                "ed483d7f109a"
+              ]
+            ],
+            "savedExactReplacementTitle": true
+          },
+          "presentations": [
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "fad84ec5828f"
+                ],
+                [
+                  70,
+                  "70555d57ae29"
+                ]
+              ],
+              "dismissal": "Escape",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "70555d57ae29"
+                ],
+                [
+                  441,
+                  "fad84ec5828f"
+                ]
+              ]
+            },
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "fad84ec5828f"
+                ],
+                [
+                  65,
+                  "70555d57ae29"
+                ]
+              ],
+              "dismissal": "backdrop click",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "70555d57ae29"
+                ],
+                [
+                  151,
+                  "fad84ec5828f"
+                ]
+              ]
+            }
+          ],
+          "reduceMotion": true,
+          "reopenSelectedInputAndNavigated": true
+        },
+        {
+          "appearance": "light",
+          "confirmations": {
+            "cancelKeptChat": true,
+            "cancelMethod": "pointer",
+            "cancelMsAndPixels": [
+              [
+                0,
+                "ed483d7f109a"
+              ],
+              [
+                217,
+                "860a974f583f"
+              ],
+              [
+                322,
+                "048d8f205d12"
+              ],
+              [
+                391,
+                "161f1f8cd0d5"
+              ]
+            ],
+            "deleteOpeningMsAndPixels": [
+              [
+                0,
+                "161f1f8cd0d5"
+              ],
+              [
+                273,
+                "e3920d935d8c"
+              ],
+              [
+                378,
+                "7341f5b559c7"
+              ],
+              [
+                463,
+                "ed483d7f109a"
+              ]
+            ],
+            "emptyRenameStayedOpen": true,
+            "outsideClickKeptConfirmation": true,
+            "renameOpeningMsAndPixels": [
+              [
+                0,
+                "161f1f8cd0d5"
+              ],
+              [
+                250,
+                "a00ae99f0519"
+              ],
+              [
+                360,
+                "11c1613edf46"
+              ],
+              [
+                476,
+                "ed483d7f109a"
+              ]
+            ],
+            "savedExactReplacementTitle": true
+          },
+          "presentations": [
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "fad84ec5828f"
+                ],
+                [
+                  137,
+                  "a66a7fe33125"
+                ],
+                [
+                  238,
+                  "70555d57ae29"
+                ]
+              ],
+              "dismissal": "Escape",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "70555d57ae29"
+                ],
+                [
+                  452,
+                  "9849f2cdf7b0"
+                ],
+                [
+                  533,
+                  "fad84ec5828f"
+                ]
+              ]
+            },
+            {
+              "closingMsAndPixels": [
+                [
+                  0,
+                  "fad84ec5828f"
+                ],
+                [
+                  135,
+                  "9bb3aaa68048"
+                ],
+                [
+                  220,
+                  "70555d57ae29"
+                ]
+              ],
+              "dismissal": "backdrop click",
+              "openingMsAndPixels": [
+                [
+                  0,
+                  "70555d57ae29"
+                ],
+                [
+                  191,
+                  "a03ff5e5de49"
+                ],
+                [
+                  287,
+                  "d7c647daba37"
+                ],
+                [
+                  347,
+                  "fad84ec5828f"
+                ]
+              ]
+            }
+          ],
+          "reduceMotion": false,
+          "reopenSelectedInputAndNavigated": true
+        }
+      ]
+    }
+  },
+  "latestMenuBuild": {
+    "commit": "abeae6bb",
+    "desktopSha256": "92531a418ee7f4094645926ca116c603855497f88ebc0af0f52a949e2e73debc",
+    "settingsWarm": {
+      "width": 1280,
+      "height": 800,
+      "reduced": false,
+      "opening": [
+        {
+          "ms": 0.0,
+          "shadeProgress": -0.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        },
+        {
+          "ms": 372.5,
+          "shadeProgress": 0.044,
+          "leftEdge": [
+            90,
+            228
+          ],
+          "rightEdge": [
+            82,
+            960
+          ],
+          "topEdge": [
+            2,
+            122
+          ]
+        },
+        {
+          "ms": 469.7,
+          "shadeProgress": 0.718,
+          "leftEdge": [
+            345,
+            310
+          ],
+          "rightEdge": [
+            108,
+            1077
+          ],
+          "topEdge": [
+            250,
+            188
+          ]
+        },
+        {
+          "ms": 577.9,
+          "shadeProgress": 0.718,
+          "leftEdge": [
+            526,
+            290
+          ],
+          "rightEdge": [
+            177,
+            1080
+          ],
+          "topEdge": [
+            387,
+            128
+          ]
+        },
+        {
+          "ms": 583.2,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            526,
+            290
+          ],
+          "rightEdge": [
+            177,
+            1080
+          ],
+          "topEdge": [
+            387,
+            128
+          ]
+        },
+        {
+          "ms": 681.4,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "shadeProgress": 0.0,
+          "leftEdge": [
+            601,
+            290
+          ],
+          "rightEdge": [
+            184,
+            1080
+          ],
+          "topEdge": [
+            402,
+            108
+          ]
+        },
+        {
+          "ms": 98.5,
+          "shadeProgress": 0.042,
+          "leftEdge": [
+            550,
+            290
+          ],
+          "rightEdge": [
+            166,
+            1080
+          ],
+          "topEdge": [
+            362,
+            108
+          ]
+        },
+        {
+          "ms": 181.8,
+          "shadeProgress": 0.784,
+          "leftEdge": [
+            111,
+            321
+          ],
+          "rightEdge": [
+            35,
+            960
+          ],
+          "topEdge": [
+            85,
+            89
+          ]
+        },
+        {
+          "ms": 220.9,
+          "shadeProgress": 1.0,
+          "leftEdge": [
+            93,
+            228
+          ],
+          "rightEdge": [
+            85,
+            960
+          ],
+          "topEdge": [
+            0,
+            189
+          ]
+        }
+      ]
+    },
+    "menuOrdinary": {
+      "opening": [
+        {
+          "ms": 1.1,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        },
+        {
+          "ms": 299.3,
+          "signal": 0.0,
+          "paintProgress": 0.001,
+          "box": null
+        },
+        {
+          "ms": 333.3,
+          "signal": 1.093,
+          "paintProgress": 0.642,
+          "box": [
+            -2,
+            0,
+            159,
+            248
+          ]
+        },
+        {
+          "ms": 380.1,
+          "signal": 1.043,
+          "paintProgress": 0.978,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 425.3,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 1.2,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 82.0,
+          "signal": 1.063,
+          "paintProgress": 0.779,
+          "box": [
+            -2,
+            0,
+            159,
+            248
+          ]
+        },
+        {
+          "ms": 110.0,
+          "signal": 4.082,
+          "paintProgress": 0.266,
+          "box": [
+            0,
+            0,
+            153,
+            240
+          ]
+        },
+        {
+          "ms": 144.3,
+          "signal": 0.59,
+          "paintProgress": 0.102,
+          "box": [
+            11,
+            12,
+            129,
+            209
+          ]
+        },
+        {
+          "ms": 178.3,
+          "signal": 0.0,
+          "paintProgress": 0.002,
+          "box": null
+        },
+        {
+          "ms": 225.1,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        }
+      ]
+    },
+    "menuWarm": {
+      "opening": [
+        {
+          "ms": 0.9,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        },
+        {
+          "ms": 243.8,
+          "signal": 0.0,
+          "paintProgress": 0.009,
+          "box": null
+        },
+        {
+          "ms": 302.3,
+          "signal": 1.123,
+          "paintProgress": 0.795,
+          "box": [
+            -3,
+            0,
+            161,
+            249
+          ]
+        },
+        {
+          "ms": 348.9,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 1.6,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 70.5,
+          "signal": 1.102,
+          "paintProgress": 0.84,
+          "box": [
+            -3,
+            0,
+            160,
+            249
+          ]
+        },
+        {
+          "ms": 111.8,
+          "signal": 4.082,
+          "paintProgress": 0.266,
+          "box": [
+            0,
+            0,
+            153,
+            240
+          ]
+        },
+        {
+          "ms": 162.0,
+          "signal": 0.32,
+          "paintProgress": 0.049,
+          "box": [
+            11,
+            12,
+            128,
+            208
+          ]
+        },
+        {
+          "ms": 202.0,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        }
+      ]
+    },
+    "menuReduced": {
+      "opening": [
+        {
+          "ms": 0.8,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        },
+        {
+          "ms": 114.7,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.8,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -3,
+            0,
+            161,
+            250
+          ]
+        },
+        {
+          "ms": 33.2,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        }
+      ]
+    }
+  }
+}
