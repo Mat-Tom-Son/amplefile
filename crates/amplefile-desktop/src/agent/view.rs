@@ -197,6 +197,10 @@ impl FileManager {
                     this.drop_agent_paths(paths.paths(), w, cx);
                     cx.stop_propagation();
                 }))
+                .on_drop(cx.listener(|this, text: &gpui::ExternalText, w, cx| {
+                    this.drop_agent_text(text.text(), w, cx);
+                    cx.stop_propagation();
+                }))
                 .on_drop(
                     cx.listener(|this, drag: &crate::transfers::Dragged, w, cx| {
                         this.drop_agent_paths(&drag.paths(), w, cx);

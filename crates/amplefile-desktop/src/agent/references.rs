@@ -50,6 +50,13 @@ impl FileManager {
         }
     }
 
+    pub(super) fn drop_agent_text(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let links = text.lines().filter_map(lone_link).take(1000).collect();
+        if self.stage_agent_references(links, cx) {
+            self.chat.input.update(cx, |input, cx| input.focus(w, cx));
+        }
+    }
+
     fn stage_agent_references(&mut self, references: Vec<String>, cx: &mut Context<Self>) -> bool {
         if self.agent_send_pending()
             || self.chat.id.is_empty()

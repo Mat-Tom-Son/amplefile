@@ -10,6 +10,9 @@ and marks its publication checkout as dirty.
    paths to other applications on X11 and Wayland. The protocol state and
    icon resources follow the initiating pointer gesture and have no effect
    on the clipboard. The application can retain its typed in-window drag.
+2. [External text drops](patches/02-text-drops.patch) preserve URI lists and
+   plain text that contain no local file paths. Both Linux backends feed
+   the payload into the normal drop event lifecycle.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

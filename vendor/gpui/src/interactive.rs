@@ -1,7 +1,7 @@
 // Modified by AmpleFile. See PATCHES.md.
 use crate::{
     Bounds, Capslock, Context, Empty, IntoElement, Keystroke, Modifiers, Pixels, Point, Render,
-    Window, point, seal::Sealed,
+    SharedString, Window, point, seal::Sealed,
 };
 use smallvec::SmallVec;
 use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf};
@@ -541,6 +541,23 @@ impl FileDragImage {
     }
 }
 
+/// Text supplied by another application through the platform's drop protocol.
+#[derive(Clone, Debug)]
+pub struct ExternalText(pub(crate) SharedString);
+
+impl ExternalText {
+    /// Returns the dropped text, including line breaks in URI lists.
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Render for ExternalText {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
 /// A file drop event from the platform, generated when files are dragged and dropped onto the window.
 #[derive(Debug, Clone)]
 pub enum FileDropEvent {
@@ -550,6 +567,13 @@ pub enum FileDropEvent {
         position: Point<Pixels>,
         /// The paths of the files that are being dragged.
         paths: ExternalPaths,
+    },
+    /// A text payload entered the window without any local file paths.
+    TextEntered {
+        /// The position of the mouse relative to the window.
+        position: Point<Pixels>,
+        /// The external text or URI list.
+        text: ExternalText,
     },
     /// The files are being dragged over the window
     Pending {
