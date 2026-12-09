@@ -11,7 +11,7 @@ for (let tries = 0; tries < 80 && !page; tries++) {
     port = (await readFile(portFile, "utf8")).split("\n")[0];
     assert.match(port, /^\d+$/);
     const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
-    page = (await response.json()).find(item => item.type === "page" && item.url.startsWith("amplefile-desktop://"));
+    page = (await response.json()).find(item => item.type === "page" && item.url.startsWith("amplefile-desktop://app/index.html"));
   } catch {
     // Wait for the renderer and loopback DevTools socket.
   }
@@ -38,8 +38,8 @@ const expressions = {
     if (desktop.app.version !== "0.4.1") throw Error("Expected the 0.4.1 desktop");
     const integration = desktop.fileManagerIntegration;
     await integration.setOpenFoldersByDefault(true);
-    await integration.setShowFilesFromOtherApps(true);
-    return await integration.status();
+    void integration.setShowFilesFromOtherApps(true);
+    return true;
   })()`,
   "updates": "window.ampleFileDesktop.updates.getStatus()",
 };

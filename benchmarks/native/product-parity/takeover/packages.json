@@ -1,0 +1,90 @@
+{
+  "reference": {
+    "url": "https://github.com/Mat-Tom-Son/amplefile/releases/tag/linux-0.4.1",
+    "rpmSha256": "8ab02740df6a7cbe7f2381a5a6fa7b8d25043013b7b73fce002a3057fd20ff6c",
+    "publishedSigningKey": "315D9CFCD9A8B3E2338D06996457F0AAD7F8AAB1"
+  },
+  "fedora": {
+    "image": "registry.fedoraproject.org/fedora:44",
+    "imageDigest": "sha256:7011f51bd8089d345be42d41f0aa3190d258823528852a5e7ec976fe2fd20f53",
+    "dnf": "5.4.6.0-1.fc44",
+    "rpm": "6.0.2-1.fc44",
+    "memoryLimitBytes": 1572864000
+  },
+  "packageVerifier": [
+    {
+      "name": "AmpleFile-0.4.2-1-linux-x86_64.rpm",
+      "sha256": "573d9af1d5a5a724175b2ed5af5e9e47db12e2a7c7a75e919a49bca75274dbd2",
+      "bundleManifestSha256": "9e81b1bb9d605ba75525104b1fda91ac63328bb94f77ed5cb3cb643b8d813f37",
+      "source": {
+        "commit": "97744a9b997a87f26b2893dc53dfb547b341c85b",
+        "dirty": false
+      },
+      "payloadFiles": 1951,
+      "verified": true
+    },
+    {
+      "name": "AmpleFile-0.4.2-linux-amd64.deb",
+      "sha256": "c9392f5e735d68f5a92e1b7db4a27516afff8b034038144a71cd10c04dbe0222",
+      "bundleManifestSha256": "9e81b1bb9d605ba75525104b1fda91ac63328bb94f77ed5cb3cb643b8d813f37",
+      "source": {
+        "commit": "97744a9b997a87f26b2893dc53dfb547b341c85b",
+        "dirty": false
+      },
+      "payloadFiles": 1951,
+      "verified": true
+    },
+    {
+      "name": "AmpleFile-0.4.2-linux-x86_64.AppImage",
+      "sha256": "221103781a04ab33ef31e9a42f92456f70664837e224b322edee9cbf5a19213d",
+      "bundleManifestSha256": "9e81b1bb9d605ba75525104b1fda91ac63328bb94f77ed5cb3cb643b8d813f37",
+      "source": {
+        "commit": "97744a9b997a87f26b2893dc53dfb547b341c85b",
+        "dirty": false
+      },
+      "payloadFiles": 1951,
+      "verified": true
+    },
+    {
+      "name": "AmpleFile-0.4.3-1-linux-x86_64.rpm",
+      "sha256": "7236e39aed0cda73d26c7b4f737491bd7194439c27433399a6fa770b7da7ad98",
+      "bundleManifestSha256": "840f2e81d1e107cbe134e06a5c3731a0d9c3b8098cc73290b34bbde5253ea04a",
+      "source": {
+        "commit": "471e8aad46d99a0cd6ef724afe4e0f11bf2d1eb8",
+        "dirty": true
+      },
+      "payloadFiles": 1951,
+      "verified": true
+    }
+  ],
+  "localRepository": {
+    "testKeyFingerprint": "95583EA3E8EED636B504853B91DBE976C46B487D",
+    "rpmCheck": "digests signatures OK in a database holding only the test key",
+    "files": [
+      {
+        "path": "0.4.2-1/AmpleFile-0.4.2-1-linux-x86_64.rpm",
+        "sha256": "ff9fec2177e9f11c23b9993b43342c4b6cd3fed4a3edd45057510db943f66b74"
+      },
+      {
+        "path": "0.4.2-1/repodata/repomd.xml",
+        "sha256": "8a2fc5d92432c83a59e08acf42fad8b54b3593ff4d70dd9707891002714a088e"
+      },
+      {
+        "path": "0.4.2-1/repodata/repomd.xml.asc",
+        "sha256": "dfb2bfbdbf4fb94501f9882807851697b46a4a46c079311dbdde71b0060622af"
+      },
+      {
+        "path": "0.4.3-1/AmpleFile-0.4.3-1-linux-x86_64.rpm",
+        "sha256": "0bdbe1a06396b5070f85ee46838aff28acdef914f7dc0da45a25138a1b6bbb97"
+      },
+      {
+        "path": "0.4.3-1/repodata/repomd.xml",
+        "sha256": "c974fe63d8f17030fceed48675df0b94a7d4aa20fccd6918c63ae519bf009f1c"
+      },
+      {
+        "path": "0.4.3-1/repodata/repomd.xml.asc",
+        "sha256": "ea95142c01061b43c88b68bb3334a606ef41b3248af9875ace171807d276f6f6"
+      }
+    ]
+  }
+}

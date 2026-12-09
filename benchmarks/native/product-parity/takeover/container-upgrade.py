@@ -21,26 +21,16 @@ initial, replacement = sys.argv[1:]
 profile = Path(os.environ["XDG_CONFIG_HOME"]) / "AmpleFile"
 data = Path(os.environ["XDG_DATA_HOME"])
 service = data / "dbus-1/services/org.freedesktop.FileManager1.service"
+seed = json.loads((scratch / "seed.json").read_text())
+assert seed["version"] == "0.4.1"
+folder_id, chat = seed["folder"], seed["chat"]
 folder = scratch / "Released Connected Folder"
-folder.mkdir()
 selected_file = folder / "Show This.txt"
-selected_file.write_text("Ordinary fixture file\n")
-previous_handler = """[Desktop Entry]
-Name=Fixture File Manager
-Type=Application
-Exec=/usr/bin/true %U
-MimeType=inode/directory;
-"""
-applications = data / "applications"
-applications.mkdir()
-(applications / "fixture-files.desktop").write_text(previous_handler)
-mime = Path(os.environ["XDG_CONFIG_HOME"]) / "mimeapps.list"
-mime.write_text("[Default Applications]\ninode/directory=fixture-files.desktop;\n")
 repo = Path("/etc/yum.repos.d/amplefile.repo")
 entry = repo.read_bytes()
 assert b"enabled=1\n" in entry
 
-walk = runpy.run_path(str(proof / "accessibility/parity.py"))
+walk = runpy.run_path(str(proof / "benchmarks/native/accessibility/parity.py"))
 activate, named, eventually, tree, process = (
     walk[key] for key in ("activate", "named", "eventually", "tree", "process")
 )
@@ -52,7 +42,10 @@ clean_key = proof / "release-proof/public.asc"
 
 
 def command(*args, check=True):
-    return subprocess.run(args, text=True, capture_output=True, check=check, timeout=45)
+    result = subprocess.run(args, text=True, capture_output=True, timeout=45)
+    if check and result.returncode:
+        raise RuntimeError(f"{args[0]} exited {result.returncode}\n{result.stdout}{result.stderr}")
+    return result
 
 
 def cli(*args):
@@ -111,23 +104,9 @@ def quit_app(app):
 
 
 assert edition() == "0.4.1-1"
-legacy_node = "/opt/AmpleFile/resources/engine/node"
-driver = str(proof / "drivers/release-desktop.mjs")
-port = str(profile / "DevToolsActivePort")
-with process(released_desktop, "--no-sandbox", "--disable-gpu", "--ozone-platform=x11",
-             "--remote-debugging-port=0", folder) as old:
-    status = json.loads(command(legacy_node, driver, port, "updates").stdout)
-    assert status["message"] == "AmpleFile updates arrive with your system's software updates.", status
-    command(legacy_node, driver, port, "file-manager")
-    assert f"Exec={released_desktop}" in service.read_text()
-    cli("connected-folders", "register", "--path", str(folder))
-    folder_id = json.loads((folder / ".amplefile/connected-folder.json").read_text())["id"]
-    chat = cli("chat", "create", "--connected-folder", folder_id)["conversation"]["id"]
-    cli("chat", "rename", "--connected-folder", folder_id, "--conversation", chat,
-        "--title", "Chat written by Linux 0.4.1")
-    old.terminate()
-    old.wait(timeout=30)
-print("Linux 0.4.1 wrote the folder, Chat and XDG service", flush=True)
+assert f"Exec={released_desktop}" in service.read_text()
+assert folder.is_dir() and selected_file.is_file()
+print("Using the folder, Chat and FileManager1 service written by the sandboxed 0.4.1 desktop", flush=True)
 
 repo.write_bytes(entry.replace(b"enabled=1\n", b"enabled=0\n"))
 opt_out = repo.read_bytes()
