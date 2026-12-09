@@ -1,5 +1,5 @@
 // Generate the identity shared by the desktop, Engine, CLI and packagers.
-use std::{env, fs, io, path::PathBuf};
+use std::{env, fs, io, path::{Path, PathBuf}, process::Command};
 
 #[path = "reader-models.rs"]
 mod reader_models;
@@ -46,14 +46,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("The development identity must use separate registrations.".into());
     }
-    let (version, rpm_release) = match env::var(RELEASE_TAG) {
-        Err(env::VarError::NotPresent) => (env::var("CARGO_PKG_VERSION")?, None),
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    let (version, rpm_release, release_source) = match env::var(RELEASE_TAG) {
+        Err(env::VarError::NotPresent) => (env::var("CARGO_PKG_VERSION")?, None, None),
         Err(error) => return Err(error.into()),
         Ok(tag) => {
             let (version, release) = linux_release(&tag)
                 .filter(|_| env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux"))
                 .ok_or(format!("{RELEASE_TAG} must be linux-X.Y.Z or linux-X.Y.Z-N (N from 2 to 999999)."))?;
-            (version.to_owned(), Some(release))
+            // A new untracked file or replacement of a tag must invalidate a
+            // cached build. Cargo treats this deliberately missing path as stale.
+            println!("cargo:rerun-if-changed={}", out.join("recheck-release-source").display());
+            (version.to_owned(), Some(release), Some(release_commit(&root, &tag)?))
         }
     };
     let released = rpm_release.is_some();
@@ -134,15 +138,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("RPM_REPO_URL", repo_url),
     ];
     let mut rust = format!("pub const RELEASED_LINUX: bool = {released};\n\
-                            pub const LINUX_RPM_RELEASE: Option<u32> = {rpm_release:?};\n");
+                            pub const LINUX_RPM_RELEASE: Option<u32> = {rpm_release:?};\n\
+                            pub const LINUX_RELEASE_SOURCE: Option<&str> = {release_source:?};\n");
     for (name, value) in values {
         rust.push_str(&format!("pub const {name}: &str = {value:?};\n"));
     }
-    fs::write(
-        PathBuf::from(env::var("OUT_DIR")?).join("product_identity.rs"),
-        rust,
-    )?;
+    fs::write(out.join("product_identity.rs"), rust)?;
     Ok(())
+}
+
+fn release_commit(root: &Path, tag: &str) -> io::Result<String> {
+    if env::var("PROFILE").as_deref() != Ok("release") {
+        return Err(io::Error::other("Build the Linux release identity with --release."));
+    }
+    let git = |args: &[&str]| -> io::Result<String> {
+        let output = Command::new("git").arg("-C").arg(root).args(args).output()?;
+        if !output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned()));
+        }
+        String::from_utf8(output.stdout).map_err(io::Error::other)
+    };
+    let head = git(&["rev-parse", "--verify", "HEAD"])?;
+    let tagged = git(&["rev-parse", "--verify", &format!("refs/tags/{tag}^{{commit}}")])
+        .map_err(|_| io::Error::other(format!("Linux release tag {tag} does not resolve to a commit.")))?;
+    if head != tagged {
+        return Err(io::Error::other(format!("Linux release tag {tag} must point at HEAD.")));
+    }
+    if !git(&["status", "--porcelain=v1", "--untracked-files=all"])?.is_empty() {
+        return Err(io::Error::other("Build the Linux release from a clean source checkout."));
+    }
+    Ok(head.trim().to_owned())
 }
 
 fn number(value: &str) -> Option<u32> {
