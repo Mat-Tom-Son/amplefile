@@ -12,13 +12,13 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-PANEL | 0 | 0 | 0 | 0 | 0 |
 | FE-SET | 0 | 0 | 0 | 3 | 3 |
 | BE-ENG | 2 | 1 | 1 | 0 | 4 |
-| BE-DOM | 0 | 0 | 1 | 1 | 2 |
+| BE-DOM | 0 | 0 | 0 | 0 | 0 |
 | BE-PLAT | 5 | 4 | 3 | 0 | 12 |
-| **All** | **7** | **5** | **5** | **4** | **21** |
+| **All** | **7** | **5** | **4** | **3** | **19** |
 
-Kinds: missing 11, different 7, partial 3.
+Kinds: missing 9, different 7, partial 3.
 
-**Progress:** 841 closed, 0 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 843 closed, 0 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 6 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -51,7 +51,6 @@ Kinds: missing 11, different 7, partial 3.
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
-| BE-DOM-080 | Smart Search extraction | missing | Pages, Numbers and Keynote files are not indexed | Cupertino-files reads Pages, Numbers and Keynote archives in the document reader. | pages/numbers/key are mapped to None (unsupported). | A .pages document's text is returned by recall. |
 | BE-PLAT-087 | FileManager1 | different | FileManager1 and Open Folders do not recognise a 0.4.1 setup after upgrade | A service file written by AmpleFile for another copy reads as state 'elsewhere' with 'Set up for another copy of AmpleFile (<exec>). Turn this on to use this copy.' | show_on requires the marker and an Exec equal to this binary; a 0.4.1 file (Exec /opt/AmpleFile/...) reads plain 'Off', and Turn Off leaves it in place, so other apps' Show in Folder keeps launching the 0.4.1 executable (or a missing one) until the person turns it on and off again. | After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy. |
 | BE-PLAT-100 | Updates | missing | No sidebar update indicator | The sidebar foot shows "Restart to Update" (short "Restart"), with the version, a tooltip naming the system's software updates, and a screen-reader announcement once the system installed an update. It shares its action with Settings → About. | No sidebar update indicator or backend status exists. | After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About. |
 | BE-PLAT-102 | Updates | different | After an upgrade, newly spawned helpers come from the new package while the window and Engine stay old | Code is read from one app.asar loaded at start. A package upgrade changes nothing in the running process until the person restarts. | The Engine resolves amplefile-engine (harness tools), amplefile and helpers by path beside current_exe each time it spawns them, and the desktop starts amplefile-engine the same way. After dnf replaces /opt/amplefile-native-local, new turns pair new helpers with the old Engine over wire VERSION 1, with no restart prompt. | A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt. |
@@ -63,7 +62,6 @@ Kinds: missing 11, different 7, partial 3.
 | FE-SET-104 | Visual design | different | Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade | A dialog's backdrop fades in over 180ms while the window rises 8px and scales up from 97% over 260ms on the smooth curve; on close it settles back as it fades in 150ms. | Dialogs sample a single 250ms cubic-bezier(0.32, 0.72, 0, 1) entrance; there is no exit animation. | Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms. |
 | FE-SET-105 | Visual design | missing | Menus and popovers appear without the grow-in and fade-out | Context menus, the file manager's menus, the composer menus and the model popover grow from the side of their button (scale 96%, 4px rise) in 150ms and fade out in 110ms. | Menus appear and vanish instantly; the only animations in the desktop crate are the motion module's panel/rise helpers and the Settings page fade. | Opening a file's context menu visibly grows it from the pointer side within 150ms. |
 | FE-SET-106 | Visual design | missing | Controls change state instantly and buttons do not settle to 96% when pressed | Hover and press fills transition in 110ms; a button scales to 96% while held (70ms) and springs back. | Hover and active fills are applied without a transition and there is no press scale. | Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in. |
-| BE-DOM-095 | Smart Search OCR | missing | AVIF pictures are not read for text | picture format includes avif, decoded by the canvas decoder and OCR'd. | Picture extensions are png/jpeg/jpg/gif/bmp/webp; avif is unsupported. | Text in an AVIF picture is searchable with picture reading on. |
 
 ## Closed and blocked
 
@@ -394,6 +392,7 @@ Kinds: missing 11, different 7, partial 3.
 | BE-DOM-077 | P2 | The AmpleFile Agent's own Chats have no index; my-chats recall is a substring scan | closed | d25a6a92 | Domain parity, fourth pass |
 | BE-DOM-078 | P2 | Tree-scope recall groups folders by id instead of best group first | closed | ca2f2a81 | Domain parity, third pass |
 | BE-DOM-079 | P2 | Binary Word and PowerPoint files (.doc, .ppt) are not indexed | closed | 062243d7 | Readers lane: pure-Rust binary Office text and the gated picture-label pass |
+| BE-DOM-080 | P2 | Pages, Numbers and Keynote files are not indexed | closed | 1fdb5011 | Readers2 lane: pre-2013 iWork XML, IWA chart text, and tiled AVIF in pure Rust |
 | BE-DOM-081 | P2 | No second label-detection pass for pictures without OCR text | closed | 062243d7 | Readers lane: pure-Rust binary Office text and the gated picture-label pass |
 | BE-DOM-082 | P2 | Gitignored files are left out of Smart Search | closed | ce057a9b | Domain parity, second pass |
 | BE-DOM-083 | P2 | An unreadable or oversized .gitignore fails the whole index refresh | closed | ce057a9b | Domain parity, second pass |
@@ -809,6 +808,7 @@ Kinds: missing 11, different 7, partial 3.
 | BE-DOM-092 | P3 | Chat search previews lack ellipses and trimming, and long records are cut at 8 MiB | closed | ca2f2a81 | Domain parity, third pass |
 | BE-DOM-093 | P3 | Worker recall coverage line omits what 0.4.1 explains | closed | 20e341b8 | Domain services, fifth pass |
 | BE-DOM-094 | P3 | Ranked coverage always reports running: false | closed | 20e341b8 | Domain services, fifth pass |
+| BE-DOM-095 | P3 | AVIF pictures are not read for text | closed | 1fdb5011 | Readers2 lane: pre-2013 iWork XML, IWA chart text, and tiled AVIF in pure Rust |
 | BE-DOM-096 | P3 | Chat transcript indexing bounds differ | closed | ca2f2a81 | Domain parity, third pass |
 | BE-DOM-097 | P3 | Large JSON/JSONL exports are not partially indexed | closed | ca2f2a81 | Domain parity, third pass |
 | BE-DOM-098 | P3 | Markdown hits do not carry their heading | closed | ca2f2a81 | Domain parity, third pass |
