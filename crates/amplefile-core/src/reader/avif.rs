@@ -162,15 +162,20 @@ pub fn read(bytes: &[u8]) -> Result<GrayImage, Outcome> {
     while !boxes.is_empty() {
         take_box(&mut boxes).ok_or(Outcome::Damaged)?;
     }
-    let data = match brands.get(..4) {
+    let data = match brands.first_chunk::<4>() {
         Some(b"avif") => primary(bytes),
-        Some(b"avis")
-            if brands
-                .get(8..)
-                .is_some_and(|compatible| compatible.as_chunks::<4>().0.contains(b"avif")) =>
+        Some(major)
+            if major == b"avis"
+                || brands.get(8..).is_some_and(|compatible| {
+                    compatible
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|brand| matches!(brand, b"avif" | b"avis"))
+                }) =>
         {
-            // The reference image loader uses the primary item in dual AVIF
-            // files. Present the compatible brand to the still-image demuxer.
+            // The reference loader uses the primary image item even on a
+            // sequence. Expose its AVIF brand to the still-image demuxer.
             primary(
                 bytes[..brand_offset]
                     .chain(b"avif".as_slice())

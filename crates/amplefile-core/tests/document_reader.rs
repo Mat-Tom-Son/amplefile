@@ -399,11 +399,19 @@ fn word_note_stories_and_legacy_numbers_cells_are_searchable() {
 
 #[test]
 fn animated_avif_indexes_only_the_first_frame() {
-    let report = read("picture", AVIF_SEQUENCE, true);
-    assert_eq!(report["outcome"], "read", "{report}");
-    let text = report["passages"][0]["text"].as_str().unwrap();
-    assert!(text.contains("Quarterly invoice 4812"), "{text}");
-    assert!(!text.contains("9073"), "{text}");
+    let mut sequence_only_brand = AVIF_SEQUENCE.to_vec();
+    let compat = sequence_only_brand
+        .windows(4)
+        .position(|window| window == b"avif")
+        .unwrap();
+    sequence_only_brand[compat..compat + 4].copy_from_slice(b"avis");
+    for bytes in [AVIF_SEQUENCE, sequence_only_brand.as_slice()] {
+        let report = read("picture", bytes, true);
+        assert_eq!(report["outcome"], "read", "{report}");
+        let text = report["passages"][0]["text"].as_str().unwrap();
+        assert!(text.contains("Quarterly invoice 4812"), "{text}");
+        assert!(!text.contains("9073"), "{text}");
+    }
 }
 
 #[test]
