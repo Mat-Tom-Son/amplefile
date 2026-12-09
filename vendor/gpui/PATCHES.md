@@ -16,6 +16,9 @@ and marks its publication checkout as dirty.
 3. [Window content scale](patches/03-content-scale.patch) combines zoom
    with display scale for layout and painting. Pointer coordinates and IME
    geometry convert at the platform boundary.
+4. [Anchored popups](patches/04-anchored-popups.patch) open a Wayland
+   xdg_popup relative to the window that received the gesture. Windows
+   opened without an eligible gesture use the existing floating role.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

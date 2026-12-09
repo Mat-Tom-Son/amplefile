@@ -58,7 +58,9 @@ use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xd
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{
+    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
 use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur, org_kde_kwin_blur_manager};
 use xkbcommon::xkb::ffi::XKB_KEYMAP_FORMAT_TEXT_V1;
 use xkbcommon::xkb::{self, KEYMAP_COMPILE_NO_FLAGS, Keycode};
@@ -199,6 +201,7 @@ pub(crate) struct WaylandClientState {
     data_device: Option<wl_data_device::WlDataDevice>,
     file_drag: Option<super::file_drag::OutgoingDrag>,
     drag_press: Option<(ObjectId, u32)>,
+    popup_trigger: Option<(AnyWindowHandle, u32, Instant)>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
     pre_edit_text: Option<String>,
@@ -417,6 +420,21 @@ impl WaylandClientStatePtr {
         true
     }
 
+    pub(super) fn close_anchored_popups(&self, parent: AnyWindowHandle) {
+        let client = self.get_client();
+        let popups = client
+            .borrow()
+            .windows
+            .values()
+            .filter(|window| window.popup_parent() == Some(parent))
+            .cloned()
+            .collect::<Vec<_>>();
+        for popup in popups {
+            // Destroy the role before sending the parent's destroy request.
+            popup.destroy_popup();
+        }
+    }
+
     pub fn drop_window(&self, surface_id: &ObjectId) {
         let mut client = self.get_client();
         let mut state = client.borrow_mut();
@@ -615,6 +633,7 @@ impl WaylandClient {
             data_device,
             file_drag: None,
             drag_press: None,
+            popup_trigger: None,
             primary_selection,
             text_input: None,
             pre_edit_text: None,
@@ -747,7 +766,27 @@ impl LinuxClient for WaylandClient {
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
         let mut state = self.0.borrow_mut();
 
-        let parent = state.keyboard_focused_window.as_ref().map(|w| w.toplevel());
+        let parent = state
+            .keyboard_focused_window
+            .as_ref()
+            .and_then(|w| w.toplevel());
+        let popup = params.anchored_popup.and_then(|request| {
+            let (trigger_window, serial, received) = state.popup_trigger?;
+            if trigger_window != request.parent || received.elapsed() > Duration::from_secs(1) {
+                return None;
+            }
+            let surface = state
+                .windows
+                .values()
+                .find(|window| window.handle() == request.parent)?
+                .popup_anchor_surface()?;
+            state.popup_trigger.take();
+            Some(super::window::PopupPlacement {
+                request,
+                surface,
+                serial,
+            })
+        });
 
         let (window, surface_id) = WaylandWindow::new(
             handle,
@@ -757,6 +796,7 @@ impl LinuxClient for WaylandClient {
             params,
             state.common.appearance,
             parent,
+            popup,
         )?;
         state.windows.insert(surface_id, window.0.clone());
 
@@ -994,6 +1034,7 @@ delegate_noop!(WaylandClientStatePtr: ignore zwp_primary_selection_device_manage
 delegate_noop!(WaylandClientStatePtr: ignore wl_shm::WlShm);
 delegate_noop!(WaylandClientStatePtr: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(WaylandClientStatePtr: ignore wl_buffer::WlBuffer);
+delegate_noop!(WaylandClientStatePtr: ignore xdg_positioner::XdgPositioner);
 delegate_noop!(WaylandClientStatePtr: ignore wl_region::WlRegion);
 delegate_noop!(WaylandClientStatePtr: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
@@ -1111,6 +1152,23 @@ impl Dispatch<xdg_surface::XdgSurface, ObjectId> for WaylandClientStatePtr {
         };
         drop(state);
         window.handle_xdg_surface_event(event);
+    }
+}
+
+impl Dispatch<xdg_popup::XdgPopup, ObjectId> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        surface_id: &ObjectId,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let window = client.borrow().windows.get(surface_id).cloned();
+        if let Some(window) = window {
+            window.handle_popup_event(event);
+        }
     }
 }
 
@@ -1359,6 +1417,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     wl_keyboard::KeyState::Pressed if !keysym.is_modifier_key() => {
                         let mut keystroke =
                             Keystroke::from_xkb(keymap_state, state.modifiers, keycode);
+                        state.popup_trigger =
+                            Some((focused_window.handle(), serial, Instant::now()));
                         if let Some(mut compose) = state.compose_state.take() {
                             compose.feed(keysym);
                             match compose.status() {
@@ -1664,9 +1724,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 state.serial_tracker.update(SerialKind::MousePress, serial);
                 let button = linux_button_to_gpui(button);
                 let Some(button) = button else { return };
-                if state.mouse_focused_window.is_none() {
+                let Some(window) = state.mouse_focused_window.as_ref() else {
                     return;
-                }
+                };
+                state.popup_trigger = Some((window.handle(), serial, Instant::now()));
                 match button_state {
                     wl_pointer::ButtonState::Pressed => {
                         if let Some(window) = state.keyboard_focused_window.clone() {

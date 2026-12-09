@@ -17,6 +17,7 @@ PATCHES = (
     "patches/01-native-file-drag.patch",
     "patches/02-text-drops.patch",
     "patches/03-content-scale.patch",
+    "patches/04-anchored-popups.patch",
 )
 
 

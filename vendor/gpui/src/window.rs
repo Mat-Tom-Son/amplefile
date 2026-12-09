@@ -935,6 +935,11 @@ impl Window {
         cx: &mut App,
     ) -> Result<Self> {
         let WindowOptions {
+            #[cfg_attr(
+                not(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland")),
+                allow(unused_variables)
+            )]
+            anchored_popup,
             window_bounds,
             titlebar,
             focus,
@@ -958,6 +963,8 @@ impl Window {
         let mut platform_window = cx.platform.open_window(
             handle,
             WindowParams {
+                #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
+                anchored_popup,
                 bounds,
                 titlebar,
                 kind,
@@ -4880,7 +4887,7 @@ impl<V: 'static> From<WindowHandle<V>> for AnyWindowHandle {
 }
 
 /// A handle to a window with any root view type, which can be downcast to a window with a specific root view type.
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AnyWindowHandle {
     pub(crate) id: WindowId,
     state_type: TypeId,

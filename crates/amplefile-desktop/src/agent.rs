@@ -59,13 +59,13 @@ pub fn toggle(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
 }
 
 pub fn toggle_from(state: PathBuf, w: &Window, cx: &mut App) {
-    toggle_at(state, None, Some(w.window_bounds().get_bounds()), cx);
+    toggle_at(state, None, Some(window::Invocation::new(w)), cx);
 }
 
 fn toggle_at(
     state: PathBuf,
     anchor: Option<(i32, i32)>,
-    source: Option<Bounds<gpui::Pixels>>,
+    source: Option<window::Invocation>,
     cx: &mut App,
 ) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
@@ -83,7 +83,7 @@ pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
 fn show(
     state: PathBuf,
     anchor: Option<(i32, i32)>,
-    source: Option<Bounds<gpui::Pixels>>,
+    source: Option<window::Invocation>,
     cx: &mut App,
 ) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)

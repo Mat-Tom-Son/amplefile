@@ -1108,9 +1108,20 @@ pub trait InputHandler: 'static {
     }
 }
 
+/// An auxiliary window placed below and right-aligned with a parent-relative anchor.
+#[derive(Clone, Copy, Debug)]
+pub struct AnchoredPopup {
+    /// The parent window that received the opening input event.
+    pub parent: AnyWindowHandle,
+    /// A rectangle in native logical coordinates relative to the parent's window geometry.
+    pub anchor: Bounds<Pixels>,
+}
+
 /// The variables that can be configured when creating a new window
 #[derive(Debug)]
 pub struct WindowOptions {
+    /// Prefer an anchored popup where the platform can use the initiating input event.
+    pub anchored_popup: Option<AnchoredPopup>,
     /// Specifies the state and bounds of the window in screen coordinates.
     /// - `None`: Inherit the bounds.
     /// - `Some(WindowBounds)`: Open a window with corresponding state and its restore size.
@@ -1168,6 +1179,8 @@ pub struct WindowOptions {
     allow(dead_code)
 )]
 pub(crate) struct WindowParams {
+    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
+    pub anchored_popup: Option<AnchoredPopup>,
     pub bounds: Bounds<Pixels>,
 
     /// The titlebar configuration of the window
@@ -1245,6 +1258,7 @@ impl WindowBounds {
 impl Default for WindowOptions {
     fn default() -> Self {
         Self {
+            anchored_popup: None,
             window_bounds: None,
             titlebar: Some(TitlebarOptions {
                 title: Default::default(),

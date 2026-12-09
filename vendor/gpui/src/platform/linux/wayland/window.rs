@@ -17,8 +17,8 @@ use wayland_client::WEnum;
 use wayland_client::{Proxy, protocol::wl_surface};
 use wayland_protocols::wp::viewporter::client::wp_viewport;
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1;
-use wayland_protocols::xdg::shell::client::xdg_surface;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{self};
+use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface};
 use wayland_protocols::{
     wp::fractional_scale::v1::client::wp_fractional_scale_v1,
     xdg::shell::client::xdg_toplevel::XdgToplevel,
@@ -91,7 +91,9 @@ pub struct WaylandWindowState {
     app_id: Option<String>,
     appearance: WindowAppearance,
     blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
-    toplevel: xdg_toplevel::XdgToplevel,
+    toplevel: Option<XdgToplevel>,
+    popup: Option<xdg_popup::XdgPopup>,
+    popup_parent: Option<AnyWindowHandle>,
     viewport: Option<wp_viewport::WpViewport>,
     outputs: HashMap<ObjectId, Output>,
     display: Option<(ObjectId, Output)>,
@@ -128,7 +130,8 @@ impl WaylandWindowState {
         handle: AnyWindowHandle,
         surface: wl_surface::WlSurface,
         xdg_surface: xdg_surface::XdgSurface,
-        toplevel: xdg_toplevel::XdgToplevel,
+        toplevel: Option<XdgToplevel>,
+        popup: Option<(xdg_popup::XdgPopup, AnyWindowHandle)>,
         decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
         appearance: WindowAppearance,
         viewport: Option<wp_viewport::WpViewport>,
@@ -166,6 +169,8 @@ impl WaylandWindowState {
             app_id: None,
             blur: None,
             toplevel,
+            popup_parent: popup.as_ref().map(|(_, parent)| *parent),
+            popup: popup.map(|(popup, _)| popup),
             viewport,
             globals,
             outputs: HashMap::default(),
@@ -233,6 +238,11 @@ pub enum ImeInput {
 
 impl Drop for WaylandWindow {
     fn drop(&mut self) {
+        let (client, handle) = {
+            let state = self.0.state.borrow();
+            (state.client.clone(), state.handle)
+        };
+        client.close_anchored_popups(handle);
         let mut state = self.0.state.borrow_mut();
         let surface_id = state.surface.id();
         let client = state.client.clone();
@@ -244,7 +254,12 @@ impl Drop for WaylandWindow {
         if let Some(blur) = &state.blur {
             blur.release();
         }
-        state.toplevel.destroy();
+        if let Some(popup) = state.popup.take() {
+            popup.destroy();
+        }
+        if let Some(toplevel) = state.toplevel.take() {
+            toplevel.destroy();
+        }
         if let Some(viewport) = &state.viewport {
             viewport.destroy();
         }
@@ -264,6 +279,12 @@ impl Drop for WaylandWindow {
     }
 }
 
+pub(super) struct PopupPlacement {
+    pub request: crate::AnchoredPopup,
+    pub surface: xdg_surface::XdgSurface,
+    pub serial: u32,
+}
+
 impl WaylandWindow {
     fn borrow(&self) -> Ref<'_, WaylandWindowState> {
         self.0.state.borrow()
@@ -281,20 +302,52 @@ impl WaylandWindow {
         params: WindowParams,
         appearance: WindowAppearance,
         parent: Option<XdgToplevel>,
+        placement: Option<PopupPlacement>,
     ) -> anyhow::Result<(Self, ObjectId)> {
         let surface = globals.compositor.create_surface(&globals.qh, ());
         let xdg_surface = globals
             .wm_base
             .get_xdg_surface(&surface, &globals.qh, surface.id());
-        let toplevel = xdg_surface.get_toplevel(&globals.qh, surface.id());
-
-        if params.kind == WindowKind::Floating {
-            toplevel.set_parent(parent.as_ref());
-        }
-
-        if let Some(size) = params.window_min_size {
-            toplevel.set_min_size(size.width.0 as i32, size.height.0 as i32);
-        }
+        let (toplevel, popup) = if let Some(placement) = placement {
+            let positioner = globals.wm_base.create_positioner(&globals.qh, ());
+            let anchor = placement.request.anchor;
+            positioner.set_anchor_rect(
+                anchor.origin.x.0 as i32,
+                anchor.origin.y.0 as i32,
+                (anchor.size.width.0 as i32).max(1),
+                (anchor.size.height.0 as i32).max(1),
+            );
+            positioner.set_size(
+                params.bounds.size.width.0 as i32,
+                params.bounds.size.height.0 as i32,
+            );
+            positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
+            positioner.set_gravity(xdg_positioner::Gravity::BottomLeft);
+            positioner.set_constraint_adjustment(
+                (xdg_positioner::ConstraintAdjustment::SlideX
+                    | xdg_positioner::ConstraintAdjustment::SlideY
+                    | xdg_positioner::ConstraintAdjustment::FlipY)
+                    .bits(),
+            );
+            let popup = xdg_surface.get_popup(
+                Some(&placement.surface),
+                &positioner,
+                &globals.qh,
+                surface.id(),
+            );
+            popup.grab(&globals.seat, placement.serial);
+            positioner.destroy();
+            (None, Some((popup, placement.request.parent)))
+        } else {
+            let toplevel = xdg_surface.get_toplevel(&globals.qh, surface.id());
+            if params.kind == WindowKind::Floating {
+                toplevel.set_parent(parent.as_ref());
+            }
+            if let Some(size) = params.window_min_size {
+                toplevel.set_min_size(size.width.0 as i32, size.height.0 as i32);
+            }
+            (Some(toplevel), None)
+        };
 
         if let Some(fractional_scale_manager) = globals.fractional_scale_manager.as_ref() {
             fractional_scale_manager.get_fractional_scale(&surface, &globals.qh, surface.id());
@@ -304,8 +357,9 @@ impl WaylandWindow {
         let decoration = globals
             .decoration_manager
             .as_ref()
-            .map(|decoration_manager| {
-                decoration_manager.get_toplevel_decoration(&toplevel, &globals.qh, surface.id())
+            .zip(toplevel.as_ref())
+            .map(|(decoration_manager, toplevel)| {
+                decoration_manager.get_toplevel_decoration(toplevel, &globals.qh, surface.id())
             });
 
         let viewport = globals
@@ -319,6 +373,7 @@ impl WaylandWindow {
                 surface.clone(),
                 xdg_surface,
                 toplevel,
+                popup,
                 decoration,
                 appearance,
                 viewport,
@@ -346,8 +401,49 @@ impl WaylandWindowStatePtr {
         self.state.borrow().surface.clone()
     }
 
-    pub fn toplevel(&self) -> xdg_toplevel::XdgToplevel {
+    pub fn toplevel(&self) -> Option<XdgToplevel> {
         self.state.borrow().toplevel.clone()
+    }
+
+    pub(super) fn popup_parent(&self) -> Option<AnyWindowHandle> {
+        self.state.borrow().popup_parent
+    }
+
+    pub(super) fn popup_anchor_surface(&self) -> Option<xdg_surface::XdgSurface> {
+        let state = self.state.borrow();
+        (state.toplevel.is_some() && state.acknowledged_first_configure)
+            .then(|| state.xdg_surface.clone())
+    }
+
+    pub(super) fn destroy_popup(&self) {
+        let mut state = self.state.borrow_mut();
+        if let Some(popup) = state.popup.take() {
+            popup.destroy();
+        }
+        let window = self.clone();
+        state
+            .globals
+            .executor
+            .spawn(async move { window.close() })
+            .detach();
+    }
+
+    pub(super) fn handle_popup_event(&self, event: xdg_popup::Event) {
+        match event {
+            xdg_popup::Event::Configure { width, height, .. } => {
+                if width > 0 && height > 0 {
+                    self.state.borrow_mut().in_progress_configure = Some(InProgressConfigure {
+                        size: Some(size(px(width as f32), px(height as f32))),
+                        fullscreen: false,
+                        maximized: false,
+                        resizing: false,
+                        tiling: Tiling::default(),
+                    });
+                }
+            }
+            xdg_popup::Event::PopupDone => self.close(),
+            _ => {}
+        }
     }
 
     pub fn ptr_eq(&self, other: &Self) -> bool {
@@ -925,7 +1021,9 @@ impl PlatformWindow for WaylandWindow {
         // Try to request an activation token. Even though the activation is likely going to be rejected,
         // KWin and Mutter can use the app_id to visually indicate we're requesting attention.
         let state = self.borrow();
-        if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
+        if state.toplevel.is_some()
+            && let (Some(activation), Some(app_id)) =
+                (&state.globals.activation, state.app_id.clone())
         {
             state.client.set_pending_activation(state.surface.id());
             let token = activation.get_activation_token(&state.globals.qh, ());
@@ -947,12 +1045,16 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn set_title(&mut self, title: &str) {
-        self.borrow().toplevel.set_title(title.to_string());
+        if let Some(toplevel) = &self.borrow().toplevel {
+            toplevel.set_title(title.to_string());
+        }
     }
 
     fn set_app_id(&mut self, app_id: &str) {
         let mut state = self.borrow_mut();
-        state.toplevel.set_app_id(app_id.to_owned());
+        if let Some(toplevel) = &state.toplevel {
+            toplevel.set_app_id(app_id.to_owned());
+        }
         state.app_id = Some(app_id.to_owned());
     }
 
@@ -963,24 +1065,32 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn minimize(&self) {
-        self.borrow().toplevel.set_minimized();
+        if let Some(toplevel) = &self.borrow().toplevel {
+            toplevel.set_minimized();
+        }
     }
 
     fn zoom(&self) {
         let state = self.borrow();
+        let Some(toplevel) = &state.toplevel else {
+            return;
+        };
         if !state.maximized {
-            state.toplevel.set_maximized();
+            toplevel.set_maximized();
         } else {
-            state.toplevel.unset_maximized();
+            toplevel.unset_maximized();
         }
     }
 
     fn toggle_fullscreen(&self) {
         let mut state = self.borrow_mut();
+        let Some(toplevel) = &state.toplevel else {
+            return;
+        };
         if !state.fullscreen {
-            state.toplevel.set_fullscreen(None);
+            toplevel.set_fullscreen(None);
         } else {
-            state.toplevel.unset_fullscreen();
+            toplevel.unset_fullscreen();
         }
     }
 
@@ -1045,7 +1155,10 @@ impl PlatformWindow for WaylandWindow {
     fn show_window_menu(&self, position: Point<Pixels>) {
         let state = self.borrow();
         let serial = state.client.get_serial(SerialKind::MousePress);
-        state.toplevel.show_window_menu(
+        let Some(toplevel) = &state.toplevel else {
+            return;
+        };
+        toplevel.show_window_menu(
             &state.globals.seat,
             serial,
             position.x.0 as i32,
@@ -1056,12 +1169,17 @@ impl PlatformWindow for WaylandWindow {
     fn start_window_move(&self) {
         let state = self.borrow();
         let serial = state.client.get_serial(SerialKind::MousePress);
-        state.toplevel._move(&state.globals.seat, serial);
+        if let Some(toplevel) = &state.toplevel {
+            toplevel._move(&state.globals.seat, serial);
+        }
     }
 
     fn start_window_resize(&self, edge: crate::ResizeEdge) {
         let state = self.borrow();
-        state.toplevel.resize(
+        let Some(toplevel) = &state.toplevel else {
+            return;
+        };
+        toplevel.resize(
             &state.globals.seat,
             state.client.get_serial(SerialKind::MousePress),
             edge.to_xdg(),
