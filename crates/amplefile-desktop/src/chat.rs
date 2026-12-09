@@ -59,7 +59,7 @@ pub struct ChatPanel {
     pub stopping: bool,
     pub opening: bool,
     pub unavailable: bool,
-    pub copied_message: Option<String>,
+    pub copied_message: Option<(String, std::time::Instant)>,
     /// Enter during the initial read belongs to this exact Chat and draft.
     pub deferred_send: Option<(String, Vec<String>, gpui::AnyWindowHandle)>,
     pub tab: PanelTab,

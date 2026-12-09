@@ -188,6 +188,7 @@ struct FileManager {
     focus: FocusHandle,
     revision: u64,
     loading: bool,
+    folder_slide: Option<(motion::FolderSlide, Option<std::time::Instant>)>,
     folder_unavailable: bool,
     error: Option<String>,
     operation_notice: Option<OperationNotice>,
@@ -279,6 +280,7 @@ impl FileManager {
             focus,
             revision: 0,
             loading: true,
+            folder_slide: None,
             folder_unavailable: false,
             error: None,
             operation_notice: None,
@@ -687,13 +689,21 @@ impl FileManager {
     fn history_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.direction.pop() {
             self.forward.push(self.location());
-            self.show_location(path, window, cx)
+            self.show_location(path, window, cx);
+            self.folder_slide = self
+                .special
+                .is_none()
+                .then_some((motion::FolderSlide::Left, None));
         }
     }
     fn history_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.forward.pop() {
             self.direction.push(self.location());
-            self.show_location(path, window, cx)
+            self.show_location(path, window, cx);
+            self.folder_slide = self
+                .special
+                .is_none()
+                .then_some((motion::FolderSlide::Right, None));
         }
     }
 }

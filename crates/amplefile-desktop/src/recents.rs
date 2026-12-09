@@ -80,6 +80,13 @@ impl FileManager {
         self.show_location(Location::Special(place), w, cx)
     }
     pub fn show_location(&mut self, place: Location, w: &mut Window, cx: &mut Context<Self>) {
+        self.folder_slide = match &place {
+            Location::Folder(path) if self.special.is_none() => {
+                crate::motion::FolderSlide::between(&self.path, path)
+                    .map(|direction| (direction, None))
+            }
+            _ => None,
+        };
         let path = match place {
             Location::Folder(path) => {
                 self.special = None;

@@ -1,7 +1,10 @@
 use super::*;
 use crate::appearance::theme::{SIDEBAR_UNREAD_REPLY_DOT, SIDEBAR_WORKING_DOT};
 use gpui::{AnyElement, Task, rgb};
-use std::time::Duration;
+use std::{
+    cell::RefCell,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Activity {
@@ -27,32 +30,104 @@ impl Activity {
         }
     }
 
-    pub(super) fn dot(self, folder: usize, working_opacity: f32) -> AnyElement {
-        let (color, opacity) = match self {
-            Self::NewReply => (SIDEBAR_UNREAD_REPLY_DOT, 1.),
-            Self::Working => (SIDEBAR_WORKING_DOT, working_opacity),
+    fn dot(self, folder: usize, frame: DotFrame) -> AnyElement {
+        let color = match self {
+            Self::NewReply => SIDEBAR_UNREAD_REPLY_DOT,
+            Self::Working => SIDEBAR_WORKING_DOT,
         };
         row()
             .id(("folder-activity-tooltip", folder))
             .ml_auto()
             .flex_shrink_0()
+            .relative()
             .size(px(12.))
             .justify_center()
             .tooltip(move |w, cx| Tooltip::new(self.label()).build(w, cx))
             .child(
                 div()
-                    .size(px(6.))
+                    .size(px(6. * frame.scale))
                     .rounded_full()
                     .bg(rgb(color))
-                    .opacity(opacity),
+                    .opacity(frame.opacity),
             )
+            .children(frame.ring.map(|(scale, opacity)| {
+                let size = px(6. * scale);
+                let inset = px(6.) - size / 2.;
+                div()
+                    .absolute()
+                    .top(inset)
+                    .left(inset)
+                    .size(size)
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(SIDEBAR_UNREAD_REPLY_DOT))
+                    .opacity(opacity)
+            }))
             .into_any_element()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DotFrame {
+    scale: f32,
+    opacity: f32,
+    ring: Option<(f32, f32)>,
+}
+
+#[derive(Default)]
+struct DotMotion {
+    previous: Option<Activity>,
+    started: Option<Instant>,
+}
+
+impl DotMotion {
+    fn sample(&mut self, next: Option<Activity>, window: &Window) -> DotFrame {
+        use crate::motion::{activity_pop, fraction, reply_pop};
+        if next != self.previous {
+            self.started = match (self.previous, next) {
+                (_, Some(Activity::Working))
+                | (Some(Activity::Working), Some(Activity::NewReply)) => Some(Instant::now()),
+                _ => None,
+            };
+            self.previous = next;
+        }
+        let mut frame = DotFrame {
+            scale: 1.,
+            opacity: 1.,
+            ring: None,
+        };
+        if let Some(started) = self.started {
+            match next {
+                Some(Activity::Working) => {
+                    let time = fraction(started, 220, window);
+                    frame.scale = activity_pop(time);
+                    frame.opacity = frame.scale.min(1.);
+                    if time == 1. {
+                        self.started = None;
+                    }
+                }
+                Some(Activity::NewReply) => {
+                    let time = fraction(started, 620, window);
+                    let pop_time = (time * (620. / 460.)).min(1.);
+                    frame.scale = reply_pop(pop_time).0;
+                    let (_, radius, opacity) = reply_pop(time);
+                    if time < 1. {
+                        frame.ring = Some((radius, opacity));
+                    } else {
+                        self.started = None;
+                    }
+                }
+                None => {}
+            }
+        }
+        frame
     }
 }
 
 #[derive(Default)]
 pub(crate) struct FolderActivity {
     folders: HashMap<String, Activity>,
+    motion: RefCell<HashMap<PathBuf, DotMotion>>,
     working: bool,
     phase: usize,
     pulse: Option<Task<()>>,
@@ -63,8 +138,26 @@ impl FolderActivity {
         self.folders.get(folder).copied()
     }
 
-    pub(super) fn opacity(&self) -> f32 {
-        [1., 0.68, 0.38, 0.68][self.phase]
+    pub(super) fn dot(
+        &self,
+        path: &Path,
+        id: usize,
+        status: Option<Activity>,
+        window: &Window,
+    ) -> Option<AnyElement> {
+        let mut states = self.motion.borrow_mut();
+        let Some(activity) = status else {
+            states.remove(path);
+            return None;
+        };
+        let mut frame = states
+            .entry(path.to_owned())
+            .or_default()
+            .sample(status, window);
+        if activity == Activity::Working {
+            frame.opacity *= [1., 0.68, 0.38, 0.68][self.phase];
+        }
+        Some(activity.dot(id, frame))
     }
 }
 
@@ -88,6 +181,10 @@ impl FileManager {
                 folders.insert(child.folder.clone(), Activity::Working);
             }
         }
+        self.sidebar_activity
+            .motion
+            .get_mut()
+            .retain(|path, _| self.folders.iter().any(|folder| folder.root == *path));
         self.sidebar_activity.working = folders.values().any(|status| *status == Activity::Working);
         self.sidebar_activity.folders = folders;
     }

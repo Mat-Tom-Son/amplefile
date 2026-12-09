@@ -15,7 +15,7 @@ pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
         return 0.;
     }
     let remaining = 1. - (elapsed.as_secs_f32() / DIALOG_EXIT.as_secs_f32()).min(1.);
-    remaining * remaining
+    1. - bezier(1. - remaining, (0., 0.), (0.58, 1.))
 }
 
 /// CSS cubic-bezier(.2, 0, 0, 1). Solve x(t) for the elapsed fraction before
@@ -24,17 +24,107 @@ fn smooth(x: f32) -> f32 {
     if x <= 0. || x >= 1. {
         return x.clamp(0., 1.);
     }
+    bezier(x, (0.2, 0.), (0., 1.))
+}
+
+fn bezier(x: f32, first: (f32, f32), second: (f32, f32)) -> f32 {
+    if x <= 0. || x >= 1. {
+        return x.clamp(0., 1.);
+    }
+    let component = |t: f32, a, b| {
+        let remaining = 1. - t;
+        3. * remaining * remaining * t * a + 3. * remaining * t * t * b + t * t * t
+    };
     let (mut low, mut high) = (0., 1.);
     for _ in 0..12 {
         let t = (low + high) / 2.;
-        if t * (0.6 * (1. - t) * (1. - t) + t * t) < x {
+        if component(t, first.0, second.0) < x {
             low = t;
         } else {
             high = t;
         }
     }
-    let t = (low + high) / 2.;
-    t * t * (3. - 2. * t)
+    component((low + high) / 2., first.1, second.1)
+}
+
+pub fn fraction(started: Instant, millis: u64, window: &Window) -> f32 {
+    let elapsed = started.elapsed().as_secs_f32() * 1000.;
+    if appearance::reduce_motion() || elapsed >= millis as f32 {
+        1.
+    } else {
+        window.request_animation_frame();
+        elapsed / millis as f32
+    }
+}
+
+pub fn activity_pop(t: f32) -> f32 {
+    bezier(t, (0.34, 1.4), (0.64, 1.))
+}
+
+pub fn reply_pop(t: f32) -> (f32, f32, f32) {
+    let pop = if t <= 0.35 {
+        1. + 0.6 * smooth(t / 0.35)
+    } else {
+        1. + 0.6 * (1. - smooth((t - 0.35) / 0.65))
+    };
+    (pop, 1. + 2. * smooth(t), 0.8 * (1. - smooth(t)))
+}
+
+pub fn copied_check(since: Instant, window: &Window) -> gpui::Svg {
+    let t = fraction(since, 280, window);
+    let (scale, opacity) = if t <= 0.6 {
+        let first = smooth(t / 0.6);
+        (0.4 + 0.75 * first, first)
+    } else {
+        (1.15 - 0.15 * smooth((t - 0.6) / 0.4), 1.)
+    };
+    gpui::svg()
+        .path("check")
+        .size(px(13.))
+        .text_color(crate::appearance::rgb(Color::TextMuted))
+        .opacity(opacity)
+        .with_transformation(gpui::Transformation::scale(gpui::size(scale, scale)))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FolderSlide {
+    Left,
+    Right,
+    InPlace,
+}
+
+impl FolderSlide {
+    pub fn between(from: &std::path::Path, to: &std::path::Path) -> Option<Self> {
+        if from == to {
+            None
+        } else if to.starts_with(from) {
+            Some(Self::Right)
+        } else if from.starts_with(to) {
+            Some(Self::Left)
+        } else {
+            Some(Self::InPlace)
+        }
+    }
+
+    pub fn apply(self, started: Instant, window: &Window, contents: gpui::Div) -> gpui::Div {
+        let (x, y, opacity) = self.position(fraction(started, 220, window));
+        contents.relative().left(px(x)).top(px(y)).opacity(opacity)
+    }
+
+    fn position(self, fraction: f32) -> (f32, f32, f32) {
+        let remaining = 1. - smooth(fraction);
+        let (x, y) = match self {
+            Self::Left => (-14., 0.),
+            Self::Right => (14., 0.),
+            Self::InPlace => (0., 3.),
+        };
+        (x * remaining, y * remaining, 1. - 0.8 * remaining)
+    }
+}
+
+pub fn menu_entrance(started: Instant, window: &Window) -> (f32, f32) {
+    let opacity = smooth(fraction(started, 150, window));
+    ((opacity - 1.) * 4., opacity)
 }
 
 #[derive(Clone, Copy)]
@@ -244,7 +334,7 @@ impl DialogEntrance {
         *self = Self::Moving(started);
         window.request_animation_frame();
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
-        let alpha = 1. - (1. - backdrop) * (1. - backdrop);
+        let alpha = bezier(backdrop, (0., 0.), (0.58, 1.));
         (alpha, smooth(elapsed.as_secs_f32() / SLOW.as_secs_f32()))
     }
 }
@@ -347,6 +437,39 @@ fn rise<S: Styled + IntoElement + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_navigation_enters_from_the_direction_of_travel() {
+        use std::path::Path;
+        let root = Path::new("/fixtures");
+        let child = root.join("Child");
+        let sibling = Path::new("/sibling");
+        assert_eq!(FolderSlide::between(root, root), None);
+        for (from, to, expected) in [
+            (root, child.as_path(), (14., 0.)),
+            (child.as_path(), root, (-14., 0.)),
+            (root, sibling, (0., 3.)),
+        ] {
+            let slide = FolderSlide::between(from, to).unwrap();
+            let (x, y, opacity) = slide.position(0.);
+            assert_eq!((x, y), expected);
+            assert!((opacity - 0.2).abs() < f32::EPSILON);
+            let (x, y, opacity) = slide.position(0.5);
+            assert!(x.abs() <= expected.0.abs() && y.abs() <= expected.1.abs());
+            assert!(opacity > 0.8 && opacity < 1.);
+            assert_eq!(slide.position(1.), (0., 0., 1.));
+        }
+    }
+
+    #[test]
+    fn activity_pop_overshoots_and_the_reply_ring_finishes_invisible() {
+        assert_eq!(activity_pop(0.), 0.);
+        assert!(activity_pop(0.65) > 1.);
+        assert_eq!(activity_pop(1.), 1.);
+        assert_eq!(reply_pop(0.), (1., 1., 0.8));
+        assert_eq!(reply_pop(0.35).0, 1.6);
+        assert_eq!(reply_pop(1.), (1., 3., 0.));
+    }
 
     #[test]
     fn dialog_shade_fades_out_within_150_milliseconds_and_skips_reduced_motion() {

@@ -198,6 +198,7 @@ pub(crate) struct PopupMenu {
     controls: Vec<Option<FocusHandle>>,
     scroll: ScrollHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    entered_at: Option<std::time::Instant>,
 }
 
 impl FluentBuilder for PopupMenu {}
@@ -221,6 +222,7 @@ impl PopupMenu {
                 controls: Vec::new(),
                 scroll: ScrollHandle::new(),
                 bounds: Default::default(),
+                entered_at: None,
             };
             let mut menu = build(menu, w, cx);
             menu.controls = menu
@@ -618,10 +620,14 @@ impl Render for PopupMenu {
                 _ => None,
             });
         let root = self.parent.is_none();
+        let started = *self.entered_at.get_or_insert_with(std::time::Instant::now);
+        let (rise, opacity) = crate::motion::menu_entrance(started, w);
         outer.wrap(
             div()
                 .id("popup")
                 .relative()
+                .top(px(rise))
+                .opacity(opacity)
                 .occlude()
                 .track_focus(&self.focus)
                 .popover_style(cx)
