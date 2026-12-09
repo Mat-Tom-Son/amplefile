@@ -154,14 +154,12 @@ pub fn stage_picker(stage: &Path) -> Result<()> {
     reason = "only the RPM packager enrols systems in the dnf repository"
 )]
 pub fn stage_repository(stage: &Path) -> Result<()> {
-    let content = format!(
-        "# {PROFILE} for Fedora, installed by the {PACKAGE} package.\n\
-        # dnf checks this repository with the rest of the system's updates. Set\n\
-        # enabled=0 to stop; an upgrade keeps your change.\n\
-        [{RPM_REPO_ID}]\nname={PROFILE} Linux preview builds\nbaseurl={RPM_REPO_URL}\n\
-        type=rpm-md\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://{RPM_KEY_PATH}\n\
-        skip_if_unavailable=True\nmetadata_expire=6h\n"
-    );
+    let content = include_str!("../../../../packaging/native/amplefile.repo.in")
+        .replace("@PRODUCT@", PROFILE)
+        .replace("@PACKAGE@", PACKAGE)
+        .replace("@ID@", RPM_REPO_ID)
+        .replace("@URL@", RPM_REPO_URL)
+        .replace("@KEY_PATH@", RPM_KEY_PATH);
     put(
         &stage.join(RPM_REPO_PATH.trim_start_matches('/')),
         content.as_bytes(),

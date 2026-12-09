@@ -515,6 +515,11 @@ target/release/examples/local_candidate target/release "$RELEASE_MODEL_DIR" out/
 
 The last command prints the immutable bundle directory. Pass it and an output directory to `target/release/examples/local_rpm`. RPM, DEB and AppImage use the release metadata recorded by the same build. The distribution reuses `/opt/AmpleFile` and the 0.4.1 desktop entry and command. Verify the artifacts by extraction. [Linux release formats](linux-build.md)
 
+The Fedora RPM puts each release's executable files and companions in
+`/opt/AmpleFile/releases/VERSION-RELEASE`. Use the stable launchers when
+qualifying desktop integration and live upgrades. The guarded signing and
+repository metadata workflow is available from this checkout. [Owner release steps](linux-build.md#owner-release-steps)
+
 A historical disposable profile fixture completed a release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
 
 Smart Search counts files during its folder walk and records pending reads in a

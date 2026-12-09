@@ -57,7 +57,16 @@ at the same path then starts the Rust desktop. The Engine checks the Chromium
 profile lock before opening shared records and holds that lock until its work
 has settled. Quit one version before opening the other. The Rust desktop uses
 `installed-update.json` and the installed desktop and Engine binaries for
-subsequent replacement checks. **Restart to Update** saves windows and
+subsequent replacement checks. About reports system updates for an RPM with
+the AmpleFile repository enabled. A disabled repository, DEB, AppImage or
+development run reports that updates are unavailable.
+
+Each RPM version-release has its own payload under `/opt/AmpleFile/releases/`.
+The stable launch paths select the current payload. A running process resolves
+its Engine, CLI and other helpers beside its own executable. Once the
+package manager switches the launcher, an older Engine asks the person to
+restart before it accepts a new turn. Release builds use a new version-release
+for each published RPM. **Restart to Update** saves windows and
 tabs and uses the Engine shutdown path before relaunching. Quit before
 downgrading to Electron. Run one desktop/Engine pair against the profile
 at a time.
@@ -81,7 +90,7 @@ writer in the `linux-0.4.1` source.
 | `sidebar-folders.json` and `recent-connected-folders.json` | Reads and writes the 0.4.1 record formats in place. Open Recent resolves current names and paths from the registry. |
 | `window-state.json` and the per-window folder tabs in `Local Storage/leveldb` | Imports window placements and supported tabs into `native-window/` on first use and leaves the originals. On Wayland the compositor owns final window positions. |
 | `desktop-preferences.json` | Shares the folder picker starting directory and notice flag. Retains other fields, including Electron's `closeToTray`. |
-| `file-manager-integration.json` and Linux portal configuration | Shares the folder association's previous-handler record. The same picker backend name continues to work. A package launch retires the 0.4.1 user service that points at the superseded Python picker, allowing the package's D-Bus entry to take over. |
+| `file-manager-integration.json`, the FileManager1 user service, and Linux portal configuration | Shares the folder association's previous-handler record. **Show Files from Other Apps** keeps an existing registration at the stable launcher. If it points to another copy, **Turn On** repoints it and preserves the service that AmpleFile originally replaced. The picker keeps the same backend name and retires the 0.4.1 override that points at the superseded Python picker. |
 | Application appearance, presets, view/sort, hidden files and tour state in Chromium `Local Storage/leveldb` | Reads supported values from a read-only in-memory snapshot. Native edits use Rust's settings files and keep the original LevelDB intact. |
 | `secure-settings/<provider>.bin` and `.bin.bak` | Reads encrypted 0.4.1 image-provider keys in place through Secret Service or KWallet. Image Providers shows when 0.4.1 will keep using its saved key after you change or remove the Rust key. |
 | Chromium Cookies, Cache, GPUCache, IndexedDB, Session Storage and Preferences, `browser-history.json`, `browser-site-permissions.json`, and the Electron updater cache | Left in place for Electron and rollback. |
@@ -95,11 +104,12 @@ writer in the `linux-0.4.1` source.
    update from 0.4.1 on disposable Fedora and Debian-derived installations.
 2. Sign the RPM with the key corresponding to
    `packaging/native/RPM-GPG-KEY-amplefile`. Keep both RPM and repository
-   signature checks enabled. Use the guarded repository publishing workflow
-   from the `linux-0.4.1` source (the package name, feed and RPM filename
-   contract are shared). Run `npm run desktop:linux:repository -- sign --tag
-   "$TAG" --build-dir "$RUST_ARTIFACTS"` from that checkout and confirm it
-   validates the package and committed public key.
+   signature checks enabled. Run `npm run desktop:linux:repository -- check`
+   to confirm the signing tools and key are available. Then run
+   `npm run desktop:linux:repository -- sign --tag "$TAG" --build-dir "$RUST_ARTIFACTS"`
+   from this checkout. The signer matches the committed fingerprint,
+   verifies the signed RPM using a temporary key database, and refreshes
+   the RPM checksum.
 3. Record the final signed RPM alongside the DEB, AppImage, source archive,
    provenance and `SHA256SUMS` using `packaging/native/record-linux-release.py`.
    Use the Linux tag on GitHub and mark it as a prerelease with Latest
@@ -107,8 +117,9 @@ writer in the `linux-0.4.1` source.
 4. Once the release assets are public, generate and sign the dnf repository
    metadata with `npm run desktop:linux:repository -- prepare --tag "$TAG"
    --build-dir "$RUST_ARTIFACTS" --git-dir "$REPOSITORY_CHECKOUT"`. Review and
-   publish the prepared `linux-package-repository` branch. The metadata must
-   reference the exact signed RPM and retain the published repository identity
-   and key.
+   publish the prepared `linux-package-repository` branch. Preparation checks
+   that the uploaded RPM and checksum match the signed local asset, enforces
+   an increasing version-release, and verifies the detached `repomd.xml`
+   signature before updating the local branch.
 
 Building and verifying packages requires neither signing nor publication.

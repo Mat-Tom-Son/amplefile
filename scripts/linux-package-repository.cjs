@@ -25,7 +25,6 @@ function resolveLinuxPackageRepository(identity) {
   }
   return Object.freeze({
     id,
-    name: `${identity.productName} Linux preview builds`,
     /** dnf's baseurl, with dnf's own `$basearch` left for dnf to fill in. */
     url,
     owner,
@@ -53,22 +52,12 @@ function resolveLinuxPackageRepository(identity) {
  */
 function repositoryEntry(identity) {
   const repository = resolveLinuxPackageRepository(identity);
-  return [
-    `# ${identity.productName} for Fedora, installed by the ${identity.packageName} package.`,
-    "# dnf checks this repository with the rest of the system's updates. Set",
-    "# enabled=0 to stop; an upgrade keeps your change.",
-    `[${repository.id}]`,
-    `name=${repository.name}`,
-    `baseurl=${repository.url}`,
-    "type=rpm-md",
-    "enabled=1",
-    "gpgcheck=1",
-    "repo_gpgcheck=1",
-    `gpgkey=file://${repository.publicKeyFile}`,
-    "skip_if_unavailable=True",
-    "metadata_expire=6h",
-    "",
-  ].join("\n");
+  return readFileSync(path.join(__dirname, "../packaging/native/amplefile.repo.in"), "utf8")
+    .replaceAll("@PRODUCT@", identity.productName)
+    .replaceAll("@PACKAGE@", identity.packageName)
+    .replaceAll("@ID@", repository.id)
+    .replaceAll("@URL@", repository.url)
+    .replaceAll("@KEY_PATH@", repository.publicKeyFile);
 }
 
 /** The RPM release for a build: a positive whole number, 1 when unset. */
