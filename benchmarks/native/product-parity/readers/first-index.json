@@ -1,0 +1,33 @@
+{
+  "baseline_commit": "22f45fad",
+  "candidate_reader_commits": [
+    "b91c517c",
+    "3c4267f6",
+    "d7c1ad03",
+    "7daaaece"
+  ],
+  "profile": "Cargo dev with optimized inference crates in the candidate",
+  "fixture": "1,000 unique Markdown notes and seven reader fixtures. Picture reading on. Lexical ranking.",
+  "results": {
+    "baseline": {
+      "samples_ms": [
+        5703.162,
+        4025.704,
+        3794.818
+      ],
+      "median_ms": 4025.704,
+      "indexed_files": 1001,
+      "attention": 6
+    },
+    "candidate": {
+      "samples_ms": [
+        50302.188,
+        48600.47,
+        55546.493
+      ],
+      "median_ms": 50302.188,
+      "indexed_files": 1007,
+      "attention": 0
+    }
+  }
+}
