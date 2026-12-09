@@ -242,15 +242,8 @@ fn toggle(
 ) -> Click {
     Rc::new(move |_, w, cx| {
         cx.stop_propagation();
-        if state.read(cx).popup.is_some() {
-            state.update(cx, |state, cx| {
-                state.popup = None;
-                state.dismissal = None;
-                cx.notify();
-            });
-            if let Some(dropdowns) = &dropdowns {
-                dropdowns.changed();
-            }
+        if let Some(popup) = state.read(cx).popup.clone() {
+            popup.update(cx, |menu, cx| menu.dismiss(w, cx));
             focus.focus(w);
             return;
         }

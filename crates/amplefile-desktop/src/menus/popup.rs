@@ -199,6 +199,7 @@ pub(crate) struct PopupMenu {
     scroll: ScrollHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     entered_at: Option<std::time::Instant>,
+    paint: gpui::PaintCapture,
 }
 
 impl FluentBuilder for PopupMenu {}
@@ -209,6 +210,7 @@ impl PopupMenu {
         cx: &mut App,
         build: impl FnOnce(Self, &mut Window, &mut Context<Self>) -> Self,
     ) -> Entity<Self> {
+        crate::dialog::clear_popup_exit(w, cx);
         cx.new(|cx| {
             let menu = Self {
                 label: "Context Menu".to_owned(),
@@ -223,6 +225,7 @@ impl PopupMenu {
                 scroll: ScrollHandle::new(),
                 bounds: Default::default(),
                 entered_at: None,
+                paint: gpui::PaintCapture::default(),
             };
             let mut menu = build(menu, w, cx);
             menu.controls = menu
@@ -389,7 +392,8 @@ impl PopupMenu {
         }
     }
 
-    fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
+        crate::dialog::exit_popup(self.paint.clone(), w, cx);
         if let Some(previous) = self
             .navigation
             .return_focus(self.focus.contains_focused(w, cx))
@@ -621,13 +625,15 @@ impl Render for PopupMenu {
             });
         let root = self.parent.is_none();
         let started = *self.entered_at.get_or_insert_with(std::time::Instant::now);
-        let (rise, opacity) = crate::motion::menu_entrance(started, w);
+        let (transform, opacity) = crate::motion::menu_entrance(started, w);
         outer.wrap(
             div()
                 .id("popup")
-                .relative()
-                .top(px(rise))
+                .paint_transform(transform)
                 .opacity(opacity)
+                .when(root && !crate::appearance::reduce_motion(), |popup| {
+                    popup.capture_paint(self.paint.clone())
+                })
                 .occlude()
                 .track_focus(&self.focus)
                 .popover_style(cx)

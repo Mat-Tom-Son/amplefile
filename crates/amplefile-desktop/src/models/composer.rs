@@ -701,7 +701,12 @@ impl FileManager {
             .child(
                 Description::new("context-details", Role::Dialog, "Context")
                     .identified_by(crate::accessibility::id("context-details"))
-                    .wrap(crate::motion::composer_menu(details, cx)),
+                    .wrap(crate::motion::composer_menu(
+                        details,
+                        self.chat.models.motion.context.clone(),
+                        true,
+                        cx,
+                    )),
             )
     }
 

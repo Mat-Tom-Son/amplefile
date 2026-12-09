@@ -849,6 +849,12 @@ impl FileManager {
             )
             .children(self.delivery_actions(cx))
             .child(self.model_control(cx))
+            .children(self.chat.models.motion.exit(
+                self.chat.models.open,
+                self.chat.models.context_open,
+                self.agent,
+                window,
+            ))
     }
     fn composer_entry(&self, width: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
         let disabled = self.agent_send_pending();
@@ -955,6 +961,8 @@ impl FileManager {
                     .when(picker.open, |p| {
                         p.child(crate::motion::composer_menu(
                             self.model_picker(cx).w(px(280.)),
+                            picker.motion.model.clone(),
+                            self.agent,
                             cx,
                         ))
                     }),
