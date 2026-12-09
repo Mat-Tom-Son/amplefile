@@ -113,6 +113,24 @@ assertions are unchanged. The focused run passed with the readiness gate
 in place. See `serial-atspi-4.log`, `focused-chats-engine-ready.log` and
 commit `4694599d`.
 
+| AT-SPI after the readiness change | UTC interval | Passed | Concurrent lane compilers |
+| --- | --- | --- | --- |
+| 1 | 10:56:43–11:04:01 | 27/27 | Motion, takeover |
+| 2 | 11:04:01–11:11:03 | 27/27 | takeover |
+| 3 | 11:11:03–11:17:58 | 27/27 | takeover |
+| 4 | 11:17:58–11:24:57 | 27/27 | takeover |
+| 5 | 11:24:57–11:31:33 | 27/27 | Motion, takeover |
+
+All five aggregates exited zero and used one session per walk. All ten
+final run intervals overlap a measured compiler or linker process from
+another lane. The final logs are `serial-window-N.log` and
+`engine-ready-atspi-N.log`. See `qualification-results.log` for the
+verified results and `serial-build-load.log` for the process samples.
+
+The affected register checks include FE-WIN-010, FE-WIN-013, FE-WIN-027,
+FE-WIN-030, FE-WIN-038, FE-WIN-039, FE-WIN-062, FE-WIN-075, FE-WIN-109,
+FE-WIN-117, FE-SET-104 and FE-SET-141.
+
 ## Final checks
 
 - `cargo fmt --all` and `git diff --check` passed.
@@ -126,3 +144,7 @@ commit `4694599d`.
   Its behavior is checked through the actual windows.
 - `sha256sum -c target/journey-flakes/latest-window-bundle.sha256` passed
   after the tests. All seven qualification binaries retained their hashes.
+- The optional whole-pilot rustfmt check reported pre-existing formatting
+  differences in `src/display.rs` around `idle_frames` and
+  `src/bin/profile_journey/engine/screen.rs` around line 150. The same
+  differences are present at the starting revision.
