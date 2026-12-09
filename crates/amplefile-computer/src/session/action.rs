@@ -25,7 +25,7 @@ pub(super) async fn deliver(
 
 pub(super) fn stopped(steps: Vec<Value>, started_input: bool) -> Value {
     let delivery = if started_input {
-        " The current action may have been delivered."
+        " The current action was interrupted; its external effects are uncertain."
     } else {
         ""
     };
@@ -41,16 +41,76 @@ pub(super) fn stopped(steps: Vec<Value>, started_input: bool) -> Value {
     })
 }
 
-pub(super) fn uncertain(steps: Vec<Value>, message: &str) -> Value {
-    let text = format!(
-        "Outcome: uncertain (stopped at action {}).\n{message}\nObserve again before issuing more input. Do not repeat earlier actions automatically.",
-        steps.len() + 1,
+pub(super) fn uncertain(steps: Vec<Value>, total: usize, message: &str) -> Value {
+    let mut interrupted_steps = steps.clone();
+    interrupted_steps.push(json!({"outcome":"unknown","error":{"message":message}}));
+    let mut lines = outcome_lines(
+        "uncertain",
+        &interrupted_steps,
+        Some(steps.len()),
+        total,
+        None,
+        None,
     );
+    lines.push("Observe again before issuing more input.".into());
     json!({
-        "content":[{"type":"text","text":text}],
+        "content":[{"type":"text","text":lines.join("\n")}],
         "structuredContent":{"steps":steps,"outcome":"uncertain","interrupted":true},
         "isError":true,
     })
+}
+
+pub(super) fn outcome_lines(
+    outcome: &str,
+    steps: &[Value],
+    stopped: Option<usize>,
+    total: usize,
+    verification: Option<&str>,
+    condition: Option<&Value>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if outcome != "worked" {
+        let stopping = stopped
+            .map(|at| format!(" (stopped at action {} of {total})", at + 1))
+            .unwrap_or_default();
+        lines.push(format!("Outcome: {outcome}{stopping}."));
+    }
+    if let Some(at) = stopped.filter(|at| *at > 0) {
+        let earlier = steps
+            .iter()
+            .take(at)
+            .enumerate()
+            .map(|(idx, step)| {
+                let status = if step["outcome"] == "worked" {
+                    "worked"
+                } else {
+                    "outcome uncertain"
+                };
+                format!("{} {status}", idx + 1)
+            })
+            .collect::<Vec<_>>();
+        lines.push(format!(
+            "Earlier actions: {}. Do not repeat them automatically.",
+            earlier.join(", ")
+        ));
+    }
+    let postcondition_error = match verification {
+        Some("unverified") => Some("The action was delivered, but part of the window could not be read (or it is larger than the scan limit), so its postcondition could not be established. Observe again before deciding what to do next.".into()),
+        Some("failed") => condition.and_then(|value| value["timeoutMs"].as_u64())
+            .map(|timeout| format!("The action was delivered but its postcondition was not satisfied within {timeout}ms.")),
+        _ => None,
+    };
+    if let Some(error) = postcondition_error.or_else(|| {
+        steps
+            .iter()
+            .find_map(|step| step["error"]["message"].as_str().map(str::to_owned))
+    }) {
+        lines.push(error);
+    }
+    if let Some(status) = verification {
+        lines.push(format!("Postcondition: {status}."));
+    }
+    lines
 }
 
 pub(super) async fn bounded_delivery<T>(
@@ -152,6 +212,7 @@ pub(super) async fn without_successor(
     backend: &Native,
     root: &Window,
     steps: Vec<Value>,
+    total: usize,
     condition: Option<&Value>,
     error: io::Error,
     interrupted: bool,
@@ -192,8 +253,23 @@ pub(super) async fn without_successor(
                 "failed"
             }
         });
-    if let Some(status) = postcondition {
-        text.push_str(&format!("\nPostcondition: {status}."));
+    let outcome = match postcondition {
+        Some("failed") => "did not work",
+        Some("verified") => "worked",
+        _ if steps.iter().any(|step| step["outcome"] == "unknown") => "uncertain",
+        _ if interrupted => "did not work",
+        _ => "worked",
+    };
+    for line in outcome_lines(
+        outcome,
+        &steps,
+        interrupted.then(|| steps.len().saturating_sub(1)),
+        total,
+        postcondition,
+        None,
+    ) {
+        text.push('\n');
+        text.push_str(&line);
     }
     text.push_str(
         "\nNo successor state was created. Call find_roots, then observe_ui to continue.",
@@ -437,13 +513,13 @@ mod tests {
             assert!(locked.try_lock().is_ok());
             uncertain(
                 vec![first.clone()],
+                3,
                 "Computer helper 'act' timed out; its external effects are uncertain.",
             )
         });
         assert_eq!(result["structuredContent"]["steps"], json!([first]));
         let text = result["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("stopped at action 2"));
-        assert!(text.contains("Observe again before issuing more input."));
+        assert_eq!(text, "Outcome: uncertain (stopped at action 2 of 3).\nEarlier actions: 1 worked. Do not repeat them automatically.\nComputer helper 'act' timed out; its external effects are uncertain.\nObserve again before issuing more input.");
     }
 
     #[test]

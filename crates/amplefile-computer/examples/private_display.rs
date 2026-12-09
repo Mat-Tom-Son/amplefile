@@ -253,9 +253,13 @@ fn main() -> io::Result<()> {
         json!({"stateId":state,"actions":[{"action":"setText","ref":title,"text":"Winter report"}]}),
     )?;
     let next = &written["structuredContent"];
-    let diff = written["content"][1]["text"]
+    let diff = written["content"][0]["text"]
         .as_str()
         .ok_or_else(|| missing("text"))?;
+    assert!(
+        diff.starts_with("Attempted 1 checked UI action in "),
+        "{diff}"
+    );
     assert!(
         diff.contains("Changes (") && diff.contains("value=\"Winter report\""),
         "{diff}"

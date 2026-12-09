@@ -171,6 +171,8 @@ impl Data {
                 "ref":id,"kind":row["kind"],"title":title,"app":name,"pid":pid,"bounds":row["bounds"],
                 "focused":row["isFocused"],"modal":row["isModal"],"main":row["isMain"],
                 "minimized":row["isMinimized"],"onscreen":row["isOnscreen"],
+                "windowId":row["windowId"],"nativeRootRef":wire,"zOrder":row["zOrder"],
+                "sheetCount":row["metadata"]["sheetCount"], "pairing":row["metadata"]["pairing"],
             }));
             self.roots.insert(
                 id.clone(),
@@ -239,7 +241,7 @@ impl Data {
         let note = note::WindowNote::observe(&nodes, &result, previous.map(|cap| &cap.note));
         let note_text = note.render(root);
         let mut text = format!(
-            "Observed {} {} {} — {}\n\n{note_text}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
+            "Observed {} {} {} — {}. Returned the latest outline state.\n\n{note_text}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
             mode.label(),
             root.id,
             root.app,

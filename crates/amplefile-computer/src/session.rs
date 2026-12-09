@@ -294,7 +294,7 @@ impl Service {
         live.outputs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .bound(&mut result);
+            .bound(name, &mut result);
         Ok(result)
     }
     async fn execute(&self, s: &Session, name: &str, args: &Value) -> Result<Value> {
@@ -444,6 +444,7 @@ impl Service {
                     return Err(bad("The observation is stale. Observe the window again."));
                 }
                 self.changed(cap.root.pid);
+                let action_count = ops.len();
                 let mut results = Vec::new();
                 let mut interrupted = false;
                 let dispatch_deadline = Instant::now() + Duration::from_secs(90);
@@ -467,11 +468,13 @@ impl Service {
                     let result = match result {
                         Err(_) => return Ok(action::uncertain(
                             results,
+                            action_count,
                             "Computer helper 'act' timed out; its external effects are uncertain.",
                         )),
                         Ok(Err(error)) if error["code"] == "interrupted_unknown" => {
                             return Ok(action::uncertain(
                                 results,
+                                action_count,
                                 error["message"]
                                     .as_str()
                                     .unwrap_or("The action may have been delivered."),
@@ -540,6 +543,7 @@ impl Service {
                             &s.native,
                             &cap.root,
                             results,
+                            action_count,
                             condition.as_ref(),
                             error,
                             interrupted,
@@ -580,23 +584,32 @@ impl Service {
                         );
                     }
                 }
-                let mut headline = format!("Outcome: {outcome}.");
-                if let Some(message) = results
-                    .iter()
-                    .find_map(|step| step["error"]["message"].as_str())
-                {
-                    headline.push_str(&format!("\n{message}"));
+                let attempts = results.len();
+                let plural = if attempts == 1 { "" } else { "s" };
+                let mut headline = format!(
+                    "Attempted {attempts} checked UI action{plural} in {} — {}. Returned state {}.",
+                    cap.root.app,
+                    cap.root.title,
+                    next["structuredContent"]["stateId"]
+                        .as_str()
+                        .unwrap_or_default(),
+                );
+                let lines = action::outcome_lines(
+                    outcome,
+                    &results,
+                    interrupted.then(|| attempts.saturating_sub(1)),
+                    action_count,
+                    verification,
+                    condition.as_ref(),
+                );
+                for line in lines {
+                    headline.push('\n');
+                    headline.push_str(&line);
                 }
-                if let Some(status) = verification {
-                    headline.push_str(&format!("\nPostcondition: {status}."));
+                if let Some(text) = next["content"][0]["text"].as_str() {
+                    let rest = text.split_once("\n\n").map_or("", |(_, rest)| rest);
+                    next["content"][0]["text"] = format!("{headline}\n\n{rest}").into();
                 }
-                if interrupted && results.len() > 1 {
-                    headline.push_str("\nEarlier actions may have been delivered. Do not repeat them automatically.");
-                }
-                next["content"]
-                    .as_array_mut()
-                    .ok_or_else(|| bad("Invalid Computer Control result content."))?
-                    .insert(0, json!({"type":"text","text":headline}));
                 next["structuredContent"]["steps"] = json!(results);
                 next["structuredContent"]["postcondition"] = json!(verification);
                 next["structuredContent"]["outcome"] = json!(outcome);
