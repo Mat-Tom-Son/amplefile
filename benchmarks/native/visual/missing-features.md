@@ -29,7 +29,7 @@ Reviewed all 37 states in both themes using the checked-in geometry tables, the 
 | info-folder | Same Item Details role differences. Drafts in Path is a clickable folder on both sides. Contains and Size are present in both. |
 | info-standard | Same file details and Connect paragraph. The baseline captures retained a PDF selection on one or both sides. The paired Search frames show that unselected Standard Folder Info has extra Rust metadata. Standard Folder roots now show the folder count and Calculate Size. Item details still apply to a selected file or folder or to a nested location. |
 | info-connected | Folder title, Automation heading, Info and History landmark and Info scroll pane are roles for existing controls. Common Search, Chat and model names apply. Drive volumes vary with session. |
-| history | Scroll pane and Changes, restore point title/date/count and Undo are present visually. Use the release's date in the Undo accessible name. Common composer and table roles apply. |
+| history | Scroll pane and Changes, restore point title/date/count and Undo are present visually. The Undo accessible name includes the date. Common composer and table roles apply. |
 | customize | Name becomes Connected Folder name for Research Atlas. Appearance Options has disclosure semantics in 0.4.1. The color picker works in Rust and needs a named actionable trigger. Icon category and preset grouping, dialog heading and Worker section are role differences. The model button needs its label and harness. Role and Smart Search appear below the crop in 0.4.1 and belong to the existing dialog. |
 | worker-chat | The question title-group and field roles differ. The free-text box and Pi choice descriptions were missing and are implemented. Runs on Pi is already rendered by the Chat header, where the long fixture title clips it in Rust. Read and Field notes.txt are a step summary and separate open-file action in 0.4.1. Rust now gives the live read step a separate filename action. The historical Read disclosure and Thinking summary still differ. |
 | message-suggestions | Generated requests and the Automation toggle are paired. The warm-return defect is temporal and is covered by the dedicated AT-SPI journey. The Automation heading, Info region and composer/model names are shared differences. |
@@ -62,15 +62,36 @@ Reviewed all 37 states in both themes using the checked-in geometry tables, the 
 
 The focused behavior fixes do not close the full visual sweep. The toolbar
 Search entry still expands through Rust's separate search field. The
-file-list table roles, history date in Undo names, some Settings roles,
+file-list table roles, some Settings roles,
 Chat trail grouping, sidebars and named view landmarks still need independent
 accessibility work. The Custom Color picker needs an accessible action bound
 to the actual picker trigger. Changes to placement, clipping and shared
 component layout belong to the design-system lane.
 
+- Search entry point and compact toolbar placement [toolbar.rs](../../../crates/amplefile-desktop/src/toolbar.rs#L157)
+- Virtualized list table roles [file_list.rs](../../../crates/amplefile-desktop/src/file_list.rs#L645)
+- Accessible Custom Color trigger [customize_appearance.rs](../../../crates/amplefile-desktop/src/customize_appearance.rs#L165)
+- Read and Thinking disclosure grouping [chat_steps.rs](../../../crates/amplefile-desktop/src/chat_steps.rs#L292)
+- Settings model selectors [settings_models.rs](../../../crates/amplefile-desktop/src/settings_models.rs#L204)
+
 Snooze, Preview File Reveal, the chat list alias and harness probe have no
 controls in the current Rust build. Archive and its Chats filter stay. The
 documented preview commands requests checklist and automations restore stay.
+
+## Paired verification
+
+The AT-SPI driver observed both generated suggestions at 347 ms in dark
+and 355 ms in light in Rust. The paired 0.4.1 samples arrived at 262 ms and
+303 ms. Every first Info sample contained the generated request and
+Automation and no fallback. The Rust fixture changed a file while Info
+was away and confirmed a background replacement of both suggestions.
+
+The paired journeys sent a typed Pi response and an offered choice,
+verified both callbacks and the continued turn in the original Chat, and
+checked Rust's machine-local answer record. Clear Search restored the
+folder listing and accepted another query. The final dark run verified the
+dated Undo button and saved 31 days through the retention spinner in both
+builds. Its geometry gate reported 1,272 differences. [Behavior evidence](missing-features-evidence.json)
 
 ## Fixture packages
 

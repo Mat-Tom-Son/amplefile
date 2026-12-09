@@ -238,7 +238,8 @@ class Journey:
 
     def suggestions(self):
         self.connected()
-        self.find(r".*(Field Notes Model|visual-model).*", "button|toggle button", (1000, 1440), seconds=35)
+        self.find(r"Change the model saved for Research Atlas\. Selected model: Field Notes Model",
+                  "button", (1000, 1440), seconds=35)
         tabs = "page tab|button|toggle button|radio button"
         # A cold request may have run before the fixture model was ready.
         self.click("History", tabs, (1000, 1440))
@@ -306,6 +307,7 @@ class Journey:
 
     def worker(self):
         self.connected()
+        self.find(re.escape(f"Actions for {self.fixture['title']} in Research Atlas"), "button")
         self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
                    "button|list item|tree item", (0, 228))
         self.find(".*Both plots recorded the same oak species.*")
@@ -370,6 +372,9 @@ class Journey:
             self.click_at(850, 630)
             self.key("Escape")
             self.enter_info()
+            self.find("Show or hide the panel", "toggle button")
+            if get(self.rows(), r"(Where|Created|Modified|Permissions),.*", "label", (1100, 1440)):
+                raise RuntimeError("The unselected Standard Folder displayed item details")
             if get(self.rows(), r".*\bavailable|\d+ of \d+ selected", "status bar"):
                 raise RuntimeError("The ordinary folder path bar still displayed a count or disk space")
         self.stage("info-standard", standard_info, "Connect This Folder", "Calculate Size")
@@ -392,7 +397,7 @@ class Journey:
         def history():
             connected_info()
             self.click("History", "page tab|button|toggle button|radio button", (1000, 1440))
-        self.stage("history", history, ".*Before the field visit.*")
+        self.stage("history", history, r"Undo Before the field visit, .+")
         self.stage("customize", self.customize, ".*Customize.*", "Connected Folder name for Research Atlas")
         self.key("Escape")
         self.stage("rename", self.rename, "Rename")
