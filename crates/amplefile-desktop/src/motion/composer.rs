@@ -159,10 +159,11 @@ impl RenderOnce for MotionPopover {
             .trigger(self.trigger)
             .appearance(false)
             .map(|popover| {
-                // The toolkit's anchor point is one trigger height above
-                // its matching edge. Align the painted surface to that edge.
+                // Bottom anchoring places the panel beside the trigger's
+                // upper edge. Top anchoring needs the trigger height before
+                // adding the gap to its lower edge.
                 if above {
-                    popover.bottom(gap - bounds.size.height)
+                    popover.bottom(gap)
                 } else {
                     popover.top(bounds.size.height + gap)
                 }
