@@ -20,6 +20,7 @@ impl FileManager {
                     node.set_description(space.clone());
                 }
             });
+            let tooltip_name = drive.name.clone();
             let entry = row()
                 .id(key)
                 .flex_1()
@@ -29,8 +30,12 @@ impl FileManager {
                 .pl(px(12.))
                 .pr(px(4.))
                 .rounded(px(6.))
-                .when_some(capacity, |entry, space| {
-                    entry.tooltip(move |w, cx| Tooltip::new(space.clone()).build(w, cx))
+                .tooltip(move |w, cx| {
+                    let tooltip = capacity.as_ref().map_or_else(
+                        || tooltip_name.clone(),
+                        |space| format!("{tooltip_name}\n{space}"),
+                    );
+                    Tooltip::new(tooltip).build(w, cx)
                 })
                 .child(icon("drive", 17., BLUE))
                 .child(div().min_w_0().truncate().child(drive.name.clone()));

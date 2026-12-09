@@ -1,12 +1,19 @@
+pub(super) mod capacity;
+#[cfg(target_os = "linux")]
+mod monitor;
+
 use super::*;
 use amplefile_platform::Drive;
 use async_channel::Sender;
-use std::{io, time::Duration};
+use std::{collections::HashSet, time::Duration};
 
 pub(super) struct DriveInventory {
     rows: Vec<Drive>,
     space: HashMap<String, String>,
     refresh: Sender<()>,
+    pending: RefCell<HashSet<(String, PathBuf)>>,
+    #[cfg(target_os = "linux")]
+    _monitors: monitor::Monitors,
 }
 
 impl gpui::Global for DriveInventory {}
@@ -16,11 +23,22 @@ impl DriveInventory {
         if !cx.has_global::<Self>() {
             let (refresh, events) = async_channel::bounded(1);
             let _ = refresh.try_send(());
+            #[cfg(target_os = "linux")]
+            let monitors = monitor::Monitors::start(refresh.clone(), cx);
             cx.set_global(Self {
                 rows: Vec::new(),
                 space: HashMap::new(),
                 refresh: refresh.clone(),
+                pending: RefCell::new(HashSet::new()),
+                #[cfg(target_os = "linux")]
+                _monitors: monitors,
             });
+            #[cfg(target_os = "linux")]
+            cx.on_app_quit(|cx| {
+                drop(cx.remove_global::<DriveInventory>());
+                async {}
+            })
+            .detach();
             #[cfg(target_os = "linux")]
             cx.background_executor()
                 .spawn(async move {
@@ -37,24 +55,11 @@ impl DriveInventory {
                     background.timer(Duration::from_millis(65)).await;
                     let _ = events.try_recv();
                     let result = background
-                        .spawn(async {
-                            let rows = amplefile_platform::drives()?;
-                            let space = rows
-                                .iter()
-                                .filter_map(|drive| {
-                                    let mount = drive.mount_point.as_deref()?;
-                                    Some((drive.id.clone(), places::drive_capacity(mount)?))
-                                })
-                                .collect();
-                            Ok::<_, io::Error>((rows, space))
-                        })
+                        .spawn(async { amplefile_platform::drives() })
                         .await;
                     if cx
                         .update(|cx| match result {
-                            Ok((rows, space)) => cx.update_global::<Self, _>(|inventory, _| {
-                                inventory.rows = rows;
-                                inventory.space = space;
-                            }),
+                            Ok(rows) => Self::refresh_rows(rows, cx),
                             Err(error) => eprintln!("Could not read drives: {error}"),
                         })
                         .is_err()
@@ -66,6 +71,69 @@ impl DriveInventory {
             .detach();
         }
         cx.observe_global::<Self>(|_, cx| cx.notify()).detach();
+    }
+
+    fn refresh_rows(rows: Vec<Drive>, cx: &mut App) {
+        let inventory = cx.global::<Self>();
+        // Capacity changes independently. Repaint the inventory only for changed rows.
+        if rows.len() != inventory.rows.len()
+            || rows.iter().zip(&inventory.rows).any(|(next, previous)| {
+                next.id != previous.id
+                    || next.name != previous.name
+                    || next.mount_point != previous.mount_point
+                    || next.mountable != previous.mountable
+                    || next.ejectable != previous.ejectable
+            })
+        {
+            cx.update_global::<Self, _>(|inventory, _| {
+                inventory.space.retain(|id, _| {
+                    let old = inventory.rows.iter().find(|row| &row.id == id);
+                    rows.iter().find(|row| &row.id == id).is_some_and(|row| {
+                        old.is_some_and(|old| old.mount_point == row.mount_point)
+                    })
+                });
+                inventory.rows = rows.clone();
+            });
+        }
+        for drive in rows {
+            let Some(path) = drive.mount_point else {
+                continue;
+            };
+            let key = (drive.id, path);
+            if !cx.global::<Self>().pending.borrow_mut().insert(key.clone()) {
+                continue;
+            }
+            let executor = cx.background_executor().clone();
+            let probe = cx.background_executor().spawn(async move {
+                let result = capacity::read(&key.1, &executor)
+                    .await
+                    .map(|(free, total)| places::drive_capacity(free, total));
+                (key, result)
+            });
+            cx.spawn(async move |cx| {
+                let (key, result) = probe.await;
+                let _ = cx.update(|cx| {
+                    let Some(inventory) = cx.try_global::<Self>() else {
+                        return;
+                    };
+                    let current = inventory
+                        .rows
+                        .iter()
+                        .any(|row| row.id == key.0 && row.mount_point.as_ref() == Some(&key.1));
+                    inventory.pending.borrow_mut().remove(&key);
+                    if current && inventory.space.get(&key.0) != result.as_ref() {
+                        cx.update_global::<Self, _>(|inventory, _| {
+                            if let Some(detail) = result {
+                                inventory.space.insert(key.0, detail);
+                            } else {
+                                inventory.space.remove(&key.0);
+                            }
+                        });
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     pub(super) fn rows(cx: &App) -> &[Drive] {

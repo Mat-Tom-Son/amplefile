@@ -363,6 +363,7 @@ impl FileManager {
                 let root = path.clone();
                 let (revision, sort, descending, truncated) = snapshot;
                 let full = full || truncated;
+                let executor = w.background_executor().clone();
                 let work = w
                     .background_executor()
                     .spawn(async move {
@@ -379,7 +380,7 @@ impl FileManager {
                             }
                             Rows::Patch(updates)
                         };
-                        Ok::<_, io::Error>((rows, places::free_space(&root)))
+                        Ok::<_, io::Error>((rows, places::free_space(&root, &executor).await))
                     })
                     .await;
                 if view

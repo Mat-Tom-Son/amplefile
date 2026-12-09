@@ -205,20 +205,13 @@ pub fn kind_label(entry: &FileEntry) -> String {
         },
     }
 }
-pub fn free_space(path: &Path) -> Option<String> {
-    let disk = rustix::fs::statvfs(path).ok()?;
-    let available = disk.f_bavail.saturating_mul(disk.f_frsize);
+pub async fn free_space(path: &Path, executor: &gpui::BackgroundExecutor) -> Option<String> {
+    let (available, _) = crate::drives::capacity::read(path, executor).await?;
     Some(format!("{} available", capacity(available)))
 }
 
-pub(super) fn drive_capacity(path: &Path) -> Option<String> {
-    let disk = rustix::fs::statvfs(path).ok()?;
-    let free = disk
-        .f_bavail
-        .min(disk.f_blocks)
-        .saturating_mul(disk.f_frsize);
-    let total = disk.f_blocks.saturating_mul(disk.f_frsize);
-    Some(format!("{} free of {}", capacity(free), capacity(total)))
+pub(super) fn drive_capacity(free: u64, total: u64) -> String {
+    format!("{} free of {}", capacity(free), capacity(total))
 }
 
 fn capacity(available: u64) -> String {

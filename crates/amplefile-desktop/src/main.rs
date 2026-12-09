@@ -375,7 +375,10 @@ impl FileManager {
     }
 
     fn resolve_folder_title(&mut self, window: &mut Window) {
-        let title = self.folder.as_ref().map_or("AmpleFile", |folder| folder.name.as_str());
+        let title = self
+            .folder
+            .as_ref()
+            .map_or("AmpleFile", |folder| folder.name.as_str());
         if self.folder_title != title {
             self.folder_title = title.to_owned();
             if self.front_tab && !self.agent {
@@ -404,9 +407,10 @@ impl FileManager {
         self.loading = true;
         self.error = None;
         let drive_path = path.clone();
+        let executor = cx.background_executor().clone();
         let disk = cx
             .background_executor()
-            .spawn(async move { places::free_space(&drive_path) });
+            .spawn(async move { places::free_space(&drive_path, &executor).await });
         cx.spawn(async move |manager, cx| {
             let status = disk.await;
             let _ = manager.update(cx, |v, cx| {
