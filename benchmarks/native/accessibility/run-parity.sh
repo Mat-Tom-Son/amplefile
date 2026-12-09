@@ -18,14 +18,18 @@ private_session() {
 }
 
 walk() {
-    local attempt status
-    for attempt in 1 2 3; do
+    local attempt status attempts=${AMPLEFILE_ATSPI_STARTUP_ATTEMPTS:-3}
+    if [[ ! $attempts =~ ^[1-9]$ ]]; then
+        echo "AMPLEFILE_ATSPI_STARTUP_ATTEMPTS must be between 1 and 9." >&2
+        return 2
+    fi
+    for ((attempt = 1; attempt <= attempts; attempt++)); do
         if private_session "$1"; then
             return
         else
             status=$?
         fi
-        if [[ $status -ne 75 || $attempt -eq 3 ]]; then
+        if [[ $status -ne 75 || $attempt -eq $attempts ]]; then
             return "$status"
         fi
         echo "Retrying $1 in a fresh session after the initial AT-SPI tree failed to arrive." >&2
