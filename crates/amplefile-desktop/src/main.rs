@@ -68,6 +68,8 @@ mod places;
 mod preferences;
 mod preview;
 mod recents;
+#[cfg(target_os = "linux")]
+mod released_cli;
 mod search;
 mod semantics;
 mod settings;
@@ -779,7 +781,17 @@ fn main() {
         return linux_picker::run();
     }
 
-    let mut argv = env::args_os().skip(1);
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if let Some(request) = released_cli::request(&args) {
+        if let Err(error) = request.and_then(|id| released_cli::refuse(&state_root()?, id)) {
+            eprintln!("AmpleFile CLI: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let mut argv = args.into_iter();
     let first = argv.next();
     let intent = match first.as_deref().and_then(|s| s.to_str()) {
         Some("--agent") => {
