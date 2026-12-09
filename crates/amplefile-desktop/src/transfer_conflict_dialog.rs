@@ -5,6 +5,7 @@ use crate::semantics;
 use crate::{controls::Button, dialog::FileDialog};
 use accesskit::Role;
 use amplefile_core::{ConflictChoice, ConflictPolicy, InsideChoice};
+use amplefile_desktop::ui::{icons, tokens};
 use chrono::{DateTime, Local};
 use gpui::{KeyBinding, actions};
 use gpui_component::{ActiveTheme, Selectable, StyledExt, h_flex, v_flex};
@@ -300,7 +301,8 @@ impl Render for Conflicts {
                     .child(
                         Button::new("inside-conflicts")
                             .compact()
-                            .label(format!("{selected}  ⌄"))
+                            .label(selected)
+                            .child(icons::glyph("chevron-down", tokens::SPACE_12))
                             .dropdown_menu(caption, move |mut menu: PopupMenu, _, _| {
                                 for (choice, label) in INSIDE {
                                     let view = view.clone();
@@ -331,7 +333,14 @@ impl Render for Conflicts {
                             )
                             .compact()
                             .selected(self.decisions.all)
-                            .label(if self.decisions.all { "☑" } else { "☐" })
+                            .child(icons::glyph(
+                                if self.decisions.all {
+                                    "checkbox-checked"
+                                } else {
+                                    "checkbox-unchecked"
+                                },
+                                tokens::ICON,
+                            ))
                             .on_click(cx.listener(|s, _, _, cx| {
                                 s.decisions.all = !s.decisions.all;
                                 cx.notify();

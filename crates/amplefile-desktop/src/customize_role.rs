@@ -3,6 +3,7 @@ use crate::{
     semantics,
     views::{caption, column, row},
 };
+use amplefile_desktop::ui::{icons, tokens};
 
 const ROLE_NOTE: &str = "What this folder is for. Other Workers and the AmpleFile Agent read it to decide what to send here. It’s saved in the folder, so it goes wherever the folder goes.";
 const LISTS: [&str; 3] = ["Ask It For", "Produces", "Accepts"];
@@ -79,7 +80,7 @@ pub(super) fn info_note(id: &'static str, label: &'static str, text: &'static st
     Button::new(id)
         .compact()
         .ghost()
-        .label("ⓘ")
+        .child(icons::glyph("info", tokens::SMALL_ICON))
         .tooltip(text)
         .accessible_as(accesskit::Role::Button, label)
         .accessible_properties(move |node| node.set_description(text))

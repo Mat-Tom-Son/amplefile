@@ -1,6 +1,7 @@
 //! The sidebar shows the Engine's offers and operations. Dismissals belong to the preview profile.
 use super::*;
 use crate::controls::Button;
+use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, ButtonVariant, UpdateRow, tokens};
 use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
 use amplefile_host::HostClient;
 use gpui_component::{Disableable, Sizable};
@@ -249,6 +250,7 @@ fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
 
 pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement {
     let updates = cx.global::<Updates>();
+    let ui = crate::appearance::ui();
     let providers = column().children(updates.rows.iter().filter_map(|(harness, update)| {
         let harness = *harness;
         if !updates.visible(harness, update) {
@@ -267,65 +269,74 @@ pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement
             ),
             Update::Failed => (format!("{app} Update Failed"), Some("Try Again")),
         };
-        let mut line = row().gap(px(4.)).mx(px(11.)).mb(px(4.)).justify_between();
-        if action.is_some() {
-            line = line.child(
-                Description::new(
-                    ("sidebar-update-status", harness as usize),
-                    Role::Status,
-                    label.clone(),
-                )
-                .properties(|node| node.set_live(accesskit::Live::Polite))
-                .wrap(div().text_sm().min_w_0().child(label.clone())),
-            );
-        }
-        let label = action.unwrap_or(label.as_str()).to_owned();
-        let request_row = update.clone();
-        let available_version = match update {
-            Update::Available(version) => Some(version),
-            _ => None,
-        };
-        line = line.child(
-            Button::new(("sidebar-update", harness as usize))
-                .small()
-                .ghost()
-                .max_w_full()
-                .accessible_as(
+        let disabled = updates.submitting.contains(&harness);
+        let command = update.clone();
+        let run = cx.listener(move |view, _, _, cx| request(view, harness, command.clone(), cx));
+        let id = ("sidebar-update", harness as usize);
+        let main = UpdateRow::command(ui, id, label.clone(), ui.palette.link, disabled);
+        let line = match update {
+            Update::Available(version) => {
+                let version = version.clone();
+                let tooltip = format!("Version {version} is available.");
+                let main = main.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx));
+                let description = Description::new(id, Role::Button, label);
+                let main = if disabled {
+                    description
+                        .properties(|node| node.set_disabled())
+                        .wrap(main)
+                        .into_any_element()
+                } else {
+                    description.press(main, run).into_any_element()
+                };
+                let hide_label = format!("Hide {app} Update");
+                let hide = Description::new(
+                    ("sidebar-dismiss-update", harness as usize),
                     Role::Button,
-                    if action == Some("Cancel") {
-                        format!("Cancel {app} Update")
-                    } else {
-                        label.clone()
-                    },
+                    hide_label,
                 )
-                .label(label)
-                .when_some(available_version, |button, version| {
-                    button.tooltip(format!("Version {version} is available."))
-                })
-                .disabled(updates.submitting.contains(&harness))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    request(view, harness, request_row.clone(), cx)
-                })),
-        );
-        if let Some(version) = available_version {
-            let version = version.clone();
-            line = line.child(
-                Button::new(("sidebar-dismiss-update", harness as usize))
-                    .xsmall()
-                    .ghost()
-                    .flex_shrink_0()
-                    .label("×")
-                    .tooltip("Hide")
-                    .accessible_as(Role::Button, format!("Hide {app} Update"))
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                .press(
+                    UpdateRow::hide(ui, ("hide-update", harness as usize), "Hide"),
+                    cx.listener(move |view, _, _, cx| {
                         if let Err(error) = Updates::dismiss(harness, &version, &view.state, cx) {
                             view.error = Some(error.to_string());
                             cx.notify();
                         }
-                    })),
-            );
-        }
-        Some(line)
+                    }),
+                );
+                UpdateRow::layout(main, Some(hide))
+            }
+            _ => {
+                let status = Description::new(
+                    ("sidebar-update-status", harness as usize),
+                    Role::Status,
+                    label,
+                )
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(main.pr(tokens::SPACE_8).flex_1().w_auto());
+                let text = action.unwrap_or("Try Again");
+                let label = if text == "Cancel" {
+                    format!("Cancel {app} Update")
+                } else {
+                    text.to_owned()
+                };
+                let button = DesignButton::new(ui, id, text)
+                    .size(ButtonSize::Compact)
+                    .variant(ButtonVariant::Plain)
+                    .disabled(disabled)
+                    .build();
+                let description = Description::new(id, Role::Button, label);
+                let action = if disabled {
+                    description
+                        .properties(|node| node.set_disabled())
+                        .wrap(button)
+                        .into_any_element()
+                } else {
+                    description.press(button, run).into_any_element()
+                };
+                UpdateRow::layout(row().w_full().child(status).child(action), None::<Div>)
+            }
+        };
+        Some(row().w_full().px(tokens::SPACE_10).child(line))
     }));
     #[cfg(target_os = "linux")]
     let providers = providers.children(installed_update(_width, cx));

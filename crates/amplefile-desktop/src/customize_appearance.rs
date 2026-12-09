@@ -4,6 +4,7 @@ use crate::{
     folder_panel::FolderStyle,
     views::{caption, styled_glyph},
 };
+use amplefile_desktop::ui::{icons, tokens};
 use gpui_component::{
     Selectable as _,
     color_picker::{ColorPicker, ColorPickerEvent},
@@ -148,7 +149,9 @@ impl Customize {
                                             .justify_center()
                                             .items_center()
                                             .text_size(px(11.))
-                                            .when(active, |dot| dot.child("✓")),
+                                            .when(active, |dot| {
+                                                dot.child(icons::glyph("check", tokens::SPACE_12))
+                                            }),
                                     )
                                     .child(label),
                             )

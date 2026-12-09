@@ -7,12 +7,13 @@ use crate::{
     chat::PanelTab,
     controls::{Button, ControlFeedback},
     folder_panel::SidebarChat,
-    views::{
-        ACTIVE, BLUE, MUTED, SIDE, button, caption, column, icon, row, selection_marker,
-        styled_glyph,
-    },
+    views::{ACTIVE, BLUE, MUTED, SIDE, column, icon, row, styled_glyph},
 };
 use accesskit::Role;
+use amplefile_desktop::ui::{
+    IconButton, IconButtonSize, NavRow, NavRowKind, SectionHeader, SectionKind, chat_heading_label,
+    tokens,
+};
 use gpui::{Div, SharedString, Stateful, div};
 use gpui_component::{Disableable, tooltip::Tooltip};
 use serde::{Deserialize, Serialize};
@@ -376,6 +377,7 @@ impl FileManager {
         } else {
             "Hide Chats".into()
         };
+        let ui = crate::appearance::ui();
         let mut chats = column()
             .id("sidebar-chats")
             .relative()
@@ -387,42 +389,38 @@ impl FileManager {
                 v.extras.sidebar_chats.pointer_inside = *hovered;
                 v.update_chat_order(cx);
             }))
-            .child(
-                row()
-                    .justify_between()
-                    .mx(px(9.))
-                    .mt(px(20.))
-                    .mb(px(5.))
-                    .child(
-                        Button::file_manager("fold-sidebar-chats")
-                            .accessible_as(Role::Button, fold_label)
-                            .compact()
-                            .ghost()
-                            .gap(px(4.))
-                            .child(caption("Chats"))
-                            .child(caption(if folded { "›" } else { "⌄" }))
-                            .when(folded && attention > 0, |button| {
-                                button.child(caption(attention.to_string()))
-                            })
-                            .on_click(cx.listener(|v, _, _, cx| v.toggle_sidebar_chats(cx))),
-                    )
-                    .child(
-                        row()
-                            .gap(px(3.))
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(self.chats_filter_button(cx))
-                            .when(self.folder.is_some(), |actions| {
-                                actions.child(
-                                    Description::new("new-worker-chat", Role::Button, "New Chat")
-                                        .press(
-                                            button("new-chat", "New Chat", "plus", false),
-                                            cx.listener(|v, _, w, cx| v.new_worker_message(w, cx)),
-                                        ),
-                                )
-                            }),
+            .child(SectionHeader::render(
+                ui,
+                SectionKind::Chats,
+                Description::new("fold-sidebar-chats", Role::Button, fold_label)
+                    .properties(|node| node.set_expanded(!folded))
+                    .press(
+                        chat_heading_label(
+                            ui,
+                            folded,
+                            (folded && attention > 0).then_some(attention),
+                        )
+                        .id("fold-sidebar-chats")
+                        .control_feedback(),
+                        cx.listener(|v, _, _, cx| v.toggle_sidebar_chats(cx)),
                     ),
-            );
+                Some(
+                    row()
+                        .gap(tokens::SPACE_3)
+                        .child(self.chats_filter_button(cx))
+                        .when(self.folder.is_some(), |actions| {
+                            actions.child(
+                                Description::new("new-worker-chat", Role::Button, "New Chat")
+                                    .press(
+                                        IconButton::new(ui, "new-chat", "New Chat", "plus")
+                                            .size(IconButtonSize::ChatHeading)
+                                            .build(),
+                                        cx.listener(|v, _, w, cx| v.new_worker_message(w, cx)),
+                                    ),
+                            )
+                        }),
+                ),
+            ));
         if folded {
             return Some(chats);
         }
@@ -468,61 +466,77 @@ impl FileManager {
             };
             let context_menu = menu.clone();
             let accessible_name = label.clone();
-            let chat_row = row()
-                .id(SharedString::from(key.clone()))
-                .in_focus(|row| row.bg(rgb(ACTIVE)))
-                .h(px(42.))
-                .gap(px(8.))
-                .px(px(10.))
-                .rounded(px(6.))
-                .filled_feedback(rgb(selection_marker(selected)))
-                .children(self.branch_toggle(&folder.id, &id, &record.chat.title, frame_time, cx))
-                .child(
-                    styled_glyph(true, true, self.extras.styles.get(&folder.id), 18.).when_some(
-                        status.filter(|status| *status != Status::Archived),
-                        |glyph, status| {
-                            glyph.child(
-                                div()
-                                    .absolute()
-                                    .bottom_0()
-                                    .right_0()
-                                    .rounded_full()
-                                    .size(px(7.))
-                                    .border_1()
-                                    .border_color(rgb(SIDE))
-                                    .bg(rgb(status.badge_color())),
-                            )
-                        },
-                    ),
-                )
-                .child(
-                    column()
-                        .min_w_0()
-                        .flex_1()
-                        .child(div().truncate().child(record.chat.title.clone()))
-                        .child(
-                            row()
-                                .gap(px(3.))
-                                .when_some(status, |meta, status| {
-                                    meta.child(
-                                        caption(format!("{} ·", status.label()))
-                                            .text_color(rgb(status.color())),
-                                    )
-                                })
-                                .child(caption(folder.name.clone()).truncate()),
-                        ),
-                )
-                .child(
-                    MenuButton::popup(
-                        SharedString::from(format!("chat-actions-{key}")),
-                        format!("Actions for {}", record.chat.title),
-                        "…",
-                        self.focus.clone(),
-                        menu,
+            let chat_row = NavRow::render(
+                ui,
+                SharedString::from(key.clone()),
+                NavRowKind::Chat { depth: 0 },
+                selected,
+            )
+            .in_focus(|row| row.bg(rgb(ACTIVE)))
+            .children(self.branch_toggle(&folder.id, &id, &record.chat.title, frame_time, cx))
+            .child(
+                styled_glyph(true, true, self.extras.styles.get(&folder.id), 18.).when_some(
+                    status.filter(|status| *status != Status::Archived),
+                    |glyph, status| {
+                        glyph.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .right_0()
+                                .rounded_full()
+                                .size(px(7.))
+                                .border_1()
+                                .border_color(rgb(SIDE))
+                                .bg(rgb(status.badge_color())),
+                        )
+                    },
+                ),
+            )
+            .child(
+                column()
+                    .w_0()
+                    .min_w_0()
+                    .flex_1()
+                    .gap(tokens::SPACE_1)
+                    .child(
+                        ui.ellipsis(record.chat.title.clone(), tokens::Text::Body)
+                            .w_full()
+                            .when(selected, |label| {
+                                label.font_weight(gpui::FontWeight::MEDIUM)
+                            }),
                     )
-                    .file_manager(),
+                    .child(
+                        row()
+                            .min_w_0()
+                            .gap(tokens::SPACE_3)
+                            .when_some(status, |meta, status| {
+                                meta.child(
+                                    ui.ellipsis(
+                                        format!("{} ·", status.label()),
+                                        tokens::Text::Caption,
+                                    )
+                                    .flex_shrink_0()
+                                    .text_color(rgb(status.color())),
+                                )
+                            })
+                            .child(
+                                ui.ellipsis(folder.name.clone(), tokens::Text::Caption)
+                                    .text_color(rgb(MUTED))
+                                    .flex_1(),
+                            ),
+                    ),
+            )
+            .child(
+                MenuButton::popup(
+                    SharedString::from(format!("chat-actions-{key}")),
+                    format!("Actions for {}", record.chat.title),
+                    "",
+                    self.focus.clone(),
+                    menu,
                 )
-                .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx));
+                .icon("more", IconButtonSize::ChatHeading),
+            )
+            .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx));
             chats = chats.child(
                 Description::new(
                     SharedString::from(format!("chat-row-{key}")),
@@ -552,6 +566,7 @@ impl FileManager {
                 });
                 let label = format!("{}, {}", child.title, child.status);
                 let key = SharedString::from(format!("child-chat-{}-{id}", folder.id));
+                let row_height = ui.metrics.child_chat_row();
                 let content = row()
                     .id(SharedString::from(format!(
                         "child-row-{}-{}",
@@ -560,7 +575,7 @@ impl FileManager {
                     .pl(px(12. + 10. * branch.depth.min(3) as f32))
                     .pr(px(5.))
                     .gap(px(5.))
-                    .min_h(px(37.))
+                    .min_h(row_height)
                     .flex_shrink_0()
                     .rounded(px(5.))
                     .when(branch.interactive, |r| r.control_feedback())
@@ -572,8 +587,13 @@ impl FileManager {
                     .child(
                         column()
                             .min_w_0()
-                            .child(div().truncate().child(child.title.clone()))
-                            .child(caption(self.child_meta(child)).truncate()),
+                            .flex_1()
+                            .gap(tokens::SPACE_1)
+                            .child(ui.ellipsis(child.title.clone(), tokens::Text::Body))
+                            .child(
+                                ui.ellipsis(self.child_meta(child), tokens::Text::Caption)
+                                    .text_color(rgb(MUTED)),
+                            ),
                     )
                     .when(branch.fraction < 1., |row| {
                         row.relative()
@@ -597,7 +617,7 @@ impl FileManager {
                     div()
                         .flex_shrink_0()
                         .overflow_hidden()
-                        .h(px(37. * branch.fraction))
+                        .h(row_height * branch.fraction)
                         .child(content)
                         .into_any_element()
                 } else {

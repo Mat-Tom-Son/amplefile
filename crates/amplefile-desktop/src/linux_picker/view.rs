@@ -10,6 +10,7 @@ use crate::{
 };
 use accesskit::{Live, NodeId, Role, SortDirection};
 use amplefile_core::EntryKind;
+use amplefile_desktop::ui::{icons, tokens};
 use gpui::{Context, Image, ImageFormat, Render, Window, div, img, prelude::*, px, uniform_list};
 use gpui_component::{ActiveTheme, Disableable, Selectable, StyledExt, input::Input};
 use std::{cell::OnceCell, path::Path, rc::Rc, sync::Arc};
@@ -109,7 +110,7 @@ impl Dialog {
             .p_3()
             .child(
                 Button::new("parent")
-                    .label("↑")
+                    .child(icons::glyph("arrow-up", tokens::SMALL_ICON))
                     .accessible_as(Role::Button, "Parent folder")
                     .tooltip("Parent folder")
                     .disabled(!self.loaded || self.folder.parent().is_none())
@@ -132,11 +133,15 @@ impl Dialog {
                     .selected(self.hidden)
                     .ghost()
                     .compact()
-                    .label(if self.hidden {
-                        "☑ Hidden files"
-                    } else {
-                        "☐ Hidden files"
-                    })
+                    .child(icons::glyph(
+                        if self.hidden {
+                            "checkbox-checked"
+                        } else {
+                            "checkbox-unchecked"
+                        },
+                        tokens::ICON,
+                    ))
+                    .child("Hidden files")
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.hidden = !this.hidden;
                         this.list(None, w, cx);
@@ -182,10 +187,19 @@ impl Dialog {
                                     .id(label)
                                     .truncate()
                                     .control_feedback()
-                                    .child(if current {
-                                        format!("{label} {}", if descending { "⌄" } else { "⌃" })
-                                    } else {
-                                        label.into()
+                                    .flex()
+                                    .items_center()
+                                    .gap(tokens::SPACE_4)
+                                    .child(label)
+                                    .when(current, |header| {
+                                        header.child(icons::glyph(
+                                            if descending {
+                                                "chevron-down"
+                                            } else {
+                                                "chevron-up"
+                                            },
+                                            tokens::SPACE_12,
+                                        ))
                                     }),
                                 cx.listener(move |this, _, _, cx| {
                                     this.descending =
@@ -451,7 +465,15 @@ impl Dialog {
                         .compact()
                         .accessible_as(Role::CheckBox, label.clone())
                         .selected(checked)
-                        .label(format!("{} {label}", if checked { "☑" } else { "☐" }))
+                        .child(icons::glyph(
+                            if checked {
+                                "checkbox-checked"
+                            } else {
+                                "checkbox-unchecked"
+                            },
+                            tokens::ICON,
+                        ))
+                        .child(label.clone())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.choices[i] = (!checked).to_string();
                             cx.notify();

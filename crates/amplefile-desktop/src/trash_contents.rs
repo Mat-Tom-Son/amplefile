@@ -193,15 +193,11 @@ impl FileManager {
         }
         let mut head = with_separator(row().h(px(28.)).w_full().flex_shrink_0(), Placement::Bottom);
         for (i, key) in Column::ALL.into_iter().enumerate() {
-            let arrow = if self.trash.saved.sort == key {
-                if self.trash.saved.ascending {
-                    " ⌃"
-                } else {
-                    " ⌄"
-                }
+            let arrow = (self.trash.saved.sort == key).then_some(if self.trash.saved.ascending {
+                "chevron-up"
             } else {
-                ""
-            };
+                "chevron-down"
+            });
             head = head.child(
                 Description::new(("trash-column", i), Role::ColumnHeader, key.label())
                     .properties(|node| {
@@ -225,14 +221,20 @@ impl FileManager {
                             .truncate()
                             .control_feedback()
                             .text_color(rgb(MUTED))
-                            .child(div().w_full().truncate().child(format!(
-                                "{}{arrow}",
-                                match key {
-                                    Column::Deleted if pane_width < 500. => "Deleted",
-                                    Column::Location if pane_width < 500. => "Location",
-                                    _ => key.label(),
-                                }
-                            ))),
+                            .flex()
+                            .items_center()
+                            .gap(amplefile_desktop::ui::tokens::SPACE_4)
+                            .child(div().min_w_0().truncate().child(match key {
+                                Column::Deleted if pane_width < 500. => "Deleted",
+                                Column::Location if pane_width < 500. => "Location",
+                                _ => key.label(),
+                            }))
+                            .children(arrow.map(|name| {
+                                amplefile_desktop::ui::icons::glyph(
+                                    name,
+                                    amplefile_desktop::ui::tokens::SPACE_12,
+                                )
+                            })),
                         cx.listener(move |v, _, _, cx| v.sort_trash(key, cx)),
                     ),
             );

@@ -1,5 +1,6 @@
 //! Drive rows, their navigation menu and mount and eject controls.
 use super::*;
+use amplefile_desktop::ui::{icons, tokens};
 
 impl FileManager {
     pub(super) fn sidebar_drives(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -63,7 +64,7 @@ impl FileManager {
                     .rounded(px(4.))
                     .px(px(3.))
                     .control_feedback()
-                    .child("⏏")
+                    .child(icons::glyph("eject", tokens::SMALL_ICON))
                     .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx));
                 let eject = Description::new(id, Role::Button, format!("Eject {}", drive.name));
                 let target = drive.clone();

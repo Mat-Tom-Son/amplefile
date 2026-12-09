@@ -13,6 +13,7 @@ use crate::semantics::Description;
 use crate::views::{BLUE, MUTED, caption, column, row, styled_glyph, with_separator};
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
 use amplefile_core::EntryKind;
+use amplefile_desktop::ui::{icons, tokens};
 use gpui::{ClickEvent, Div, ScrollStrategy, SharedString, Stateful, div, uniform_list};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::rc::Rc;
@@ -101,11 +102,10 @@ fn link_badge(grid: bool) -> Div {
         .bg(rgb(Color::Window))
         .border_color(rgb(Color::Text))
         .text_color(rgb(Color::Text))
-        .text_size(px(width - 3.))
         .flex()
         .items_center()
         .justify_center()
-        .child("↗")
+        .child(icons::glyph("open", px(width - 3.)))
 }
 
 impl FileManager {
@@ -291,11 +291,6 @@ impl FileManager {
             if compact && (sort == Sort::Modified || sort == Sort::Kind) {
                 continue;
             }
-            let label = if sort == self.sort {
-                format!("{} {}", title, if self.descending { "⌄" } else { "⌃" })
-            } else {
-                title.to_owned()
-            };
             header = header.child(
                 Description::new(("file-column", i), Role::ColumnHeader, title)
                     .properties(|node| {
@@ -324,8 +319,21 @@ impl FileManager {
                             } else {
                                 MUTED
                             }))
-                            .truncate()
-                            .child(label),
+                            .flex()
+                            .items_center()
+                            .gap(tokens::SPACE_4)
+                            .when(sort == Sort::Size, |header| header.justify_end())
+                            .child(div().min_w_0().truncate().child(title))
+                            .when(sort == self.sort, |header| {
+                                header.child(icons::glyph(
+                                    if self.descending {
+                                        "chevron-down"
+                                    } else {
+                                        "chevron-up"
+                                    },
+                                    tokens::SPACE_12,
+                                ))
+                            }),
                         cx.listener(move |this, _, w, cx| this.sort_by(sort, w, cx)),
                     ),
             );

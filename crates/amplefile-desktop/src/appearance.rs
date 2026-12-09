@@ -110,24 +110,62 @@ pub fn strong_reading_family() -> SharedString {
 pub fn code_family() -> SharedString {
     RESOLVED.with_borrow(|fonts| fonts.code.clone())
 }
-fn text_scale() -> f32 {
+fn text_scale() -> amplefile_desktop::ui::tokens::TextScale {
+    use amplefile_desktop::ui::tokens::TextScale;
     match settings().text {
-        TextSize::Compact => 0.92,
-        TextSize::Standard => 1.,
-        TextSize::Comfortable => 1.08,
-        TextSize::Large => 1.2,
+        TextSize::Compact => TextScale::Compact,
+        TextSize::Standard => TextScale::Standard,
+        TextSize::Comfortable => TextScale::Comfortable,
+        TextSize::Large => TextScale::Large,
     }
 }
+
+fn geometry() -> amplefile_desktop::ui::tokens::Metrics {
+    use amplefile_desktop::ui::tokens::{Density as RowDensity, Metrics};
+    Metrics {
+        text_scale: text_scale(),
+        density: match settings().density {
+            Density::Compact => RowDensity::Compact,
+            Density::Standard => RowDensity::Standard,
+            Density::Spacious => RowDensity::Spacious,
+        },
+    }
+}
+
+pub fn ui() -> amplefile_desktop::ui::Ui {
+    use amplefile_desktop::ui::{Palette, Ui};
+    let accent = accent_roles();
+    Ui {
+        metrics: geometry(),
+        palette: Palette {
+            text: rgb(Color::Text),
+            muted: rgb(Color::TextMuted),
+            subtle: rgb(Color::TextSubtle),
+            control: rgb(Color::Button),
+            hover: rgb(Color::ButtonHover),
+            capsule: rgb(Color::RowHover),
+            selected: rgb(Color::CapHover),
+            stripe: rgb(Color::Stripe),
+            accent: gpui::rgb(accent.solid),
+            link: rgb(Color::AccentText),
+            on_accent: gpui::rgb(accent.on_solid),
+            danger: rgb(Color::DangerText),
+            card: rgb(Color::Card),
+            card_border: rgb(Color::CardBorder),
+            field: rgb(Color::Field),
+            field_border: rgb(Color::FieldBorder),
+            switch_on: rgb(Color::SwitchOn),
+            switch_thumb: gpui::rgb(theme::ON_ACCENT),
+        },
+        reduce_motion: reduce_motion(),
+    }
+}
+
 pub fn row_height() -> f32 {
-    26. * text_scale()
-        * match settings().density {
-            Density::Compact => 0.86,
-            Density::Standard => 1.,
-            Density::Spacious => 1.2,
-        }
+    f32::from(geometry().list_row())
 }
 pub fn text_size() -> f32 {
-    13. * text_scale()
+    f32::from(geometry().font(amplefile_desktop::ui::tokens::Text::Body))
 }
 pub fn reading_size() -> f32 {
     f32::from(settings().reading_size) - 2.

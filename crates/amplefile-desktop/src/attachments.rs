@@ -2,6 +2,7 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use amplefile_desktop::ui::{icons, tokens};
 use gpui::{Div, div};
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Draft {
@@ -159,7 +160,7 @@ impl FileManager {
                             Button::new("info-reference")
                                 .ghost()
                                 .compact()
-                                .label("×")
+                                .child(icons::glyph("close", tokens::SPACE_12))
                                 .tooltip(format!("Remove {name}"))
                                 .accessible_as(accesskit::Role::Button, format!("Remove {name}"))
                                 .on_click(cx.listener(move |v, _, _, cx| {
@@ -202,7 +203,8 @@ impl FileManager {
                     Button::new(("remove-reference", i))
                         .accessible_as(Role::Button, format!("Remove {label}"))
                         .compact()
-                        .label(format!("{label} ×"))
+                        .label(label)
+                        .child(icons::glyph("close", tokens::SPACE_12))
                         .tooltip(path.clone())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.remove_chat_reference(&target, cx);

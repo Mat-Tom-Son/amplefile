@@ -824,33 +824,28 @@ impl FileManager {
             )
     }
 
-    pub(super) fn smart_search_tile(&self, cx: &Context<Self>) -> Button {
+    pub(super) fn smart_search_tile(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let phase = crate::panel_search::Phase::with_activity(
             self.smart.status.as_ref(),
             self.smart.error.is_some(),
             &self.smart.activity,
         );
-        Button::new("smart-search")
+        let ui = crate::appearance::ui();
+        let label = if matches!(phase, crate::panel_search::Phase::Off) {
+            phase.tile().to_owned()
+        } else {
+            format!("Smart Search: {}", phase.label())
+        };
+        let tile = DesignButton::new(ui, "smart-search", "Smart Search")
+            .size(ButtonSize::Tile)
+            .leading(phase.mark("info-search-ring"))
+            .build()
             .flex_1()
-            .h(px(52.))
-            .compact()
-            .tooltip(phase.tile())
-            .accessible_as(
-                Role::Button,
-                if matches!(phase, crate::panel_search::Phase::Off) {
-                    phase.tile().to_owned()
-                } else {
-                    format!("Smart Search: {}", phase.label())
-                },
-            )
-            .child(
-                column()
-                    .items_center()
-                    .gap(px(2.))
-                    .child(phase.mark("info-search-ring"))
-                    .child(caption(phase.tile())),
-            )
-            .on_click(cx.listener(|view, _, _, cx| view.open_smart_search(cx)))
+            .tooltip(move |w, cx| Tooltip::new(phase.tile()).build(w, cx));
+        Description::new("smart-search", Role::Button, label).press(
+            tile,
+            cx.listener(|view, _, _, cx| view.open_smart_search(cx)),
+        )
     }
 
     pub(super) fn inspector_tabs(

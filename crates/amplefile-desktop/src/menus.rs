@@ -2,6 +2,7 @@
 use crate::controls::Button;
 use crate::semantics::{Click, Description};
 use accesskit::Role;
+use amplefile_desktop::ui::{IconButton, IconButtonSize, icons, tokens};
 use gpui::{
     AnyElement, App, Context, Corner, DismissEvent, ElementId, Entity, FocusHandle, Focusable,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
@@ -64,9 +65,9 @@ pub(crate) struct MenuButton {
     command_focus: Option<FocusHandle>,
     builder: Rc<Builder>,
     caption: Option<SharedString>,
+    glyph: Option<(&'static str, IconButtonSize)>,
     dropdowns: Option<Dropdowns>,
     preserve_command_focus: bool,
-    file_manager: bool,
 }
 
 impl MenuButton {
@@ -80,10 +81,10 @@ impl MenuButton {
             role: Role::Button,
             command_focus: Some(focus),
             builder: Rc::new(builder),
-            caption: Some("⋯".into()),
+            caption: None,
+            glyph: Some(("more", IconButtonSize::Tool)),
             dropdowns: None,
             preserve_command_focus: false,
-            file_manager: true,
         }
     }
 
@@ -101,9 +102,9 @@ impl MenuButton {
             command_focus: Some(focus),
             builder: Rc::new(builder),
             caption: Some(caption.into()),
+            glyph: None,
             dropdowns: None,
             preserve_command_focus: false,
-            file_manager: false,
         }
     }
 
@@ -121,10 +122,10 @@ impl MenuButton {
             role: Role::ComboBox,
             command_focus: Some(focus),
             builder: Rc::new(builder),
-            caption: Some(format!("{selected}  ⌄").into()),
+            caption: Some(selected),
+            glyph: None,
             dropdowns: None,
             preserve_command_focus: false,
-            file_manager: false,
         }
     }
 
@@ -140,9 +141,9 @@ impl MenuButton {
             command_focus: Some(focus),
             builder: Rc::new(builder),
             caption: None,
+            glyph: None,
             dropdowns: None,
             preserve_command_focus: false,
-            file_manager: false,
         }
     }
 
@@ -156,8 +157,9 @@ impl MenuButton {
         self
     }
 
-    pub(crate) fn file_manager(mut self) -> Self {
-        self.file_manager = true;
+    pub(crate) fn icon(mut self, glyph: &'static str, size: IconButtonSize) -> Self {
+        self.caption = None;
+        self.glyph = Some((glyph, size));
         self
     }
 }
@@ -191,22 +193,47 @@ impl RenderOnce for MenuButton {
                 if self.role == Role::ComboBox
                     && let Some(caption) = &self.caption
                 {
-                    node.set_value(caption.trim_end_matches("  ⌄").to_owned());
+                    node.set_value(caption.to_string());
                 }
             })
             .click(click.clone());
-        let text = self.caption.unwrap_or(self.label);
-        let button = div()
-            .id(self.id)
+        let button = if let Some((glyph, size)) = self.glyph {
+            IconButton::new(crate::appearance::ui(), self.id, self.label, glyph)
+                .size(size)
+                .selected(open)
+                .build()
+        } else {
+            let text = self.caption.unwrap_or(self.label);
+            div()
+                .id(self.id)
+                .flex()
+                .items_center()
+                .gap(tokens::SPACE_4)
+                .px(tokens::SPACE_7)
+                .py(tokens::SPACE_4)
+                .rounded_md()
+                .when(self.role == Role::ComboBox, |button| {
+                    button.border_1().border_color(crate::appearance::rgb(
+                        crate::appearance::theme::Color::Border,
+                    ))
+                })
+                .child(text)
+                .when(self.role == Role::ComboBox, |button| {
+                    button.child(icons::glyph("chevron-down", tokens::SPACE_12))
+                })
+                .when(open, |button| {
+                    button.bg(crate::appearance::rgb(
+                        crate::appearance::theme::Color::ButtonHover,
+                    ))
+                })
+                .hover(|style| {
+                    style.bg(crate::appearance::rgb(
+                        crate::appearance::theme::Color::ButtonHover,
+                    ))
+                })
+        };
+        let button = button
             .relative()
-            .px(px(7.))
-            .py(px(4.))
-            .rounded_md()
-            .when(self.role == Role::ComboBox, |button| {
-                button.border_1().border_color(crate::appearance::rgb(
-                    crate::appearance::theme::Color::Border,
-                ))
-            })
             .track_focus(&trigger)
             .when(self.preserve_command_focus, |button| {
                 button.capture_any_mouse_down(|event, w, _| {
@@ -215,26 +242,11 @@ impl RenderOnce for MenuButton {
                     }
                 })
             })
-            .when(open, |d| {
-                d.bg(crate::appearance::rgb(
-                    crate::appearance::theme::Color::ButtonHover,
-                ))
-            })
-            .hover(|style| {
-                style.bg(crate::appearance::rgb(
-                    crate::appearance::theme::Color::ButtonHover,
-                ))
-            })
-            .when(self.file_manager, |button| {
-                use crate::controls::ControlFeedback;
-                button.transition_feedback(110, Some(crate::controls::FILE_MANAGER_PRESS_SCALE))
-            })
             .focus(|style| {
                 style.border_1().border_color(crate::appearance::rgb(
                     crate::appearance::theme::Color::AccentText,
                 ))
             })
-            .child(text)
             .on_click(move |e, w, cx| click(e, w, cx))
             .children(popup.map(|menu| anchor_dropdown(menu, px(25.))));
         desc.wrap(button)

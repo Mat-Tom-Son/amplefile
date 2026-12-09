@@ -15,6 +15,9 @@ use crate::views::{
 use accesskit::Role;
 use activity::Activity;
 pub(crate) use activity::FolderActivity;
+use amplefile_desktop::ui::{
+    IconButton, IconButtonSize, NavRow, NavRowKind, SectionHeader, SectionKind, tokens,
+};
 pub(super) use folder_tree::FolderTree;
 use folder_tree::VisibleFolder;
 use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
@@ -310,31 +313,43 @@ impl FileManager {
         let target = path.clone();
         let drop_target = path.clone();
         let view = cx.weak_entity();
-        let place = row()
-            .id(("place", id))
-            .relative()
-            .h(px(29.))
-            .w_full()
-            .gap(px(9.))
-            .px(px(12.))
-            .rounded(px(6.))
-            .filled_feedback(rgb(selection_marker(active)))
-            .child(glyph)
-            .when(
-                matches!(
-                    kind,
-                    PlaceKind::Standard {
-                        icon: "documents",
-                        ..
-                    }
-                ),
-                |d| d.children(self.tour.mark(tour::Step::Make, cx)),
+        let ui = crate::appearance::ui();
+        let place = match kind {
+            PlaceKind::Standard { .. } => row()
+                .id(("place", id))
+                .h(px(29.))
+                .w_full()
+                .gap(px(9.))
+                .px(px(12.))
+                .rounded(px(6.))
+                .filled_feedback(rgb(selection_marker(active)))
+                .child(glyph),
+            PlaceKind::Connected { item, .. } => NavRow::render(
+                ui,
+                ("place", id),
+                NavRowKind::Folder {
+                    depth: item.row.depth,
+                },
+                active,
             )
-            .when(matches!(kind, PlaceKind::Connected { .. }) && active, |d| {
-                d.children(self.tour.mark(tour::Step::Storage, cx))
-            })
-            .child(div().min_w_0().truncate().child(label.clone()))
-            .children(self.sidebar_activity.dot(&path, id, activity, window));
+            .child(NavRow::icon(glyph)),
+        }
+        .relative()
+        .when(
+            matches!(
+                kind,
+                PlaceKind::Standard {
+                    icon: "documents",
+                    ..
+                }
+            ),
+            |d| d.children(self.tour.mark(tour::Step::Make, cx)),
+        )
+        .when(matches!(kind, PlaceKind::Connected { .. }) && active, |d| {
+            d.children(self.tour.mark(tour::Step::Storage, cx))
+        })
+        .child(ui.ellipsis(label.clone(), tokens::Text::Body).flex_1())
+        .children(self.sidebar_activity.dot(&path, id, activity, window));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                 if let Some(next) = disclosure_key(
@@ -469,19 +484,20 @@ impl FileManager {
                         menu.command("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
                     }),
             );
-        let mut standard = column().child(
-            section("Standard Folders")
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    Description::new("add-standard-folder", Role::Button, ADD_STANDARD_FOLDER)
-                        .press(
-                            heading_add("add-sidebar-folder", ADD_STANDARD_FOLDER),
-                            cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)),
-                        ),
+        let ui = crate::appearance::ui();
+        let mut standard = column().child(SectionHeader::render(
+            ui,
+            SectionKind::StandardFolders,
+            "Standard Folders",
+            Some(
+                Description::new("add-standard-folder", Role::Button, ADD_STANDARD_FOLDER).press(
+                    IconButton::new(ui, "add-sidebar-folder", ADD_STANDARD_FOLDER, "plus")
+                        .size(IconButtonSize::Heading)
+                        .build(),
+                    cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)),
                 ),
-        );
+            ),
+        ));
         for (index, (path, label, icon)) in self.standard.iter().enumerate() {
             if self.sidebar_tree.contains(path) {
                 continue;
@@ -514,25 +530,27 @@ impl FileManager {
             ));
             next_id += 1;
         }
-        let mut folders = column().relative().flex_shrink_0().child(
-            section("Connected Folders")
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
+        let mut folders = column()
+            .relative()
+            .flex_shrink_0()
+            .child(SectionHeader::render(
+                ui,
+                SectionKind::ConnectedFolders,
+                "Connected Folders",
+                Some(
                     MenuButton::popup(
                         "add-connected-folder",
                         "Add a Connected Folder",
-                        "+",
+                        "",
                         self.focus.clone(),
                         |menu, _, _| {
                             menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
                                 .command("Connect Folder…", Box::new(ConnectExistingFolder))
                         },
                     )
-                    .file_manager(),
+                    .icon("plus", IconButtonSize::Heading),
                 ),
-        );
+            ));
         let running = self.running_folder_for_dot();
         let activity = |folder: &str| {
             if running == Some(folder) {
@@ -544,7 +562,6 @@ impl FileManager {
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
             let arrival = self.sidebar_motion.arrival(&f.id, sidebar_time);
-            let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
             let gutter = if item.parent
                 && let Some(focus) = self.sidebar_focus.get(&f.id)
             {
@@ -566,8 +583,8 @@ impl FileManager {
                 }));
                 let caret = div()
                     .id(("sidebar-folder-caret", item.row.folder))
-                    .w(px(17.))
-                    .h(px(29.))
+                    .w(tokens::NAV_CARET_WIDTH)
+                    .h(ui.metrics.nav_row())
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -582,7 +599,7 @@ impl FileManager {
                             open,
                             sidebar_time,
                         ))
-                        .size(px(11.)),
+                        .size(tokens::CARET_ICON),
                     )
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
@@ -601,18 +618,20 @@ impl FileManager {
                         let click = click.clone();
                         move |event, w, cx| click(event, w, cx)
                     });
-                Description::new(
-                    ("folder-disclosure", item.row.folder),
-                    Role::Button,
-                    format!("{label} {}", f.name),
+                Some(
+                    Description::new(
+                        ("folder-disclosure", item.row.folder),
+                        Role::Button,
+                        format!("{label} {}", f.name),
+                    )
+                    .properties(|node| node.set_expanded(open))
+                    .focused_with(focus)
+                    .click(click)
+                    .wrap(caret)
+                    .into_any_element(),
                 )
-                .properties(|node| node.set_expanded(open))
-                .focused_with(focus)
-                .click(click)
-                .wrap(caret)
-                .into_any_element()
             } else {
-                div().w(px(17.)).flex_shrink_0().into_any_element()
+                None
             };
             let place = self.place(
                 item.row.folder + next_id,
@@ -625,23 +644,29 @@ impl FileManager {
                 window,
                 cx,
             );
-            row = row.child(gutter).child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when_some(arrival, |row, (_, y)| {
-                        row.paint_transform(gpui::PaintTransform::new(
-                            1.,
-                            gpui::point(px(0.), px(y)),
-                            gpui::point(0., 0.),
-                        ))
-                    })
-                    .child(place),
-            );
+            let row = column()
+                .relative()
+                .w_full()
+                .flex_shrink_0()
+                .when_some(arrival, |row, (_, y)| {
+                    row.paint_transform(gpui::PaintTransform::new(
+                        1.,
+                        gpui::point(gpui::Pixels::ZERO, px(y)),
+                        gpui::point(0., 0.),
+                    ))
+                })
+                .child(place)
+                .children(gutter.map(|caret| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(tokens::NAV_CARET_INSET + tokens::NAV_INDENT * item.row.depth as f32)
+                        .child(caret)
+                }));
             folders = if let Some((height, _)) = arrival {
                 folders.child(
                     div()
-                        .h(px(29. * height))
+                        .h(ui.metrics.nav_row() * height)
                         .overflow_hidden()
                         .opacity(height)
                         .child(row),
@@ -783,19 +808,6 @@ fn folder_item(
     PopupMenuItem::new(label).on_click(move |_, w, cx| {
         let _ = view.update(cx, |this, cx| run(this, path.clone(), w, cx));
     })
-}
-
-fn heading_add(id: &'static str, label: &'static str) -> gpui::Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(18.))
-        .rounded(px(4.))
-        .file_manager_feedback(None)
-        .child(icon("plus", 12., MUTED))
-        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
 }
 
 #[cfg(test)]

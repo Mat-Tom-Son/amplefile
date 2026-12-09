@@ -1,16 +1,16 @@
 use super::*;
-use crate::appearance::rgb;
-use crate::controls::icon_button;
 use crate::menus::MenuButton;
 use crate::semantics::Description;
-use crate::views::{BLUE, CONTROL, button, icon, row, styled_glyph, with_separator};
+use crate::views::{BLUE, icon, row, styled_glyph, with_separator};
 use accesskit::Role;
-use gpui::{Div, FontWeight, div};
+use amplefile_desktop::ui::{IconButton, IconButtonSize, ToolGroup, Ui, tokens::*};
+use gpui::{Div, FontWeight};
 use gpui_component::Placement;
 
 impl FileManager {
-    fn toolbar_navigation(&self, cx: &Context<Self>) -> impl IntoElement {
-        row().rounded_full().bg(rgb(CONTROL)).children(
+    fn toolbar_navigation(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
+        ToolGroup::render(
+            ui,
             [
                 (
                     "Back",
@@ -27,14 +27,9 @@ impl FileManager {
             ]
             .into_iter()
             .map(|(label, glyph, enabled, navigate)| {
-                let control = icon_button(
-                    glyph,
-                    label,
-                    glyph,
-                    false,
-                    enabled,
-                    Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
-                );
+                let control = IconButton::new(ui, glyph, label, glyph)
+                    .disabled(!enabled)
+                    .build();
                 let description = Description::new(label, Role::Button, label);
                 if enabled {
                     description
@@ -53,58 +48,64 @@ impl FileManager {
         )
     }
 
-    fn toolbar_panel(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn toolbar_panel(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
         let label = if self.panel {
             "Hide Panel"
         } else {
             "Show Panel"
         };
-        Description::new("toolbar-panel", Role::Button, label)
-            .properties(|node| node.set_toggled(self.panel.into()))
-            .press(
-                button("panel", "Show or Hide Panel", "panel", self.panel),
-                cx.listener(|this, _, _, cx| this.toggle_right_panel(cx)),
-            )
+        ToolGroup::render(
+            ui,
+            [Description::new("toolbar-panel", Role::Button, label)
+                .properties(|node| node.set_toggled(self.panel.into()))
+                .press(
+                    IconButton::new(ui, "panel", "Show or Hide Panel", "panel")
+                        .selected(self.panel)
+                        .build(),
+                    cx.listener(|this, _, _, cx| this.toggle_right_panel(cx)),
+                )],
+        )
+    }
+
+    fn toolbar_search(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
+        Description::new("toolbar-search", Role::Button, "Search").press(
+            IconButton::new(ui, "find", "Search", "search")
+                .size(IconButtonSize::Search)
+                .selected(self.search.open)
+                .build(),
+            cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
+        )
     }
 
     pub(super) fn toolbar(&self, cx: &Context<Self>) -> Div {
+        let ui = crate::appearance::ui();
+        let toolbar = row()
+            .w_full()
+            .h(TOOLBAR_HEIGHT)
+            .flex_shrink_0()
+            .gap(SPACE_10)
+            .pl(SPACE_12)
+            .pr(SPACE_14)
+            .map(|pane| with_separator(pane, Placement::Bottom))
+            .child(self.toolbar_navigation(ui, cx));
+        let title = ui
+            .ellipsis(self.place_name(), Text::Title)
+            .flex_1()
+            .font_weight(FontWeight::SEMIBOLD);
         if self.special.is_some() {
-            return row()
-                .w_full()
-                .h(px(55.))
-                .gap(px(8.))
-                .px(px(10.))
-                .map(|pane| with_separator(pane, Placement::Bottom))
-                .child(self.toolbar_navigation(cx))
+            return toolbar
                 .child(icon(
                     if self.is_trash() { "trash" } else { "history" },
-                    20.,
+                    f32::from(SPACE_20),
                     BLUE,
                 ))
-                .child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.place_name()),
-                )
-                .child(
-                    Description::new("toolbar-search", Role::Button, "Search").press(
-                        button("special-search", "Search", "search", self.search.open),
-                        cx.listener(|v, _, w, cx| v.toggle_search(w, cx)),
-                    ),
-                )
-                .child(self.toolbar_panel(cx));
+                .child(title)
+                .child(self.toolbar_search(ui, cx))
+                .child(self.toolbar_panel(ui, cx));
         }
         let view = cx.weak_entity();
         let focus = self.focus.clone();
-        row()
-            .w_full()
-            .h(px(55.))
-            .flex_shrink_0()
-            .gap(px(8.))
-            .px(px(10.))
-            .map(|pane| with_separator(pane, Placement::Bottom))
-            .child(self.toolbar_navigation(cx))
+        toolbar
             .child(styled_glyph(
                 true,
                 self.folder.as_ref().is_some_and(|f| f.root == self.path),
@@ -112,53 +113,44 @@ impl FileManager {
                     .as_ref()
                     .filter(|f| f.root == self.path)
                     .and_then(|f| self.extras.styles.get(&f.id)),
-                20.,
+                f32::from(SPACE_20),
             ))
+            .child(title)
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(15.))
-                    .child(self.place_name()),
-            )
-            .child(
-                Description::new("folder-view", Role::Group, "View").wrap(
-                    row().rounded_full().bg(rgb(CONTROL)).children(
-                        [
-                            ("Icons", "grid", ViewMode::Icons),
-                            ("List", "list", ViewMode::List),
-                        ]
-                        .into_iter()
-                        .map(|(label, glyph, mode)| {
-                            let selected = self.mode == mode;
-                            Description::new(label, Role::Button, label)
-                                .properties(|node| node.set_toggled(selected.into()))
-                                .press(
-                                    button(label, label, glyph, selected),
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.mode = mode;
-                                        this.save_view(cx);
-                                        this.scroll = Default::default();
-                                        cx.notify();
-                                    }),
-                                )
-                        }),
-                    ),
-                ),
+                Description::new("folder-view", Role::Group, "View").wrap(ToolGroup::render(
+                    ui,
+                    [
+                        ("Icons", "grid", ViewMode::Icons),
+                        ("List", "list", ViewMode::List),
+                    ]
+                    .into_iter()
+                    .map(|(label, glyph, mode)| {
+                        let selected = self.mode == mode;
+                        Description::new(label, Role::Button, label)
+                            .properties(|node| node.set_toggled(selected.into()))
+                            .press(
+                                IconButton::new(ui, label, label, glyph)
+                                    .selected(selected)
+                                    .build(),
+                                cx.listener(move |this, _, _, cx| {
+                                    this.mode = mode;
+                                    this.save_view(cx);
+                                    this.scroll = Default::default();
+                                    cx.notify();
+                                }),
+                            )
+                    }),
+                )),
             )
             .when_some(self.folder.clone(), |toolbar, folder| {
-                toolbar.child(MenuButton::action(focus, move |menu, _, _| {
-                    crate::folder_actions::menu(menu, view.clone(), folder.clone())
-                }))
+                toolbar.child(ToolGroup::render(
+                    ui,
+                    [MenuButton::action(focus, move |menu, _, _| {
+                        crate::folder_actions::menu(menu, view.clone(), folder.clone())
+                    })],
+                ))
             })
-            .child(
-                Description::new("toolbar-search", Role::Button, "Search").press(
-                    button("find", "Search", "search", self.search.open),
-                    cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
-                ),
-            )
-            .child(self.toolbar_panel(cx))
+            .child(self.toolbar_search(ui, cx))
+            .child(self.toolbar_panel(ui, cx))
     }
 }
