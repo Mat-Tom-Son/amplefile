@@ -62,6 +62,8 @@ def process(*args, fresh_tree=False, **options):
 @contextmanager
 def hold_desktop_engine(desktop, profile):
     """Pause only the Engine child of the disposable desktop for one UI frame."""
+    profile = profile.resolve()
+
     def child_engine():
         for task in Path(f"/proc/{desktop.pid}/task").iterdir():
             try:
@@ -73,8 +75,9 @@ def hold_desktop_engine(desktop, profile):
                     command = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
                 except FileNotFoundError:
                     continue
-                if (Path(os.fsdecode(command[0])).name == "amplefile-engine"
-                        and os.fsencode(profile) in command):
+                if (len(command) > 2 and Path(os.fsdecode(command[0])).name == "amplefile-engine"
+                        and command[1] == b"--desktop-state-root"
+                        and Path(os.fsdecode(command[2])).resolve() == profile):
                     return int(child)
         return None
 
