@@ -23,6 +23,7 @@ struct Group {
 impl Group {
     fn signal(&self, signum: i32) {
         if !self.reaped {
+            // SAFETY: the owned child is unreaped and its PID identifies its process group.
             unsafe {
                 libc::kill(-(self.child.id() as i32), signum);
             }
@@ -49,6 +50,73 @@ pub(super) fn signal_name(signal: i32) -> String {
     }
     .to_owned()
 }
+#[cfg(target_os = "linux")]
+fn start_ticks(stat: &str) -> Option<u64> {
+    // comm is parenthesized and may itself contain spaces and parentheses.
+    // The first word after its final ")" is field 3, so starttime (22)
+    // is the twentieth word.
+    stat.rsplit_once(')')?
+        .1
+        .split_ascii_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
+}
+
+#[cfg(target_os = "linux")]
+fn fingerprint(pid: i32) -> Option<String> {
+    let ticks = start_ticks(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?;
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(format!("linux:{}:{ticks}", boot.trim()))
+}
+
+/// Older Linux versions stored the C-locale start time from ps. Derive that
+/// representation from the kernel data for recovery of those jobs.
+#[cfg(target_os = "linux")]
+fn legacy_fingerprint(pid: i32) -> Option<String> {
+    let ticks = start_ticks(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?;
+    let boot: u64 = std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("btime "))?
+        .parse()
+        .ok()?;
+    // SAFETY: _SC_CLK_TCK is a supported selector and takes no pointer arguments.
+    let frequency = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
+    let start = boot.checked_add(ticks.checked_div(frequency)?)?;
+    let start = start.try_into().ok()?;
+    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: start is initialized and local points to writable tm storage.
+    if unsafe { libc::localtime_r(&start, local.as_mut_ptr()) }.is_null() {
+        return None;
+    }
+    // SAFETY: localtime_r initialized the whole result on success.
+    let local = unsafe { local.assume_init() };
+    let day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        .get(usize::try_from(local.tm_wday).ok()?)?;
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .get(usize::try_from(local.tm_mon).ok()?)?;
+    Some(format!(
+        "{day} {month} {:2} {:02}:{:02}:{:02} {}",
+        local.tm_mday,
+        local.tm_hour,
+        local.tm_min,
+        local.tm_sec,
+        local.tm_year + 1900
+    ))
+}
+
+fn has_fingerprint(pid: i32, expected: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if !expected.starts_with("linux:") {
+        return legacy_fingerprint(pid).as_deref() == Some(expected);
+    }
+    fingerprint(pid).as_deref() == Some(expected)
+}
+
+#[cfg(not(target_os = "linux"))]
 fn fingerprint(pid: i32) -> Option<String> {
     let output = Command::new("/bin/ps")
         .args(["-p", &pid.to_string(), "-o", "lstart="])
@@ -68,10 +136,13 @@ pub(super) fn recover(r: &Value) {
     else {
         return;
     };
-    if let Some(expected) = r["processStartedAt"].as_str()
-        && fingerprint(pid).as_deref() == Some(expected)
-        && unsafe { libc::getpgid(pid) } == pid
+    // SAFETY: getpgid only queries the validated positive PID.
+    let is_leader = unsafe { libc::getpgid(pid) } == pid;
+    if is_leader
+        && let Some(expected) = r["processStartedAt"].as_str()
+        && has_fingerprint(pid, expected)
     {
+        // SAFETY: the process group leader matches the recorded process identity.
         unsafe {
             libc::kill(-pid, libc::SIGKILL);
         }
@@ -81,6 +152,7 @@ fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)
     if pty {
         let mut master = -1;
         let mut slave = -1;
+        // SAFETY: master and slave are writable descriptors and null selects the PTY defaults.
         if unsafe {
             libc::openpty(
                 &mut master,
@@ -93,7 +165,9 @@ fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)
         {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: successful openpty transfers ownership of both fresh descriptors.
         let read = unsafe { File::from_raw_fd(master) };
+        // SAFETY: slave is the second fresh descriptor returned by openpty.
         let child = unsafe { File::from_raw_fd(slave) };
         rustix::io::fcntl_setfd(&read, rustix::io::FdFlags::CLOEXEC)?;
         rustix::io::fcntl_setfd(&child, rustix::io::FdFlags::CLOEXEC)?;
@@ -101,6 +175,7 @@ fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)
             .stdin(child.try_clone()?)
             .stdout(child.try_clone()?)
             .stderr(child);
+        // SAFETY: only async-signal-safe syscalls run between fork and exec.
         unsafe {
             command.pre_exec(|| {
                 if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
@@ -160,6 +235,7 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
     #[cfg(target_os = "linux")]
     {
         let parent = std::process::id() as i32;
+        // SAFETY: the child uses only syscalls and creates an error from static text on failure.
         unsafe {
             cmd.pre_exec(move || {
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0
@@ -293,11 +369,35 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
             events: libc::POLLIN,
             revents: 0,
         };
+        // SAFETY: poll receives one initialized, writable pollfd.
         unsafe {
             libc::poll(&mut poll, 1, 100);
         }
         if poll.revents & libc::POLLHUP != 0 {
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod identity_tests {
+    use super::*;
+
+    #[test]
+    fn stat_keeps_start_time_after_a_command_with_parentheses() {
+        let mut stat = String::from("42 (a name) with ) chars) R");
+        for field in 4..=23 {
+            stat.push_str(&format!(" {field}"));
+        }
+        assert_eq!(start_ticks(&stat), Some(22));
+        assert_eq!(start_ticks("42 (incomplete) S"), None);
+    }
+
+    #[test]
+    fn process_fingerprint_matches_the_live_process_and_rejects_a_different_start() {
+        let pid = i32::try_from(std::process::id()).expect("Linux PID fits i32");
+        let expected = fingerprint(pid).expect("current process has a start time");
+        assert!(has_fingerprint(pid, &expected));
+        assert!(!has_fingerprint(pid, &format!("{expected}0")));
     }
 }
