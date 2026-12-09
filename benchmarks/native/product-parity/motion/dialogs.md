@@ -155,8 +155,10 @@ linear. A 760×560 capture sampled the Context border at its anchor.
 The entrance and exit opacity fits rejected linear interpolation. The
 moving side and top edges measured (16, 12), compared with (16.54, 12.69)
 predicted from the entrance opacity. The Context trigger hover also fit
-the 110 ms CSS Ease curve. The open-state tint and specialty exit
-geometry still need qualification.
+the 110 ms CSS Ease curve. The 820×600 replay checked exit geometry too.
+The Model edges measured (299, 13) against (299.68, 13.57), and Context's
+measured (15, 9) against (15.04, 9.49). The Context trigger's open-state
+tint and other specialty variants still need qualification.
 
 Picture actions now overlay the bottom right of the image and reveal
 on hover and keyboard focus. The 760×560 pointer capture fit the 120 ms

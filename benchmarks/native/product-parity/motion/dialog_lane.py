@@ -388,14 +388,17 @@ def composer_model(window, at, reduced):
     at.named("Chat Models", "list box")
     closing = frames(window, exit_region, close, .55)
     result = {"menuBottom": y + height, "triggerTop": trigger_y}
-    try:
-        result["enter"] = assert_progress(flat_progress(opening, *region[2:]),
-                                          150, SMOOTH, reduced, max_rms=.045,
-                                          distinguish_linear=True)
-        result["exit"] = assert_progress(paint_progress(closing), 110, EASE_OUT, reduced,
-                                         max_rms=.06, distinguish_linear=True)
-    except (AssertionError, StopIteration) as error:
-        result["failure"] = str(error) or "no settled frame"
+    result["enter"] = capture_component(lambda: assert_progress(
+        flat_progress(opening, *region[2:]), 150, SMOOTH, reduced,
+        max_rms=.045, distinguish_linear=True,
+    ))
+    result["exit"] = capture_component(lambda: assert_progress(
+        paint_progress(closing), 110, EASE_OUT, reduced,
+        max_rms=.06, distinguish_linear=True,
+    ))
+    for phase in ("enter", "exit"):
+        if "failure" in result[phase]:
+            result.setdefault("failure", result[phase]["failure"])
     if not reduced:
         x0, y0 = x - 17, heading_y - 18
         full = (x0 - geometry.x, y0 - geometry.y, width + 38, trigger_y - y0)
@@ -483,14 +486,18 @@ def composer_context(window, at, reduced):
         full = (x0 - geometry.x, y0 - geometry.y, width + 38, ty - y0)
         large = frames(window, full, click, .65)
         at.named("Context", "dialog")
-        dismiss()
-        result["geometry"] = capture_component(lambda: menu_geometry(
-            large, paint_progress(crop_frames(large, full, region)),
-            *full[2:], x - x0, y - y0, y + height - y0,
-            tx + tw - x0, right_aligned=True,
-        ))
-        if "failure" in result["geometry"]:
-            result.setdefault("failure", result["geometry"]["failure"])
+        departing = frames(window, full, dismiss, .55)
+        for name, screenshots, options in (
+            ("geometry", large, {}),
+            ("exitGeometry", departing[::-1], {"shrink": .03, "rise": 0}),
+        ):
+            result[name] = capture_component(lambda: menu_geometry(
+                screenshots, paint_progress(crop_frames(screenshots, full, region)),
+                *full[2:], x - x0, y - y0, y + height - y0,
+                tx + tw - x0, right_aligned=True, **options,
+            ))
+            if "failure" in result[name]:
+                result.setdefault("failure", result[name]["failure"])
     return result
 
 
@@ -546,12 +553,14 @@ def customize_swatch(window, at, reduced):
                    keep_baseline=True)
     settle = frames(window, region, lambda: x11.move(*away), keep_baseline=True)
     at.activate(at.named("Close Customize Connected Folder", "button", panel))
-    return {
-        "enter": assert_progress(paint_progress(hover), 120, EASE, reduced, max_rms=.075,
-                                 distinguish_linear=True),
-        "exit": assert_progress(paint_progress(settle), 120, EASE, reduced, max_rms=.075,
-                                distinguish_linear=True),
-    }
+    result = {}
+    for phase, samples in (("enter", hover), ("exit", settle)):
+        result[phase] = capture_component(lambda: assert_progress(
+            paint_progress(samples), 120, EASE, reduced, max_rms=.075, distinguish_linear=True,
+        ))
+        if "failure" in result[phase]:
+            result.setdefault("failure", result[phase]["failure"])
+    return result
 
 
 def capture_component(probe):
