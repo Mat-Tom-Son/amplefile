@@ -1923,6 +1923,8 @@ def domain_controls(exe, folder, scratch):
 
 
 def dialogs(exe, folder, scratch):
+    alias = scratch / "folder-alias"
+    alias.symlink_to(folder.parent.resolve(), target_is_directory=True)
     trash = scratch / "data" / "Trash"
     (trash / "files").mkdir(parents=True)
     (trash / "info").mkdir()
@@ -1931,10 +1933,40 @@ def dialogs(exe, folder, scratch):
     (trash / "info" / "Private discard.txt.trashinfo").write_text(
         f"[Trash Info]\nPath={original}\nDeletionDate=2026-10-01T12:00:00\n"
     )
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
+    with process(exe, str(alias / folder.name), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             focus_window("AmpleFile", (1100, 740))
             window = named(folder.name, "frame")
+            listing = named(f"{folder.name} contents", "list box", window)
+            note_path = alias / folder.name / "Parity note.txt"
+            original = note_path.read_bytes()
+            stamp = note_path.stat()
+            header = named("Size", "column header", window)
+            activate(header)
+            eventually("Size sort descending through the folder alias", lambda: header.description == "Descending")
+            changed = b"Watched file replacement.\n"
+            note_path.write_bytes(changed)
+
+            def updated_row_is_unique():
+                matches = [row for row in tree(listing) if row.name == note_path.name]
+                assert len(matches) == 1, (
+                    f"Expected one row for {note_path.name}, got {len(matches)}"
+                )
+                return matches[0] if f"{len(changed)} B" in matches[0].description else None
+
+            note = eventually("Watcher updated a single row through the folder alias", updated_row_is_unique)
+            assert note.queryComponent().grabFocus()
+            key("F10", "Shift_L")
+            named("Context Menu", "menu", window)
+            key("Escape")
+            eventually("the file window is live after dismissing its menu", lambda: (
+                selected(note) and not any(node.getRoleName() == "menu" for node in tree(window))
+            ))
+            note_path.write_bytes(original)
+            os.utime(note_path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            activate(named(folder.name, "button", named("Sidebar", "landmark", window)))
+            activate(named("Name", "column header", window))
+
             activate(named("Go to Folder", "button", named("Path", "landmark")))
             path_dialog = named("Go to Folder", "dialog")
             path_field = named("Folder or file path", "combo box", path_dialog)
@@ -2042,18 +2074,8 @@ def dialogs(exe, folder, scratch):
 
             cli(exe, "history", "save", "--connected-folder", "space-0000000000000001",
                 "--label", "Accessibility fixture", cwd=folder, timeout=45)
-            listing = named(f"{folder.name} contents", "list box", window)
             live = b"Current file replacement.\n"
             note_path.write_bytes(live)
-
-            def updated_row_is_unique():
-                matches = [row for row in walk(listing) if row.name == note_path.name]
-                assert len(matches) == 1, (
-                    f"Expected one row for {note_path.name}, got {len(matches)}"
-                )
-                return matches[0] if f"{len(live)} B" in matches[0].description else None
-
-            note = eventually("Watcher updated a single row through the folder alias", updated_row_is_unique)
             assert note.queryComponent().grabFocus()
             key("F10", "Shift_L")
             activate(named("Version History", "menu item", named("Context Menu", "menu")))
@@ -3420,12 +3442,6 @@ def isolated(mode, exe):
         os.environ["TZ"] = "UTC"
         os.environ.pop("WAYLAND_DISPLAY", None)
         home = scratch / "home"
-        if mode == "dialogs":
-            # Exercise the watcher and reading the folder through different
-            # spellings of the same parent, as happens with a folder symlink.
-            alias = scratch / "folder-alias"
-            alias.symlink_to(home.resolve(), target_is_directory=True)
-            home = alias
         folder = home / "Accessibility Folder"
         seed(folder, scratch / "state")
         with private_accessibility(portal_frontend()):
