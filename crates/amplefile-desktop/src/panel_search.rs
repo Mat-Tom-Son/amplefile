@@ -75,6 +75,9 @@ impl Phase {
         if s.mode == "paused" {
             return Self::Paused;
         }
+        if activity.work == Some(IndexWork::Queued) {
+            return Self::Queued;
+        }
         if s.indexing_now {
             return Self::Running(
                 s.progress
@@ -82,17 +85,18 @@ impl Phase {
                     .map_or(IndexPhase::Checking, |p| p.phase),
             );
         }
-        match activity.work {
-            Some(IndexWork::Reserved) => return Self::Reserved,
-            Some(IndexWork::Queued) => return Self::Queued,
-            _ => {}
+        if activity.work == Some(IndexWork::Reserved) {
+            return Self::Reserved;
         }
-        if s.progress
+        if activity.work == Some(IndexWork::Scheduled) {
+            Self::Waiting
+        } else if s
+            .progress
             .as_ref()
             .is_some_and(|p| p.phase == IndexPhase::Failed)
         {
             Self::Unavailable
-        } else if activity.work == Some(IndexWork::Scheduled) || s.files.is_none() {
+        } else if s.files.is_none() {
             Self::Waiting
         } else if s.unread_files > 0 {
             if s.reader_unavailable {
@@ -300,6 +304,14 @@ mod tests {
             Phase::for_status(Some(&status), false).label(),
             "Reading Files"
         );
+        let queued = IndexActivity {
+            work: Some(IndexWork::Queued),
+            watch_unavailable: false,
+        };
+        assert_eq!(
+            Phase::with_activity(Some(&status), false, &queued).label(),
+            "Waiting for Another Folder to Finish"
+        );
         for (work, expected) in [
             (IndexWork::Battery, "Paused to Save Battery"),
             (IndexWork::Queued, "Waiting for Another Folder to Finish"),
@@ -342,6 +354,20 @@ mod tests {
             .label(),
             "Folder Changes Couldn’t Be Watched"
         );
+        status.progress.as_mut().unwrap().phase = IndexPhase::Failed;
+        let retrying = IndexActivity {
+            work: Some(IndexWork::Scheduled),
+            watch_unavailable: false,
+        };
+        assert_eq!(
+            Phase::with_activity(Some(&status), false, &retrying).label(),
+            "Waiting to Start"
+        );
+        assert_eq!(
+            Phase::for_status(Some(&status), false).label(),
+            "Search Couldn’t Open"
+        );
+        status.progress = None;
         status.attention = 0;
         assert_eq!(
             Phase::for_status(Some(&status), false).label(),
