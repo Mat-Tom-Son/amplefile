@@ -68,7 +68,8 @@ and reports the turns it stopped or whether the work had already ended.
 - **Live questions in a Chat.** A Worker or the AmpleFile Agent can use its
   harness’s own question tool to ask the person. Its Chat shows **Question**
   and the fields and choices the harness supplied. **Send Answer** delivers
-  all the answers to the running turn. Stop interrupts that turn. A request
+  all the answers to the running turn. An accepted answer is saved with that
+  turn in the machine-local Engine record. Stop interrupts that turn. A request
   the Engine resolves, cancels, expires, or can no longer answer leaves the
   Chat. The collaboration record stays working. The turn journal keeps a
   marker while a live answer is due. If AmpleFile or the Engine restarts,

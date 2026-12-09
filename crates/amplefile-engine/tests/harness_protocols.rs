@@ -948,6 +948,41 @@ fn collaboration_suite() {
             engine
                 .answer_interaction(id, &q.id, answer.clone())
                 .unwrap();
+            if h == Harness::Pi {
+                let live = wait(&engine, id, |r| {
+                    r.interaction.as_ref().is_some_and(|ask| ask.id != q.id)
+                });
+                let ask = live.interaction.unwrap();
+                assert_eq!(
+                    ask.questions[0].options[0].description.as_deref(),
+                    Some("Annual report")
+                );
+                assert!(
+                    engine
+                        .answer_interaction(id, &ask.id, json!({"decision":"   "}))
+                        .is_err()
+                );
+                let typed = json!({"decision":"Workshop notes"});
+                engine
+                    .answer_interaction(id, &ask.id, typed.clone())
+                    .unwrap();
+                assert!(
+                    engine
+                        .answer_interaction(id, &ask.id, typed.clone())
+                        .is_err()
+                );
+                let path = state
+                    .join("native-engine-v1/turns")
+                    .join(format!("{id}.json"));
+                let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+                assert_eq!(
+                    saved["interactionAnswers"],
+                    json!([
+                        {"interactionId": q.id, "answers": answer, "questionTextById": {"decision":"Continue?"}},
+                        {"interactionId": ask.id, "answers": typed, "questionTextById": {"decision":"Which report?"}}
+                    ])
+                );
+            }
         }
         let finish = wait(&engine, id, |r| {
             if answer.is_none() {

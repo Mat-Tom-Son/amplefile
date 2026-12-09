@@ -471,6 +471,12 @@ pub(super) fn peer(mode: &str) {
                     json!({"id":"pi-q","type":"extension_ui_request","method":"confirm","title":"Continue?"}),
                 );
                 assert_eq!(a["confirmed"], true);
+                let answer = human(json!({
+                    "id": "pi-select", "type": "extension_ui_request", "method": "select",
+                    "title": "Which report?", "options": ["Annual report", "Quarterly report"]
+                }));
+                assert_eq!(answer["id"], "pi-select");
+                assert_eq!(answer["value"], "Workshop notes");
                 emit(
                     json!({"type":"tool_execution_start","toolCallId":"action","toolName":"read"}),
                 );
