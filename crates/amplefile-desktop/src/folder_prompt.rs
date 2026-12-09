@@ -15,10 +15,10 @@ pub(super) fn choose(
     let state = state.to_owned();
     #[cfg(target_os = "linux")]
     if amplefile_core::identity::RELEASED_LINUX {
-        let active = window.is_active(cx).unwrap_or(false);
+        let active = window.is_window_active();
         return cx.background_executor().spawn(async move {
             let parent = if active {
-                crate::picker_parent::active_x11_identifier().unwrap_or_default()
+                crate::linux_picker::active_x11_identifier().unwrap_or_default()
             } else {
                 String::new()
             };

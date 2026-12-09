@@ -4,6 +4,7 @@
 mod listing;
 #[path = "picker_parent.rs"]
 mod picker_parent;
+pub(crate) use picker_parent::active_x11_identifier;
 #[path = "linux_picker/view.rs"]
 mod view;
 

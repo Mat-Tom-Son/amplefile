@@ -112,7 +112,7 @@ pub(super) use amplefile_core::identity::WINDOW_APP_ID as APP_ID;
 /// GPUI 0.2.2 does not expose an X11 raw window handle. The chooser is
 /// invoked from the focused file window, so use that window only if X11
 /// confirms that it belongs to this process.
-pub(super) fn active_x11_identifier() -> Option<String> {
+pub(crate) fn active_x11_identifier() -> Option<String> {
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots[screen].root;
     let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
