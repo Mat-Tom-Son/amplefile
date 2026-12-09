@@ -685,6 +685,27 @@ def determinate_frames(band, reduced):
     return {"updates": evidence, "reduced": bool(reduced)}
 
 
+def mapped_window(owner):
+    def children_of(parent):
+        root, actual_parent = x11.W(), x11.W()
+        children, count = ctypes.POINTER(x11.W)(), x11.U()
+        x11.query(x11.display, parent, ctypes.byref(root), ctypes.byref(actual_parent),
+                  ctypes.byref(children), ctypes.byref(count))
+        try:
+            return [children[i] for i in reversed(range(count.value)) if x11.viewable(children[i])]
+        finally:
+            if children:
+                x11.free(children)
+
+    for candidate in children_of(x11.root):
+        # A reparenting window manager draws a frame around the actual client.
+        for client in (candidate, *children_of(candidate)):
+            pid = subprocess.run(["xprop", "-id", str(client), "_NET_WM_PID"],
+                                 capture_output=True, text=True, check=False)
+            if pid.stdout.strip().rsplit(" = ", 1)[-1] == str(owner):
+                return client
+
+
 def brand_frames(launch, args, dispatch):
     # Capture from before map. Waiting on the window title misses the brand
     # while the initial folder is being read.
@@ -695,22 +716,7 @@ def brand_frames(launch, args, dispatch):
     while time.monotonic() - begin < 7.:
         dispatch()
         if window is None:
-            root, parent, children, count = x11.W(), x11.W(), ctypes.POINTER(x11.W)(), x11.U()
-            x11.query(x11.display, x11.root, ctypes.byref(root), ctypes.byref(parent),
-                      ctypes.byref(children), ctypes.byref(count))
-            try:
-                for index in reversed(range(count.value)):
-                    candidate = children[index]
-                    if not x11.viewable(candidate):
-                        continue
-                    owner = subprocess.run(["xprop", "-id", str(candidate), "_NET_WM_PID"],
-                                           capture_output=True, text=True, check=False)
-                    if owner.stdout.strip().rsplit(" = ", 1)[-1] == str(desktop.pid):
-                        window = candidate
-                        break
-            finally:
-                if children:
-                    x11.free(children)
+            window = mapped_window(desktop.pid)
             if window is None:
                 time.sleep(.004)
                 continue
@@ -737,6 +743,7 @@ def brand_frames(launch, args, dispatch):
     if not samples and window is not None:
         subprocess.run(["import", "-window", str(window), str(args.output / "brand-diagnostic.png")],
                        timeout=4, check=False)
+    assert window is not None, "the desktop's startup window did not map"
     assert samples, "no startup lockup pixels"
     settled_ink = samples[-1][1]
     # The final logo frame must reach the declared gold artwork. Estimate
@@ -750,15 +757,27 @@ def brand_frames(launch, args, dispatch):
     alpha = [(t, tint / settled_ink) for t, tint, _ in samples]
     # Before map the lockup is absent. The startup surface can leave as
     # soon as the ordinary folder reads finish.
-    evidence = verify_curve(
+    report = {"positions": samples}
+    comparison(report, "opacity", lambda: verify_curve(
         [(0., 0.), *alpha], 460, lambda t: css_bezier(t, *BRAND),
-        None, .16, "startup lockup opacity",
-    )
-    for _, tint, y in samples:
-        if .25 < tint / settled_ink < .90:
-            assert abs(y - settled_y - 6. * (1. - tint / settled_ink)) < 1.5, samples
-    evidence["positions"] = samples
-    return evidence
+        None, .045, "startup lockup opacity", resolution=.025,
+    ))
+
+    def verify_rise():
+        delay = report["opacity"]["presentationDelayMs"]
+        positions = []
+        for time, _, y in samples:
+            fraction = min(1., max(0., (time - delay) / 460))
+            expected = 6. * (1. - css_bezier(fraction, *BRAND))
+            positions.append((time, round(y - settled_y, 3), round(expected, 3)))
+        error = max(abs(actual - expected) for _, actual, expected in positions)
+        assert max(expected for _, _, expected in positions) >= .25, positions
+        assert error <= .22, (error, positions)
+        return {"samples": positions, "maxErrorPx": round(error, 3)}
+
+    if "failure" not in report["opacity"]:
+        comparison(report, "rise", verify_rise)
+    return report
 
 
 @contextmanager
