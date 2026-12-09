@@ -188,11 +188,27 @@ fn menu_frame(progress: f32, opens_up: bool) -> (f32, f32) {
     (from * (1. - opacity), opacity)
 }
 
-pub fn menu_entrance(started: Instant, window: &Window) -> (PaintTransform, f32) {
-    menu_paint(
-        fraction(started, MENU_ENTRANCE.as_millis() as u64, window),
-        false,
-    )
+pub(crate) struct MenuEntrance(Option<FrameStart>);
+
+impl MenuEntrance {
+    pub fn new() -> Self {
+        Self((!appearance::reduce_motion()).then(FrameStart::default))
+    }
+
+    pub fn sample(&mut self, window: &Window) -> (PaintTransform, f32) {
+        if appearance::reduce_motion() {
+            self.0 = None;
+        }
+        if let Some(clock) = &mut self.0 {
+            let elapsed = clock.elapsed(window);
+            if elapsed < MENU_ENTRANCE {
+                window.request_animation_frame();
+                return menu_paint(elapsed.as_secs_f32() / MENU_ENTRANCE.as_secs_f32(), false);
+            }
+            self.0 = None;
+        }
+        menu_paint(1., false)
+    }
 }
 
 fn menu_paint(progress: f32, opens_up: bool) -> (PaintTransform, f32) {

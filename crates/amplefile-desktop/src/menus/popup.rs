@@ -198,7 +198,7 @@ pub(crate) struct PopupMenu {
     controls: Vec<Option<FocusHandle>>,
     scroll: ScrollHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
-    entered_at: Option<std::time::Instant>,
+    entrance: crate::motion::MenuEntrance,
     paint: gpui::PaintCapture,
 }
 
@@ -225,7 +225,7 @@ impl PopupMenu {
                 controls: Vec::new(),
                 scroll: ScrollHandle::new(),
                 bounds: Default::default(),
-                entered_at: None,
+                entrance: crate::motion::MenuEntrance::new(),
                 paint: gpui::PaintCapture::default(),
             };
             let mut menu = build(menu, w, cx);
@@ -626,8 +626,7 @@ impl Render for PopupMenu {
                 _ => None,
             });
         let root = self.parent.is_none();
-        let started = *self.entered_at.get_or_insert_with(std::time::Instant::now);
-        let (transform, opacity) = crate::motion::menu_entrance(started, w);
+        let (transform, opacity) = self.entrance.sample(w);
         outer.wrap(
             div()
                 .id("popup")
