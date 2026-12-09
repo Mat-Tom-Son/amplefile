@@ -1267,14 +1267,17 @@ def listing_details(exe, folder, scratch):
             subprocess.run([exe, str(new)], timeout=8, check=True)
             plain = named("AmpleFile", "frame")
             caption = named(long_name, "table cell", plain)
+            assert not selected(caption)
             x, y, w, h = caption.queryComponent().getExtents(at.DESKTOP_COORDS)
             below = (x + 7, y + h + 1, w - 14, 38)
 
-            def text_ink():
-                patch = pixels(*below)
+            def text_ink(region=below):
+                patch = pixels(*region)
                 triplets = (patch[i:i+3] for i in range(0, len(patch), 3))
                 return sum(min(rgb) > 160 for rgb in triplets)
 
+            assert text_ink((x + 7, y + 62, w - 14, 15)) > 20
+            assert text_ink((x + 7, y + 78, w - 14, 15)) > 20
             initial_ink = text_ink()
             activate(caption)
             eventually("the selected caption paints past two lines",
@@ -2275,7 +2278,7 @@ def tour_failures(exe, folder, scratch):
             activate(named("Make the Folder", "button"))
             open_step = named("AmpleFile", "dialog")
             activate(named("AmpleFile", "list item", open_step))
-            named("AmpleFile — AmpleFile", "frame")
+            named("AmpleFile", "frame")
             connect = named("Connect This Folder", "button")
             (target / ".amplefile").write_text("A file in the way of the Connected Folder record")
             activate(connect)

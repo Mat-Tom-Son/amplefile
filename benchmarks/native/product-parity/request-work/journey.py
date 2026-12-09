@@ -297,7 +297,7 @@ def main(activate_work_control=None, select_work_chat=None):
         app = subprocess.Popen([desktop, launch_folder], env=env, stdout=log, stderr=log,
                                start_new_session=True)
         try:
-            first_window = until(lambda: display.client(launch_folder.name), "1280×800 window")
+            first_window = until(lambda: display.client("AmpleFile"), "1280×800 window before folder registration")
             display.focus(first_window)
             if options.first_tour:
                 center = (250, 140, 770, 570)
