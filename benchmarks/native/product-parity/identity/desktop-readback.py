@@ -38,6 +38,12 @@ def open_folder(bus, sender, _path, _interface, _method, params, call):
                     GLib.Variant("(ua{sv})", (1, {})))
 
 
+def chooser_requests():
+    while GLib.MainContext.default().iteration(False):
+        pass
+    return requests
+
+
 portal_node = walk["Gio"].DBusNodeInfo.new_for_xml("""
 <node><interface name="org.freedesktop.portal.FileChooser">
 <method name="OpenFile"><arg type="s" direction="in"/><arg type="s" direction="in"/>
@@ -86,16 +92,20 @@ with (walk["private_accessibility"](portal),
                                    "^amplefile-desktop$"], capture_output=True, text=True)
         return observed.stdout.split() if len(observed.stdout.split()) == 2 else None
     ids = eventually("both 0.4.1 windows restored with the released X11 class", windows, timeout=45)
-    geometry = [subprocess.check_output(["xdotool", "getwindowgeometry", item], text=True)
-                for item in ids]
-    for saved in json.loads(placements)["windows"]:
-        actual = next((item for item in geometry
-                       if f"Geometry: {saved['width']}x{saved['height']}" in item), "")
-        position = re.search(r"Position: (-?\d+),(-?\d+)", actual)
-        assert position, geometry
-        # Allow the test window manager's outer border and title decoration.
-        assert all(abs(int(value) - saved[axis]) <= 25
-                   for value, axis in zip(position.groups(), ("x", "y"))), (saved, actual)
+    def placements_restored():
+        geometry = [subprocess.check_output(["xdotool", "getwindowgeometry", item], text=True)
+                    for item in ids]
+        for saved in json.loads(placements)["windows"]:
+            actual = next((item for item in geometry
+                           if f"Geometry: {saved['width']}x{saved['height']}" in item), "")
+            position = re.search(r"Position: (-?\d+),(-?\d+)", actual)
+            # Allow the test window manager's outer border and title decoration.
+            if not position or any(abs(int(value) - saved[axis]) > 25
+                                   for value, axis in zip(position.groups(), ("x", "y"))):
+                return None
+        return geometry
+
+    geometry = eventually("both windows restored at their 0.4.1 placements", placements_restored)
 
     print("Rust restored both released placements and uses the released X11 class.", flush=True)
     assert any(item["id"] == seed["connectedFolderId"] for item in
@@ -128,8 +138,8 @@ with (walk["private_accessibility"](portal),
     subprocess.run(["xdotool", "key", "Escape", "Escape"], check=True)
     activate(named("File", "menu item", bar))
     activate(named("Connect Folder...", "menu item", named("File", "menu", target)))
-    eventually("folder chooser invoked with the saved starting path", lambda: requests)
-    assert requests[-1][1] == os.fsencode(fixture / "Picker Start") + b"\0", requests
+    eventually("folder chooser invoked with the saved starting path", chooser_requests)
+    assert requests[-1] == ("Connect Folder", os.fsencode(fixture / "Picker Start") + b"\0"), requests
 
     sidebar = named("Sidebar", "landmark", target)
     activate(named("Settings", "button", sidebar))

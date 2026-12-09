@@ -316,8 +316,17 @@ fn cascade_bounds(
 
 fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mut App) {
     let state = cx.global::<Book>().state.clone();
+    let bounds = s.bounds(cx);
+    #[cfg(target_os = "linux")]
+    let x11_position = (amplefile_core::identity::RELEASED_LINUX
+        && cx.global::<Book>().restoring
+        && s.bounds.is_some()
+        && !s.maximized
+        && cx.compositor_name() == "X11")
+        .then(crate::linux_picker::X11Window::watch)
+        .flatten();
     let options = WindowOptions {
-        window_bounds: Some(s.bounds(cx)),
+        window_bounds: Some(bounds),
         #[cfg(target_os = "linux")]
         window_decorations: Some(gpui::WindowDecorations::Client),
         window_min_size: Some(size(px(740.), px(420.))),
@@ -331,6 +340,14 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
     let id = s.id.clone();
     let options_id = id.clone();
     let result = cx.open_window(options, move |w, cx| {
+        #[cfg(target_os = "linux")]
+        if let Some(window) = x11_position {
+            window.restore_position(
+                bounds.get_bounds().origin,
+                w.scale_factor(),
+                cx.background_executor(),
+            );
+        }
         crate::file_clipboard::install(w, cx);
         let session_file = state.join("native-window").join(if id == "primary" {
             "tabs.json".into()
