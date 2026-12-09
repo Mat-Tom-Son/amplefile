@@ -125,10 +125,11 @@ fn peer() -> Result<()> {
                 if msg.to_string().contains("Crash continuity") {
                     fs::write(gate.with_file_name("turn-started"), b"ready")?;
                 }
-                wait_until(
-                    || gate.exists(),
-                    "fixture released after last window closed",
-                )?;
+                // The journey owns when this turn settles. Its supervisor
+                // stops the peer if the journey exits without opening the gate.
+                while !gate.exists() {
+                    thread::sleep(Duration::from_millis(25));
+                }
             }
             if msg.to_string().contains("Provider child acceptance") {
                 native_child = true;
@@ -292,6 +293,33 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     cmd.arg("-window").arg(id).arg(dir.join(name));
     run(cmd)?;
     Ok(())
+}
+
+fn wait_for_first_paint(window: &str) -> Result<()> {
+    let mut pointer_x = "400";
+    wait_until(
+        || {
+            let painted = Command::new("import")
+                .args([
+                    "-window",
+                    window,
+                    "-crop",
+                    "16x16+24+24",
+                    "-depth",
+                    "8",
+                    "rgb:-",
+                ])
+                .output()
+                .is_ok_and(|image| image.status.success() && image.stdout.iter().any(|&b| b > 12));
+            if !painted {
+                // A mapped Xvfb client can wait for foreground input before painting.
+                let _ = xd(&["mousemove", "--window", window, pointer_x, "280"]);
+                pointer_x = if pointer_x == "400" { "410" } else { "400" };
+            }
+            painted
+        },
+        "the first painted file-window frame",
+    )
 }
 
 #[cfg(target_os = "linux")]

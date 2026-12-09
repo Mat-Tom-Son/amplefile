@@ -160,8 +160,13 @@ pub fn scenario(ev: &Path) -> Result<()> {
         return Err("Trash keyboard commands changed its backing folder".into());
     }
 
+    xd(&["windowactivate", "--sync", &id])?;
     accessibility
-        .find(atspi::Role::ListItem, "Field notes.txt")?
+        .find_when(
+            atspi::Role::ListItem,
+            "Field notes.txt",
+            atspi::in_active_window,
+        )?
         .grab_focus(&bus)?;
     let list_focused = |tree: &[atspi::Item]| {
         tree.iter().any(|item| {

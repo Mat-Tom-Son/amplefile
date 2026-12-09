@@ -147,6 +147,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     )?;
     for window in &wins {
         xd(&["windowactivate", "--sync", window])?;
+        wait_for_first_paint(window)?;
     }
     let host = HostClient::connect(&profile)?;
     let fresh = Uuid::new_v4();

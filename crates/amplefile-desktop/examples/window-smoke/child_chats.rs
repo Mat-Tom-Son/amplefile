@@ -127,6 +127,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     };
     let window = app.file_window("^Estimates")?;
     xd(&["windowactivate", "--sync", &window])?;
+    wait_for_first_paint(&window)?;
     press("Estimate Review — Estimates")?;
     let task = Uuid::new_v4();
     host.start_worker(

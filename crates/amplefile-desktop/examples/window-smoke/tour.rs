@@ -172,7 +172,8 @@ cat "$2" >"$HOME/reviewed-install-command"
     let wake = |app: &WindowProcess| -> Result<String> {
         let id = app.file_window("^AmpleFile$")?;
         xd(&["windowactivate", "--sync", &id])?;
-        xd(&["mousemove", "--window", &id, "400", "280"])?;
+        wait_for_first_paint(&id)?;
+        xd(&["windowfocus", &id])?;
         Ok(id)
     };
     let mut app = launch()?;
