@@ -856,7 +856,7 @@ fn remove_picker_choice(path: &Path, body: &str, base: &str, remove: &str) -> io
     }
 }
 
-fn quote(path: &Path) -> io::Result<String> {
+pub(super) fn quote(path: &Path) -> io::Result<String> {
     let s = path
         .to_str()
         .filter(|s| !s.chars().any(char::is_control) && !s.contains('\''))

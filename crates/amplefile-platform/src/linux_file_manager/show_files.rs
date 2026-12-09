@@ -159,13 +159,7 @@ pub(super) fn set(paths: &config::Paths, launcher: &Path, enable: bool) -> io::R
         None => current,
     };
     if enable {
-        let launcher = launcher
-            .to_str()
-            .filter(|path| !path.chars().any(char::is_control))
-            .ok_or_else(|| {
-                io::Error::other("AmpleFile can't use this path for its File Manager service.")
-            })?;
-        let quoted = launcher.replace('\\', "\\\\").replace('"', "\\\"");
+        let quoted = config::quote(launcher)?;
         let mut body = format!(
             "{MARK} for Settings → File Manager → Show Files from Other Apps.\n\
              # Turning that off removes this file and puts back any file it replaced.\n"
@@ -174,7 +168,7 @@ pub(super) fn set(paths: &config::Paths, launcher: &Path, enable: bool) -> io::R
             body.push_str(&format!("{REPLACED_MARK}{}\n", STANDARD.encode(previous)));
         }
         body.push_str(&format!(
-            "[D-BUS Service]\nName={FILE_MANAGER_BUS}\nExec=\"{quoted}\"\n"
+            "[D-BUS Service]\nName={FILE_MANAGER_BUS}\nExec={quoted}\n"
         ));
         if body.len() as u64 > MAX_SERVICE {
             return Err(io::Error::other(
