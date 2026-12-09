@@ -1697,8 +1697,10 @@ def file_window(exe, folder, scratch):
 
             activate(named("Search", "button"))
             search = named(f"Search {folder.name}", "entry")
-            named("All Connected Folders", "toggle button")
+            named("Icons", "toggle button")
+            assert not any(node.name == "All Connected Folders" for node in tree())
             assert search.queryEditableText().setTextContents("Parity note")
+            named("All Connected Folders", "toggle button")
             results = named("Search results", "list box")
             assert [n.name for n in walk(results) if n.getRoleName() == "column header"] == [
                 "Name", "Match", "Connected Folder",
