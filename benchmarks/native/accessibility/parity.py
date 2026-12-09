@@ -1942,8 +1942,10 @@ def dialogs(exe, folder, scratch):
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict s"))
             completions = named("Completions", "list box", path_dialog)
             named("Conflict source", "list item", completions)
-            assert has_state(path_field, at.STATE_EXPANDED)
-            assert controls(path_field, completions)
+            eventually(
+                "the expanded path field controls its suggestions",
+                lambda: has_state(path_field, at.STATE_EXPANDED) and controls(path_field, completions),
+            )
 
             def go_to_folder_is_modal():
                 # Read the whole snapshot in one attempt. If a node is retired
