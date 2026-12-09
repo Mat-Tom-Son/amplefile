@@ -1,6 +1,7 @@
 use super::{
     contract::Outcome,
-    iwork_archive::{Message, Objects, take},
+    iwork_archive::{Message, Object, Objects, take},
+    iwork_chart,
     text_report::TextReport,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -8,12 +9,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const TABLE_MODEL: u64 = 6001;
 const MAX_CELLS: usize = 200_000;
 
-pub struct Tables {
+pub struct Tabular {
     seen: HashSet<u64>,
     remaining: usize,
 }
 
-impl Default for Tables {
+impl Default for Tabular {
     fn default() -> Self {
         Self {
             seen: HashSet::new(),
@@ -22,8 +23,8 @@ impl Default for Tables {
     }
 }
 
-impl Tables {
-    pub fn write(
+impl Tabular {
+    pub fn write_table(
         &mut self,
         objects: &Objects<'_>,
         id: u64,
@@ -33,6 +34,18 @@ impl Tables {
             return Ok(());
         }
         write(objects, id, text, &mut self.remaining)
+    }
+
+    pub fn write_chart(
+        &mut self,
+        id: u64,
+        chart: Object<'_>,
+        text: &mut TextReport,
+    ) -> Result<(), Outcome> {
+        if text.truncated() || !self.seen.insert(id) {
+            return Ok(());
+        }
+        iwork_chart::write(chart.payload, text, &mut self.remaining)
     }
 }
 

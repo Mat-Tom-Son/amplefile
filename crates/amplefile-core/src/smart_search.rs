@@ -466,6 +466,10 @@ impl<'a> Policy<'a> {
         Ok(dir)
     }
     fn file(&self, path: &Path) -> io::Result<File> {
+        self.open_file(path).map(|(file, _)| file)
+    }
+
+    fn open_file(&self, path: &Path) -> io::Result<(File, Option<&'static str>)> {
         relative(path)?;
         let mut rel = PathBuf::new();
         let mut dir = rustix::io::dup(&self.scope.root)?;
@@ -480,7 +484,15 @@ impl<'a> Policy<'a> {
                 break;
             }
             if rel == path {
-                return file_at(&dir, name);
+                let file = file_at(&dir, name);
+                if file.is_err()
+                    && let Some(format) = reader::package_format(path)
+                    && !self.index_excluded(path, true, &git)
+                {
+                    return reader::package_member(&self.child(&dir, name)?)
+                        .map(|file| (file, Some(format)));
+                }
+                return file.map(|file| (file, None));
             }
             dir = self.child(&dir, name)?;
         }

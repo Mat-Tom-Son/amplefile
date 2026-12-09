@@ -8,11 +8,7 @@ use std::collections::HashMap;
 
 const MAX_OBJECTS: usize = 200_000;
 
-pub fn components(
-    archive: &mut Archive<'_>,
-    mut names: Vec<String>,
-) -> Result<Vec<Vec<u8>>, Outcome> {
-    names.sort_unstable();
+pub fn components(archive: &mut Archive<'_>, names: Vec<String>) -> Result<Vec<Vec<u8>>, Outcome> {
     let mut remaining = DOCUMENT_BYTES;
     let mut components = Vec::new();
     for name in names {
@@ -45,6 +41,7 @@ pub fn components(
 #[derive(Clone, Copy)]
 pub struct Object<'a> {
     pub kind: u64,
+    pub order: usize,
     pub payload: Message<'a>,
 }
 
@@ -78,7 +75,11 @@ pub fn objects(input: &[Vec<u8>]) -> Result<Objects<'_>, Outcome> {
                 let data = take(&mut bytes, len).ok_or(Outcome::Damaged)?;
                 if index == 0 && kind != 0 {
                     let payload = Message::new(data)?;
-                    objects.entry(id).or_insert(Object { kind, payload });
+                    objects.entry(id).or_insert(Object {
+                        kind,
+                        order: count,
+                        payload,
+                    });
                 }
             }
         }
@@ -117,7 +118,8 @@ fn length(bytes: &mut &[u8]) -> Option<usize> {
 enum Field<'a> {
     Number(u64),
     Bytes(&'a [u8]),
-    Fixed,
+    Fixed64(u64),
+    Fixed32,
 }
 
 fn field<'a>(bytes: &mut &'a [u8]) -> Option<(u64, Field<'a>)> {
@@ -127,17 +129,14 @@ fn field<'a>(bytes: &mut &'a [u8]) -> Option<(u64, Field<'a>)> {
     }
     let value = match key & 7 {
         0 => Field::Number(varint(bytes)?),
-        1 => {
-            take(bytes, 8)?;
-            Field::Fixed
-        }
+        1 => Field::Fixed64(u64::from_le_bytes(take(bytes, 8)?.try_into().ok()?)),
         2 => {
             let len = length(bytes)?;
             Field::Bytes(take(bytes, len)?)
         }
         5 => {
             take(bytes, 4)?;
-            Field::Fixed
+            Field::Fixed32
         }
         _ => return None,
     };
@@ -164,6 +163,13 @@ impl<'a> Message<'a> {
     pub fn number(self, key: u64) -> Option<u64> {
         self.fields().find_map(|(id, value)| match value {
             Field::Number(n) if id == key => Some(n),
+            _ => None,
+        })
+    }
+
+    pub fn double(self, key: u64) -> Option<f64> {
+        self.fields().find_map(|(id, value)| match value {
+            Field::Fixed64(bits) if id == key => Some(f64::from_bits(bits)),
             _ => None,
         })
     }

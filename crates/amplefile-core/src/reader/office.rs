@@ -21,8 +21,7 @@ pub(super) struct Archive<'a> {
     pub(super) names: HashSet<String>,
     bytes: usize,
     parts: usize,
-    elements: usize,
-    started: Instant,
+    xml: XmlBudget,
 }
 impl<'a> Archive<'a> {
     pub(super) fn new(bytes: &'a [u8]) -> Result<Self, Outcome> {
@@ -46,10 +45,15 @@ impl<'a> Archive<'a> {
             names,
             bytes: 0,
             parts: 0,
-            elements: 0,
-            started: Instant::now(),
+            xml: XmlBudget::default(),
         })
     }
+    pub(super) fn member_names(&self) -> impl Iterator<Item = &str> {
+        self.zip
+            .file_names_raw()
+            .filter_map(|name| std::str::from_utf8(name).ok())
+    }
+
     pub(super) fn member(&mut self, name: &str) -> Result<Vec<u8>, Outcome> {
         self.parts += 1;
         if self.parts > 1000 {
@@ -71,13 +75,37 @@ impl<'a> Archive<'a> {
         self.bytes += bytes.len();
         Ok(bytes)
     }
+    pub(super) fn parse(&mut self, name: &str, visit: impl FnMut(Xml<'_>)) -> Result<(), Outcome> {
+        let bytes = self.member(name)?;
+        self.xml.parse(&bytes, false, visit)
+    }
+}
+
+pub(super) struct XmlBudget {
+    elements: usize,
+    started: Instant,
+}
+
+impl Default for XmlBudget {
+    fn default() -> Self {
+        Self {
+            elements: 0,
+            started: Instant::now(),
+        }
+    }
+}
+
+impl XmlBudget {
     pub(super) fn parse(
         &mut self,
-        name: &str,
+        bytes: &[u8],
+        allow_doctype: bool,
         mut visit: impl FnMut(Xml<'_>),
     ) -> Result<(), Outcome> {
-        let bytes = self.member(name)?;
-        let mut reader = Reader::from_reader(bytes.as_slice());
+        if bytes.len() > MAX_PART {
+            return Err(Outcome::TooLarge);
+        }
+        let mut reader = Reader::from_reader(bytes);
         reader.config_mut().expand_empty_elements = true;
         let mut depth = 0usize;
         loop {
@@ -122,7 +150,7 @@ impl<'a> Archive<'a> {
                         }))
                     }
                 }
-                Event::DocType(_) => return Err(Outcome::Damaged),
+                Event::DocType(_) if !allow_doctype => return Err(Outcome::Damaged),
                 Event::Eof => {
                     return if depth == 0 {
                         Ok(())

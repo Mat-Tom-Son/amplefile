@@ -79,8 +79,9 @@ The binary Word reader keeps body text, field results, and referenced
 footnotes and endnotes. PowerPoint keeps slide text and speaker notes.
 Typography and styling can differ from the reference Markdown. The iWork
 reader covers text, modern table values, the measured v4 Numbers cell
-layouts, and slide notes. Earlier XML archives, chart data, revision
-rendering, and unrecognized legacy cell layouts still need coverage. The
+layouts, slide notes, chart labels and values, and the text of earlier XML archives and
+package folders. Revision rendering and unrecognized legacy cell layouts
+still need coverage. The
 AVIF reader uses the primary AV1 image and its optional alpha item for
 both still-image and sequence brands, as the reference does.
 AVIF grids still need coverage. OCRS and Tesseract can recognize different
@@ -91,6 +92,24 @@ sample documents for Pages and Keynote and the MIT `masaccio/numbers-parser`
 date-format sample for Numbers. [Upstream donor attribution](https://github.com/den-frie-vilje/cupertino-files/blob/v0.7.0/fixtures/ATTRIBUTION.md)
 
 [Paired extracted text](paired-text.json)
+
+### Earlier iWork and modern charts
+
+The crafted XML fixtures cover Pages paragraphs, Numbers cell strings, and
+Keynote presentation text, including normalized whitespace, inline children,
+duplicate text, and APXL's external DTD declaration. The worker reads the
+declared XML member. Smart Search opens a recognized package member without
+following symlinks and keeps the package path as the result. The same XML
+parser runs in the sandboxed helper for archive and package files.
+
+The three chart fixtures carry an IWA drawable with category and series
+names, numbers, a date, a duration, and a missing value. Pages and Keynote
+append the chart text in document order. Numbers emits it under the owning
+sheet. Tables and charts share the document's tabular cell limit. The
+[paired output](readers2-iwork.json) compares the linux-0.4.1 converter with
+the Rust worker. The package folder uses the same XML member bytes as the
+corresponding ZIP comparison.
+
 
 ## First index
 
