@@ -136,7 +136,8 @@ def niri_outbound(driver, row, folder, evidence, trace):
         assert sum(w["layout"]["tile_size"][0] for w in geometry) <= driver.outer.width
         # Measure the native surface origin from the compositor's pointer event.
         # This accounts for the desktop's invisible client-side shadow area.
-        probe = driver.outer.x + 100, driver.outer.y + 320
+        time.sleep(.3)
+        probe = driver.outer.x + 420, driver.outer.y + 430
         size = trace.stat().st_size
         driver.display.move(*probe)
 
@@ -276,8 +277,8 @@ def main():
     os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     portal = at.PortalSettings({})
     with compositor(args.compositor, args.evidence) as driver, at.private_accessibility(portal.bus):
-        popup_and_zoom(args.desktop.resolve(), folder, args.evidence, driver)
         modal_chooser(args.desktop.resolve(), args.evidence)
+        popup_and_zoom(args.desktop.resolve(), folder, args.evidence, driver)
 
 
 if __name__ == "__main__":
