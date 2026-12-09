@@ -262,6 +262,8 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
     let id = s.id.clone();
     let options_id = id.clone();
     let result = cx.open_window(options, move |w, cx| {
+        #[cfg(target_os = "linux")]
+        crate::application_menu::apply_zoom(w, cx);
         crate::file_clipboard::install(w, cx);
         let session_file = state.join("native-window").join(if id == "primary" {
             "tabs.json".into()

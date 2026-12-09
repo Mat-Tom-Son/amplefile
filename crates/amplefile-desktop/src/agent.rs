@@ -99,6 +99,8 @@ fn show(
     let dismiss_on_blur = cx.compositor_name() != "Wayland";
     if let Err(e) = cx.open_window(options, move |w, cx| {
         #[cfg(target_os = "linux")]
+        crate::application_menu::apply_zoom(w, cx);
+        #[cfg(target_os = "linux")]
         w.on_next_frame(|_, cx| {
             cx.background_executor()
                 .spawn(async { window::set_x11_hints() })
