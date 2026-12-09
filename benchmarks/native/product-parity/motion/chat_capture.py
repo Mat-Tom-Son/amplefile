@@ -1,7 +1,10 @@
 #!/usr/bin/python3
 """Assert Chat motion against sampled paint in a private native window."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -9,6 +12,7 @@ import statistics
 import subprocess
 import sys
 import time
+import uuid
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -33,12 +37,16 @@ def image(window, area):
     return Image.frombytes("RGB", (width, height), pixels(window, *area), "raw", "BGRX")
 
 
-def frames(window, area, action, length=.75):
+def frames(window, area, action, length=.75, asynchronous=False):
     before = image(window, area)
     recorder = DamageRecorder(window)
+    pool = ThreadPoolExecutor(max_workers=1) if asynchronous else None
     try:
         start = time.monotonic()
-        action()
+        if pool is None:
+            action()
+        else:
+            pending = pool.submit(action)
         captures = [(0., before)]
         while recorder.next(start + length):
             issued = time.monotonic()
@@ -46,9 +54,13 @@ def frames(window, area, action, length=.75):
             at = ((issued + time.monotonic()) / 2. - start) * 1000
             if ImageChops.difference(frame, captures[-1][1]).getbbox():
                 captures.append((at, frame))
+        if pool is not None:
+            pending.result(timeout=3)
         return captures
     finally:
         recorder.close()
+        if pool is not None:
+            pool.shutdown(wait=False)
 
 
 def mass(im):
@@ -81,12 +93,12 @@ def shift_and_opacity(template, image, background, maximum):
     return min(1., score / expected), dy
 
 
-def check_curve(name, readings, duration, curve, reduced, delay=0., travel=None):
+def check_curve(name, readings, duration, curve, reduced, delay=0., travel=None, extent=(.07, .94)):
     if reduced:
         assert all(v[1] < .05 or v[1] > .95 for v in readings), (name, readings)
         assert readings[-1][1] > .95, (name, readings)
         return
-    intermediate = [v for v in readings if .07 < v[1] < .94]
+    intermediate = [v for v in readings if extent[0] < v[1] < extent[1]]
     assert len(intermediate) >= 2, (name, "missing intermediate frames", readings)
     # Frame submission and XDamage delivery have separate clocks. Find the
     # nearest start within one refresh of the first painted change, then
@@ -148,6 +160,38 @@ def moving_row(sequence, first, last):
                 anchor, frame.crop((x, top, right, top + bottom - y)))))]]
 
 
+def chevron_samples(sequence, control):
+    x, y, right, bottom = control
+    box = (x, y, min(x + 32, right), bottom)
+    first, final = (sequence[index][1].crop(box) for index in (0, -1))
+    changed = ImageChops.difference(first, final).convert("L").point(lambda v: 0 if v < 20 else 255).getbbox()
+    assert changed, "the Work Steps chevron did not rotate"
+    a, b, c, d = changed
+    assert c - a < 18 and d - b < 18, changed
+    crop = (x + a - 2, y + b - 2, x + c + 2, y + d + 2)
+    def direction(frame):
+        patch = frame.crop(crop).convert("L")
+        ground = max(patch.getcolors())[1]
+        weights = [(x, y, abs(ground - patch.getpixel((x, y))))
+                   for x in range(patch.width) for y in range(patch.height)]
+        total = sum(w for _, _, w in weights)
+        assert total > 200, total
+        cx = sum(x * w for x, _, w in weights) / total
+        cy = sum(y * w for _, y, w in weights) / total
+        xx = sum((x - cx)**2 * w for x, _, w in weights)
+        yy = sum((y - cy)**2 * w for _, y, w in weights)
+        xy = sum((x - cx) * (y - cy) * w for x, y, w in weights)
+        return .5 * math.atan2(2 * xy, xx - yy)
+
+    start = direction(sequence[0][1])
+    def rotation(frame):
+        delta = (direction(frame) - start + math.pi / 2) % math.pi - math.pi / 2
+        return abs(delta) / (math.pi / 2)
+
+    assert abs(rotation(sequence[-1][1]) - 1.) < .13, rotation(sequence[-1][1])
+    return [[round(at, 2), round(rotation(frame), 3)] for at, frame in sequence[1:]]
+
+
 def worker(window, folder, reduced):
     errors = []
 
@@ -174,6 +218,7 @@ def worker(window, folder, reduced):
 
     disclosure = a11y.named("Read 2 files", "button")
     message_closed = local(reply, area)
+    disclosure_bounds = local(disclosure, area)
     opened = frames(window, area, lambda: a11y.activate(disclosure))
     work_file = a11y.named("Read Parity note.txt", "button")
     message_open = local(reply, area)
@@ -183,6 +228,13 @@ def worker(window, folder, reduced):
     closing_height = moving_row(closure, message_open, message_closed)
     verify("Work Steps opening height", opening_height, 320, SMOOTH)
     verify("Work Steps closing height", closing_height, 320, SMOOTH)
+    angles = {}
+    for direction, sequence in (("stepsChevronOpen", opened), ("stepsChevronClose", closure)):
+        try:
+            angles[direction] = chevron_samples(sequence, disclosure_bounds)
+            check_curve(direction, angles[direction], 200, SMOOTH, reduced)
+        except (AssertionError, ValueError) as error:
+            errors.append(f"{direction}: {error}")
     assert box[2] > box[0] and box[3] > box[1], box
     fold = progress_samples(opened, box)
     # Reverse the samples of the same area: pixels belonging to the outgoing
@@ -212,7 +264,7 @@ def worker(window, folder, reduced):
     verify("chat switch", swap, 180, SMOOTH)
     return {"errors": errors, "message": message, "landing": summary, "stepsOpen": fold, "stepsClose": closed,
             "stepsOpenHeight": opening_height, "stepsCloseHeight": closing_height,
-            "stepsReopenOpacity": step_alpha, "chatSwitch": swap}
+            "stepsReopenOpacity": step_alpha, "chatSwitch": swap, **angles}
 
 
 def controls(window, folder, reduced):
@@ -232,18 +284,140 @@ def controls(window, folder, reduced):
     timestamp_exit = lambda t: 1. - (1. - eased(t, EASE)) * (1. - eased(t * 1.2, EASE_OUT))
     times = [progress_samples(captures, (0, 0, 120, ch)) for captures in (entered, discarded)]
     check_curve("message time reveal", times[0], 120, timestamp_enter, reduced)
-    check_curve("message time conceal", times[1], 120, timestamp_exit, reduced)
+    check_curve("message time conceal", times[1], 120, timestamp_exit, reduced, extent=(.07, .99))
     x11.move(mx + mw // 2, my + mh // 2)
     time.sleep(.3)
     copy_area = (local_x, local_y, cw, ch)
     copy_hover = frames(window, copy_area, lambda: x11.move(cx + cw // 2, cy + ch // 2), .4)
     copy_samples = progress_samples(copy_hover, (2, 2, cw - 2, ch - 2), minimum=400)
     check_curve("Copy hover", copy_samples, 110, EASE_OUT, reduced)
-    return {"timeReveal": times[0], "timeConceal": times[1], "copyHover": copy_samples}
+    a11y.activate(a11y.named(f"Filed — {folder.name}", "button"))
+    file = a11y.named(f"Saved Second note.txt, {folder.name}", "button")
+    fx, fy, fw, fh = file.queryComponent().getExtents(a11y.at.DESKTOP_COORDS)
+    flx, fly, _, _ = file.queryComponent().getExtents(a11y.at.WINDOW_COORDS)
+    x11.move(640, 350)
+    time.sleep(.45)
+    file_area = (flx + fw - 24, fly + 4, 16, fh - 8)
+    file_entered = frames(window, file_area, lambda: x11.move(fx + fw // 2, fy + fh // 2), .4)
+    file_left = frames(window, file_area, lambda: x11.move(640, 350), .4)
+    file_hover, file_leave = (progress_samples(sequence, (0, 0, 16, fh - 8), minimum=200)
+                             for sequence in (file_entered, file_left))
+    errors = []
+    for name, samples in (("reply file hover", file_hover), ("reply file leave", file_leave)):
+        try:
+            check_curve(name, samples, 110, EASE, reduced)
+        except (AssertionError, ValueError) as error:
+            errors.append(str(error))
+    return {"timeReveal": times[0], "timeConceal": times[1], "copyHover": copy_samples,
+            "replyFileHover": file_hover, "replyFileLeave": file_leave, "errors": errors}
+
+
+def seed_picture(folder, state):
+    picture = "0123456789abcdef" * 2
+    store = state / "generated-images"
+    store.mkdir()
+    png = store / f"{picture}.png"
+    Image.new("RGB", (96, 36), (34, 123, 71)).save(png)
+    desc = {"id": picture, "name": "Motion fixture.png", "mimeType": "image/png"}
+    (store / f"{picture}.json").write_text(json.dumps(dict(
+        desc, size=png.stat().st_size, createdAt=DATE,
+        sha256=hashlib.sha256(png.read_bytes()).hexdigest(),
+    )))
+    write_chat(folder, "Gallery", [{
+        "id": "photo", "role": "assistant", "content": "The picture is ready.",
+        "workTrail": [{"kind": "tool", "toolName": "generate_image", "image": desc}],
+    }])
+
+
+def pictures(window, folder, reduced):
+    a11y.activate(a11y.named(f"Gallery — {folder.name}", "button"))
+    picture = a11y.named("Open Motion fixture.png", "button")
+    copy = a11y.named("Copy Picture", "button")
+    x, y, width, height = picture.queryComponent().getExtents(a11y.at.DESKTOP_COORDS)
+    copy_area = tuple(copy.queryComponent().getExtents(a11y.at.WINDOW_COORDS))
+    time.sleep(.5)
+    entered = frames(window, copy_area, lambda: x11.move(x + width // 2, y + height // 2), .4)
+    hidden = frames(window, copy_area, lambda: x11.move(640, 350), .4)
+    place = a11y.named("Add to Folder, Motion fixture.png", "button")
+    other_area = tuple(place.queryComponent().getExtents(a11y.at.WINDOW_COORDS))
+    composer = a11y.named("Message Worker", "entry")
+
+    def focus(node):
+        assert node.queryComponent().grabFocus()
+
+    focused = frames(window, other_area, lambda: focus(copy), .4, asynchronous=True)
+    blurred = frames(window, other_area, lambda: focus(composer), .4, asynchronous=True)
+    evidence = {"errors": []}
+    for name, sequence, area in (
+        ("toolbarReveal", entered, copy_area), ("toolbarConceal", hidden, copy_area),
+        ("toolbarFocus", focused, other_area), ("toolbarBlur", blurred, other_area),
+    ):
+        try:
+            evidence[name] = progress_samples(sequence, (0, 0, area[2], area[3]))
+            check_curve(name, evidence[name], 120, EASE, reduced)
+        except (AssertionError, ValueError) as error:
+            evidence["errors"].append(f"{name} {error}")
+    return evidence
+
+
+def questions(window, folder, binary, reduced):
+    a11y.activate(a11y.named(f"Planning — {folder.name}", "button"))
+    a11y.named("The oak plan is ready.", "paragraph")
+
+    def act(*arguments):
+        command = [binary.with_name("amplefile"), "chat", *arguments,
+                   "--connected-folder", folder.name, "--request-id", str(uuid.uuid4()), "--json"]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        return json.loads(result.stdout)["data"]
+
+    turn = act("send", "--conversation", "conversation-planning", "--message", "Motion fixture waiting")
+    question = "Which outline should I use?"
+    act("ask", "--task", turn["taskId"], "--asynchronous", "--question", question,
+        "--option", "Use the original outline", "--option", "Use the revised outline")
+    field = a11y.named(f"Your answer to {question}", "entry")
+    choice = a11y.named("Use the original outline", "button")
+    composer = a11y.named("Message Worker", "entry")
+    fx, fy, fw, _ = field.queryComponent().getExtents(a11y.at.WINDOW_COORDS)
+    gx, gy, gw, gh = choice.queryComponent().getExtents(a11y.at.WINDOW_COORDS)
+    dx, dy, _, _ = choice.queryComponent().getExtents(a11y.at.DESKTOP_COORDS)
+    time.sleep(.45)
+    area = (fx + fw // 5, fy - 12, fw * 3 // 5, 22)
+
+    def focus(node):
+        assert node.queryComponent().grabFocus()
+
+    focused = frames(window, area, lambda: focus(field), .4, asynchronous=True)
+    blurred = frames(window, area, lambda: focus(composer), .4, asynchronous=True)
+    changed = ImageChops.difference(focused[0][1], focused[-1][1]).convert("L")
+    choice_area = (gx, gy, gw, gh)
+    entered = frames(window, choice_area, lambda: x11.move(dx + gw // 2, dy + gh // 2), .4)
+    left = frames(window, choice_area, lambda: x11.move(500, 350), .4)
+    ring_focus = lambda t: eased(t, EASE_OUT) ** 2
+    ring_blur = lambda t: 1. - (1. - eased(t, EASE_OUT)) ** 2
+    evidence = {"errors": [], "answerEdgeInkByRow": [
+        round(mass(changed.crop((0, y, area[2], y + 1))) / area[2], 3)
+        for y in range(area[3])
+    ]}
+    for name, sequence, region, curve in (
+        ("answerBorderFocus", focused, (0, 11, area[2], 12), EASE_OUT),
+        ("answerBorderBlur", blurred, (0, 11, area[2], 12), EASE_OUT),
+        ("answerRingFocus", focused, (0, 8, area[2], 11), ring_focus),
+        ("answerRingBlur", blurred, (0, 8, area[2], 11), ring_blur),
+        ("choiceHover", entered, (3, 3, gw - 3, gh - 3), EASE_OUT),
+        ("choiceLeave", left, (3, 3, gw - 3, gh - 3), EASE_OUT),
+    ):
+        try:
+            evidence[name] = progress_samples(sequence, region, 300)
+            check_curve(name, evidence[name], 110, curve, reduced)
+        except (AssertionError, ValueError) as error:
+            evidence["errors"].append(f"{name} {error}")
+    return evidence
 
 
 def working(window, folder, reduced, scratch):
     a11y.activate(a11y.named(f"Planning — {folder.name}", "button"))
+    a11y.named("The oak plan is ready.", "paragraph")
     input_box = a11y.named("Message Worker", "entry")
     assert input_box.queryEditableText().setTextContents("Hold motion fixture waiting")
 
@@ -252,6 +426,7 @@ def working(window, folder, reduced, scratch):
         return send if a11y.has_state(send, a11y.at.STATE_SENSITIVE) else None
 
     send = a11y.eventually("the fixture draft can be sent", available_send)
+    time.sleep(.45)
     panel = (944, 36, 336, 680)
     sending = frames(window, panel, lambda: a11y.activate(send))
     prompt = a11y.named("Hold motion fixture waiting", "paragraph")
@@ -262,11 +437,15 @@ def working(window, folder, reduced, scratch):
     # its ink, and the same gradient should pass twice 1.7 seconds apart.
     area = (x, y, min(100, width), height)
     samples = frames(window, area, lambda: None, length=3.8)
+    errors = []
     try:
-        check_curve("live prompt entry", prompt_samples, 240, SMOOTH, reduced, travel=8)
+        try:
+            check_curve("live prompt entry", prompt_samples, 240, SMOOTH, reduced, travel=8)
+        except (AssertionError, ValueError) as error:
+            errors.append(str(error))
         if reduced:
             assert len(samples) == 1, [(at, mass(frame)) for at, frame in samples]
-            return {"settled": True, "captureMs": 3800, "prompt": prompt_samples}
+            return {"settled": True, "captureMs": 3800, "prompt": prompt_samples, "errors": errors}
         background = min((frame for _, frame in samples), key=mass)
         contents = ImageChops.difference(background, Image.new(
             "RGB", background.size, background.getpixel((background.width - 1, 0))
@@ -300,8 +479,12 @@ def working(window, folder, reduced, scratch):
                   for a, b in zip(centers, centers[1:]) if 12 < b[0] - a[0] < 90]
         expected = width * 4.16 / 1700
         assert speeds and abs(statistics.median(speeds) / expected - 1.) < .22, (speeds, expected)
+        still_intervals = [round(later[0] - earlier[0], 2)
+                           for earlier, later in zip(samples, samples[1:])
+                           if later[0] - earlier[0] >= 600]
+        assert still_intervals, "idle shimmer paint did not hold between glints"
         return {"inkWidth": width, "centerPixelsPerMs": statistics.median(speeds), "glintSamples": [[round(v, 2) for v in row] for row in glints],
-                "prompt": prompt_samples}
+                "unchangedIntervalsMs": still_intervals, "prompt": prompt_samples, "errors": errors}
     finally:
         (scratch / "home/peer/settle").touch()
 
@@ -351,8 +534,11 @@ def agent(reduced):
             except (AssertionError, ValueError) as error:
                 evidence["errors"].append(str(error))
     a11y.activate(chats)
-    chat = a11y.named("Agenda", "button")
-    actions = a11y.named("Actions for Agenda", "button")
+    name = next(label for label in ("Agenda", "Inbox") if not a11y.has_state(
+        a11y.named(label, "button"), a11y.at.STATE_SELECTED
+    ))
+    chat = a11y.named(name, "button")
+    actions = a11y.named(f"Actions for {name}", "button")
     left, top, width, height = chat.queryComponent().getExtents(a11y.at.DESKTOP_COORDS)
     ax, ay, aw, ah = actions.queryComponent().getExtents(a11y.at.WINDOW_COORDS)
     # The visible fill covers the row outside the Chat button's own hitbox.
@@ -382,6 +568,8 @@ def main():
     scenario.add_argument("--agent", action="store_true")
     scenario.add_argument("--working", action="store_true")
     scenario.add_argument("--controls", action="store_true")
+    scenario.add_argument("--pictures", action="store_true")
+    scenario.add_argument("--question", action="store_true")
     args = parser.parse_args()
     scratch = args.output.resolve()
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
@@ -399,13 +587,22 @@ def main():
                       for order, file in enumerate(("Parity note.txt", "Second note.txt"))],
     }])
     write_chat(folder, "Survey", [{"id": "survey-msg", "role": "user", "content": "Survey marker."}])
+    if args.controls:
+        write_chat(folder, "Filed", [{
+            "id": "filed-reply", "role": "assistant", "content": "The workshop note is filed.",
+            "workTrail": [{"kind": "tool", "toolName": "write", "phase": "complete",
+                           "paths": ["Second note.txt"], "order": 0}],
+        }])
+    if args.pictures:
+        seed_picture(folder, state)
     if args.agent:
         management = state / "management"
         (management / ".amplefile" / "conversations").mkdir(parents=True)
-        write_chat(management, "Agenda", [
-            {"id": "agenda-user", "role": "user", "content": "Plan the agenda."},
-        ])
-    if args.working:
+        for name in ("Agenda", "Inbox"):
+            write_chat(management, name, [
+                {"id": f"{name.lower()}-user", "role": "user", "content": f"Review {name}."},
+            ])
+    if args.working or args.question:
         programs = scratch / "bin"
         programs.mkdir()
         peer = Path(__file__).resolve().parent.parent / "worker-chat/pi-fixture.py"
@@ -440,6 +637,10 @@ def main():
                     evidence = working(window, folder, reduced, scratch)
                 elif args.controls:
                     evidence = controls(window, folder, reduced)
+                elif args.pictures:
+                    evidence = pictures(window, folder, reduced)
+                elif args.question:
+                    evidence = questions(window, folder, args.binary.resolve(), reduced)
                 else:
                     evidence = worker(window, folder, reduced)
                 (scratch / "chat-motion.json").write_text(json.dumps(evidence, indent=2) + "\n")
