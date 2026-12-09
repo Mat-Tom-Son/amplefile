@@ -582,7 +582,7 @@ impl FileManager {
                                 .interactivity()
                                 .set_style_transition(gpui::StyleTransition {
                                     easing: crate::motion::ease,
-                                    ..crate::controls::transition(120, false)
+                                    ..crate::controls::transition(120, None)
                                 });
                             footer
                         })
@@ -846,7 +846,7 @@ impl FileManager {
             .child(
                 row()
                     .id("composer-drop")
-                    .transition_feedback(180, false)
+                    .transition_feedback(180, None)
                     .relative()
                     .children(self.tour.mark(tour::Step::Message, cx))
                     .w_full()

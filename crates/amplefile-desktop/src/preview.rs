@@ -374,13 +374,13 @@ impl FileManager {
                     .child(places::folder_name(&path)),
             )
             .child(
-                Button::new("open-preview-file")
+                Button::file_manager("open-preview-file")
                     .accessible()
                     .label("Open")
                     .on_click(move |_, _, cx| cx.open_with_system(&path)),
             )
             .child(
-                Button::new("close-preview")
+                Button::file_manager("close-preview")
                     .accessible_as(accesskit::Role::Button, "Close Preview")
                     .label("Close")
                     .on_click(cx.listener(|this, _, w, cx| {
@@ -452,7 +452,7 @@ impl FileManager {
             }
             Body::Message(message) => {
                 panel = panel.child(message.clone()).child(
-                    Button::new("retry-preview")
+                    Button::file_manager("retry-preview")
                         .accessible()
                         .label("Try Again")
                         .on_click(cx.listener(|this, _, window, cx| this.read_preview(window, cx))),

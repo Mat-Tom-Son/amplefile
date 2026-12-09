@@ -33,7 +33,7 @@ impl FileManager {
             self.agent_chat_title()
         };
         let cap = |id, label, glyph| {
-            Button::new(id)
+            Button::file_manager(id)
                 .ghost()
                 .compact()
                 .size(px(25.))

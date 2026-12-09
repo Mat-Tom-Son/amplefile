@@ -23,11 +23,12 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
         self.feedback_over(Some(surface))
     }
 
-    fn press_feedback(self) -> Self {
-        self.transition_feedback(110, true)
+    fn file_manager_feedback(self, surface: Option<Rgba>) -> Self {
+        self.pointer_tint(surface)
+            .transition_feedback(110, Some(FILE_MANAGER_PRESS_SCALE))
     }
 
-    fn transition_feedback(mut self, millis: u64, press: bool) -> Self {
+    fn transition_feedback(mut self, millis: u64, press: Option<f32>) -> Self {
         self.interactivity()
             .set_style_transition(transition(millis, press));
         self
@@ -38,9 +39,13 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     }
 
     fn feedback_with_timing(mut self, surface: Option<Rgba>, immediate: bool) -> Self {
-        let mut style_transition = transition(110, false);
+        let mut style_transition = transition(110, None);
         style_transition.reduced |= immediate;
         self.interactivity().set_style_transition(style_transition);
+        self.pointer_tint(surface)
+    }
+
+    fn pointer_tint(mut self, surface: Option<Rgba>) -> Self {
         if let Some(surface) = surface {
             self = self.bg(surface);
         }
@@ -56,12 +61,15 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
 }
 impl ControlFeedback for Stateful<Div> {}
 
-pub(super) fn transition(millis: u64, press: bool) -> StyleTransition {
+pub(crate) const FILE_MANAGER_PRESS_SCALE: f32 = 0.95;
+const CONTROL_PRESS_SCALE: f32 = 0.96;
+
+pub(super) fn transition(millis: u64, press: Option<f32>) -> StyleTransition {
     StyleTransition {
         duration: Duration::from_millis(millis),
         easing: crate::motion::ease_out,
-        press: press.then_some(PressTransition {
-            scale: 0.96,
+        press: press.map(|scale| PressTransition {
+            scale,
             down: Duration::from_millis(70),
             up: Duration::from_millis(160),
             easing: crate::motion::smooth,
@@ -87,10 +95,8 @@ pub(crate) fn icon_button(
         .rounded_full()
         .when(selected, |b| b.bg(surface))
         .map(|b| {
-            if enabled && selected {
-                b.filled_feedback(surface).press_feedback()
-            } else if enabled {
-                b.control_feedback().press_feedback()
+            if enabled {
+                b.file_manager_feedback(selected.then_some(surface))
             } else {
                 b.opacity(0.45)
             }
@@ -114,8 +120,7 @@ pub(crate) fn text_button(
         .flex()
         .items_center()
         .justify_center()
-        .filled_feedback(crate::appearance::rgb(Color::Button))
-        .press_feedback()
+        .file_manager_feedback(Some(crate::appearance::rgb(Color::Button)))
         .border_1()
         .border_color(crate::appearance::rgb(Color::Border))
         .rounded(px(7.))
@@ -191,7 +196,7 @@ impl RenderOnce for ToggleSwitch {
             );
         track.interactivity().set_style_transition(StyleTransition {
             easing: crate::motion::ease,
-            ..transition(200, false)
+            ..transition(200, None)
         });
         track
     }

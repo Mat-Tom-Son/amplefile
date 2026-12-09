@@ -1,0 +1,107 @@
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -1542,7 +1542,7 @@
+     pub(crate) hover_style: Option<Box<StyleRefinement>>,
+     pub(crate) group_hover_style: Option<GroupStyle>,
+     pub(crate) active_style: Option<Box<StyleRefinement>>,
+-    pub(crate) style_transition: Option<Box<crate::StyleTransition>>,
++    pub(crate) style_transition: Option<crate::StyleTransition>,
+     pub(crate) group_active_style: Option<GroupStyle>,
+     pub(crate) drag_over_styles: Vec<(
+         TypeId,
+@@ -1579,7 +1579,7 @@
+ impl Interactivity {
+     /// Interpolate resolved paint properties on a stateful element.
+     pub fn set_style_transition(&mut self, transition: crate::StyleTransition) {
+-        self.style_transition = Some(Box::new(transition));
++        self.style_transition = Some(transition);
+     }
+ 
+     /// Layout this element according to this interactivity state's configured styles
+@@ -1845,18 +1845,20 @@
+                 let mut style =
+                     self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
+                 let mut scale = 1.;
+-                if let Some(timing) = self.style_transition.as_deref()
+-                    && let Some(state) = element_state.as_mut()
+-                {
+-                    let pressed = timing.press.is_some() && state.is_primary_pressed();
+-                    let ink = style
+-                        .text
+-                        .color
+-                        .unwrap_or_else(|| window.text_style().color);
+-                    scale = state
+-                        .style_transition
+-                        .get_or_insert_with(Default::default)
+-                        .apply(&mut style, ink, pressed, *timing, window);
++                if let Some(state) = element_state.as_mut() {
++                    if let Some(timing) = self.style_transition {
++                        let pressed = timing.press.is_some() && state.is_primary_pressed();
++                        let ink = style
++                            .text
++                            .color
++                            .unwrap_or_else(|| window.inherited_text_color());
++                        scale = state
++                            .style_transition
++                            .get_or_insert_with(Default::default)
++                            .apply(&mut style, ink, pressed, timing, window);
++                    } else {
++                        state.style_transition = None;
++                    }
+                 }
+ 
+                 #[cfg(any(feature = "test-support", test))]
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -850,6 +850,7 @@
+     pub(crate) next_tooltip_id: TooltipId,
+     pub(crate) tooltip_bounds: Option<TooltipBounds>,
+     next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
++    animation_frame_views: RefCell<SmallVec<[EntityId; 4]>>,
+     pub(crate) dirty_views: FxHashSet<EntityId>,
+     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
+     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
+@@ -1240,6 +1241,7 @@
+             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+             next_frame_callbacks,
++            animation_frame_views: RefCell::default(),
+             next_hitbox_id: HitboxId(0),
+             next_tooltip_id: TooltipId::default(),
+             tooltip_bounds: None,
+@@ -1457,6 +1459,14 @@
+             style.refine(refinement);
+         }
+         style
++    }
++
++    pub(crate) fn inherited_text_color(&self) -> crate::Hsla {
++        self.text_style_stack
++            .iter()
++            .rev()
++            .find_map(|style| style.color)
++            .unwrap_or_else(crate::black)
+     }
+ 
+     /// Check if the platform window is maximized
+@@ -1667,7 +1677,11 @@
+     /// If called from within a view, it will notify that view on the next frame. Otherwise, it will refresh the entire window.
+     pub fn request_animation_frame(&self) {
+         let entity = self.current_view();
+-        self.on_next_frame(move |_, cx| cx.notify(entity));
++        let mut views = self.animation_frame_views.borrow_mut();
++        if !views.contains(&entity) {
++            views.push(entity);
++            self.on_next_frame(move |_, cx| cx.notify(entity));
++        }
+     }
+ 
+     /// Spawn the future returned by the given closure on the application thread pool.
+@@ -1957,6 +1971,7 @@
+     /// the contents of the new [`Scene`], use [`Self::present`].
+     #[profiling::function]
+     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
++        self.animation_frame_views.get_mut().clear();
+         self.invalidate_entities();
+         cx.entities.clear_accessed();
+         debug_assert!(self.rendered_entity_stack.is_empty());

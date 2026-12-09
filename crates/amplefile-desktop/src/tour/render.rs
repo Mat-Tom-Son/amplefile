@@ -41,12 +41,12 @@ impl FileManager {
                 if !enabled {
                     b.bg(crate::appearance::rgb(Color::Button)).opacity(0.45)
                 } else if example {
-                    b.filled_feedback(crate::appearance::rgb(Color::Button))
+                    b.file_manager_feedback(Some(crate::appearance::rgb(Color::Button)))
                 } else if primary {
-                    b.filled_feedback(gpui::rgb(accent.solid))
+                    b.file_manager_feedback(Some(gpui::rgb(accent.solid)))
                         .text_color(gpui::rgb(accent.on_solid))
                 } else {
-                    b.control_feedback()
+                    b.file_manager_feedback(None)
                 }
             })
             .when(!primary, |b| b.text_color(gpui::rgb(accent.text)))
@@ -198,7 +198,7 @@ impl FileManager {
                 {
                     let p = path.clone();
                     choices = choices.child(
-                        crate::controls::Button::new(("tour-standard", i))
+                        crate::controls::Button::file_manager(("tour-standard", i))
                             .compact()
                             .label(label.clone())
                             .accessible()

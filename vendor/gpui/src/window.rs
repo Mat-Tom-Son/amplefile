@@ -850,6 +850,7 @@ pub struct Window {
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
     next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
+    animation_frame_views: RefCell<SmallVec<[EntityId; 4]>>,
     pub(crate) dirty_views: FxHashSet<EntityId>,
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
@@ -1240,6 +1241,7 @@ impl Window {
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame_callbacks,
+            animation_frame_views: RefCell::default(),
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
             tooltip_bounds: None,
@@ -1459,6 +1461,14 @@ impl Window {
         style
     }
 
+    pub(crate) fn inherited_text_color(&self) -> crate::Hsla {
+        self.text_style_stack
+            .iter()
+            .rev()
+            .find_map(|style| style.color)
+            .unwrap_or_else(crate::black)
+    }
+
     /// Check if the platform window is maximized
     /// On some platforms (namely Windows) this is different than the bounds being the size of the display
     pub fn is_maximized(&self) -> bool {
@@ -1667,7 +1677,11 @@ impl Window {
     /// If called from within a view, it will notify that view on the next frame. Otherwise, it will refresh the entire window.
     pub fn request_animation_frame(&self) {
         let entity = self.current_view();
-        self.on_next_frame(move |_, cx| cx.notify(entity));
+        let mut views = self.animation_frame_views.borrow_mut();
+        if !views.contains(&entity) {
+            views.push(entity);
+            self.on_next_frame(move |_, cx| cx.notify(entity));
+        }
     }
 
     /// Spawn the future returned by the given closure on the application thread pool.
@@ -1957,6 +1971,7 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+        self.animation_frame_views.get_mut().clear();
         self.invalidate_entities();
         cx.entities.clear_accessed();
         debug_assert!(self.rendered_entity_stack.is_empty());

@@ -1542,7 +1542,7 @@ pub struct Interactivity {
     pub(crate) hover_style: Option<Box<StyleRefinement>>,
     pub(crate) group_hover_style: Option<GroupStyle>,
     pub(crate) active_style: Option<Box<StyleRefinement>>,
-    pub(crate) style_transition: Option<Box<crate::StyleTransition>>,
+    pub(crate) style_transition: Option<crate::StyleTransition>,
     pub(crate) group_active_style: Option<GroupStyle>,
     pub(crate) drag_over_styles: Vec<(
         TypeId,
@@ -1579,7 +1579,7 @@ pub struct Interactivity {
 impl Interactivity {
     /// Interpolate resolved paint properties on a stateful element.
     pub fn set_style_transition(&mut self, transition: crate::StyleTransition) {
-        self.style_transition = Some(Box::new(transition));
+        self.style_transition = Some(transition);
     }
 
     /// Layout this element according to this interactivity state's configured styles
@@ -1845,18 +1845,20 @@ impl Interactivity {
                 let mut style =
                     self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
                 let mut scale = 1.;
-                if let Some(timing) = self.style_transition.as_deref()
-                    && let Some(state) = element_state.as_mut()
-                {
-                    let pressed = timing.press.is_some() && state.is_primary_pressed();
-                    let ink = style
-                        .text
-                        .color
-                        .unwrap_or_else(|| window.text_style().color);
-                    scale = state
-                        .style_transition
-                        .get_or_insert_with(Default::default)
-                        .apply(&mut style, ink, pressed, *timing, window);
+                if let Some(state) = element_state.as_mut() {
+                    if let Some(timing) = self.style_transition {
+                        let pressed = timing.press.is_some() && state.is_primary_pressed();
+                        let ink = style
+                            .text
+                            .color
+                            .unwrap_or_else(|| window.inherited_text_color());
+                        scale = state
+                            .style_transition
+                            .get_or_insert_with(Default::default)
+                            .apply(&mut style, ink, pressed, timing, window);
+                    } else {
+                        state.style_transition = None;
+                    }
                 }
 
                 #[cfg(any(feature = "test-support", test))]

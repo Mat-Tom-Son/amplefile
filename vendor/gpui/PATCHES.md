@@ -75,6 +75,10 @@ and marks its publication checkout as dirty.
     clipped rectangle and the intermediate rows needed by the Gaussian kernel.
     The first frame without a backdrop filter retires its temporary textures.
 
+19. [Control transition cost and lifetime](patches/19-style-transition-cost.patch)
+    keeps settings inline, schedules one frame per view, and reads inherited
+    text color directly. A paint that opts out discards its transition state.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

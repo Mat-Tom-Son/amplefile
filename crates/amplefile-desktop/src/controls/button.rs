@@ -28,6 +28,7 @@ pub(crate) struct Button {
     children: Vec<AnyElement>,
     variant: ButtonVariant,
     disabled: bool,
+    press_scale: f32,
 }
 
 impl Button {
@@ -45,6 +46,13 @@ impl Button {
             children: Vec::new(),
             variant: ButtonVariant::Secondary,
             disabled: false,
+            press_scale: super::CONTROL_PRESS_SCALE,
+        }
+    }
+    pub fn file_manager(id: impl Into<ElementId>) -> Self {
+        Self {
+            press_scale: super::FILE_MANAGER_PRESS_SCALE,
+            ..Self::new(id)
         }
     }
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -235,7 +243,10 @@ impl RenderOnce for Button {
         }
         self.kit
             .interactivity()
-            .set_style_transition(super::transition(110, !self.disabled));
+            .set_style_transition(super::transition(
+                110,
+                (!self.disabled).then_some(self.press_scale),
+            ));
         let button = self.kit.children(self.children);
         if let Some(desc) = desc {
             desc.wrap(button).into_any_element()

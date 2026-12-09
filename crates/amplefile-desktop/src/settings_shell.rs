@@ -139,7 +139,7 @@ impl Settings {
                     }
                 })
                 .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
-                .transition_feedback(140, false)
+                .transition_feedback(140, None)
                 .child(
                     gpui::svg()
                         .path(page.symbol())

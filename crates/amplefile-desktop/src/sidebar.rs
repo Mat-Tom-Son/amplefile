@@ -519,16 +519,19 @@ impl FileManager {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(MenuButton::popup(
-                    "add-connected-folder",
-                    "Add a Connected Folder",
-                    "+",
-                    self.focus.clone(),
-                    |menu, _, _| {
-                        menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
-                            .command("Connect Folder…", Box::new(ConnectExistingFolder))
-                    },
-                )),
+                .child(
+                    MenuButton::popup(
+                        "add-connected-folder",
+                        "Add a Connected Folder",
+                        "+",
+                        self.focus.clone(),
+                        |menu, _, _| {
+                            menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
+                                .command("Connect Folder…", Box::new(ConnectExistingFolder))
+                        },
+                    )
+                    .file_manager(),
+                ),
         );
         let running = self.running_folder_for_dot();
         let activity = |folder: &str| {
@@ -790,7 +793,7 @@ fn heading_add(id: &'static str, label: &'static str) -> gpui::Stateful<Div> {
         .justify_center()
         .size(px(18.))
         .rounded(px(4.))
-        .control_feedback()
+        .file_manager_feedback(None)
         .child(icon("plus", 12., MUTED))
         .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
 }

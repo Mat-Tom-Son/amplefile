@@ -137,7 +137,7 @@ impl FileManager {
             .gap(px(5.))
             .when(selected && contents.put_back_available, |d| {
                 d.child(
-                    Button::new("put-back")
+                    Button::file_manager("put-back")
                         .accessible()
                         .compact()
                         .small()
@@ -148,7 +148,7 @@ impl FileManager {
             })
             .when(selected, |d| {
                 d.child(
-                    Button::new("delete-immediately")
+                    Button::file_manager("delete-immediately")
                         .accessible()
                         .compact()
                         .small()
@@ -158,7 +158,7 @@ impl FileManager {
                 )
             })
             .child(
-                Button::new("empty-trash")
+                Button::file_manager("empty-trash")
                     .accessible()
                     .compact()
                     .small()
