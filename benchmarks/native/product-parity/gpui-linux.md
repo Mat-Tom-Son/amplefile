@@ -41,6 +41,26 @@ caret checks.
 
 ## 100,000-file samples
 
+After the readers merge, a new pair reused the same 100,000 paths with
+the same private Xvfb setup. These are CPU seconds accumulated during
+20 seconds of idle, and the median of eight input-to-pixel wheel samples.
+
+| Order | Build | Desktop idle CPU | Engine idle CPU | Wheel median | Load average |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Base first | Readers base `f35d843a` | 0.27 s | 0.01 s | 66.13 ms | 10.08 |
+| Base first | GPUI tip | 0.25 s | 0.02 s | 68.03 ms | 8.61 |
+| Tip first | GPUI tip | 0.25 s | 0.00 s | 71.29 ms | 6.27 |
+| Tip first | Readers base `f35d843a` | 0.26 s | 0.00 s | 70.54 ms | 7.17 |
+
+Three additional pairs measured wheel latency in alternating build order.
+Across all 40 wheel samples per build, the pooled median was 65.26 ms
+on the readers base and 67.57 ms on the GPUI tip. Individual run medians
+overlapped between roughly 59 and 71 ms. The tip used slightly less
+desktop CPU while idle and had a 2.31 ms higher pooled scroll median in
+this sample. Raw measurements are under `target/gpui-review/`.
+
+The earlier comparison used an earlier base and ran at higher system load.
+
 The unpatched rebuild at `654f44ae` and the merged GPUI build ran in
 separate private Xvfb sessions with software Vulkan, the same 100,000-file
 fixture and a 20-second idle CPU sample from `/proc`. Scroll times are the
