@@ -18,8 +18,6 @@ Requires:       libsecret
 Requires:       xdg-utils
 Requires:       xdg-desktop-portal
 Recommends:     gnome-keyring
-Recommends:     tesseract-libs
-Recommends:     tesseract-langpack-eng
 Recommends:     udisks2
 
 %description

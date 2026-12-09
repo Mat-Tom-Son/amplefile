@@ -101,8 +101,11 @@ def unpack_rpm(artifact, root, version, rpm_release):
     dependencies = names(capture("rpm", "-qp", "--requires", artifact).splitlines())
     recommendations = names(capture("rpm", "-qp", "--recommends", artifact).splitlines())
     ensure("poppler-utils" not in dependencies | recommendations, "The RPM still declares Poppler.")
+    # OCR is pure Rust (rten and the bundled models); nothing loads system Tesseract.
+    ensure(not any("tesseract" in name for name in dependencies | recommendations),
+           "The RPM still declares Tesseract.")
     requires(dependencies, COMMON_REQUIRES | {"vulkan-loader", "libsecret"}, "RPM dependencies")
-    requires(recommendations, COMMON_RECOMMENDS | {"tesseract-libs", "tesseract-langpack-eng"},
+    requires(recommendations, COMMON_RECOMMENDS,
              "RPM recommendations")
     ensure("xdg-mime" not in capture("rpm", "-qp", "--scripts", artifact),
            "The RPM changes desktop defaults.")
@@ -130,7 +133,7 @@ def unpack_deb(artifact, root, version):
                                 "gstreamer1.0-pipewire", "gstreamer1.0-plugins-base", "libc6"},
              "DEB dependencies")
     requires(names(recommendations.split(",")),
-             COMMON_RECOMMENDS | {"libtesseract5", "tesseract-ocr-eng"}, "DEB recommendations")
+             COMMON_RECOMMENDS, "DEB recommendations")
     subprocess.run(["dpkg-deb", "--raw-extract", artifact, root], check=True)
     ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst"}, "The DEB has unexpected maintainer scripts.")
 
