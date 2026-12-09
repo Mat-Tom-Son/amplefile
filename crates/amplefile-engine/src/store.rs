@@ -40,17 +40,18 @@ pub struct Store {
 /// avoids caching potentially large replies or attachments for settled turns.
 #[derive(Default)]
 struct TurnIndex {
-    all: BTreeSet<Uuid>,
-    chats: HashMap<String, BTreeSet<Uuid>>,
+    all: BTreeSet<(u64, Uuid)>,
+    chats: HashMap<String, BTreeSet<(u64, Uuid)>>,
 }
 
 impl TurnIndex {
     fn insert(&mut self, record: &TurnRecord) {
-        if self.all.insert(record.request.id) {
+        let order = (record.started_at_ms, record.request.id);
+        if self.all.insert(order) {
             self.chats
                 .entry(record.request.chat_id.clone())
                 .or_default()
-                .insert(record.request.id);
+                .insert(order);
         }
     }
 }
@@ -151,16 +152,11 @@ impl Store {
     }
     pub(super) fn turn_ids(&self, chat: Option<&str>) -> Vec<Uuid> {
         let turns = crate::lock(&self.turns);
-        match chat {
-            None => turns.all.iter().copied().collect(),
-            Some(chat) => turns
-                .chats
-                .get(chat)
-                .into_iter()
-                .flatten()
-                .copied()
-                .collect(),
-        }
+        let index = match chat {
+            None => Some(&turns.all),
+            Some(chat) => turns.chats.get(chat),
+        };
+        index.into_iter().flatten().map(|(_, id)| *id).collect()
     }
 
     pub(super) fn for_listing(&self, id: Uuid) -> io::Result<Option<TurnRecord>> {

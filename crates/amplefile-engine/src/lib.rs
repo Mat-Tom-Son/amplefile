@@ -239,12 +239,17 @@ struct ActiveTurn {
     asking: bool,
     steer: Option<steering::Steer>,
     answer: Option<serde_json::Value>,
+struct TurnReservation {
+    id: Uuid,
+    connected_folder_id: Option<String>,
+}
+
 }
 #[derive(Default)]
 struct State {
     turns: Vec<std::thread::JoinHandle<()>>,
     active: HashMap<Uuid, ActiveTurn>,
-    admitting: Option<TurnRecord>,
+    admitting: Option<TurnReservation>,
     turn_count: Option<std::sync::mpsc::Sender<Option<usize>>>,
     setups: HashMap<Harness, Arc<setup::Operation>>,
     shutting_down: bool,
@@ -634,7 +639,10 @@ impl Engine {
             started_at_ms: now(),
             ended_at_ms: None,
         };
-        lock(&self.inner.state).admitting = Some(record.clone());
+        lock(&self.inner.state).admitting = Some(TurnReservation {
+            id: record.request.id,
+            connected_folder_id: record.connected_folder_id.clone(),
+        });
         let admitted = self.admit_turn(&mut record, &admission);
         let mut state = lock(&self.inner.state);
         state.admitting = None;
@@ -726,12 +734,8 @@ impl Engine {
     pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
         let active = {
             let state = lock(&self.inner.state);
-            if state
-                .admitting
-                .as_ref()
-                .is_some_and(|turn| turn.request.id == id)
-            {
-                return Err(io::Error::from(io::ErrorKind::NotFound));
+            if state.admitting.as_ref().is_some_and(|turn| turn.id == id) {
+                return Err(io::Error::from_raw_os_error(libc::ENOENT));
             }
             state.active.get(&id).map(|turn| turn.record.clone())
         };
@@ -785,7 +789,7 @@ impl Engine {
             let state = lock(&self.inner.state);
             let mut ids = self.inner.store.turn_ids(chat_id);
             if let Some(turn) = &state.admitting {
-                ids.retain(|id| *id != turn.request.id);
+                ids.retain(|id| *id != turn.id);
             }
             let active = ids
                 .iter()
@@ -801,7 +805,6 @@ impl Engine {
                 records.push(record);
             }
         }
-        records.sort_by_key(|r| (r.started_at_ms, r.request.id));
         Ok(records)
     }
 
@@ -1066,9 +1069,9 @@ mod turn_listing_tests {
         std::thread::scope(|scope| -> io::Result<()> {
             let writer =
                 scope.spawn(|| engine.update(id, true, |turn| turn.reply = "Live reply".into()));
-            let resume = writing
-                .recv_timeout(Duration::from_secs(5))
-                .map_err(io::Error::other)?;
+            let resume = writing.recv_timeout(Duration::from_secs(5));
+            drop(writing);
+            let resume = resume.map_err(io::Error::other)?;
             let (status, reading) = mpsc::channel();
             let engine_ref = &engine;
             scope.spawn(move || {

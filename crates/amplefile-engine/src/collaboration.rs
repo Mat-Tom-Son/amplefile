@@ -261,6 +261,7 @@ impl Engine {
             return Err(invalid("The task is no longer running."));
         }
         lock(&self.inner.graph).checklist(task, owner, items)
+        drop(state);
     }
     pub(crate) fn job_delivery(
         &self,
@@ -331,14 +332,18 @@ impl Engine {
         input: QuestionInput<'_>,
     ) -> io::Result<Value> {
         let _writer = lock(&self.inner.turn_writer);
-        let mut state = lock(&self.inner.state);
-        let active = state.active.get_mut(&task).ok_or_else(missing)?;
-        if active.cancelled.load(Ordering::Acquire) {
-            return Err(invalid("This task is already draining."));
+        {
+            let state = lock(&self.inner.state);
+            let active = state.active.get(&task).ok_or_else(missing)?;
+            if active.cancelled.load(Ordering::Acquire) {
+                return Err(invalid("This task is already draining."));
+            }
         }
         let q = lock(&self.inner.graph).ask(receipt, task, owner, input)?;
         if !input.asynchronous {
             active.asking = true;
+            let mut state = lock(&self.inner.state);
+            let active = state.active.get_mut(&task).ok_or_else(missing)?;
             active.cancelled.store(true, Ordering::Release);
         }
         Ok(q)
@@ -393,6 +398,7 @@ impl Engine {
             return Err(invalid("This task is already draining."));
         }
         lock(&self.inner.graph).report(receipt, task, owner, envelope)
+        drop(state);
     }
     /// Return immediately when an asynchronous answer belongs behind an active
     /// turn. The answer is already durable when the UI receives "queued".
