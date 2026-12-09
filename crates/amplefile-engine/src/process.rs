@@ -1077,7 +1077,14 @@ pub(crate) fn run(
         }
     }
     let result = match request.harness {
-        Harness::Codex => protocol::codex(&mut wire, &mut sink, record, &standing, &pictures),
+        Harness::Codex => protocol::codex(
+            &mut wire,
+            &mut sink,
+            record,
+            &standing,
+            &pictures,
+            tool_server.is_some(),
+        ),
         Harness::ClaudeCode => {
             let outcome = protocol::claude(&mut wire, &mut sink, record, &pictures);
             if !cancel.load(Ordering::Acquire)
