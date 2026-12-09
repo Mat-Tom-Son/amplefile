@@ -32,8 +32,8 @@ const { addSidebarFolder } = await legacy("src/local/standard-folders.ts");
 addSidebarFolder(side);
 const { writeWindowPlacements } = await legacy("desktop/src/window-placements.ts");
 writeWindowPlacements(join(state, "window-state.json"), [
-  { slot: 1, x: 60, y: 78, width: 920, height: 670, isMaximized: false },
-  { slot: 2, x: 100, y: 115, width: 1020, height: 735, isMaximized: false },
+  { slot: 1, x: 60, y: 78, width: 1100, height: 760, isMaximized: false },
+  { slot: 2, x: 100, y: 115, width: 1180, height: 775, isMaximized: false },
 ]);
 const { writeRecentConnectedFolders } = await legacy("desktop/src/recent-connected-folders.ts");
 await writeRecentConnectedFolders(join(state, "recent-connected-folders.json"), [receipt.connectedFolderId]);

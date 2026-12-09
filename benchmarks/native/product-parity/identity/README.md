@@ -34,7 +34,7 @@ under `target/`, a private session bus and an isolated X display. Set
    previous handler. The probe checks the painted window, original
    placements, the chooser's D-Bus initial folder and on-disk shared data.
    It prints neither the session token nor the decrypted key.
-6. Reopen the same record with stand­alone Electron after Rust, this time
+6. Reopen the same record with standalone Electron after Rust, this time
    with `IDENTITY_KEY_STEP=read`. Run the release's
    `linux-installed-smoke.mjs --phase verify` for the complete profile
    readback in a separate private session.
@@ -60,6 +60,14 @@ isolated app observation and synthetic fixture writers.
 | [libobrender](https://deb.debian.org/debian/pool/main/o/openbox/libobrender32v5_3.6.1-12+b2_amd64.deb) | 3.6.1-12+b2, GPL-2.0-or-later | `f84c607b744f672429f310a95e3c85bad58a6002781283af62ea2a74e36c70b1` |
 | [libobt](https://deb.debian.org/debian/pool/main/o/openbox/libobt2v5_3.6.1-12+b2_amd64.deb) | 3.6.1-12+b2, GPL-2.0-or-later | `f590a93c50bf7587ba8e6d9999df430566d04dc7447b2135bc7f2eb5ffc34c5a` |
 | [Imlib2](https://deb.debian.org/debian/pool/main/i/imlib2/libimlib2t64_1.12.4-2_amd64.deb) | 1.12.4-2, Imlib2 license | `0abd807eb797a05bbcaa52f30b31f95c348859a110f5f680d7370661158267a4` |
+
+Additional OCR tools for the window drivers came from Debian.
+
+| Input | Version and license | SHA-256 |
+| --- | --- | --- |
+| [Tesseract](https://deb.debian.org/debian/pool/main/t/tesseract/tesseract-ocr_5.5.0-1+b1_amd64.deb) | 5.5.0-1+b1, Apache-2.0 | `9075f944564f5e567f77b218696530125cf2cf70ee64b497df3d5173bf422c7e` |
+| [libtesseract5](https://deb.debian.org/debian/pool/main/t/tesseract/libtesseract5_5.5.0-1+b1_amd64.deb) | 5.5.0-1+b1, Apache-2.0 | `3261b2b3e1d6f5207512b93f531ef4b531f4160890b8e5cf4e65b989f6ba3ceb` |
+| [Tesseract English data](https://deb.debian.org/debian/pool/main/t/tesseract-lang/tesseract-ocr-eng_4.1.0-2_all.deb) | 4.1.0-2, Apache-2.0 | `9242d054563262398f8cf41fbd96fcc72f9dde70db16de18539882a6cff74f9d` |
 
 The [npm tarball inventory](npm-inputs.tsv) records the pinned Pi and its
 transitive downloads. The tools were extracted or built in the lane's

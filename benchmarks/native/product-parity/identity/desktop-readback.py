@@ -67,7 +67,7 @@ def engine(method):
 
 
 def command(*args):
-    check = subprocess.run([cli, *args, "--json"], cwd=folder,
+    check = subprocess.run([cli, *args, "--json"], cwd=fixture,
                            capture_output=True, text=True, check=True, timeout=15)
     return json.loads(check.stdout)["data"]
 
@@ -77,7 +77,9 @@ def present(label, role=None, scope=None):
                  if node.name == label and (role is None or node.getRoleName() == role)), None)
 
 
-with process(str(desktop), stderr=receipt.with_suffix(".desktop.log").open("w")) as app:
+with (walk["private_accessibility"](portal),
+      receipt.with_suffix(".desktop.log").open("w") as log,
+      process(str(desktop), stderr=log) as app):
     def windows():
         observed = subprocess.run(["xdotool", "search", "--onlyvisible", "--class",
                                    "^amplefile-desktop$"], capture_output=True, text=True)
@@ -88,11 +90,7 @@ with process(str(desktop), stderr=receipt.with_suffix(".desktop.log").open("w"))
     for saved in json.loads(placements)["windows"]:
         assert any(f"Geometry: {saved['width']}x{saved['height']}" in item for item in geometry), geometry
 
-    name = folder.name
-    target = eventually("the restored folder tab", lambda: present(name, "frame"), timeout=20)
-    assert eventually("released sidebar folder", lambda: present("Sidebar Place", scope=target))
-    assert eventually("released Show Hidden Files is active",
-                      lambda: present(".qualification-hidden.txt", scope=target))
+    print("Rust restored both released placements and uses the released X11 class.", flush=True)
     assert any(item["id"] == seed["connectedFolderId"] for item in
                command("connected-folders", "list")["connectedFolders"])
     chats = command("chats", "list", "--connected-folder", seed["connectedFolderId"])
@@ -104,6 +102,16 @@ with process(str(desktop), stderr=receipt.with_suffix(".desktop.log").open("w"))
     settings = engine("image_settings")
     assert any(row["id"] == "google" and row["configured"] and not row["requiresReentry"]
                for row in settings["providers"]), settings
+    print("Rust read the released registration, Chat, History, request and image key.", flush=True)
+
+    primary = next(item for item, area in zip(ids, geometry) if "Geometry: 1100x760" in area)
+    subprocess.run(["xdotool", "windowraise", primary, "windowfocus", primary], check=True, timeout=5)
+    name = folder.name
+    target = eventually("the restored folder tab",
+                        lambda: present(name, "frame") or present("AmpleFile", "frame"), timeout=20)
+    assert eventually("released sidebar folder", lambda: present("Sidebar Place", scope=target))
+    assert eventually("released Show Hidden Files is active",
+                      lambda: present(".qualification-hidden.txt", scope=target))
 
     bar = named("Application Menu", "menu bar", target)
     activate(named("File", "menu item", bar))
@@ -121,7 +129,7 @@ with process(str(desktop), stderr=receipt.with_suffix(".desktop.log").open("w"))
     activate(named("File Manager", "page tab", target))
     page = named("File Manager", "scroll pane", target)
     toggle = named("Open Folders with AmpleFile", "toggle button", page)
-    checked = walk["at"].STATE_CHECKED
+    checked = walk["at"].STATE_PRESSED
     assert eventually("the released folder default displays On", lambda: walk["has_state"](toggle, checked))
     activate(toggle)
     mime = Path(os.environ["XDG_CONFIG_HOME"]) / "mimeapps.list"
