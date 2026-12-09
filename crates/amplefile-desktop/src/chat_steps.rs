@@ -5,6 +5,22 @@ use amplefile_core::ChatMessage;
 use amplefile_engine::{TurnRecord, WorkFile};
 use gpui::{Div, SharedString, div};
 
+pub(super) fn turn_steps(message: &str, rows: Div, busy: bool) -> Div {
+    div().child(
+        crate::semantics::Description::new(
+            SharedString::from(format!("turn-steps-{message}")),
+            accesskit::Role::Group,
+            "Turn Steps",
+        )
+        .properties(|node| {
+            if busy {
+                node.set_busy();
+            }
+        })
+        .wrap(rows),
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Read,
@@ -224,6 +240,7 @@ impl FileManager {
             })
             .collect::<Vec<_>>();
         self.step_rows(&message.id, &steps, false, cx)
+            .map(|rows| turn_steps(&message.id, rows, false))
     }
 
     pub(super) fn live_steps(&self, turn: &TurnRecord, cx: &Context<Self>) -> Option<Div> {
@@ -245,27 +262,10 @@ impl FileManager {
                 paths: tool.paths.iter().map(String::as_str).collect(),
             })
             .collect::<Vec<_>>();
-        self.step_rows(
-            &turn.assistant_message_id(),
-            &steps,
-            !turn.status.is_terminal() && turn.reply.is_empty(),
-            cx,
-        )
-        .map(|rows| {
-            div().child(
-                crate::semantics::Description::new(
-                    "turn-steps",
-                    accesskit::Role::Group,
-                    "Turn Steps",
-                )
-                .properties(|node| {
-                    if !turn.status.is_terminal() {
-                        node.set_busy();
-                    }
-                })
-                .wrap(rows),
-            )
-        })
+        let message = turn.assistant_message_id();
+        let busy = !turn.status.is_terminal();
+        self.step_rows(&message, &steps, busy && turn.reply.is_empty(), cx)
+            .map(|rows| turn_steps(&message, rows, busy))
     }
 
     fn step_rows(

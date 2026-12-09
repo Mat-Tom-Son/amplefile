@@ -396,13 +396,15 @@ impl FileManager {
                     .into_any_element();
             }
             Line::Working(i) => {
+                let turn = &self.chat.turns[i];
+                let working = semantics::text("chat-working", "Working…", caption("Working…"));
                 return wrap
-                    .children(self.child_links(Some(self.chat.turns[i].request.id), cx))
-                    .child(
-                        Description::new("chat-working", Role::Status, "Working…")
-                            .properties(|node| node.set_live(Live::Polite))
-                            .wrap(caption("Working…")),
-                    )
+                    .children(self.child_links(Some(turn.request.id), cx))
+                    .child(crate::chat_steps::turn_steps(
+                        &turn.assistant_message_id(),
+                        div().child(working),
+                        true,
+                    ))
                     .into_any_element();
             }
             Line::Steps(i) => {
