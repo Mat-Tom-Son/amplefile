@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 import tarfile
 import tempfile
@@ -21,43 +20,71 @@ def digest(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def matches(path, expected):
-    return path.is_file() and digest(path) == expected
+def model_cache():
+    override = os.environ.get("AMPLEFILE_READER_MODEL_CACHE")
+    if override:
+        return ROOT / override
+    xdg = Path(os.environ.get("XDG_CACHE_HOME", ""))
+    if xdg.is_absolute():
+        base = xdg
+    elif home := os.environ.get("HOME"):
+        base = Path(home) / ".cache"
+    else:
+        raise ValueError("Set AMPLEFILE_READER_MODEL_CACHE when a home directory is unavailable")
+    return base / "amplefile-build/reader-models"
 
 
-def fetch(url, path, expected):
+def matches(path, expected, size):
+    return path.is_file() and path.stat().st_size == size and digest(path) == expected
+
+
+def copy_exact(source, output, size, name):
+    remaining = size
+    while chunk := source.read(min(64 * 1024, remaining + 1)):
+        if len(chunk) > remaining:
+            raise ValueError(f"{name} exceeds the pinned size of {size} bytes")
+        output.write(chunk)
+        remaining -= len(chunk)
+    if remaining:
+        raise ValueError(f"{name} is shorter than the pinned size of {size} bytes")
+
+
+def fetch(url, path, expected, size):
     print(f"Fetching {url}", flush=True)
     with urllib.request.urlopen(url, timeout=60) as response, path.open("wb") as file:
-        shutil.copyfileobj(response, file)
-    if not matches(path, expected):
+        advertised = response.headers.get("Content-Length")
+        if advertised is not None and int(advertised) != size:
+            raise ValueError(f"{url} advertises {advertised} bytes, expected {size}")
+        copy_exact(response, file, size, url)
+    if not matches(path, expected, size):
         raise ValueError(f"SHA-256 mismatch for {url}")
 
 
 def main():
-    cache = ROOT / (os.environ.get("AMPLEFILE_READER_MODEL_CACHE") or "target/reader-models")
+    cache = model_cache()
     models = json.loads(MANIFEST.read_text())["models"]
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache) as temporary:
         work = Path(temporary)
         for model in models:
             dest = cache / model["name"]
-            if matches(dest, model["sha256"]):
+            if matches(dest, model["sha256"], model["bytes"]):
                 continue
             candidate = work / model["name"]
             if "member" in model:
                 archive = work / model["archive_sha256"]
                 if not archive.exists():
-                    fetch(model["url"], archive, model["archive_sha256"])
+                    fetch(model["url"], archive, model["archive_sha256"], model["archive_bytes"])
                 with tarfile.open(archive, "r:gz") as package:
                     member = package.getmember(model["member"])
-                    if not member.isfile():
-                        raise ValueError(f"Expected a regular file for {model['member']}")
+                    if not member.isfile() or member.size != model["bytes"]:
+                        raise ValueError(f"Unexpected type or size for {model['member']}")
                     with package.extractfile(member) as source, candidate.open("wb") as output:
-                        shutil.copyfileobj(source, output)
-                if not matches(candidate, model["sha256"]):
+                        copy_exact(source, output, model["bytes"], model["member"])
+                if not matches(candidate, model["sha256"], model["bytes"]):
                     raise ValueError(f"SHA-256 mismatch for {model['member']} in {model['url']}")
             else:
-                fetch(model["url"], candidate, model["sha256"])
+                fetch(model["url"], candidate, model["sha256"], model["bytes"])
             candidate.replace(dest)
     print(f"Verified {len(models)} reader models in {cache.resolve()}")
 
