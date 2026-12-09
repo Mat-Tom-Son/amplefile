@@ -163,7 +163,7 @@ The aggregate window sweep passed 39 of 46 cases on `6b8e80b6`. The other seven 
 
 The resumed checks use the order build, accessibility, window sweep, then paired List and idle measurements. The final workspace run at `613febb2` passed 644 tests with 21 ignored. There were zero OOM kills during the serial build and test phase. All 27 AT-SPI walks passed together on the corresponding release binary with one initial-tree retry. Merge `ea096985` carries `7749d207`, a documentation-only update to the integration parent.
 
-The restarted sweep finished all 46 journeys with 44 passes. The installed 0.4.1 binary lost its accessibility connection during the busy-volume check in `window-eject-loop-reference`. In `window-recorder`, the file window was in the `concepts` folder when its OCR checkpoint looked for `appearance` in the parent listing. Both outcomes repeated in fresh sessions. The baseline smoke diagnostic stopped earlier waiting for Connect This Folder. The native eject journey, File Window, Dialog Motion, Panel Motion, Pointer Feedback, Mutter, and Niri passed.
+The restarted sweep finished all 46 journeys with 44 passes. The installed desktop lost its accessibility connection during the busy-volume check in `window-eject-loop-reference`. The installed executable had switched to 0.5.0 by the time this check ran. In `window-recorder`, the final two-window restore check reported the `concepts` breadcrumb after searching both restored windows for `appearance`. Both outcomes repeated in fresh sessions. The baseline smoke diagnostic stopped earlier waiting for Connect This Folder. The native eject journey, File Window, Dialog Motion, Panel Motion, Pointer Feedback, Mutter, and Niri passed.
 
 Five additional 100,000-file release pairs ran serially after the sweep. CPU figures are percentages of one logical core. The desktop idle median difference represents four CPU ticks in 30 seconds. Individual paired differences ranged from −0.133 to +0.733 percentage points. [Paired measurements](window-followup.json)
 
@@ -191,3 +191,50 @@ bash benchmarks/native/run-all-journeys.sh 'window-*'
 ```
 
 The standalone vendored GPUI suite still stops at offline resolution of `backtrace`. The workspace suites and both drift checks passed. The final fixture audit found no lane-owned mounts and the cgroup recorded zero OOM kills.
+
+## Focused merge recheck
+
+The recheck ran `7749d207` and `d5840b1d` back to back in three base-then-tip pairs for each named journey. Both used the same recorder and smoke-example binaries. Each run used a fresh Xvfb display, profile and session bus. The scratch runner only selected the frozen build directory and the pinned reference executable. It preserved the journey assertions.
+
+`window-eject-loop-reference` passed all six runs using the same private extraction of the Linux 0.4.1-1 RPM. The RPM has SHA-256 `8ab02740df6a7cbe7f2381a5a6fa7b8d25043013b7b73fce002a3057fd20ff6c` and carries the MIT license and bundled notices. The extracted desktop has SHA-256 `575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20`. [Official reference RPM](https://github.com/Mat-Tom-Son/amplefile/releases/download/linux-0.4.1/AmpleFile-0.4.1-1-linux-x86_64.rpm)
+
+| Recorder pair | Base `7749d207` | Tip `d5840b1d` |
+| --- | --- | --- |
+| 1 | Settings did not select and focus AI Providers | AT-SPI returned UnknownInterface for Send Answer |
+| 2 | Settings did not select and focus AI Models | Settings did not select and focus AI Models |
+| 3 | All nine Recorder scenarios passed, including restoring two windows | Settings did not select and focus AI Models |
+
+The three tip Recorder runs stopped before the final restore checkpoint. A focused scratch driver then ran the original forwarding, Quit, restore and close sequence three times per build with an already connected synthetic folder. It looked for `appearance` and `concepts` in the same OCR regions, verified the two restored windows, and checked that closing the first of the duplicated `concepts` tabs left the other visible. Both builds passed three of three. The full Recorder remains intermittent before restore.
+
+The idle recheck used five interleaved optimized pairs. Each sample began after the first row was present and the window had settled for two seconds. The pointer stayed still for 60 seconds in a 100,000-file List view. All samples used private X11, session and system buses, and ran one build at a time. One-minute host load sampled after each trial ranged from 1.56 to 6.87 across 12 logical CPUs.
+
+| Pair | Run order | Base desktop ticks | Tip desktop ticks |
+| --- | --- | ---: | ---: |
+| 1 | Base, tip | 22 | 46 |
+| 2 | Tip, base | 25 | 29 |
+| 3 | Base, tip | 17 | 15 |
+| 4 | Tip, base | 16 | 17 |
+| 5 | Base, tip | 27 | 31 |
+
+The desktop used a median of 0.367% of one logical core on the base and 0.483% on the tip. The median of the paired changes was +0.067 percentage points, or four ticks in 60 seconds. The paired changes ranged from −0.033 to +0.400 percentage points. Both Engine medians were 0.033% with a 0.000 percentage-point median paired change.
+
+```sh
+LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  target/motion-recheck/br/amplefile-desktop target/motion-recheck/tr/amplefile-desktop \
+  target/motion-recheck/idle-pairs --mode list --seconds 60 --pairs 5
+```
+
+Separate 30-second debugger traces used the same List fixture and traced the settled window in both release builds. They counted calls at the entry to GPUI's animation-request, refresh, draw and X11 presentation functions.
+
+| Idle call | Base | Tip |
+| --- | ---: | ---: |
+| X11 refresh timer | 1875 | 1876 |
+| Harness update poll | 15 | 15 |
+| Appearance poll | 10 | 10 |
+| GPUI animation frame request | 0 | 0 |
+| Explicit window refresh | 0 | 0 |
+| Window draws and presentations | 1 each | 1 each |
+
+Both draws followed a notification from the existing harness-update observer. The traces found the same idle wake sources on both builds and zero animation frame requests. The paired CPU increase remains unattributed.
+
+The frozen binary checksums, `git diff --check`, `cargo fmt --all --check`, and both vendor drift checks passed. The recheck left no lane-owned mounts or loop devices and recorded zero OOM kills.
