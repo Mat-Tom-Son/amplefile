@@ -484,7 +484,8 @@ impl FileManager {
                     .inset_0()
                     .transition_feedback(140, None)
                     .when(dragging, |outline| {
-                        crate::transfers::drop_feedback(outline, 2., false)
+                        // A drag-over style alone does not give a GPUI div a hitbox.
+                        crate::transfers::drop_feedback(outline.cursor_default(), 2., false)
                     });
                 list = list.relative().child(outline);
             }
