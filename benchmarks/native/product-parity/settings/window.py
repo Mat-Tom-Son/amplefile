@@ -180,10 +180,13 @@ def watch(folder):
 
 
 def enter_path(name):
+    field = "Folder or file path"
     keys("Control_L+Shift_L+g")
-    time.sleep(0.3)
-    symbols = {".": "period", "/": "slash", "-": "minus"}
-    keys(*(f"Shift_L+{char.lower()}" if char.isupper() else symbols.get(char, char) for char in name))
+    accessible_control("--focused", "combo box", field)
+    keys("Control_L+a")
+    subprocess.run(["xdotool", "type", "--clearmodifiers", name], check=True)
+    settle(lambda: accessible_control("--text", "combo box", field) == name,
+           f"Could not enter {name}")
 
 
 def prepare_transfer(scratch):
@@ -268,7 +271,9 @@ def transfer_journey(win, scratch):
 
 
 def tab_journey(folder):
+    previous_tabs = len(saved_tabs()["tabs"])
     keys("Control_L+t")
+    settle(lambda: len(saved_tabs()["tabs"]) == previous_tabs + 1, "The second tab did not open")
     enter_path("Inbox/")
     keys("Return")
     settle(lambda: showing(folder / "Inbox"), "Could not open the second tab at Inbox")
@@ -526,9 +531,11 @@ def exercise_native():
         click(63, 242)
         time.sleep(0.5)
         transfer_journey(win, scratch)
-        file_view = center_pixels()
+        x, y, width, height = map(int, accessible_control("--bounds", "list item", "0.txt").split())
+        click(x + width // 2, y + height // 2)
+        accessible_control("--focused", "list item", "0.txt")
         keys("Control_L+Alt_L+n")
-        settle(lambda: center_pixels() != file_view, "New Connected Folder did not open")
+        accessible_control("--focused", "entry", "Name")
         keys(*(["x"] * 81), delay=.012)
         capture(win, "native-new-connected-folder-limit")
         keys("Return")
