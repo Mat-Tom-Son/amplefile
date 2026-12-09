@@ -32,6 +32,15 @@ pub trait Styled: Sized {
     gpui_macros::border_style_methods!();
     gpui_macros::box_shadow_style_methods!();
 
+    /// Paint a solid inset outline without changing layout or hitboxes.
+    fn inset_outline(mut self, width: crate::Pixels, color: impl Into<crate::Hsla>) -> Self {
+        self.style().inset_outline = Some(crate::InsetOutline {
+            width,
+            color: color.into(),
+        });
+        self
+    }
+
     /// Sets the display type of the element to `block`.
     /// [Docs](https://tailwindcss.com/docs/display)
     fn block(mut self) -> Self {

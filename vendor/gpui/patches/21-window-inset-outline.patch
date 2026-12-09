@@ -1,0 +1,156 @@
+diff --git a/src/elements/style_transition.rs b/src/elements/style_transition.rs
+index c5a772f2..7dc0d8bf 100644
+--- a/src/elements/style_transition.rs
++++ b/src/elements/style_transition.rs
+@@ -1,11 +1,11 @@
+ //! Opt-in interpolation after GPUI resolves focus, hover, and active styles.
+-use crate::{BackgroundTag, Fill, Hsla, Rgba, Style, Window};
++use crate::{BackgroundTag, Fill, Hsla, InsetOutline, Rgba, Style, Window};
+ use std::time::{Duration, Instant};
+ 
+ /// Timing for interpolating the paint properties of an interactive element.
+ #[derive(Clone, Copy)]
+ pub struct StyleTransition {
+-    /// Duration for background, foreground, border, and opacity changes.
++    /// Duration for background, foreground, border, inset outline, and opacity changes.
+     pub duration: Duration,
+     /// Maps an elapsed fraction to the interpolation fraction.
+     pub easing: fn(f32) -> f32,
+@@ -35,6 +35,7 @@ pub(super) struct StyleTransitionState {
+     border: Option<Track<Option<Hsla>>>,
+     opacity: Option<Track<f32>>,
+     scale: Option<Track<f32>>,
++    inset: Option<Box<Track<InsetOutline>>>,
+ }
+ 
+ impl StyleTransitionState {
+@@ -88,6 +89,32 @@ impl StyleTransitionState {
+             timing.easing,
+             blend_color,
+         );
++        if style.inset_outline.is_some() || self.inset.is_some() {
++            let has_outline = style.inset_outline.is_some();
++            let mut outline = style.inset_outline.unwrap_or_default();
++            let track = self.inset.get_or_insert_with(|| {
++                Box::new(Track {
++                    target: InsetOutline::default(),
++                    flight: None,
++                })
++            });
++            let moving = sample_track(
++                track,
++                &mut outline,
++                now,
++                duration,
++                timing.easing,
++                |from, to, t| InsetOutline {
++                    width: from.width + (to.width - from.width) * t,
++                    color: blend_color(Some(from.color), Some(to.color), t).unwrap_or_default(),
++                },
++            );
++            active |= moving;
++            style.inset_outline = Some(outline);
++            if !moving && !has_outline {
++                self.inset = None;
++            }
++        }
+         let mut opacity = style.opacity.unwrap_or(1.);
+         active |= sample(
+             &mut self.opacity,
+@@ -161,6 +188,17 @@ fn sample<T: Copy + PartialEq>(
+         target: *value,
+         flight: None,
+     });
++    sample_track(track, value, now, duration, ease, interpolate)
++}
++
++fn sample_track<T: Copy + PartialEq>(
++    track: &mut Track<T>,
++    value: &mut T,
++    now: Instant,
++    duration: Duration,
++    ease: fn(f32) -> f32,
++    interpolate: impl Fn(T, T, f32) -> T,
++) -> bool {
+     if duration.is_zero() {
+         track.flight = None;
+         track.target = *value;
+diff --git a/src/style.rs b/src/style.rs
+index 42f8f25e..8edafa5f 100644
+--- a/src/style.rs
++++ b/src/style.rs
+@@ -251,6 +251,9 @@ pub struct Style {
+     /// Box shadow of the element
+     pub box_shadow: Vec<BoxShadow>,
+ 
++    /// A solid line painted inside the element without reserving layout space.
++    pub inset_outline: Option<InsetOutline>,
++
+     /// The text style of this element
+     pub text: TextStyleRefinement,
+ 
+@@ -316,6 +319,15 @@ pub struct BoxShadow {
+     pub spread_radius: Pixels,
+ }
+ 
++/// A solid inset outline, independent of layout borders.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
++pub struct InsetOutline {
++    /// Thickness in logical pixels.
++    pub width: Pixels,
++    /// Outline ink.
++    pub color: Hsla,
++}
++
+ /// How to handle whitespace in text
+ #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+ pub enum WhiteSpace {
+@@ -651,6 +663,20 @@ impl Style {
+             ));
+         }
+ 
++        if let Some(outline) = self.inset_outline
++            && outline.width > Pixels::ZERO
++            && outline.color.a > 0.
++        {
++            window.paint_quad(quad(
++                bounds,
++                corner_radii,
++                crate::transparent_black(),
++                outline.width,
++                outline.color,
++                BorderStyle::Solid,
++            ));
++        }
++
+         continuation(window, cx);
+ 
+         if self.is_border_visible() {
+@@ -766,6 +792,7 @@ impl Default for Style {
+             border_style: BorderStyle::default(),
+             corner_radii: Corners::default(),
+             box_shadow: Default::default(),
++            inset_outline: None,
+             text: TextStyleRefinement::default(),
+             mouse_cursor: None,
+             opacity: None,
+diff --git a/src/styled.rs b/src/styled.rs
+index 44757186..407ae3e4 100644
+--- a/src/styled.rs
++++ b/src/styled.rs
+@@ -32,6 +32,15 @@ pub trait Styled: Sized {
+     gpui_macros::border_style_methods!();
+     gpui_macros::box_shadow_style_methods!();
+ 
++    /// Paint a solid inset outline without changing layout or hitboxes.
++    fn inset_outline(mut self, width: crate::Pixels, color: impl Into<crate::Hsla>) -> Self {
++        self.style().inset_outline = Some(crate::InsetOutline {
++            width,
++            color: color.into(),
++        });
++        self
++    }
++
+     /// Sets the display type of the element to `block`.
+     /// [Docs](https://tailwindcss.com/docs/display)
+     fn block(mut self) -> Self {

@@ -83,6 +83,10 @@ and marks its publication checkout as dirty.
     pressed style in the mouse-up capture phase, including when both events
     arrive between paints.
 
+21. [Inset outlines](patches/21-window-inset-outline.patch) paint solid strokes
+    inside the element and interpolate their thickness and color with resolved
+    style transitions. Their paint leaves layout and hitboxes fixed.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

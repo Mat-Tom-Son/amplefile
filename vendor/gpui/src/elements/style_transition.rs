@@ -1,11 +1,11 @@
 //! Opt-in interpolation after GPUI resolves focus, hover, and active styles.
-use crate::{BackgroundTag, Fill, Hsla, Rgba, Style, Window};
+use crate::{BackgroundTag, Fill, Hsla, InsetOutline, Rgba, Style, Window};
 use std::time::{Duration, Instant};
 
 /// Timing for interpolating the paint properties of an interactive element.
 #[derive(Clone, Copy)]
 pub struct StyleTransition {
-    /// Duration for background, foreground, border, and opacity changes.
+    /// Duration for background, foreground, border, inset outline, and opacity changes.
     pub duration: Duration,
     /// Maps an elapsed fraction to the interpolation fraction.
     pub easing: fn(f32) -> f32,
@@ -35,6 +35,7 @@ pub(super) struct StyleTransitionState {
     border: Option<Track<Option<Hsla>>>,
     opacity: Option<Track<f32>>,
     scale: Option<Track<f32>>,
+    inset: Option<Box<Track<InsetOutline>>>,
 }
 
 impl StyleTransitionState {
@@ -88,6 +89,32 @@ impl StyleTransitionState {
             timing.easing,
             blend_color,
         );
+        if style.inset_outline.is_some() || self.inset.is_some() {
+            let has_outline = style.inset_outline.is_some();
+            let mut outline = style.inset_outline.unwrap_or_default();
+            let track = self.inset.get_or_insert_with(|| {
+                Box::new(Track {
+                    target: InsetOutline::default(),
+                    flight: None,
+                })
+            });
+            let moving = sample_track(
+                track,
+                &mut outline,
+                now,
+                duration,
+                timing.easing,
+                |from, to, t| InsetOutline {
+                    width: from.width + (to.width - from.width) * t,
+                    color: blend_color(Some(from.color), Some(to.color), t).unwrap_or_default(),
+                },
+            );
+            active |= moving;
+            style.inset_outline = Some(outline);
+            if !moving && !has_outline {
+                self.inset = None;
+            }
+        }
         let mut opacity = style.opacity.unwrap_or(1.);
         active |= sample(
             &mut self.opacity,
@@ -161,6 +188,17 @@ fn sample<T: Copy + PartialEq>(
         target: *value,
         flight: None,
     });
+    sample_track(track, value, now, duration, ease, interpolate)
+}
+
+fn sample_track<T: Copy + PartialEq>(
+    track: &mut Track<T>,
+    value: &mut T,
+    now: Instant,
+    duration: Duration,
+    ease: fn(f32) -> f32,
+    interpolate: impl Fn(T, T, f32) -> T,
+) -> bool {
     if duration.is_zero() {
         track.flight = None;
         track.target = *value;

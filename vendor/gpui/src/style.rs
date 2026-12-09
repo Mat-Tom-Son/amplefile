@@ -251,6 +251,9 @@ pub struct Style {
     /// Box shadow of the element
     pub box_shadow: Vec<BoxShadow>,
 
+    /// A solid line painted inside the element without reserving layout space.
+    pub inset_outline: Option<InsetOutline>,
+
     /// The text style of this element
     pub text: TextStyleRefinement,
 
@@ -314,6 +317,15 @@ pub struct BoxShadow {
     pub blur_radius: Pixels,
     /// How much should the shadow spread?
     pub spread_radius: Pixels,
+}
+
+/// A solid inset outline, independent of layout borders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct InsetOutline {
+    /// Thickness in logical pixels.
+    pub width: Pixels,
+    /// Outline ink.
+    pub color: Hsla,
 }
 
 /// How to handle whitespace in text
@@ -651,6 +663,20 @@ impl Style {
             ));
         }
 
+        if let Some(outline) = self.inset_outline
+            && outline.width > Pixels::ZERO
+            && outline.color.a > 0.
+        {
+            window.paint_quad(quad(
+                bounds,
+                corner_radii,
+                crate::transparent_black(),
+                outline.width,
+                outline.color,
+                BorderStyle::Solid,
+            ));
+        }
+
         continuation(window, cx);
 
         if self.is_border_visible() {
@@ -766,6 +792,7 @@ impl Default for Style {
             border_style: BorderStyle::default(),
             corner_radii: Corners::default(),
             box_shadow: Default::default(),
+            inset_outline: None,
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
