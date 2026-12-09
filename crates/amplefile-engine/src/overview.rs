@@ -11,9 +11,6 @@ use std::{
     path::Path,
 };
 
-fn items<'a>(v: &'a Value, k: &str) -> impl Iterator<Item = &'a Value> {
-    v[k].as_array().into_iter().flatten()
-}
 fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
@@ -144,34 +141,35 @@ impl Engine {
         }
         let indices = requests
             .iter()
-            .map(|r| (field(r, "requestId"), r))
+            .map(|r| (r.request_id.as_deref().unwrap_or(""), r))
             .collect::<BTreeMap<_, _>>();
         for r in &requests {
-            let rid = field(r, "requestId");
-            let f = r["owner"]["connectedFolderId"].as_str();
-            let chat = &r["owner"]["conversationId"];
-            let first = items(r, "turns").next().map(|t| &t["taskId"]);
+            let rid = r.request_id.as_deref().unwrap_or("");
+            let f = r.owner().connected_folder_id.as_deref();
+            let chat = &r.owner().conversation_id;
+            let first = r.turns.iter().next().map(|t| &t.task_id);
             let refs = json!({"requestId":rid,"taskId":first,"conversationId":chat});
-            let top = r["kind"] == "agent"
-                || ["childRequestIds", "questionIds", "results"]
-                    .iter()
-                    .any(|k| items(r, k).next().is_some());
-            if top && matches!(r["state"].as_str(), Some("working" | "handed_off")) {
+            let top = r.kind.as_deref() == Some("agent")
+                || r.child_request_ids.iter().next().is_some()
+                || r.question_ids.iter().next().is_some()
+                || r.results.iter().next().is_some();
+            if top && matches!(r.state.as_deref(), Some("working" | "handed_off")) {
                 let mut children = 0;
-                for v in items(r, "turns").chain(
-                    items(r, "childRequestIds")
-                        .filter_map(|id| indices.get(id.as_str()?))
-                        .flat_map(|c| items(c, "turns")),
+                for v in r.turns.iter().chain(
+                    r.child_request_ids
+                        .iter()
+                        .filter_map(|id| indices.get(id.as_str()))
+                        .flat_map(|c| c.turns.iter()),
                 ) {
-                    let id = field(v, "taskId");
+                    let id = v.task_id.as_deref().unwrap_or("");
                     if active.contains(id) {
-                        if !items(r, "turns").any(|t| t["taskId"] == id) {
+                        if !r.turns.iter().any(|t| t.task_id.as_deref() == Some(id)) {
                             children += 1;
                         }
                         group.insert(id.to_owned());
                     }
                 }
-                let mut headline = if r["state"] == "handed_off" {
+                let mut headline = if r.state.as_deref() == Some("handed_off") {
                     "Handed off"
                 } else {
                     "Handling your request"
@@ -185,23 +183,26 @@ impl Engine {
                 }
                 running.push(make(
                     format!("agent-requests:{rid}"),
-                    field(r, "createdAt"),
+                    r.created_at.as_deref().unwrap_or(""),
                     "agent-request",
                     &headline,
                     f,
                     refs.clone(),
                 ));
             }
-            for q in items(r, "questionIds").filter_map(|id| questions.get(id.as_str()?)) {
-                if q["respondent"] != "person" {
+            for q in r.question_ids.iter().filter_map(|id| questions.get(id)) {
+                if q.respondent.as_deref() != Some("person") {
                     continue;
                 }
                 let mut refs = refs.clone();
-                refs["questionId"] = q["questionId"].clone();
-                refs["taskId"] = q["taskId"].clone();
+                refs["questionId"] = json!(q.question_id);
+                refs["taskId"] = json!(q.task_id);
                 needs.push(make(
-                    format!("agent-requests:{rid}:question:{}", field(q, "questionId")),
-                    field(q, "askedAt"),
+                    format!(
+                        "agent-requests:{rid}:question:{}",
+                        q.question_id.as_deref().unwrap_or("")
+                    ),
+                    q.asked_at.as_deref().unwrap_or(""),
                     "request-question",
                     if f.is_some() {
                         "A Worker is waiting on your answer"
@@ -212,7 +213,7 @@ impl Engine {
                     refs,
                 ));
             }
-            let headline = match r["state"].as_str() {
+            let headline = match r.state.as_deref() {
                 Some("done") => "Request done",
                 Some("partial") => "Request partly done",
                 Some("failed") => "Request failed",
@@ -223,7 +224,7 @@ impl Engine {
             if top && !headline.is_empty() {
                 changes.push(make(
                     format!("agent-requests:{rid}"),
-                    field(r, "settledAt"),
+                    r.settled_at.as_deref().unwrap_or(""),
                     "request-settled",
                     headline,
                     f,

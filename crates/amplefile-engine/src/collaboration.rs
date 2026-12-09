@@ -47,7 +47,7 @@ impl Engine {
     }
 
     pub fn record_parent_action(&self, task: Uuid, action: Value) -> io::Result<()> {
-        lock(&self.inner.graph).record_action(task, action)
+        lock(&self.inner.graph).record_action(task, serde_json::from_value(action)?)
     }
 
     pub fn start_worker_from(
@@ -273,7 +273,11 @@ impl Engine {
         self.inner.jobs.delivered(id, task, "read")
     }
     pub fn requests(&self, folder_id: Option<&str>) -> io::Result<Vec<Value>> {
-        Ok(lock(&self.inner.graph).list(folder_id))
+        lock(&self.inner.graph)
+            .list(folder_id)
+            .into_iter()
+            .map(|record| Ok(serde_json::to_value(record)?))
+            .collect()
     }
     pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<Value> {
         lock(&self.inner.graph).open_person_questions(folder, chat)
@@ -387,7 +391,11 @@ impl Engine {
         owner: Option<&str>,
         question: &str,
     ) -> io::Result<(Value, Value)> {
-        lock(&self.inner.graph).answering(owner, question)
+        let (question, record) = lock(&self.inner.graph).answering(owner, question)?;
+        Ok((
+            serde_json::to_value(question)?,
+            serde_json::to_value(record)?,
+        ))
     }
     pub fn answer_or_queue(
         &self,
@@ -409,14 +417,15 @@ impl Engine {
             }
             let mut graph = lock(&self.inner.graph);
             let (q, r) = graph.answering(owner, question)?;
-            let chat = r["owner"]["conversationId"].as_str().ok_or_else(missing)?;
-            let folder = r["owner"]["connectedFolderId"].as_str();
+            let chat = r.owner().conversation_id.as_deref().ok_or_else(missing)?;
+            let folder = r.owner().connected_folder_id.as_deref();
             let busy = state.active.values().find(|a| {
                 a.record.connected_folder_id.as_deref() == folder
                     && a.record.request.chat_id == chat
             });
             if let Some(active) = busy {
-                if q["asynchronous"] != true && q["taskId"] != active.record.request.id.to_string()
+                if q.asynchronous.as_ref() != Some(&true)
+                    && q.task_id.as_deref() != Some(active.record.request.id.to_string().as_str())
                 {
                     return Err(io::Error::new(
                         io::ErrorKind::WouldBlock,
@@ -473,17 +482,20 @@ impl Engine {
             ));
         }
         let (q, r) = lock(&self.inner.graph).answering(owner, question)?;
-        if q["continuationTaskId"] == receipt.to_string() && q["answer"] == text {
+        if q.continuation_task_id.as_deref() == Some(receipt.to_string().as_str())
+            && q.answer.as_deref() == Some(text)
+        {
             return self.get(receipt);
         }
-        let pending = q["state"] == "answered"
-            && q.get("continuationTaskId") == Some(&Value::Null)
-            && q["answer"] == text;
-        if q["state"] != "open" && !pending {
+        let pending = q.state.as_deref() == Some("answered")
+            && q.continuation_task_id.is_null()
+            && q.answer.as_deref() == Some(text);
+        if q.state.as_deref() != Some("open") && !pending {
             return Err(invalid("This question already closed."));
         }
-        let task = q["taskId"]
-            .as_str()
+        let task = q
+            .task_id
+            .as_deref()
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| invalid("This older task does not have a native continuation."))?;
         let original = self.get(task)?;
@@ -498,7 +510,7 @@ impl Engine {
             })
             .unwrap_or_else(|e| e.into_inner());
         drop(guard);
-        let original_id = r["owner"]["connectedFolderId"].as_str();
+        let original_id = r.owner().connected_folder_id.as_deref();
         let request = TurnRequest {
             id: receipt,
             prompt: text.to_owned(),

@@ -397,8 +397,8 @@ impl Jobs {
             EngineOperation::JobStop { job, parent } => {
                 if let Some(task) = parent {
                     let turn = lock(&e.inner.graph).own(task, owner)?;
-                    if self.record(&job, owner)?["conversationId"]
-                        != turn["owner"]["conversationId"]
+                    if self.record(&job, owner)?["conversationId"].as_str()
+                        != turn.owner().conversation_id.as_deref()
                     {
                         return Err(invalid("The job belongs to another Chat."));
                     }
@@ -426,8 +426,8 @@ impl Jobs {
                 }
                 let own = lock(&e.inner.graph).own(task, owner)?;
                 let mut st = lock(&self.state);
-                if self.scoped(&st, &job, owner)?["conversationId"]
-                    != own["owner"]["conversationId"]
+                if self.scoped(&st, &job, owner)?["conversationId"].as_str()
+                    != own.owner().conversation_id.as_deref()
                 {
                     return Err(invalid("Only this job's Chat can send terminal input."));
                 }
@@ -793,7 +793,10 @@ impl Jobs {
                             r["state"].as_str(),
                             Some("exited" | "failed" | "interrupted" | "stopped" | "timed_out")
                         )
-                        && time(&r["settledAt"]).is_some_and(|t| t <= cutoff)
+                        && r["settledAt"]
+                            .as_str()
+                            .and_then(time)
+                            .is_some_and(|t| t <= cutoff)
                 })
                 .map(|(id, _)| id.clone())
                 .collect::<BTreeSet<_>>();

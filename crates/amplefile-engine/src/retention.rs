@@ -10,8 +10,8 @@ use std::{
 };
 
 const DAY: u64 = 86_400_000;
-pub(super) fn time(at: &Value) -> Option<u64> {
-    chrono::DateTime::parse_from_rfc3339(at.as_str()?)
+pub(super) fn time(at: &str) -> Option<u64> {
+    chrono::DateTime::parse_from_rfc3339(at)
         .ok()?
         .timestamp_millis()
         .try_into()
@@ -84,7 +84,11 @@ impl Engine {
         let path = self.inner.store.base.join("requests/settings.json");
         let mut settings = read_settings(&path)?;
         let ms = now();
-        if time(&settings["lastPurgeAt"]).is_some_and(|t| ms.saturating_sub(t) < DAY) {
+        if settings["lastPurgeAt"]
+            .as_str()
+            .and_then(time)
+            .is_some_and(|t| ms.saturating_sub(t) < DAY)
+        {
             return Ok(json!({"due":false}));
         }
         let cutoff = ms.saturating_sub(crate::limits::REQUEST_RETENTION_DAYS * DAY);
