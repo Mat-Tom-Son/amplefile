@@ -196,7 +196,7 @@ After the pointer-cancellation fix, the workspace check, 133 desktop tests and b
 
 The inventory records 21 matched, 39 partial, 57 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
 
-- List and tab removal drops the layout slot immediately. Collapsing the gap requires a shrinking slot in addition to the outgoing paint.
+- Folder tabs and nested sidebar folders now shrink their layout slots while their captured paint leaves. Several other row and card departures still remove their layout slots immediately. [File-window qualification](window-qualification.md)
 - Chat swaps, transcript entry and Tour step changes still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent.
 - Common dialogs and menus use replay. Tour and specialty popovers still have independent rendering paths, including differently anchored and flipped popovers.
 - Shared controls cover foreground, fill, border, opacity and press scale. The interpolator lacks shadow and filter tracks, and several controls set their own icon colors. Specialty progress and activity marks still need their release keyframes.
