@@ -23,7 +23,7 @@ pub(crate) fn format(path: &Path) -> Option<&'static str> {
         "html" | "htm" => Some("html"),
         "epub" => Some("epub"),
         "xls" | "xlsb" => Some("xls"),
-        "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" => Some("picture"),
+        "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" | "avif" => Some("picture"),
         "tiff" | "tif" => Some("tiff"),
         _ => None,
     }
@@ -56,6 +56,7 @@ fn batch(
         .env("OMP_NUM_THREADS", "1")
         .env("OMP_THREAD_LIMIT", "1")
         .env("RAYON_NUM_THREADS", "1")
+        .env("RTEN_NUM_THREADS", "1")
         .arg(format)
         .arg(if pictures { "pictures" } else { "text" })
         .arg(start.to_string())

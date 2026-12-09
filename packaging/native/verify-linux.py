@@ -55,7 +55,7 @@ def unpack_rpm(artifact, root):
     ensure(name == NAME and homepage == "https://amplefile.com" and packager == "Mat-Tom-Son",
            "The RPM identifies a different application.")
     license_terms = set(capture("rpm", "-qp", "--qf", "%{LICENSE}", artifact).split(" AND "))
-    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0"},
+    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0", "CC-BY-SA-4.0"},
              "RPM license terms")
     requires(
         names(capture("rpm", "-qp", "--requires", artifact).splitlines()),
@@ -63,7 +63,7 @@ def unpack_rpm(artifact, root):
     )
     requires(
         names(capture("rpm", "-qp", "--recommends", artifact).splitlines()),
-        COMMON_RECOMMENDS | {"tesseract-libs", "tesseract-langpack-eng"}, "RPM recommendations",
+        COMMON_RECOMMENDS, "RPM recommendations",
     )
     ensure(not capture("rpm", "-qp", "--scripts", artifact), "The RPM has unexpected install scriptlets.")
     with subprocess.Popen(["rpm2cpio", artifact], stdout=subprocess.PIPE) as payload:
@@ -80,7 +80,7 @@ def unpack_deb(artifact, root):
     requires(names(field("Depends").split(",")),
              COMMON_REQUIRES | {"libvulkan1", "libsecret-1-0"}, "DEB dependencies")
     requires(names(field("Recommends").split(",")),
-             COMMON_RECOMMENDS | {"libtesseract5", "tesseract-ocr-eng"}, "DEB recommendations")
+             COMMON_RECOMMENDS, "DEB recommendations")
     subprocess.run(["dpkg-deb", "--raw-extract", artifact, root], check=True)
     ensure(set(os.listdir(root / "DEBIAN")) == {"control"}, "The DEB has unexpected maintainer scripts.")
 
@@ -110,7 +110,7 @@ def verify(artifact, bundle, work):
            "Expected a Linux x86_64 native bundle.")
     expected = files["files"]
     required = set(EXECUTABLES) | {
-        "THIRD-PARTY-LICENSES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
+        "THIRD-PARTY-LICENSES.txt", "READER-MODEL-NOTICES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
         "node-runtime/LICENSE", "node-runtime/LICENSE-npm",
         "node-runtime/lib/node_modules/npm/bin/npm-cli.js",
     }

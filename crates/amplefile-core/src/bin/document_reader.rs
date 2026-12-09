@@ -1,4 +1,6 @@
 //! A one-request helper. No filesystem path or account data is part of its protocol.
+#[path = "../reader/avif.rs"]
+mod avif;
 #[path = "../reader/binary_office.rs"]
 mod binary_office;
 #[path = "../reader/contract.rs"]
@@ -38,7 +40,17 @@ fn run() -> io::Result<Report> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(300usize)
         .min(300);
-    let mut ocr = if pictures { ocr::Ocr::open() } else { None };
+    sandbox::resources()?;
+    if pictures {
+        // SAFETY: this one-request binary has yet to start any threads.
+        unsafe { std::env::set_var("RTEN_NUM_THREADS", "1") };
+        let _ = rten::thread_pool();
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build_global()
+            .map_err(io::Error::other)?;
+    }
+    let mut ocr = pictures.then(ocr::Ocr::open).flatten();
     sandbox::enter()?;
     if format == "probe" {
         if std::fs::File::open("/dev/null").is_ok()

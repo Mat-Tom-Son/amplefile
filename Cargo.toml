@@ -17,3 +17,17 @@ debug = 0
 
 [profile.test]
 debug = 0
+
+# Keep the reader's inference kernels usable within its process deadline during
+# local development and tests. Release builds already optimize these crates.
+[profile.dev.package.rten]
+opt-level = 2
+
+[profile.dev.package.rten-gemm]
+opt-level = 2
+
+[profile.dev.package.rten-tensor]
+opt-level = 2
+
+[profile.dev.package.rten-vecmath]
+opt-level = 2

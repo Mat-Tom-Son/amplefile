@@ -43,7 +43,11 @@ image = { version = "0.25", default-features = false, features = ["png","jpeg","
 cfb = { version = "0.17", optional = true }
 encoding_rs = { version = "0.8", optional = true }
 snap = { version = "1.1", optional = true }
-libloading = { version = "0.9", optional = true }
+avif-parse = { version = "2.1", optional = true }
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"], optional = true }
+rten = { version = "0.28", default-features = false, features = ["onnx_format"], optional = true }
+ocrs = { version = "0.14", default-features = false, features = ["onnx"], optional = true }
+rayon = { version = "1.12", optional = true }
 libc = { version = "0.2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -51,12 +55,13 @@ seccompiler = { version = "0.5", optional = true }
 
 [build-dependencies]
 serde_json = "1"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"
 
 [features]
-document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:cfb", "dep:encoding_rs", "dep:snap", "dep:libloading","dep:libc","dep:seccompiler"]
+document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:cfb", "dep:encoding_rs", "dep:snap", "dep:avif-parse", "dep:rav1d", "dep:rten", "dep:ocrs", "dep:rayon","dep:libc","dep:seccompiler"]
 llama-cpp-2 = ["dep:llama-cpp-2"]
 
 [[bin]]

@@ -182,6 +182,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         manifest["files"]["wayland-helper.json"] =
             json!({"sha256":digest(&marker)?,"bytes":fs::metadata(&marker)?.len()});
     }
+    let reader_notices = "READER-MODEL-NOTICES.txt";
+    let notice_path = stage.path().join(reader_notices);
+    fs::write(
+        &notice_path,
+        concat!(
+            include_str!("../../../resources/reader-models/NOTICE.md"),
+            "\nOCRS license\n\n",
+            include_str!("../../../resources/reader-models/OCRS-LICENSE.txt"),
+        ),
+    )?;
+    manifest["files"][reader_notices] =
+        json!({"sha256":digest(&notice_path)?,"bytes":notice_path.metadata()?.len()});
     let assets = stage.path().join("index-model");
     fs::create_dir(&assets)?;
     for file in [model, "NOTICE.md", "LICENSE"] {

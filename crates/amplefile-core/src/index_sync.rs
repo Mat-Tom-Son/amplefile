@@ -482,6 +482,7 @@ impl Sync<'_, '_> {
     }
     fn reader_tries(&self, path: &str, id: &str) -> io::Result<Option<u32>> {
         let path_kind = kind(Path::new(path));
+        let picture = reader::format(Path::new(path)) == Some("picture");
         let previous = self
             .db
             .prepare_cached(
@@ -498,7 +499,8 @@ impl Sync<'_, '_> {
             .optional()
             .map_err(sql)?;
         if previous.as_ref().is_some_and(|p| {
-            (p.0 == "indexed" && (path_kind != Some("markdown") || p.1 == READER_VERSION))
+            (p.0 == "indexed"
+                && (p.1 == READER_VERSION || (path_kind != Some("markdown") && !picture)))
                 || (p.1 == READER_VERSION
                     && matches!(
                         p.0.as_str(),
@@ -573,7 +575,9 @@ impl Sync<'_, '_> {
             .map(|f| match f {
                 "tiff" => "picture",
                 "xls" | "numbers" => "xlsx",
-                "doc" | "ppt" | "pages" | "keynote" | "rtf" | "email" | "epub" | "html" => "document",
+                "doc" | "ppt" | "pages" | "keynote" | "rtf" | "email" | "epub" | "html" => {
+                    "document"
+                }
                 _ => f,
             })
             .or(path_kind);
@@ -608,14 +612,15 @@ impl Sync<'_, '_> {
                 let sha = match format {
                     Some("pdf") => format!(
                         "{digest}:pdf:{}",
-                        if self.pictures { "ocr5" } else { "text" }
+                        if self.pictures { "ocr6" } else { "text" }
                     ),
-                    Some("picture") => format!("{digest}:picture:2"),
-                    Some("tiff") => format!("{digest}:tiff:3"),
+                    Some("picture") => format!("{digest}:picture:3"),
+                    Some("tiff") => format!("{digest}:tiff:4"),
                     Some("email") => format!("{digest}:email:3"),
-                    Some(f @ ("doc" | "ppt" | "pages" | "numbers" | "keynote" | "html" | "rtf" | "epub" | "xls")) => {
-                        format!("{digest}:{f}:2")
-                    }
+                    Some(
+                        f @ ("doc" | "ppt" | "pages" | "numbers" | "keynote" | "html" | "rtf"
+                        | "epub" | "xls"),
+                    ) => format!("{digest}:{f}:2"),
                     None if kind == "markdown" => format!("{digest}:markdown:2"),
                     None if partial_export => format!("{digest}:export:1"),
                     _ => {
@@ -695,7 +700,12 @@ impl Sync<'_, '_> {
                         TooLarge => status = "too-large",
                         Unavailable => status = "pending",
                         outcome => {
-                            tries += 1;
+                            let retry = matches!(outcome, TimedOut | ReaderEnded);
+                            tries = if retry {
+                                tries.saturating_add(1).min(2)
+                            } else {
+                                0
+                            };
                             key = Some(sha.clone());
                             reason = Some(match outcome {
                                 Locked => "locked",
@@ -703,7 +713,7 @@ impl Sync<'_, '_> {
                                 TimedOut => "timed-out",
                                 _ => "reader-ended",
                             });
-                            status = if matches!(outcome, TimedOut | ReaderEnded) && tries < 2 {
+                            status = if retry && tries == 1 {
                                 "pending"
                             } else {
                                 "unreadable"
@@ -1100,7 +1110,7 @@ fn run_pass(
         .optional()
         .map_err(sql)?;
     if previous.as_deref().unwrap_or("yes") != picture_reading {
-        tx.execute_batch("UPDATE files SET status='pending', reader_tries=0 WHERE lower(path) GLOB '*.pdf' OR lower(path) GLOB '*.jpg' OR lower(path) GLOB '*.jpeg' OR lower(path) GLOB '*.png' OR lower(path) GLOB '*.gif' OR lower(path) GLOB '*.tif' OR lower(path) GLOB '*.tiff' OR lower(path) GLOB '*.webp' OR lower(path) GLOB '*.bmp'").map_err(sql)?;
+        tx.execute_batch("UPDATE files SET status='pending', reader_tries=0 WHERE lower(path) GLOB '*.pdf' OR lower(path) GLOB '*.jpg' OR lower(path) GLOB '*.jpeg' OR lower(path) GLOB '*.png' OR lower(path) GLOB '*.gif' OR lower(path) GLOB '*.tif' OR lower(path) GLOB '*.tiff' OR lower(path) GLOB '*.webp' OR lower(path) GLOB '*.bmp' OR lower(path) GLOB '*.avif'").map_err(sql)?;
     }
     tx.execute(
         "INSERT OR REPLACE INTO meta VALUES ('pictureReading',?)",

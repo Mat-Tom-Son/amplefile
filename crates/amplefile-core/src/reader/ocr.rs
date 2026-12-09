@@ -1,105 +1,69 @@
-use libloading::Library;
-use std::{
-    ffi::{CStr, c_char, c_int, c_void},
-    path::PathBuf,
-};
-type Create = unsafe extern "C" fn() -> *mut c_void;
-type Init = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int;
-type Image = unsafe extern "C" fn(*mut c_void, *const u8, c_int, c_int, c_int, c_int);
-type Text = unsafe extern "C" fn(*mut c_void) -> *mut c_char;
-type FreeText = unsafe extern "C" fn(*mut c_char);
-type Delete = unsafe extern "C" fn(*mut c_void);
-pub struct Ocr {
-    _lib: Library,
-    instance: *mut c_void,
-    image: Image,
-    text: Text,
-    free: FreeText,
-    delete: Delete,
-}
+use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
+use rten::Model;
+
+pub struct Ocr(OcrEngine);
+
 impl Ocr {
-    // The system library and its English data load before untrusted bytes
-    // enter the process. The reader then loses filesystem and network access.
     pub fn open() -> Option<Self> {
-        let exe = std::env::current_exe().ok()?;
-        let dir = exe.parent()?;
-        #[cfg(target_os = "linux")]
-        let libraries = [
-            dir.join("../lib/amplefile/libtesseract.so.5"),
-            PathBuf::from("/usr/lib64/libtesseract.so.5.5"),
-            PathBuf::from("/usr/lib64/libtesseract.so.5"),
-            PathBuf::from("/usr/lib/x86_64-linux-gnu/libtesseract.so.5"),
-            PathBuf::from("/usr/lib/aarch64-linux-gnu/libtesseract.so.5"),
-        ];
-        #[cfg(target_os = "macos")]
-        let libraries = [dir.join("../Frameworks/libtesseract.5.dylib")];
-        let path = libraries.into_iter().find(|p| p.is_file())?;
-        let candidates = [
-            dir.join("../Resources/tessdata"),
-            dir.join("../share/amplefile/tessdata"),
-            PathBuf::from("/usr/share/tesseract/tessdata"),
-            PathBuf::from("/usr/share/tesseract-ocr/5/tessdata"),
-        ];
-        let data = candidates
-            .into_iter()
-            .find(|p| p.join("eng.traineddata").is_file())?;
-        use std::os::unix::ffi::OsStrExt;
-        let data = std::ffi::CString::new(data.as_os_str().as_bytes()).ok()?;
-        // SAFETY: fixed C signatures are from the public Tesseract 5 C API.
-        // Function pointers remain valid while this instance owns the library.
-        unsafe {
-            let lib = Library::new(path).ok()?;
-            let create: Create = *lib.get(b"TessBaseAPICreate\0").ok()?;
-            let init: Init = *lib.get(b"TessBaseAPIInit3\0").ok()?;
-            let delete: Delete = *lib.get(b"TessBaseAPIDelete\0").ok()?;
-            let image: Image = *lib.get(b"TessBaseAPISetImage\0").ok()?;
-            let text: Text = *lib.get(b"TessBaseAPIGetUTF8Text\0").ok()?;
-            let free: FreeText = *lib.get(b"TessDeleteText\0").ok()?;
-            let instance = create();
-            if instance.is_null() {
-                return None;
-            }
-            if init(instance, data.as_ptr(), c"eng".as_ptr()) != 0 {
-                delete(instance);
-                return None;
-            }
-            Some(Self {
-                _lib: lib,
-                instance,
-                image,
-                text,
-                free,
-                delete,
-            })
-        }
+        let detection_model = Model::load_static_slice(include_bytes!(
+            concat!(env!("AMPLEFILE_VERIFIED_READER_MODELS"), "/text-detection-ssfbcj81.onnx")
+        ))
+        .ok()?;
+        let recognition_model = Model::load_static_slice(include_bytes!(
+            concat!(env!("AMPLEFILE_VERIFIED_READER_MODELS"), "/text-rec-checkpoint-s52qdbqt.onnx")
+        ))
+        .ok()?;
+        let params = OcrEngineParams {
+            detection_model: Some(detection_model),
+            recognition_model: Some(recognition_model),
+            ..Default::default()
+        };
+        OcrEngine::new(params).ok().map(Self)
     }
-    pub fn recognize(&mut self, pixels: &[u8], w: usize, h: usize) -> Option<String> {
+
+    pub fn recognize(&self, pixels: &[u8], w: usize, h: usize) -> Option<String> {
+        self.recognize_text(pixels, w, h, false)
+    }
+
+    pub fn recognize_picture(&self, pixels: &[u8], w: usize, h: usize) -> Option<String> {
+        self.recognize_text(pixels, w, h, true)
+    }
+
+    fn recognize_text(
+        &self,
+        pixels: &[u8],
+        w: usize,
+        h: usize,
+        horizontal: bool,
+    ) -> Option<String> {
         if w == 0 || h == 0 || w.checked_mul(h)? != pixels.len() || pixels.len() > 4_000_000 {
             return None;
         }
-        // SAFETY: pixels contains exactly one byte per pixel, remains live for
-        // recognition, and the API's owned text is released before returning.
-        unsafe {
-            (self.image)(
-                self.instance,
-                pixels.as_ptr(),
-                w as i32,
-                h as i32,
-                1,
-                w as i32,
-            );
-            let text = (self.text)(self.instance);
-            if text.is_null() {
-                return None;
-            }
-            let out = CStr::from_ptr(text).to_string_lossy().into_owned();
-            (self.free)(text);
-            Some(out)
+        let image = ImageSource::from_bytes(pixels, (w as u32, h as u32)).ok()?;
+        let input = self.0.prepare_input(image).ok()?;
+        if !horizontal {
+            return self.0.get_text(&input).ok();
         }
-    }
-}
-impl Drop for Ocr {
-    fn drop(&mut self) {
-        unsafe { (self.delete)(self.instance) }
+        let mut words = self.0.detect_words(&input).ok()?;
+        words.retain(|rect| {
+            let long_axis = if rect.width() >= rect.height() {
+                rect.up_axis().perpendicular()
+            } else {
+                rect.up_axis()
+            };
+            long_axis.y.abs() <= 0.4
+                || rect.width().max(rect.height()) < 1.4 * rect.width().min(rect.height())
+        });
+        let lines = self.0.find_text_lines(&input, &words);
+        Some(
+            self.0
+                .recognize_text(&input, &lines)
+                .ok()?
+                .into_iter()
+                .flatten()
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
     }
 }
