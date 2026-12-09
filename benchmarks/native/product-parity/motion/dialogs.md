@@ -86,6 +86,14 @@ paired change was −0.071 ms, with changes from −7.369 to +1.238 ms. Those
 lower-load pairs showed no repeatable Icons regression.
 [Release pairs and control runs](dialog-performance.json)
 
+The AccessKit and popover follow-up repeated the release comparison with
+three interleaved pairs against `f3ec11c9`. Median wheel latency was 51.377
+to 34.770 ms in List and 49.688 to 43.915 ms in Icons. Median paired changes
+were −16.606 ms and −4.515 ms. Median idle desktop CPU was 0.367% on both
+builds. The paired desktop CPU change was +0.033 percentage points, one
+10 ms CPU tick over 30 seconds. Median idle Engine CPU was 0.033% on both
+builds. [Follow-up release pairs](dialog-performance.json)
+
 ## Final checks
 
 ```sh
@@ -139,6 +147,26 @@ The dialogs walk edits the file through a private symlink, requires one
 updated row and opens and dismisses its Context Menu before proceeding to
 the existing Version History checks. The instrumented pre-fix executable
 panicked at the duplicate child. The repaired executable passed the walk.
+
+The follow-up workspace suite and workspace strict Clippy passed. A
+separate aggregate ran all 27 AT-SPI walks successfully on the frozen
+release build with no panic. Its bounded retry budget applied only before
+the first accessibility tree appeared.
+
+The follow-up window sweep passed 42 of 46 on its first run. Fresh
+sessions passed File Navigation, Transfer Jobs and the Tour. The dialog
+motion replay first mapped and dismissed Go to Folder, then measured the
+next entrance and both dismissal paths. The first map still checked input
+focus and real paint. The detector read both the card edge and backdrop.
+The replay passed in Light and Dark with normal and reduced motion,
+bringing the sweep and its retries to 46 of 46.
+
+```sh
+cargo test --workspace --locked --offline -j 2 --no-fail-fast
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+AMPLEFILE_ATSPI_STARTUP_ATTEMPTS=7 AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey" \
+  bash benchmarks/native/accessibility/run-parity.sh target/motion-dialogs/final-merge-bin/amplefile-desktop all
+```
 
 ### Flipped popovers, swatches and picture actions
 
