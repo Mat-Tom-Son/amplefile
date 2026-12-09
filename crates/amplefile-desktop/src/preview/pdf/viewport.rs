@@ -33,23 +33,38 @@ struct Work {
 
 struct Page {
     request: Request,
-    image: Option<Arc<RenderImage>>,
-    failed: bool,
+    image: Arc<RenderImage>,
 }
 
-#[derive(Default)]
-struct PageCache(VecDeque<Page>);
+struct PageCache {
+    images: VecDeque<Page>,
+    failed: Vec<bool>,
+}
 
 impl PageCache {
+    fn new(count: usize) -> Self {
+        Self {
+            images: VecDeque::with_capacity(CACHED_PAGES),
+            failed: vec![false; count],
+        }
+    }
+
     fn get(&self, index: usize) -> Option<&Page> {
-        self.0.iter().find(|entry| entry.request.page == index)
+        self.images.iter().find(|entry| entry.request.page == index)
     }
 
     fn take(&mut self, index: usize) -> Option<Page> {
-        self.0
+        let slot = self
+            .images
             .iter()
-            .position(|entry| entry.request.page == index)
-            .and_then(|slot| self.0.remove(slot))
+            .position(|entry| entry.request.page == index)?;
+        self.images.remove(slot)
+    }
+
+    fn touch(&mut self, index: usize) -> Option<&Page> {
+        let page = self.take(index)?;
+        self.images.push_back(page);
+        self.images.back()
     }
 
     fn store(
@@ -57,22 +72,18 @@ impl PageCache {
         request: Request,
         image: Option<Arc<RenderImage>>,
     ) -> Option<Arc<RenderImage>> {
-        let mut previous = self.take(request.page);
-        let failed = image.is_none();
-        if failed && let Some(mut page) = previous.take() {
-            page.failed = true;
-            self.0.push_back(page);
+        let Some(image) = image else {
+            self.failed[request.page] = true;
             return None;
-        }
-        if self.0.len() == CACHED_PAGES {
-            previous = self.0.pop_front();
-        }
-        self.0.push_back(Page {
-            request,
-            image,
-            failed,
-        });
-        previous.and_then(|page| page.image)
+        };
+        let replaced = self.take(request.page);
+        let old = if self.images.len() == CACHED_PAGES {
+            self.images.pop_front()
+        } else {
+            replaced
+        };
+        self.images.push_back(Page { request, image });
+        old.map(|page| page.image)
     }
 }
 
@@ -157,20 +168,18 @@ impl PdfPreview {
                     .spawn(async move { drop(worker) })
                     .detach();
             }
-            for page in view.pages.0.drain(..) {
-                if let Some(image) = page.image {
-                    cx.drop_image(image, None);
-                }
+            for page in view.pages.images.drain(..) {
+                cx.drop_image(page.image, None);
             }
         })
         .detach();
         let mut preview = Self {
             file: Arc::new(document.file),
             list: ListState::new(document.ratios.len(), ListAlignment::Top, px(40.)),
+            pages: PageCache::new(document.ratios.len()),
             ratios: document.ratios,
             idle: Some(document.worker),
             active: None,
-            pages: PageCache::default(),
             layout,
             position: (0, px(0.)),
             forward: true,
@@ -309,9 +318,11 @@ impl PdfPreview {
             side: layout.first_quality(self.ratios[page]),
         };
         let needs = |request: &Request| {
-            self.pages
-                .get(request.page)
-                .is_none_or(|entry| !entry.failed && entry.request.side < request.side)
+            !self.pages.failed[request.page]
+                && self
+                    .pages
+                    .get(request.page)
+                    .is_none_or(|entry| entry.request.side < request.side)
         };
         let needed_visible = visible.clone().map(first).find(needs);
         if let Some(work) = &mut self.active {
@@ -374,12 +385,10 @@ impl PdfPreview {
             .flex()
             .items_center()
             .justify_center();
-        if let Some(entry) = self.pages.take(index) {
-            page = match &entry.image {
-                Some(image) => page.child(img(image.clone()).size_full()),
-                None => page.child("This PDF page could not be displayed."),
-            };
-            self.pages.0.push_back(entry);
+        if let Some(entry) = self.pages.touch(index) {
+            page = page.child(img(entry.image.clone()).size_full());
+        } else if self.pages.failed[index] {
+            page = page.child("This PDF page could not be displayed.");
         }
         div()
             .w_full()
@@ -444,7 +453,7 @@ mod tests {
 
     #[test]
     fn twelve_page_cache_evicts_the_least_recently_viewed_bitmap() {
-        let mut cache = PageCache::default();
+        let mut cache = PageCache::new(15);
         let bitmap = || render_image(RgbaImage::new(1, 1));
         for page in 0..12 {
             assert!(
@@ -453,9 +462,34 @@ mod tests {
                     .is_none()
             );
         }
-        let seen = cache.take(0).unwrap();
-        cache.0.push_back(seen);
-        let stale = cache.get(1).unwrap().image.as_ref().unwrap().clone();
+        assert!(cache.touch(0).is_some());
+        let stale = cache.get(1).unwrap().image.clone();
+        assert!(
+            cache
+                .store(
+                    Request {
+                        page: 13,
+                        side: 400
+                    },
+                    None
+                )
+                .is_none()
+        );
+        assert!(
+            cache
+                .store(
+                    Request {
+                        page: 0,
+                        side: 1200
+                    },
+                    None
+                )
+                .is_none()
+        );
+        assert!(
+            cache.get(0).is_some(),
+            "failed refinement preserves the existing bitmap"
+        );
         let evicted = cache
             .store(
                 Request {
@@ -468,7 +502,9 @@ mod tests {
         assert!(Arc::ptr_eq(&evicted, &stale));
         assert!(cache.get(0).is_some());
         assert!(cache.get(1).is_none());
-        assert_eq!(cache.0.len(), 12);
+        assert_eq!(cache.images.len(), 12);
+        assert!(cache.failed[13], "failed pages survive bitmap eviction");
+        assert!(!cache.failed[12], "failure is local to the failed page");
     }
 
     #[test]

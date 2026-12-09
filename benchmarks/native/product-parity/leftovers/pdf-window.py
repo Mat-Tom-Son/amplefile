@@ -165,7 +165,7 @@ with (work / "desktop.log").open("wb") as log:
                 keys(key, delay=0)
                 assert appears(color, start, timeout=3) is not None, f"{key} did not scroll the PDF"
             region = (500, 190, 870, 540)
-            for key in ("Down", "Up"):
+            for key in ("Down", "Up", "Right", "Left"):
                 before = ImageGrab.grab(bbox=region)
                 keys(key, delay=0)
                 deadline = time.monotonic() + 2
