@@ -23,14 +23,27 @@ env -i HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/conf
   dbus-run-session --config-file="$work/session.conf" -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
   bash -eu -s -- "$backend" "$work" "$node" "$driver" "$test_binary" <<'PROBE'
 backend=$1 work=$2 node=$3 driver=$4 test_binary=$5
+stop() {
+  local pid=$1 try
+  kill -TERM "$pid" 2>/dev/null || true
+  for ((try=0; try<20; try++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid" 2>/dev/null || true
+      return
+    fi
+    sleep 0.05
+  done
+  kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
 cleanup() {
   if [[ -v app ]]; then
     kill -TERM -- "-$app" 2>/dev/null || true
     wait "$app" 2>/dev/null || true
     kill -KILL -- "-$app" 2>/dev/null || true
   fi
-  if [[ -v wallet ]]; then kill "$wallet" 2>/dev/null || true; wait "$wallet" || true; fi
-  if [[ -v keyring ]]; then kill "$keyring" 2>/dev/null || true; wait "$keyring" || true; fi
+  if [[ -v wallet ]]; then stop "$wallet"; fi
+  if [[ -v keyring ]]; then stop "$keyring"; fi
 }
 trap cleanup EXIT
 printf %s disposable-unlock > "$work/password"
@@ -52,13 +65,16 @@ if [[ "$backend" == kwallet6 ]]; then
   wallet=$!
   ready=false
   for ((try=0; try<100; try++)); do
-    if gdbus call --session --dest org.kde.kwalletd6 --object-path /modules/kwalletd6 --method org.kde.KWallet.isEnabled | grep -q true; then
+    if gdbus call --session --dest org.kde.kwalletd6 --object-path /modules/kwalletd6 --method org.kde.KWallet.isEnabled 2>/dev/null | grep -q true; then
       ready=true
       break
     fi
     sleep 0.05
   done
-  [[ "$ready" == true ]]
+  if [[ "$ready" != true ]]; then
+    cat "$work/wallet.log" >&2
+    exit 1
+  fi
 else
   export XDG_CURRENT_DESKTOP=GNOME
 fi
