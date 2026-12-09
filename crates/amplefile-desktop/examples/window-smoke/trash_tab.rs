@@ -3,14 +3,12 @@ use super::*;
 use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::Listing;
 
-fn named(prefix: &str, evidence: &Path) -> Result<String> {
-    let ids = xd(&["search", "--sync", "--onlyvisible", "--name", "^AmpleFile$"])?;
-    for id in ids.lines().rev() {
-        if window_place(id, evidence, prefix).is_ok() {
-            return Ok(id.to_owned());
-        }
-    }
-    Err(format!("No file window shows {prefix}").into())
+fn activate_file_window(app: &WindowProcess, evidence: &Path, place: &str) -> Result<String> {
+    let id = app.file_window("^AmpleFile$")?;
+    xd(&["windowactivate", "--sync", &id])?;
+    xd(&["mousemove", "--window", &id, "520", "360"])?;
+    window_place(&id, evidence, place)?;
+    Ok(id)
 }
 fn listing(host: &HostClient) -> Result<Listing> {
     Ok(serde_json::from_value(
@@ -82,8 +80,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         start("amplefile-desktop")?.arg(&work).spawn()?,
         state.clone(),
     );
-    let id = named("Documents", ev)?;
-    xd(&["windowactivate", "--sync", &id])?;
+    let id = activate_file_window(&app, ev, "Documents")?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
         "private desktop host",
@@ -181,20 +178,18 @@ pub fn scenario(ev: &Path) -> Result<()> {
     rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
     capture(&id, ev, "trash-two-tabs.png")?;
+    let desktop_bus = accessibility.find(atspi::Role::Button, "Trash")?.bus;
     xd(&["key", "ctrl+q"])?;
     wait_until(
         || app.0.try_wait().is_ok_and(|s| s.is_some()),
         "Quit for Trash restoration",
     )?;
     wait_until(
-        || atspi::flat(&bus).is_ok_and(|tree| tree.len() == 1),
+        || atspi::flat(&bus).is_ok_and(|tree| tree.iter().all(|node| node.bus != desktop_bus)),
         "the closed window to leave the private accessibility tree",
     )?;
-    tour::set_accessibility_enabled(false)?;
     app.0 = start("amplefile-desktop")?.spawn()?;
-    let id = named("Trash", ev)?;
-    xd(&["windowactivate", "--sync", &id])?;
-    tour::set_accessibility_enabled(true)?;
+    let id = activate_file_window(&app, ev, "Trash")?;
     rows(&filtered, true)?;
     atspi::wait_for(&bus, "Put Back")?;
     xd(&["key", "ctrl+Tab"])?;
