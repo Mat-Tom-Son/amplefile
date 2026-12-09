@@ -41,6 +41,26 @@ pub(super) fn run() {
     );
 }
 
+fn shared_root_result(reply: &Value) -> Value {
+    let text = reply["content"][0]["text"].as_str().unwrap();
+    let result = &reply["structuredContent"];
+    if let Some(root) = result["roots"].as_array().and_then(|roots| roots.first()) {
+        let reference = root["ref"].as_str().unwrap();
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next().unwrap(),
+            format!(
+                "{reference} shared_screen: Shared screen. Use observe_ui with this exact root. This is a monitor, not an application window."
+            )
+        );
+        assert_eq!(lines.next(), result["detail"].as_str());
+        assert_eq!(lines.next(), None);
+    } else {
+        assert!(text.starts_with("No roots"), "{text}");
+    }
+    result.clone()
+}
+
 pub(super) fn exercise_stop() {
     let dir = env::current_dir().unwrap();
     let state = dir.join("state");
@@ -79,20 +99,7 @@ pub(super) fn exercise_stop() {
                 json!({"kind":"shared_screen"}),
             )
             .unwrap();
-        let text = reply["content"][0]["text"].as_str().unwrap();
-        let result = &reply["structuredContent"];
-        if let Some(root) = result["roots"].as_array().and_then(|roots| roots.first()) {
-            let reference = root["ref"].as_str().unwrap();
-            assert_eq!(
-                text,
-                format!(
-                    "{reference} shared_screen: Shared screen. Use observe_ui with this exact root. This is a monitor, not an application window."
-                )
-            );
-        } else {
-            assert!(text.starts_with("No roots"), "{text}");
-        }
-        result.clone()
+        shared_root_result(&reply)
     };
     let automations = amplefile_engine::Automations::open(&state, engine.clone()).unwrap();
     for owner_kind in ["worker", "agent", "automation"] {
@@ -226,18 +233,10 @@ pub(super) fn exercise_stop() {
         "Enable Linux accessibility and check Computer Control in Settings."
     );
     engine.computer_controls().start_sharing().unwrap();
-    let find = |args| {
-        let reply = engine
-            .harness_tool(id, Uuid::new_v4(), "find_roots".into(), args)
-            .unwrap();
-        let text = reply["content"][0]["text"].as_str().unwrap();
-        assert!(
-            text.starts_with("Found ") || text.starts_with("No roots"),
-            "{text}"
-        );
-        reply["structuredContent"].clone()
-    };
-    let shared = find(json!({}));
+    let reply = engine
+        .harness_tool(id, Uuid::new_v4(), "find_roots".into(), json!({}))
+        .unwrap();
+    let shared = shared_root_result(&reply);
     assert_eq!(shared["roots"][0]["kind"], "shared_screen");
     assert_eq!(
         shared["detail"],
