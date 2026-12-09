@@ -87,7 +87,7 @@ def worker_through_written_root(desktop, registered):
     at["choose_fixture_worker"](desktop, ("--connected-folder", registered["id"]))
     key("n", "Control_L", "Shift_L")
     message = "Review the saved activity"
-    assert node(f"Work in {folder.name}", ("entry",)).queryEditableText().setTextContents(message)
+    assert node("Message the Worker", ("entry",)).queryEditableText().setTextContents(message)
     at["activate"](node("Send Message", ("button",)))
     node("A reply from the fixture.", ("paragraph",))
     calls = Path(os.environ["HOME"]) / "peer/calls.jsonl"

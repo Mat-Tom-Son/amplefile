@@ -1,9 +1,13 @@
 //! Live harness callbacks are transient. Only the person looking at this
-//! exact turn can select its offered response. Answers never enter a journal.
+//! exact turn can answer. Accepted answers are recorded with the turn and
+//! callbacks are sent only to the live harness.
 use crate::{Engine, Uuid, invalid, lock, requests::missing};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashSet, io};
+use std::{
+    collections::{BTreeMap, HashSet},
+    io,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolActivity {
@@ -49,6 +53,15 @@ pub struct Interaction {
     pub questions: Vec<InteractionQuestion>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InteractionAnswer {
+    interaction_id: String,
+    answers: Value,
+    #[serde(default)]
+    question_text_by_id: BTreeMap<String, String>,
+}
+
 impl Interaction {
     fn validate(&self, answers: &Value) -> io::Result<()> {
         let fields = answers
@@ -71,7 +84,7 @@ impl Interaction {
             if distinct < question.min_selections.unwrap_or(1)
                 || selected.len() > 64
                 || selected.iter().any(|s| {
-                    s.is_empty()
+                    s.trim().is_empty()
                         || s.len() > 32768
                         || (!question.allow_text && !question.options.iter().any(|o| &o.id == s))
                 })
@@ -102,6 +115,19 @@ impl Engine {
         current.validate(&answers)?;
         if active.answer.is_some() {
             return Err(invalid("This interaction was already answered."));
+        }
+        active.record.interaction_answers.push(InteractionAnswer {
+            interaction_id: interaction.to_owned(),
+            answers: answers.clone(),
+            question_text_by_id: current
+                .questions
+                .iter()
+                .map(|question| (question.id.clone(), question.prompt.clone()))
+                .collect(),
+        });
+        if let Err(error) = self.inner.store.save(&active.record) {
+            active.record.interaction_answers.pop();
+            return Err(error);
         }
         active.answer = Some(answers);
         Ok(())
@@ -237,10 +263,9 @@ impl Pending {
                 (v["request_id"].clone(), Callback::ClaudeQuestion(input), qs)
             }
             _ if v["type"] == "extension_ui_request" => {
-                let desc = v["title"]
-                    .as_str()
-                    .or_else(|| v["message"].as_str())
-                    .unwrap_or("Question");
+                let title = v["title"].as_str().unwrap_or("Question");
+                let detail = nonempty_text(v, "message", 4096)
+                    .or_else(|| nonempty_text(v, "placeholder", 4096));
                 let (options, allow, kind) = match v["method"].as_str()? {
                     "confirm" => (vec![opt("yes", "Yes"), opt("no", "No")], false, "confirm"),
                     "select" => (
@@ -248,16 +273,29 @@ impl Pending {
                             .as_array()?
                             .iter()
                             .take(64)
-                            .filter_map(|o| o.as_str().map(|s| opt(s, s)))
+                            .filter_map(|o| {
+                                let value = o.as_str()?;
+                                let mut option = opt(value, value);
+                                option.description = Some(value.to_owned());
+                                Some(option)
+                            })
                             .collect(),
-                        false,
+                        true,
                         "select",
                     ),
                     "input" | "editor" => (vec![], true, "input"),
                     _ => return None,
                 };
-                let mut q = permits(desc, options);
+                let prompt = if kind == "confirm" {
+                    v["title"].as_str().or(detail.as_deref()).unwrap_or(title)
+                } else {
+                    detail.as_deref().unwrap_or(title)
+                };
+                let mut q = permits(prompt, options);
                 q.allow_text = allow;
+                if kind != "confirm" {
+                    q.header = Some(detail.map_or_else(|| "Question".into(), |_| title.to_owned()));
+                }
                 (v["id"].clone(), Callback::Pi(kind), vec![q])
             }
             _ => return None,

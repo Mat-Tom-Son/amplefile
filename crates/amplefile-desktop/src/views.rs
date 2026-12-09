@@ -251,7 +251,7 @@ impl FileManager {
             .folder
             .as_ref()
             .is_some_and(|folder| folder.root == self.path);
-        if !connected && self.can_connect_here(cx) {
+        if self.current_folder_has_item_details(cx) {
             return self.entry_info(
                 &FileEntry {
                     name: self.place_name(),
@@ -836,7 +836,7 @@ impl Render for FileManager {
             .when(self.panel, |d| {
                 d.child(self.divider(panes::Pane::Inspector, window, cx))
             })
-            .children(if !self.is_trash() && !self.search.open {
+            .children(if !self.is_trash() && !self.search.has_query {
                 self.background_menu.render()
             } else {
                 None

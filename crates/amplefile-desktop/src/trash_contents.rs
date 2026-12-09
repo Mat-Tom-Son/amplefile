@@ -83,12 +83,7 @@ impl FileManager {
                                 Input::new(&self.search.input).w_full(),
                             )),
                     )
-                    .child(
-                        Description::new("trash-search-close", Role::Button, "Close Search").press(
-                            button("trash-close-search", "Close Search", "close", false),
-                            cx.listener(|v, _, w, cx| v.toggle_search(w, cx)),
-                        ),
-                    ),
+                    .children(self.clear_search_control(cx)),
             );
         }
         let mut list = column()

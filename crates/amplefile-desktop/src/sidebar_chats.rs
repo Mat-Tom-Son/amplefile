@@ -547,7 +547,7 @@ impl FileManager {
                 .child(
                     MenuButton::popup(
                         SharedString::from(format!("chat-actions-{key}")),
-                        format!("Actions for {}", record.chat.title),
+                        format!("Actions for {} in {}", record.chat.title, folder.name),
                         "…",
                         self.focus.clone(),
                         menu,

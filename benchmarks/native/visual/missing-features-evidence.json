@@ -1,0 +1,198 @@
+{
+  "reference": "linux-0.4.1",
+  "base": "24d9463f",
+  "paired_captures": [
+    {
+      "theme": "dark",
+      "build": "release",
+      "warm_return": {
+        "elapsed_ms": 262,
+        "generated_request": true,
+        "fallback_request": false,
+        "fallback_automation": false,
+        "weekly_tidy": true
+      },
+      "worker_question": {
+        "answers": [
+          {
+            "type": "extension_ui_response",
+            "id": "field-priority",
+            "value": "Use the plots with the most recent samples."
+          },
+          {
+            "type": "extension_ui_response",
+            "id": "field-filing",
+            "value": "South Plot"
+          }
+        ],
+        "assistant_outcome_recorded": true,
+        "user_messages": [
+          "Compare the notes from the north and south plots.",
+          "Prepare the next field visit"
+        ]
+      },
+      "clear_search": {
+        "clear_kept_focus": true
+      },
+      "recently_deleted": {
+        "retention_days": 31
+      },
+      "history_undo": "Undo Before the field visit, Today at 11:13 PM"
+    },
+    {
+      "theme": "dark",
+      "build": "rust",
+      "warm_return": {
+        "elapsed_ms": 347,
+        "generated_request": true,
+        "fallback_request": false,
+        "fallback_automation": false,
+        "weekly_tidy": true
+      },
+      "worker_question": {
+        "answers": [
+          {
+            "type": "extension_ui_response",
+            "id": "field-priority",
+            "value": "Use the plots with the most recent samples."
+          },
+          {
+            "type": "extension_ui_response",
+            "id": "field-filing",
+            "value": "South Plot"
+          }
+        ],
+        "assistant_outcome_recorded": true,
+        "user_messages": [
+          "Compare the notes from the north and south plots.",
+          "Prepare the next field visit"
+        ],
+        "engine_records": [
+          {
+            "decision": "Use the plots with the most recent samples."
+          },
+          {
+            "decision": "South Plot"
+          }
+        ]
+      },
+      "clear_search": {
+        "clear_kept_focus": true
+      },
+      "suggestion_refresh": {
+        "cached_request": true,
+        "cached_automation": true,
+        "refreshed_request": "Review the new plot samples",
+        "refreshed_automation": "Keep Screenshots Together"
+      },
+      "recently_deleted": {
+        "retention_days": 31
+      },
+      "history_undo": "Undo Before the field visit, Today at 11:13 PM"
+    },
+    {
+      "theme": "light",
+      "build": "release",
+      "warm_return": {
+        "elapsed_ms": 303,
+        "generated_request": true,
+        "fallback_request": false,
+        "fallback_automation": false,
+        "weekly_tidy": true
+      },
+      "worker_question": {
+        "answers": [
+          {
+            "type": "extension_ui_response",
+            "id": "field-priority",
+            "value": "Use the plots with the most recent samples."
+          },
+          {
+            "type": "extension_ui_response",
+            "id": "field-filing",
+            "value": "South Plot"
+          }
+        ],
+        "assistant_outcome_recorded": true,
+        "user_messages": [
+          "Compare the notes from the north and south plots.",
+          "Prepare the next field visit"
+        ]
+      },
+      "clear_search": {
+        "clear_kept_focus": true
+      }
+    },
+    {
+      "theme": "light",
+      "build": "rust",
+      "warm_return": {
+        "elapsed_ms": 355,
+        "generated_request": true,
+        "fallback_request": false,
+        "fallback_automation": false,
+        "weekly_tidy": true
+      },
+      "worker_question": {
+        "answers": [
+          {
+            "type": "extension_ui_response",
+            "id": "field-priority",
+            "value": "Use the plots with the most recent samples."
+          },
+          {
+            "type": "extension_ui_response",
+            "id": "field-filing",
+            "value": "South Plot"
+          }
+        ],
+        "assistant_outcome_recorded": true,
+        "user_messages": [
+          "Compare the notes from the north and south plots.",
+          "Prepare the next field visit"
+        ],
+        "engine_records": [
+          {
+            "decision": "Use the plots with the most recent samples."
+          },
+          {
+            "decision": "South Plot"
+          }
+        ]
+      },
+      "clear_search": {
+        "clear_kept_focus": true
+      },
+      "suggestion_refresh": {
+        "cached_request": true,
+        "cached_automation": true,
+        "refreshed_request": "Review the new plot samples",
+        "refreshed_automation": "Keep Screenshots Together"
+      }
+    }
+  ],
+  "provenance": {
+    "dark": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "36d73f33213d456d898a65428fe1a78f7ca6c462",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "87423eb5c80fa086236be76fbb3a39af9087bdbe54bb1be6317ebb0a0c888982",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "light": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "c8d79d85644d1f679a2f333940d8a106079ec0d0",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "496bcf2acedeaeb28eb197f65ea09f56895ca72af07c0694dc63de595fd8b767",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    }
+  }
+}

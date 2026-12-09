@@ -338,6 +338,8 @@ impl FileManager {
             let detail = step
                 .detail
                 .filter(|detail| !detail.is_empty() && step.recorded_path() != Some(*detail));
+            let read_file =
+                Action::from_tool(step.name) == Action::Read && step.recorded_path().is_some();
             let folder = self.folder.as_ref();
             let files = step
                 .paths
@@ -354,7 +356,7 @@ impl FileManager {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(&file.path);
-                let title = if detail.is_none() && step.recorded_path().is_some() {
+                let title = if !read_file && detail.is_none() && step.recorded_path().is_some() {
                     label.clone()
                 } else {
                     title.to_owned()
@@ -419,6 +421,13 @@ impl FileManager {
                             )),
                     );
                 }
+            } else if read_file && has_links {
+                let verb = if step.running() { "Reading" } else { "Read" };
+                item = item.child(crate::semantics::text(
+                    SharedString::from(key.clone()),
+                    verb,
+                    step_label(verb.into()),
+                ));
             } else if !has_links || step.recorded_path().is_none() {
                 item = item.child(crate::semantics::text(
                     SharedString::from(key.clone()),

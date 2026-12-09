@@ -424,8 +424,8 @@ def archived_chat_frames(window, args, dispatch, sidebar, title):
     rect = (x + 35, y + height // 2, min(width - 54, 103), height // 2)
 
     def action(label):
-        at.activate(at.named("Actions for Planning", "button", sidebar))
-        menu = at.named("Actions for Planning", "menu")
+        at.activate(at.named("Actions for Planning in Fixture", "button", sidebar))
+        menu = at.named("Actions for Planning in Fixture", "menu")
         return at.named(label, "menu item", menu)
 
     archive = action("Archive")

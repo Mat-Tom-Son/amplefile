@@ -235,11 +235,6 @@ pub fn kind_label(entry: &FileEntry) -> String {
         },
     }
 }
-pub async fn free_space(path: &Path, executor: &gpui::BackgroundExecutor) -> Option<String> {
-    let (available, _) = crate::drives::capacity::read(path, executor).await?;
-    Some(format!("{} available", capacity(available)))
-}
-
 pub(super) fn drive_capacity(free: u64, total: u64) -> String {
     format!("{} free of {}", capacity(free), capacity(total))
 }
