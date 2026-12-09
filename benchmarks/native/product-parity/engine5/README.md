@@ -21,14 +21,17 @@ of the preview's install prefix.
 
 Use the lane's `LIBRARY_PATH`, a disposable home and profile, and one Cargo
 invocation at a time. The complete suites use a disposable tmpfs `TMPDIR` after
-two runs hit host Btrfs sync stalls. Candidate binaries, logs and window
-evidence stay under `target/`.
+two runs hit host Btrfs sync stalls. The Host suite also ran serially with
+scratch on the build filesystem after a parallel tmpfs run returned
+`ETXTBSY` while launching its copied fixture. Candidate binaries, logs, and
+window evidence stay under `target/`.
 
 ```sh
 cargo fmt --all
 cargo check --workspace --all-targets --locked --offline -j 3
 cargo clippy --locked --offline -j 2 --all-targets -p amplefile-engine -p amplefile-host -p amplefile-platform -p amplefile-computer -- -D warnings
 AMPLEFILE_TEST_TIMEOUT_SCALE=3 cargo test --locked --offline -j 2 --no-fail-fast -p amplefile-engine -p amplefile-host -p amplefile-platform -p amplefile-computer -p amplefile-desktop
+RUST_TEST_THREADS=1 cargo test --locked --offline -j 2 --no-fail-fast -p amplefile-host
 cargo build --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli -p amplefile-computer --bins --example private_display
 node benchmarks/native/engine/generate-turn-context-contract.mjs /home/mat/Documents/Dev/amplefile --check
 bash benchmarks/native/product-parity/engine5/installed-update-window.sh
