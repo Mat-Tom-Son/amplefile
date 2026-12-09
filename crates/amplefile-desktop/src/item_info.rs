@@ -530,7 +530,7 @@ impl FileManager {
                     );
                     ordering_changed |=
                         affects_order(&walk.path) && matches!(result, Measurement::Ready(_));
-                    info.sizes.push_back((walk.path, result));
+                    info.sizes.push_back((walk.path.clone(), result));
                 }
                 if ordering_changed && this.sort == Sort::Size && this.special.is_none() {
                     cx.emit(tabs::TabEvent::MeasuredSizeChanged);

@@ -173,13 +173,13 @@ impl SelectionRectangle {
 }
 
 impl FileManager {
-    pub(super) fn dragging_rectangle(&self) -> bool {
+    pub(crate) fn dragging_rectangle(&self) -> bool {
         self.selection_rectangle
             .as_ref()
             .is_some_and(|band| band.rect.is_some())
     }
 
-    pub(super) fn rectangle_info_rows(&self) -> Option<Vec<&FileEntry>> {
+    pub(crate) fn rectangle_info_rows(&self) -> Option<Vec<&FileEntry>> {
         let band = self
             .selection_rectangle
             .as_ref()
@@ -419,7 +419,7 @@ impl FileManager {
         .detach();
     }
 
-    pub(super) fn finish_rectangle(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn finish_rectangle(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(band) = self.selection_rectangle.take() else {
             return false;
         };

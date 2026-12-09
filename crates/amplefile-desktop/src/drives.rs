@@ -34,7 +34,7 @@ impl DriveInventory {
                 _monitors: monitors,
             });
             #[cfg(target_os = "linux")]
-            cx.on_app_quit(|cx| {
+            cx.on_app_quit(|_, cx| {
                 drop(cx.remove_global::<DriveInventory>());
                 async {}
             })

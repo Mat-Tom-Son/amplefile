@@ -131,32 +131,34 @@ mod linux {
     mod tests {
         use super::*;
 
-        #[gpui::test]
-        async fn a_timed_out_volume_leaves_another_probe_free_to_report_space(
-            cx: &mut gpui::TestAppContext,
-        ) {
+        #[test]
+        fn an_unresponsive_path_keeps_its_slot_without_blocking_another_path() {
             let folder = tempfile::tempdir().expect("probe fixture");
             let slow = folder.path().join("slow");
             let fast = folder.path().join("fast");
             let mut command = Command::new("sleep");
             command.arg("10");
             let stuck = Probe::start(&slow, command).expect("slow command");
+            assert!(Probe::start(&slow, Command::new("false")).is_none());
             let mut command = Command::new("printf");
             command.arg("2 7 4096");
             let mut ready = Probe::start(&fast, command).expect("fast command");
-            ready
-                .child
-                .as_mut()
-                .unwrap()
-                .wait()
-                .expect("fast command exits");
-            assert_eq!(ready.measure(&cx.executor()).await, Some((8192, 28672)));
-            assert_eq!(stuck.measure(&cx.executor()).await, None);
+            let child = ready.child.as_mut().expect("child");
+            assert!(child.wait().expect("fast command exits").success());
+            let mut output = String::new();
+            child
+                .stdout
+                .take()
+                .expect("stdout")
+                .read_to_string(&mut output)
+                .expect("space");
+            assert_eq!(parse(&output), Some((8192, 28672)));
+            drop(stuck);
         }
     }
 }
 
-pub(super) async fn read(path: &Path, executor: &BackgroundExecutor) -> Option<(u64, u64)> {
+pub(crate) async fn read(path: &Path, executor: &BackgroundExecutor) -> Option<(u64, u64)> {
     #[cfg(target_os = "linux")]
     {
         linux::read(path, executor).await

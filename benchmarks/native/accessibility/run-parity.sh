@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export GVFS_DISABLE_FUSE=1
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 cd "$root"
