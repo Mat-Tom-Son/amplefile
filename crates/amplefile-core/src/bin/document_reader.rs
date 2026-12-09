@@ -5,6 +5,12 @@ mod binary_office;
 mod contract;
 #[path = "../reader/documents.rs"]
 mod documents;
+#[path = "../reader/iwork.rs"]
+mod iwork;
+#[path = "../reader/iwork_archive.rs"]
+mod iwork_archive;
+#[path = "../reader/iwork_table.rs"]
+mod iwork_table;
 #[path = "../reader/ocr.rs"]
 mod ocr;
 #[path = "../reader/office.rs"]
@@ -56,6 +62,7 @@ fn run() -> io::Result<Report> {
         return Ok(Report::outcome(Outcome::TooLarge));
     }
     let result = match format.as_str() {
+        "pages" | "numbers" | "keynote" => iwork::read(&bytes, &format),
         "doc" | "ppt" => binary_office::read(&bytes, &format),
         "docx" | "xlsx" | "pptx" => office::read(&bytes, &format),
         "email" | "html" | "rtf" | "xls" => documents::read(&bytes, &format),

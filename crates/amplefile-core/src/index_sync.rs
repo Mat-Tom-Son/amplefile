@@ -572,8 +572,8 @@ impl Sync<'_, '_> {
         let kind = format
             .map(|f| match f {
                 "tiff" => "picture",
-                "xls" => "xlsx",
-                "doc" | "ppt" | "rtf" | "email" | "epub" | "html" => "document",
+                "xls" | "numbers" => "xlsx",
+                "doc" | "ppt" | "pages" | "keynote" | "rtf" | "email" | "epub" | "html" => "document",
                 _ => f,
             })
             .or(path_kind);
@@ -613,7 +613,9 @@ impl Sync<'_, '_> {
                     Some("picture") => format!("{digest}:picture:2"),
                     Some("tiff") => format!("{digest}:tiff:3"),
                     Some("email") => format!("{digest}:email:3"),
-                    Some(f @ ("doc" | "ppt" | "html" | "rtf" | "epub" | "xls")) => format!("{digest}:{f}:2"),
+                    Some(f @ ("doc" | "ppt" | "pages" | "numbers" | "keynote" | "html" | "rtf" | "epub" | "xls")) => {
+                        format!("{digest}:{f}:2")
+                    }
                     None if kind == "markdown" => format!("{digest}:markdown:2"),
                     None if partial_export => format!("{digest}:export:1"),
                     _ => {

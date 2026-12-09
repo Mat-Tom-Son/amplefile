@@ -11,6 +11,9 @@ pub(crate) fn format(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "doc" => Some("doc"),
         "ppt" => Some("ppt"),
+        "pages" => Some("pages"),
+        "numbers" => Some("numbers"),
+        "key" => Some("keynote"),
         "docx" | "docm" | "dotm" | "dotx" => Some("docx"),
         "xlsx" | "xlsm" | "xltx" | "xltm" => Some("xlsx"),
         "pptx" | "pptm" | "potx" | "potm" => Some("pptx"),
