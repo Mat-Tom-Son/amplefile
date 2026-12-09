@@ -11,6 +11,7 @@ use std::{
     io::{self, Read},
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 pub fn read<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
@@ -64,6 +65,7 @@ pub fn view_file(root: &Path, path: &Path, folder: Option<&ConnectedFolder>) -> 
         .join(format!("{:x}.json", key.finalize()))
 }
 const VIEW_LIMIT: usize = 400;
+static VIEW_WRITES: Mutex<()> = Mutex::new(());
 const LAST_VIEW: &str = "native-window/last-folder-view.json";
 
 pub(super) fn folder_view(
@@ -84,12 +86,36 @@ fn record_view(
     view: FolderView,
 ) -> io::Result<()> {
     let file = view_file(state, path, folder);
+    let _write = VIEW_WRITES
+        .lock()
+        .map_err(|_| io::Error::other("Folder view lock failed"))?;
     write(&file, &view)?;
-    write(&state.join(LAST_VIEW), &view)?;
-    if let Some(dir) = file.parent() {
-        prune_views(dir, &file)?;
+    write(&state.join(LAST_VIEW), &view)
+}
+
+struct ViewPruning(async_channel::Sender<PathBuf>);
+
+impl gpui::Global for ViewPruning {}
+
+impl ViewPruning {
+    fn schedule(file: PathBuf, cx: &mut gpui::App) {
+        if !cx.has_global::<Self>() {
+            let (send, receive) = async_channel::bounded::<PathBuf>(1);
+            cx.set_global(Self(send));
+            cx.background_executor()
+                .spawn(async move {
+                    while let Ok(file) = receive.recv().await {
+                        if let Some(dir) = file.parent()
+                            && let Err(error) = prune_views(dir, &file)
+                        {
+                            eprintln!("Could not prune saved folder views: {error}");
+                        }
+                    }
+                })
+                .detach();
+        }
+        let _ = cx.global::<Self>().0.try_send(file);
     }
-    Ok(())
 }
 
 fn prune_views(dir: &Path, newest: &Path) -> io::Result<()> {
@@ -111,8 +137,18 @@ fn prune_views(dir: &Path, newest: &Path) -> io::Result<()> {
     if views.len() > VIEW_LIMIT {
         views.sort_unstable();
         let excess = views.len() - VIEW_LIMIT;
-        for (_, _, path) in views.into_iter().take(excess) {
-            fs::remove_file(path)?;
+        for (_, modified, path) in views.into_iter().take(excess) {
+            // A new save may have replaced a candidate since the directory scan.
+            let _write = VIEW_WRITES
+                .lock()
+                .map_err(|_| io::Error::other("Folder view lock failed"))?;
+            if fs::symlink_metadata(&path)
+                .and_then(|entry| entry.modified())
+                .ok()
+                == Some(modified)
+            {
+                fs::remove_file(path)?;
+            }
         }
     }
     Ok(())
@@ -128,8 +164,11 @@ impl FileManager {
             sort: self.sort,
             descending: self.descending,
         };
-        if let Err(e) = record_view(&self.state, &self.path, self.folder.as_ref(), view) {
-            self.error = Some(e.to_string())
+        match record_view(&self.state, &self.path, self.folder.as_ref(), view) {
+            Ok(()) => {
+                ViewPruning::schedule(view_file(&self.state, &self.path, self.folder.as_ref()), cx)
+            }
+            Err(error) => self.error = Some(error.to_string()),
         }
         cx.notify()
     }
@@ -182,8 +221,10 @@ mod tests {
         }
         let newest = Path::new("/newest");
         record_view(state.path(), newest, None, FolderView::default())?;
+        let file = view_file(state.path(), newest, None);
+        prune_views(&state.path().join("native-window/views"), &file)?;
         assert!(!oldest.exists());
-        assert!(view_file(state.path(), newest, None).exists());
+        assert!(file.exists());
         assert_eq!(
             fs::read_dir(state.path().join("native-window/views"))?.count(),
             VIEW_LIMIT
