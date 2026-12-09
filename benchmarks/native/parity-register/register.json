@@ -8114,8 +8114,12 @@
       },
       "closeWhen": "In a Chat, the tree exposes the Attach button, its menu items and a list of attached items each with a Remove action.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "2111c2cd",
+        "note": "Attached files lists exposed as in 0.4.1 (ChatPanel.tsx:1385, messages.tsx:207). 0.4.1 has no Attach menu, so that half of the finding was mistaken."
+      }
     },
     {
       "id": "FE-SET-148",

@@ -10,15 +10,15 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | --- | ---: | ---: | ---: | ---: | ---: |
 | FE-WIN | 0 | 0 | 2 | 1 | 3 |
 | FE-PANEL | 0 | 2 | 0 | 0 | 2 |
-| FE-SET | 0 | 0 | 4 | 2 | 6 |
+| FE-SET | 0 | 0 | 3 | 2 | 5 |
 | BE-ENG | 0 | 1 | 1 | 1 | 3 |
 | BE-DOM | 0 | 0 | 0 | 0 | 0 |
 | BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **3** | **7** | **4** | **14** |
+| **All** | **0** | **3** | **6** | **4** | **13** |
 
-Kinds: different 7, missing 6, partial 1.
+Kinds: different 7, missing 5, partial 1.
 
-**Progress:** 813 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 814 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -41,7 +41,6 @@ Kinds: different 7, missing 6, partial 1.
 | FE-SET-017 | Settings — Computer Control | missing | Computer Control on Linux lacks the screen-sharing guidance text | Wayland sharing section explains state: 'Share your screen with a Chat.' / 'Shared with all Chats and the AmpleFile Agent.', 'Choose Allow interaction to enable clicks and typing.', 'Full control is off. Share again with Allow interaction.', '{Worker\|AmpleFile Agent} is using your screen.', 'Choose a screen in the Linux dialog.', 'Stopping sharing…', and on niri the explanation that locking the screen ends access. | Shows a readiness title, 'Check Linux accessibility in this desktop session.' or the host detail, and Share Screen… / Stop Sharing buttons; none of the per-state guidance. | Each sharing state shows the same guidance sentence as 0.4.1. |
 | FE-SET-021 | Settings — Search | partial | Settings → Search collapses index phases to five summaries | Phase text includes 'Paused to Save Battery', 'Waiting for This Folder to Finish Another Task', 'Waiting for Another Folder to Finish', 'Checking for Changes', 'Reading Chats', 'Waiting to Start', 'Search Couldn’t Open', 'Reopen AmpleFile to Read the Remaining Files', 'Some Files Are Waiting', 'Folder Changes Couldn’t Be Watched', 'Search Is Up to Date'. | summary() returns only 'Paused', 'Getting Ready for Smart Search', 'Reading Files', 'Some Files Need Attention' or 'Up to Date'. | Each 0.4.1 phase shows its own wording in Settings → Search. |
 | FE-SET-071 | File chooser | missing | The portal 'modal' option is ignored | The chooser window is modal unless the request passes modal=false (default true). | The option is never read; the window is an ordinary top-level window whatever the request asks. | A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one. |
-| FE-SET-147 | Accessibility — Chat composer | missing | Composer attachments (Attach menu and attached chips) are not exposed | Attached items are a list labelled 'Attached files' (Agent: 'Attachments') with removable chips; sent messages list 'Attached files'; the drop overlay is a polite live status. | The attachment menu (Attach Files or Folders…, Attach Selection, Attach Link…) and the attached references in the composer are not in the tree; only the Info-tab 'Remove <name>' for the first reference is published. | In a Chat, the tree exposes the Attach button, its menu items and a list of attached items each with a Remove action. |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
 
 ## P3: wording, layout, cosmetic
@@ -279,6 +278,7 @@ Kinds: different 7, missing 6, partial 1.
 | FE-SET-144 | P2 | Quick Look preview is not exposed as a dialog | closed | a1b95bb4 | Accessibility and file chooser parity |
 | FE-SET-145 | P2 | New Chat buttons are missing from the tree | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-146 | P2 | Chat rows omit Connected Folder, activity status and current state | closed | 6132c33d | Settings and accessibility parity, third pass |
+| FE-SET-147 | P2 | Composer attachments (Attach menu and attached chips) are not exposed | closed | 2111c2cd | Attached files lists exposed as in 0.4.1 (ChatPanel.tsx:1385, messages.tsx:207). 0.4.1 has no Attach menu, so that half of the finding was mistaken. |
 | FE-SET-148 | P2 | Turn steps, working state and tool activity are skipped in the transcript tree | closed | 2111c2cd | Settings, panel and Agent, fifth pass |
 | FE-SET-149 | P2 | Files a reply names are not exposed as openable items | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-155 | P2 | Customize window does not close on Escape | closed | f331f470 | Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs) |

@@ -2917,6 +2917,10 @@
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
  },
+ "FE-SET-147": {
+  "merge": "2111c2cd",
+  "note": "Attached files lists exposed as in 0.4.1 (ChatPanel.tsx:1385, messages.tsx:207). 0.4.1 has no Attach menu, so that half of the finding was mistaken."
+ },
  "FE-SET-148": {
   "merge": "2111c2cd",
   "note": "Settings, panel and Agent, fifth pass"
