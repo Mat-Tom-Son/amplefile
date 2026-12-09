@@ -2016,8 +2016,13 @@
       },
       "closeWhen": "On a computer with no Node or npm, Install for Pi and for GitHub Copilot in Settings → AI Models succeeds and a Chat runs on each.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "blocked",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "3e9bbbd0",
+        "note": "Pi and Copilot install and launch from the bundled Node with system Node hidden. A live Copilot turn needs a GitHub Copilot account the owner does not have.",
+        "status": "blocked"
+      }
     },
     {
       "id": "BE-ENG-007",
@@ -8322,8 +8327,13 @@
       },
       "closeWhen": "tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "3e9bbbd0",
+        "note": "Live Claude Code turns on the owner's login (Haiku, 12 turns): background waits and picture steps qualified against 0.4.1",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-ENG-025",
@@ -21401,8 +21411,9 @@
       "status": "closed",
       "slice": "BE-ENG",
       "resolution": {
-        "merge": "d297adba",
-        "note": "Engine, fifth pass"
+        "merge": "3e9bbbd0",
+        "note": "Live Claude Code turns on the owner's login (Haiku, 12 turns): background waits and picture steps qualified against 0.4.1",
+        "status": "closed"
       }
     },
     {

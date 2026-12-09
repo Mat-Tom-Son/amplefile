@@ -11,14 +11,14 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-WIN | 0 | 0 | 0 | 0 | 0 |
 | FE-PANEL | 0 | 0 | 0 | 0 | 0 |
 | FE-SET | 0 | 0 | 0 | 3 | 3 |
-| BE-ENG | 2 | 1 | 1 | 0 | 4 |
+| BE-ENG | 2 | 0 | 0 | 0 | 2 |
 | BE-DOM | 0 | 0 | 0 | 0 | 0 |
 | BE-PLAT | 5 | 4 | 3 | 0 | 12 |
-| **All** | **7** | **5** | **4** | **3** | **19** |
+| **All** | **7** | **4** | **3** | **3** | **17** |
 
-Kinds: missing 9, different 7, partial 3.
+Kinds: missing 8, different 6, partial 3.
 
-**Progress:** 843 closed, 0 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 844 closed, 1 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 6 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -40,7 +40,6 @@ Kinds: missing 9, different 7, partial 3.
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| BE-ENG-006 | Install and setup | different | Pi and GitHub Copilot need Node and npm installed on the computer | The Engine ships its own Node and npm. Pi is installed with the Engine's npm into engine/tools/pi, Copilot through the Engine's ACP registry preparation, and both run on the Engine's Node. The terminal sign-in runs a JavaScript bin with the Engine's Node as well. | The rebuild bundles no Node. Installing Pi or Copilot fails with 'This vendor's package requires npm on this computer.' when npm is not on PATH, and both JavaScript harnesses need a system node to run. | On a computer with no Node or npm, Install for Pi and for GitHub Copilot in Settings → AI Models succeeds and a Chat runs on each. |
 | BE-PLAT-033 | Signing | missing | No repository metadata generation, signing or publication lane | `desktop:linux:repository prepare --tag TAG` checks that the signed RPM is byte for byte the release asset and newer than the branch lists. It then runs createrepo_c, signs repomd.xml (repomd.xml.asc), verifies that signature and commits the linux-package-repository branch. A key rotation procedure is documented. | There is no createrepo, metadata signing or repository branch tooling for the rebuild's packages. | A command prepares and verifies signed repository metadata for the rebuild RPM, with the same refusals as the reference. |
 | BE-PLAT-034 | Packaging | different | Package installs /usr/bin/amplefile-native, not /usr/bin/amplefile, while the Skill and docs tell agents to run `amplefile` | The DEB/RPM after-install script links /usr/bin/amplefile to /opt/AmpleFile/bin/amplefile unless another owner holds it, and after-remove deletes only its own link. Outside agents and Terminal users run `amplefile`. | The payload ships a /usr/bin/amplefile-native symlink and has no scriptlets. Settings → Command Line then says "This Linux package installs /usr/bin/amplefile-native for Terminal." and hides Add to Terminal. The installed Skill still says "through the installed amplefile command", and every recipe in it uses `amplefile`. | After installing the rebuild package on a clean system, `command -v amplefile` resolves to the rebuild CLI, and an unrelated /usr/bin/amplefile is left alone. |
 | BE-PLAT-037 | Updates | missing | No restart offer when dnf replaces the installed app | For a repository-managed RPM, the app watches resources/app.asar every 60 s and needs two consistent looks. It then reports phase ready with "AmpleFile X was installed. Restart AmpleFile to use it." (updatesFrom: system) and offers Restart, which stops accepted work through prepareForUpdate and relaunches. It never restarts on its own. | No crate watches its installed files or exposes an update status. After a package upgrade the old window and Engine keep running without notice. | With the rebuild running, `dnf upgrade` of its package leads to a "Restart to Update" offer that restarts into the new version after confirmation. |
@@ -50,7 +49,6 @@ Kinds: missing 9, different 7, partial 3.
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
 | BE-PLAT-087 | FileManager1 | different | FileManager1 and Open Folders do not recognise a 0.4.1 setup after upgrade | A service file written by AmpleFile for another copy reads as state 'elsewhere' with 'Set up for another copy of AmpleFile (<exec>). Turn this on to use this copy.' | show_on requires the marker and an Exec equal to this binary; a 0.4.1 file (Exec /opt/AmpleFile/...) reads plain 'Off', and Turn Off leaves it in place, so other apps' Show in Folder keeps launching the 0.4.1 executable (or a missing one) until the person turns it on and off again. | After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy. |
 | BE-PLAT-100 | Updates | missing | No sidebar update indicator | The sidebar foot shows "Restart to Update" (short "Restart"), with the version, a tooltip naming the system's software updates, and a screen-reader announcement once the system installed an update. It shares its action with Settings → About. | No sidebar update indicator or backend status exists. | After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About. |
 | BE-PLAT-102 | Updates | different | After an upgrade, newly spawned helpers come from the new package while the window and Engine stay old | Code is read from one app.asar loaded at start. A package upgrade changes nothing in the running process until the person restarts. | The Engine resolves amplefile-engine (harness tools), amplefile and helpers by path beside current_exe each time it spawns them, and the desktop starts amplefile-engine the same way. After dnf replaces /opt/amplefile-native-local, new turns pair new helpers with the old Engine over wire VERSION 1, with no restart prompt. | A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt. |
@@ -307,6 +305,7 @@ Kinds: missing 9, different 7, partial 3.
 | FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | closed | 1be0b782 | GPUI lane: vendored GPUI with recorded Rust patches |
 | BE-ENG-022 | P2 | Codex turns opt in to MCP elicitations and show them as permission cards | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-023 | P2 | Claude Code falls back to Auto or Default permission mode when its settings disable bypass | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
+| BE-ENG-024 | P2 | amplefile_engine_background_wait is missing | closed | 3e9bbbd0 | Live Claude Code turns on the owner's login (Haiku, 12 turns): background waits and picture steps qualified against 0.4.1 |
 | BE-ENG-025 | P2 | AmpleFile tool calls carry no amplefileCall identity, so retries are not deduplicated | closed | e2ec5623 | Engine parity, third pass |
 | BE-ENG-026 | P2 | job_output without a job lists only this Chat's jobs | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-027 | P2 | The AmpleFile Agent gets the chat_* collaboration tools and checklist/job tools as native tools | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
@@ -748,7 +747,7 @@ Kinds: missing 9, different 7, partial 3.
 | BE-ENG-110 | P3 | Names chosen from the prompt differ | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-111 | P3 | Saving into the folder adds a 'Before adding 1 item' History checkpoint | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-112 | P3 | Stop and failure wording for Codex pictures differs | closed | e2ec5623 | Engine parity, third pass |
-| BE-ENG-113 | P3 | Codex's own picture step is labelled differently, and the picture may show under a second step | closed | d297adba | Engine, fifth pass |
+| BE-ENG-113 | P3 | Codex's own picture step is labelled differently, and the picture may show under a second step | closed | 3e9bbbd0 | Live Claude Code turns on the owner's login (Haiku, 12 turns): background waits and picture steps qualified against 0.4.1 |
 | BE-ENG-114 | P3 | Rebuild-only key handling: stricter validation, keys bound to the profile path, no write-back to secure-settings | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-115 | P3 | The rebuild's docs/image-generation.md still describes 0.4.1 | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-116 | P3 | Shared-screen refusal messages are worded differently | closed | b54bab12 | Engine parity, fourth pass |
@@ -910,6 +909,7 @@ Kinds: missing 9, different 7, partial 3.
 | BE-PLAT-218 | P3 | Desktop appearance and icon-theme reading are untested | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-219 | P3 | AppImage CLI dispatch is untested | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-220 | P3 | Linux clipboard tests cover far less than the reference | closed | af370a63 | Packaging and platform, fifth pass |
+| BE-ENG-006 | P1 | Pi and GitHub Copilot need Node and npm installed on the computer | blocked | 3e9bbbd0 | Pi and Copilot install and launch from the bundled Node with system Node hidden. A live Copilot turn needs a GitHub Copilot account the owner does not have. |
 | FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
