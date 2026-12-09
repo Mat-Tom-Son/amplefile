@@ -65,6 +65,12 @@ Two fresh merged release launches passed the cold Settings geometry check. At ba
 
 The GPUI fixture verifies actual X11 pixels on both sides of a fixed ancestor clip, a clip introduced within a transformed subtree, and the current exit slot. It changes paint indices before capturing from a cached child. It also checks neighboring blur regions at two opacities, untouched pixels outside them, and selection dropping transition state before deselection. The application probe opens New Folder from a context menu and measures menu text contrast and the dialog shade in the same frame.
 
+The pre-review menu disappeared before the shade changed. The fixed release presented both in one frame. Under Reduce Motion, the recorded dialog frames had no outgoing menu paint. The 104 px file-manager button settled to 100 px in the pre-review build and 98 px in the fixed build. The 69 px standard dialog button settled to 67 px. Both fixed buttons still accepted a release inside the original hitbox.
+
+An isolated GDB run of the GPUI fixture broke on `<blade_graphics::hal::Context>::destroy_texture`. After the fixture removed both blur rectangles, three calls came from `BladeRenderer::release_backdrop_textures` within `draw`, before the fixture quit. Sampling the unblurred pixels identified the retiring frame.
+
+The pre-review and fixed release builds each passed one of three alternating cold Settings captures under the same thread settings within each pair. The first pair used four lavapipe threads and the next two used eight. The fixed capture at shade progress 0.914 measured the card edge at (1079, 82) against (1078.60, 81.87) from the tagged curves. The other four initial fixed-only cold attempts reached both endpoints and skipped the probe's qualifying range. The fixed Reduce Motion capture passed. [Review frames and CPU readings](review-qualification.json)
+
 ```sh
 LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/debug/examples/motion-paint --paint-primitives
 LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/debug/amplefile-desktop --menu-dialog --warm
@@ -74,6 +80,17 @@ LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/
 ```
 
 The additional release CPU workload compares frozen pre-review and fixed builds. It opens Go to Folder and verifies the input's focus and changing caret pixels before and after a 30-second sample. It uses the same private system and session buses as the 100,000-file and waiting Worker trials.
+
+The fixed release at `1e04560b` completed five interleaved pairs against `1be0b782` under the original performance brief. CPU percentages use one logical CPU as the denominator. The last column is the median of the paired differences.
+
+| Workload | Baseline median | Fixed median | Median paired change |
+| --- | ---: | ---: | ---: |
+| Wheel to first filename pixels, List | 25.065 ms | 25.428 ms | +0.501 ms |
+| Wheel to first filename pixels, Icons | 25.190 ms | 24.970 ms | −0.300 ms |
+| Stationary desktop CPU | 0.267% | 0.333% | +0.033 pp |
+| Desktop CPU during a waiting Worker turn | 19.633% | 18.366% | −0.300 pp |
+
+In five additional pairs against the pre-review release, median desktop CPU with the dialog caret blinking was 15.900% before the changes and 15.667% after. The median paired change was −0.233 percentage points, with four pairs lower and one higher. Paint now records the subtree range on every frame and copies its commands when the exit begins.
 
 ```sh
 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \

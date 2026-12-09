@@ -314,7 +314,7 @@ def button_trial(window, at, file_manager):
         unpressed_width = rest[1] - rest[0] + 1
         held_width = held[1] - held[0] + 1
         scale = 0.95 if file_manager else 0.96
-        assert abs(held_width - scale * unpressed_width) <= 1.25, (rest, held, changes)
+        assert abs(held_width - scale * unpressed_width) <= 1., (rest, held, changes)
         assert held[1] < width - 1, (held, width)
         x11.move(x + width - 1, y + height // 2)
     finally:
@@ -332,7 +332,8 @@ def paint_primitive_trial(binary, output):
         "nestedClipInside": (90, 60), "nestedClipOutside": (110, 60),
         "captured": (190, 35), "replayedInside": (320, 35), "replayedOutside": (360, 35),
         "row": (45, 108), "phaseMarker": (147, 105),
-        "firstBlur": (244, 180), "secondBlur": (344, 180), "aboveBlur": (244, 165),
+        "firstBlur": (244, 180), "firstBlurEdge": (244, 170),
+        "secondBlur": (344, 180), "aboveBlur": (244, 165),
         "whiteOutsideBlur": (247, 165),
     }
 
@@ -361,6 +362,7 @@ def paint_primitive_trial(binary, output):
             assert first["translatedInside"] == red and first["translatedOutside"] == black, first
             assert first["nestedClipInside"] == blue and first["nestedClipOutside"] == black, first
             assert 0 < first["secondBlur"][0] < first["firstBlur"][0] < 255, first
+            assert abs(first["firstBlur"][0] - first["firstBlurEdge"][0]) <= 1, first
             assert first["aboveBlur"] == black and first["whiteOutsideBlur"] == (255, 255, 255), first
             x11.click(10, 10)
             selected = wait_for(window, "phaseMarker", lambda color: color == blue)
