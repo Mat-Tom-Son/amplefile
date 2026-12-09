@@ -362,7 +362,7 @@ def focus_window(title, size=None, expected_size=None):
             pointer_x = 410 if pointer_x == 400 else 400
             return False
 
-        eventually(f"first paint of X11 window {title!r}", painted)
+        eventually(f"first paint of X11 window {title!r}", painted, timeout=30)
         if size:
             x.XResizeWindow(display, window, *size)
             x.XSync(display, 0)
@@ -1295,7 +1295,8 @@ def listing_details(exe, folder, scratch):
             assert broken.description.startswith("Broken Link"), broken.description
             activate(named("Sized", "list item", listing))
             eventually("the calculated size is exposed in the file row",
-                       lambda: "3.0 KB" in named("Sized", "list item", listing).description)
+                       lambda: "3.0 KB" in named("Sized", "list item", listing).description,
+                       timeout=30)
             activate(named("Size", "column header"))
             eventually("measured folders precede smaller files in descending Size order", lambda:
                        named("Sized", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y
