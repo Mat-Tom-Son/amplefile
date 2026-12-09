@@ -934,6 +934,7 @@ impl FileManager {
         row()
             .child(
                 Popover::new("chat-models")
+                    .appearance(false)
                     .anchor(gpui::Corner::BottomLeft)
                     .open(picker.open)
                     .track_focus(&picker.focus)
@@ -951,7 +952,12 @@ impl FileManager {
                             v.show_models(false, w, cx);
                         }
                     }))
-                    .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
+                    .when(picker.open, |p| {
+                        p.child(crate::motion::composer_menu(
+                            self.model_picker(cx).w(px(280.)),
+                            cx,
+                        ))
+                    }),
             )
             .when(
                 !self.agent && self.chat.tab == PanelTab::Chat && picker.selected.is_some(),

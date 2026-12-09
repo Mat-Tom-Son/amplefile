@@ -50,18 +50,29 @@ impl Activity {
                     .bg(rgb(color))
                     .opacity(frame.opacity),
             )
-            .children(frame.ring.map(|(scale, opacity)| {
-                let size = px(6. * scale);
-                let inset = px(6.) - size / 2.;
-                div()
-                    .absolute()
-                    .top(inset)
-                    .left(inset)
-                    .size(size)
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgb(SIDEBAR_UNREAD_REPLY_DOT))
-                    .opacity(opacity)
+            .children(frame.ring.map(|ring| {
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        let radius = px(ring.diameter / 2.);
+                        let bounds = gpui::Bounds::centered_at(
+                            bounds.center(),
+                            gpui::size(radius * 2., radius * 2.),
+                        );
+                        let mut color = rgb(SIDEBAR_UNREAD_REPLY_DOT);
+                        color.a *= ring.opacity;
+                        window.paint_quad(gpui::quad(
+                            bounds,
+                            radius,
+                            gpui::transparent_black(),
+                            px(ring.border),
+                            color,
+                            gpui::BorderStyle::Solid,
+                        ));
+                    },
+                )
+                .absolute()
+                .inset_0()
             }))
             .into_any_element()
     }
@@ -71,56 +82,91 @@ impl Activity {
 struct DotFrame {
     scale: f32,
     opacity: f32,
-    ring: Option<(f32, f32)>,
+    ring: Option<RingFrame>,
+}
+
+#[derive(Clone, Copy)]
+struct RingFrame {
+    diameter: f32,
+    border: f32,
+    opacity: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DotEffect {
+    Enter,
+    Reply,
+}
+
+impl DotEffect {
+    fn between(previous: Option<Activity>, next: Option<Activity>) -> Option<Self> {
+        match (previous, next) {
+            (Some(Activity::Working), Some(Activity::NewReply)) => Some(Self::Reply),
+            (None, Some(_)) | (Some(Activity::NewReply), Some(Activity::Working)) => {
+                Some(Self::Enter)
+            }
+            _ => None,
+        }
+    }
+
+    fn frame(self, time: f32) -> DotFrame {
+        use crate::motion::{activity_pop, reply_pop};
+        match self {
+            Self::Enter => {
+                let scale = activity_pop(time);
+                DotFrame {
+                    scale,
+                    opacity: scale.min(1.),
+                    ring: None,
+                }
+            }
+            Self::Reply => {
+                let scale = reply_pop((time * (620. / 460.)).min(1.)).0;
+                let (_, radius, opacity) = reply_pop(time);
+                let ring_scale = scale * radius;
+                DotFrame {
+                    scale,
+                    opacity: 1.,
+                    ring: (time < 1.).then_some(RingFrame {
+                        diameter: 6. * ring_scale,
+                        border: 1.5 * ring_scale,
+                        opacity,
+                    }),
+                }
+            }
+        }
+    }
 }
 
 #[derive(Default)]
 struct DotMotion {
     previous: Option<Activity>,
-    started: Option<Instant>,
+    running: Option<(DotEffect, Instant)>,
 }
 
 impl DotMotion {
     fn sample(&mut self, next: Option<Activity>, window: &Window) -> DotFrame {
-        use crate::motion::{activity_pop, fraction, reply_pop};
         if next != self.previous {
-            self.started = match (self.previous, next) {
-                (_, Some(Activity::Working))
-                | (Some(Activity::Working), Some(Activity::NewReply)) => Some(Instant::now()),
-                _ => None,
-            };
+            self.running =
+                DotEffect::between(self.previous, next).map(|effect| (effect, Instant::now()));
             self.previous = next;
         }
-        let mut frame = DotFrame {
+        if let Some((effect, started)) = self.running {
+            let duration = match effect {
+                DotEffect::Enter => 220,
+                DotEffect::Reply => 620,
+            };
+            let time = crate::motion::fraction(started, duration, window);
+            if time < 1. {
+                return effect.frame(time);
+            }
+            self.running = None;
+        }
+        DotFrame {
             scale: 1.,
             opacity: 1.,
             ring: None,
-        };
-        if let Some(started) = self.started {
-            match next {
-                Some(Activity::Working) => {
-                    let time = fraction(started, 220, window);
-                    frame.scale = activity_pop(time);
-                    frame.opacity = frame.scale.min(1.);
-                    if time == 1. {
-                        self.started = None;
-                    }
-                }
-                Some(Activity::NewReply) => {
-                    let time = fraction(started, 620, window);
-                    let pop_time = (time * (620. / 460.)).min(1.);
-                    frame.scale = reply_pop(pop_time).0;
-                    let (_, radius, opacity) = reply_pop(time);
-                    if time < 1. {
-                        frame.ring = Some((radius, opacity));
-                    } else {
-                        self.started = None;
-                    }
-                }
-                None => {}
-            }
         }
-        frame
     }
 }
 
@@ -234,6 +280,29 @@ impl FileManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newly_visible_unread_folder_pops_without_a_reply_ring() {
+        let effect = DotEffect::between(None, Some(Activity::NewReply)).unwrap();
+        let entrance = effect.frame(0.);
+        assert_eq!((entrance.scale, entrance.opacity), (0., 0.));
+        assert!(entrance.ring.is_none());
+        assert!(effect.frame(1.).ring.is_none());
+    }
+
+    #[test]
+    fn reply_ring_keeps_the_css_border_to_diameter_ratio_as_it_grows() {
+        let effect = DotEffect::between(Some(Activity::Working), Some(Activity::NewReply)).unwrap();
+        let start = effect.frame(0.).ring.unwrap();
+        assert_eq!(
+            (start.diameter, start.border, start.opacity),
+            (6., 1.5, 0.8)
+        );
+        let mid = effect.frame(0.5).ring.unwrap();
+        assert!(mid.border > 4.0);
+        assert!((mid.diameter / mid.border - 4.).abs() < f32::EPSILON);
+        assert!(effect.frame(1.).ring.is_none());
+    }
 
     #[test]
     fn folder_activity_keeps_running_turns_and_only_marks_reachable_unread_replies() {

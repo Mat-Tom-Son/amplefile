@@ -689,21 +689,13 @@ impl FileManager {
     fn history_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.direction.pop() {
             self.forward.push(self.location());
-            self.show_location(path, window, cx);
-            self.folder_slide = self
-                .special
-                .is_none()
-                .then_some((motion::FolderSlide::Left, None));
+            self.navigate_location(path, recents::Navigation::Back, window, cx);
         }
     }
     fn history_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.forward.pop() {
             self.direction.push(self.location());
-            self.show_location(path, window, cx);
-            self.folder_slide = self
-                .special
-                .is_none()
-                .then_some((motion::FolderSlide::Right, None));
+            self.navigate_location(path, recents::Navigation::Forward, window, cx);
         }
     }
 }

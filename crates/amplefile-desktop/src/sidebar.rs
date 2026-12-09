@@ -135,9 +135,9 @@ impl FileManager {
     }
 
     pub(super) fn added_places(cx: &App) -> impl Iterator<Item = &PathBuf> {
-        cx.global::<AddedFolders>()
-            .0
-            .iter()
+        cx.try_global::<AddedFolders>()
+            .into_iter()
+            .flat_map(|folders| folders.0.iter())
             .filter(|path| path.is_absolute())
     }
 

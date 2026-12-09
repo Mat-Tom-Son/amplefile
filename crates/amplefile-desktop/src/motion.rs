@@ -96,8 +96,10 @@ pub enum FolderSlide {
 }
 
 impl FolderSlide {
-    pub fn between(from: &std::path::Path, to: &std::path::Path) -> Option<Self> {
-        if from == to {
+    pub fn between(from: &std::path::Path, to: &std::path::Path, same_place: bool) -> Option<Self> {
+        if !same_place {
+            Some(Self::InPlace)
+        } else if from == to {
             None
         } else if to.starts_with(from) {
             Some(Self::Right)
@@ -124,9 +126,38 @@ impl FolderSlide {
     }
 }
 
+const MENU_ENTRANCE: Duration = Duration::from_millis(150);
+
+fn menu_frame(progress: f32, opens_up: bool) -> (f32, f32) {
+    let opacity = smooth(progress);
+    let from = if opens_up { 4. } else { -4. };
+    (from * (1. - opacity), opacity)
+}
+
 pub fn menu_entrance(started: Instant, window: &Window) -> (f32, f32) {
-    let opacity = smooth(fraction(started, 150, window));
-    ((opacity - 1.) * 4., opacity)
+    menu_frame(
+        fraction(started, MENU_ENTRANCE.as_millis() as u64, window),
+        false,
+    )
+}
+
+pub fn composer_menu(surface: gpui::Div, cx: &gpui::App) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    use gpui_component::StyledExt;
+    let surface = gpui::div().popover_style(cx).p_3().child(surface);
+    if appearance::reduce_motion() {
+        return surface.into_any_element();
+    }
+    surface
+        .with_animation(
+            "composer-menu-rise",
+            gpui::Animation::new(MENU_ENTRANCE),
+            |surface, t| {
+                let (top, opacity) = menu_frame(t, true);
+                surface.relative().top(px(top)).opacity(opacity)
+            },
+        )
+        .into_any_element()
 }
 
 #[derive(Clone, Copy)]
@@ -440,40 +471,62 @@ fn rise<S: Styled + IntoElement + 'static>(
 mod tests {
     use super::*;
 
+    fn near(actual: f32, expected: f32) {
+        assert!((actual - expected).abs() < 0.004, "{actual} != {expected}");
+    }
+
     #[test]
-    fn folder_navigation_enters_from_the_direction_of_travel() {
-        use std::path::Path;
-        let root = Path::new("/fixtures");
-        let child = root.join("Child");
-        let sibling = Path::new("/sibling");
-        assert_eq!(FolderSlide::between(root, root), None);
-        for (from, to, expected) in [
-            (root, child.as_path(), (14., 0.)),
-            (child.as_path(), root, (-14., 0.)),
-            (root, sibling, (0., 3.)),
+    fn folder_slide_matches_release_translation_and_opacity_keyframes() {
+        // Sampled from linux-0.4.1 slideIn, using cubic-bezier(.2,0,0,1).
+        for (slide, (dx, dy)) in [
+            (FolderSlide::Left, (-14., 0.)),
+            (FolderSlide::Right, (14., 0.)),
+            (FolderSlide::InPlace, (0., 3.)),
         ] {
-            let slide = FolderSlide::between(from, to).unwrap();
-            let (x, y, opacity) = slide.position(0.);
-            assert_eq!((x, y), expected);
-            assert!((opacity - 0.2).abs() < f32::EPSILON);
-            let (x, y, opacity) = slide.position(0.5);
-            assert!(x.abs() <= expected.0.abs() && y.abs() <= expected.1.abs());
-            assert!(opacity > 0.8 && opacity < 1.);
-            assert_eq!(slide.position(1.), (0., 0., 1.));
+            for (progress, remaining, opacity) in [
+                (0.00, 1.000000, 0.200000),
+                (0.10, 0.843750, 0.325000),
+                (0.25, 0.392780, 0.685776),
+                (0.35, 0.248586, 0.801132),
+                (0.50, 0.122166, 0.902267),
+                (0.75, 0.024520, 0.980384),
+                (1.00, 0.000000, 1.000000),
+            ] {
+                let frame = slide.position(progress);
+                near(frame.0, dx * remaining);
+                near(frame.1, dy * remaining);
+                near(frame.2, opacity);
+            }
         }
     }
 
     #[test]
-    fn activity_pop_overshoots_and_the_reply_ring_finishes_invisible() {
-        assert_eq!(activity_pop(0.), 0.);
-        assert!(activity_pop(0.65) > 1.);
-        assert_eq!(activity_pop(1.), 1.);
-        assert_eq!(reply_pop(0.), (1., 1., 0.8));
-        let peak = (0..=100)
-            .map(|frame| reply_pop(frame as f32 / 100.).0)
-            .fold(1., f32::max);
-        assert!(peak > 1.59 && peak <= 1.6);
-        assert_eq!(reply_pop(1.), (1., 3., 0.));
+    fn activity_and_reply_match_release_pop_and_ring_keyframes() {
+        // Sampled from amplefile-dot-in and celebrateFinish in linux-0.4.1.
+        for (t, entrance, reply_scale, ring_scale, ring_opacity) in [
+            (0.00, 0.000000, 1.000000, 1.000000, 0.800000),
+            (0.10, 0.365326, 1.267857, 1.312500, 0.675000),
+            (0.25, 0.748704, 1.362566, 2.214441, 0.314224),
+            (0.35, 0.907097, 1.229464, 2.502829, 0.198868),
+            (0.50, 1.028337, 1.112769, 2.755667, 0.097733),
+            (0.75, 1.038666, 1.022634, 2.950960, 0.019616),
+            (1.00, 1.000000, 1.000000, 3.000000, 0.000000),
+        ] {
+            near(activity_pop(t), entrance);
+            let (pop, ring, opacity) = reply_pop(t);
+            near(pop, reply_scale);
+            near(ring, ring_scale);
+            near(opacity, ring_opacity);
+        }
+    }
+
+    #[test]
+    fn composer_menus_rise_from_below_while_downward_menus_enter_from_above() {
+        assert_eq!(MENU_ENTRANCE.as_millis(), 150);
+        assert_eq!(menu_frame(0., true), (4., 0.));
+        assert_eq!(menu_frame(0., false), (-4., 0.));
+        near(menu_frame(0.5, true).0, 0.488666);
+        assert_eq!(menu_frame(1., true), (0., 1.));
     }
 
     #[test]
