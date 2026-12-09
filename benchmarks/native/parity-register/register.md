@@ -8,17 +8,17 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 
 | Slice | P0 | P1 | P2 | P3 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FE-WIN | 0 | 0 | 2 | 1 | 3 |
+| FE-WIN | 0 | 0 | 1 | 1 | 2 |
 | FE-PANEL | 0 | 2 | 0 | 0 | 2 |
 | FE-SET | 0 | 0 | 3 | 2 | 5 |
 | BE-ENG | 0 | 1 | 1 | 1 | 3 |
 | BE-DOM | 0 | 0 | 1 | 1 | 2 |
 | BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **3** | **7** | **5** | **15** |
+| **All** | **0** | **3** | **6** | **5** | **14** |
 
-Kinds: different 7, missing 7, partial 1.
+Kinds: missing 7, different 6, partial 1.
 
-**Progress:** 816 closed, 23 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 817 closed, 23 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -36,7 +36,6 @@ Kinds: different 7, missing 7, partial 1.
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| FE-WIN-013 | Sidebar | different | Eject unmounts one filesystem instead of ejecting the disk | Eject uses gio mount -e (or udisksctl) and takes the whole disk, so everything else mounted from it leaves too; with neither tool the window says so. | eject_drive runs udisksctl unmount on the selected block device only. | Ejecting one partition of a two-partition USB stick removes both rows and the device can be unplugged safely. |
 | FE-WIN-114 | Preview | different | PDF Preview depends on Poppler and pages through images | PDFs up to 200 MB open in the built-in PDF viewer inside the window, with no extra program. | Each page is rendered by spawning pdftoppm (poppler-utils is only Recommends); without it Preview says it needs Poppler; Previous/Next Page buttons. | Space on a PDF previews it on a system without poppler-utils, scrollable across pages. |
 | FE-SET-017 | Settings — Computer Control | missing | Computer Control on Linux lacks the screen-sharing guidance text | Wayland sharing section explains state: 'Share your screen with a Chat.' / 'Shared with all Chats and the AmpleFile Agent.', 'Choose Allow interaction to enable clicks and typing.', 'Full control is off. Share again with Allow interaction.', '{Worker\|AmpleFile Agent} is using your screen.', 'Choose a screen in the Linux dialog.', 'Stopping sharing…', and on niri the explanation that locking the screen ends access. | Shows a readiness title, 'Check Linux accessibility in this desktop session.' or the host detail, and Share Screen… / Stop Sharing buttons; none of the per-state guidance. | Each sharing state shows the same guidance sentence as 0.4.1. |
 | FE-SET-021 | Settings — Search | partial | Settings → Search collapses index phases to five summaries | Phase text includes 'Paused to Save Battery', 'Waiting for This Folder to Finish Another Task', 'Waiting for Another Folder to Finish', 'Checking for Changes', 'Reading Chats', 'Waiting to Start', 'Search Couldn’t Open', 'Reopen AmpleFile to Read the Remaining Files', 'Some Files Are Waiting', 'Folder Changes Couldn’t Be Watched', 'Search Is Up to Date'. | summary() returns only 'Paused', 'Getting Ready for Smart Search', 'Reading Files', 'Some Files Need Attention' or 'Up to Date'. | Each 0.4.1 phase shows its own wording in Settings → Search. |
@@ -163,6 +162,7 @@ Kinds: different 7, missing 7, partial 1.
 | FE-WIN-008 | P2 | Nested Connected Folders get the same indent at any depth | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
 | FE-WIN-009 | P2 | Nested Connected Folders have no caret to show or hide them | closed | 54f0baa9 | File window, fourth pass |
 | FE-WIN-010 | P2 | Connected Folder rows have no activity dot | closed | 54f0baa9 | File window, fourth pass |
+| FE-WIN-013 | P2 | Eject unmounts one filesystem instead of ejecting the disk | closed | e55c15f0 | Eject releases every filesystem and powers off the disk; qualified on an unprivileged two-partition udisks loop image against installed 0.4.1 |
 | FE-WIN-015 | P2 | Drive list is polled on demand instead of following device events | closed | 5936ec1a | File window, fifth pass |
 | FE-WIN-017 | P2 | Sidebar Chats lack the New Reply status and icon badges | closed | 5936ec1a | File window, fifth pass |
 | FE-WIN-018 | P2 | Sidebar Chats section cannot be folded | closed |  | persisted Chats disclosure with attention count |
