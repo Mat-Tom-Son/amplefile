@@ -1,13 +1,13 @@
 # Window journey synchronization
 
-The diagnostics started from rebuild `7d83b884`. The product change is
-limited to capturing the file list's selection drag before the next paint.
+The diagnostics started from rebuild `7d83b884`. Product changes cover
+file-list selection dragging and the first frame of a dialog entrance.
 
 | Journey | Failure observed | Driver check |
 | --- | --- | --- |
 | File Navigation | OCR could miss or add punctuation to short sidebar labels. The sweep also missed the tab menu’s first command while reading adjacent commands. | Find the exact sidebar buttons and contextual Close Tab menu item through AT-SPI. Send the original pointer gestures to the measured bounds. The search case checks its scoped entry and persisted active folder before Return. |
 | Rich Links | The failed tree listed Plan Notes.md as a Chat control, while the file list still showed the previous folder. The last successful captures were from before the panel resize. A diagnostic drag saved the correct width only on release. | Release the pointer before waiting for both the saved width and the new accessible divider position. Click the link at its current bounds. Wait for the exact selected List Item inside the destination listing and for the same full location in the saved tab. |
-| Dialog Motion | A supporting-window lookup could return BadWindow while the private window manager was changing. The driver could also start from a mapped black window or sample the settled backdrop after input dispatch. A heavily loaded sweep recorded no pixel change after attempting Rename. | Observe first paint, the listed fixture row, the painted menu item and stable pixels before input. Sample the RGB strip on a separate X11 connection before releasing the pressed menu command. Check the same intermediate frames in ordinary motion, single change in reduced motion, focus traversal and exact saved title. |
+| Dialog Motion | A supporting-window lookup could return BadWindow while the private window manager was changing. The driver could also start from a mapped black window or sample after input dispatch. With independent sampling and a painted menu, the first visible ordinary Delete Chat frame was already settled at 320 ms. The product had started the clock on a fully transparent draw. | Observe first paint, the listed fixture row, the painted menu item and stable pixels before input. Sample the RGB strip on a separate X11 connection before releasing the pressed menu command. The product paints an intermediate state in its first ordinary draw and the settled state in its first reduced-motion draw. The sampled-clock check and the window pilot cover both. |
 | Folder Activity | The registry showed the application with no frame children. A direct D-Bus GetChildren returned an empty array and the X11 patch was all black. Moving the pointer produced both the first paint and the expected tree in the original process. | Focus the mapped window, drive foreground motion until the first paint and wait for the unread dot color. The aggregate runner starts one session per walk. |
 | Listing Details | The walk also encountered black mapped windows. One loaded attempt reached the correct descending Size order and ended with only the first row selected. The file list installed its drag handlers in the frame after mouse-down, leaving a gap in which the motion could be lost. | Keep the drag handlers mounted while the file list accepts a selection rectangle. Send the press and the one motion without a sleep. Require both exact rows to be selected and the “2 Items Selected” heading to appear. Wait for the measured size, both unselected caption lines and the reused thumbnail timestamp. |
 
@@ -74,3 +74,27 @@ The build monitor records timestamps, load averages and the lanes with
 active Cargo and compiler processes in `build-load.log`. The window
 runner kept the seven executables identified by `window-bundle.sha256`
 fixed for the 29/37 attempt.
+
+The prompt-drag check failed on the saved previous desktop with
+“1 of 7 selected” and the “Sized” heading. It passed with the rebuilt
+desktop and unchanged test input. See `fast-drag-reproduced.log`,
+`before-drag.sha256` and `fast-drag-after-product-fix.log`.
+Panel Motion passed with independent sampling while the Motion lane
+compiled. The final focused Dialog Motion run passed with the first-draw
+change, including all light, dark and Reduce Motion combinations. See
+`focused-panel-after-pressure.log` and
+`focused-dialog-visible-entrance.log`.
+
+## Final checks
+
+- `cargo fmt --all` and `git diff --check` passed.
+- `cargo check --workspace --all-targets --locked --offline -j 3` passed.
+- `cargo test -p amplefile-desktop --locked --offline -j 2 --no-fail-fast`
+  ran with a disposable profile, Xvfb and D-Bus. It passed 105 tests with
+  one existing timing benchmark ignored. The dialog first-draw regression
+  passed.
+- `cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 2`
+  passed. The standalone pilot has three test targets with no unit tests.
+  Its behavior is checked through the actual windows.
+- `sha256sum -c target/journey-flakes/latest-window-bundle.sha256` passed
+  after the tests. All seven qualification binaries retained their hashes.
