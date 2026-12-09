@@ -98,6 +98,7 @@ fn show(
     // dismissal of the grabbed Agent popup.
     let dismiss_on_blur = cx.compositor_name() != "Wayland";
     if let Err(e) = cx.open_window(options, move |w, cx| {
+        w.set_window_title("AmpleFile Agent");
         #[cfg(target_os = "linux")]
         crate::application_menu::apply_zoom(w, cx);
         let handle = w.window_handle();

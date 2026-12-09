@@ -72,3 +72,28 @@ Copy and `text/uri-list`, then received `dnd_drop_performed` and
 `dnd_finished`. The file in Nautilus matched the source bytes, and the
 source path still existed. The separate Xvfb `window-drag-nautilus`
 journey passed as well.
+
+## FE-PANEL-001
+
+GNOME AppIndicator displayed the release's tray menu on primary click.
+The preview initially advertised an Activate method. It now publishes a
+menu-only StatusNotifierItem, the same primary gesture as the release.
+`window-tray` verifies that property over D-Bus and opens both the Agent
+and the file manager from the menu.
+
+Ctrl+J in a native file window produced a grabbed `xdg_popup` using a
+serial from that window. Mutter configured a 400 × 560 popup at (868, 46)
+relative to its parent and exposed no new toplevel. From the tray the
+native fallback requested a 400 × 560 fixed toplevel. GNOME reported a
+400 × 560 frame after GPUI accounted for its client-drawn shadow. Before
+the fix GNOME saw 376 × 536 and no title. `window-agent-popover` passed on
+Xvfb.
+
+The tray fallback stays partial. The AppIndicator menu selection carries
+no usable Wayland surface or parent-owned seat serial for a grabbed popup
+at the tray. GNOME treats both released and native tray windows as normal
+switcher entries. The released frame appeared at (440, 136) and dismissed
+on focus loss. GNOME placed the native frame at (440, 101), and native
+keeps it open across external focus loss so a drag can reach its drop
+target. A Shell-hosted popup protocol supplying the tray anchor and
+external drag lifecycle would be needed for both behaviors.

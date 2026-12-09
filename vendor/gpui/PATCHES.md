@@ -38,6 +38,9 @@ and marks its publication checkout as dirty.
    preserve mixed paths and links, distinguish plain text from URI lists,
    keep the typed drag on local leave, and let callers reopen a popup
    that the compositor rejected before its first configure.
+10. [Fixed Wayland window geometry](patches/10-wayland-fixed-window-geometry.patch)
+    keeps client-drawn shadow padding outside the requested size and sets
+    equal minimum and maximum dimensions on fixed toplevels.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

@@ -111,6 +111,7 @@ pub struct WaylandWindowState {
     maximized: bool,
     tiling: Tiling,
     window_bounds: Bounds<Pixels>,
+    fixed_size: Option<Size<Pixels>>,
     client: WaylandClientStatePtr,
     handle: AnyWindowHandle,
     active: bool,
@@ -189,6 +190,7 @@ impl WaylandWindowState {
             maximized: false,
             tiling: Tiling::default(),
             window_bounds: options.bounds,
+            fixed_size: (!options.is_resizable).then_some(options.bounds.size),
             in_progress_configure: None,
             resize_throttle: false,
             client,
@@ -229,6 +231,22 @@ impl WaylandWindowState {
             WindowDecorations::Server => px(0.0),
             WindowDecorations::Client => self.client_inset.unwrap_or(px(0.0)),
         }
+    }
+
+    fn set_window_geometry(&self) {
+        let geometry = inset_by_tiling(
+            self.bounds.map_origin(|_| px(0.0)),
+            self.inset(),
+            self.tiling,
+        )
+        .map(|value| value.0 as i32)
+        .map_size(|value| value.max(1));
+        self.xdg_surface.set_window_geometry(
+            geometry.origin.x,
+            geometry.origin.y,
+            geometry.size.width,
+            geometry.size.height,
+        );
     }
 }
 
@@ -349,7 +367,12 @@ impl WaylandWindow {
             if params.kind == WindowKind::Floating {
                 toplevel.set_parent(parent.as_ref());
             }
-            if let Some(size) = params.window_min_size {
+            if !params.is_resizable {
+                let width = (params.bounds.size.width.0 as i32).max(1);
+                let height = (params.bounds.size.height.0 as i32).max(1);
+                toplevel.set_min_size(width, height);
+                toplevel.set_max_size(width, height);
+            } else if let Some(size) = params.window_min_size {
                 toplevel.set_min_size(size.width.0 as i32, size.height.0 as i32);
             }
             (Some(toplevel), None)
@@ -530,7 +553,9 @@ impl WaylandWindowStatePtr {
                         state.resize_throttle = true;
                     }
                     if !configure.fullscreen && !configure.maximized {
-                        configure.size = if got_unmaximized {
+                        configure.size = if let Some(fixed_size) = state.fixed_size {
+                            compute_outer_size(state.inset(), Some(fixed_size), state.tiling)
+                        } else if got_unmaximized {
                             Some(state.window_bounds.size)
                         } else {
                             compute_outer_size(state.inset(), configure.size, state.tiling)
@@ -550,21 +575,7 @@ impl WaylandWindowStatePtr {
             }
             let mut state = self.state.borrow_mut();
             state.xdg_surface.ack_configure(serial);
-
-            let window_geometry = inset_by_tiling(
-                state.bounds.map_origin(|_| px(0.0)),
-                state.inset(),
-                state.tiling,
-            )
-            .map(|v| v.0 as i32)
-            .map_size(|v| if v <= 0 { 1 } else { v });
-
-            state.xdg_surface.set_window_geometry(
-                window_geometry.origin.x,
-                window_geometry.origin.y,
-                window_geometry.size.width,
-                window_geometry.size.height,
-            );
+            state.set_window_geometry();
 
             let request_frame_callback = !state.acknowledged_first_configure;
             if request_frame_callback {
@@ -1275,10 +1286,35 @@ impl PlatformWindow for WaylandWindow {
 
     fn set_client_inset(&self, inset: Pixels) {
         let mut state = self.borrow_mut();
-        if Some(inset) != state.client_inset {
-            state.client_inset = Some(inset);
-            update_window(state);
+        if Some(inset) == state.client_inset {
+            return;
         }
+        state.client_inset = Some(inset);
+        if state.fixed_size.is_some() {
+            let window = self.0.clone();
+            state
+                .globals
+                .executor
+                .spawn(async move {
+                    let mut state = window.state.borrow_mut();
+                    if WaylandWindowStatePtr::popup_role_destroyed(&state) {
+                        return;
+                    }
+                    let Some(size) =
+                        compute_outer_size(state.inset(), state.fixed_size, state.tiling)
+                    else {
+                        return;
+                    };
+                    if size != state.bounds.size {
+                        state.window_bounds.size = size;
+                        drop(state);
+                        window.resize(size);
+                        window.state.borrow().set_window_geometry();
+                    }
+                })
+                .detach();
+        }
+        update_window(state);
     }
 
     fn update_ime_position(&self, bounds: Bounds<Pixels>) {

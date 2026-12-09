@@ -306,10 +306,10 @@ anchor it uses the work-area corner nearest the desktop panel. The
 popover requests exclusion from the taskbar and pager. On Wayland, a
 gesture in the file window can open an xdg-shell popup below the title bar.
 When a launch has no eligible Wayland gesture, the compositor places a
-floating window. StatusNotifier does not expose the tray icon rectangle. The Agent menu
-entry uses the current pointer on X11. Clicking the tray item itself
-brings the file manager forward. **Open AmpleFile** and **Quit AmpleFile**
-are in the same menu. When the system replaces the installed preview package,
+frameless, fixed-size window. StatusNotifier supplies no tray icon rectangle.
+Click the tray icon to open the menu, then choose **AmpleFile Agent**,
+**Open AmpleFile**, or **Quit AmpleFile**. The Agent menu entry uses the
+current pointer on X11. When the system replaces the installed preview package,
 **Settings → About** and the sidebar offer **Restart to Update**. The
 confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
 the windows, lets the Engine settle its work, and opens the installed preview
@@ -317,7 +317,9 @@ again. The release package and its profile are separate.
 
 The X11 popover closes on focus loss or Escape. The Wayland compositor
 dismisses the anchored popup. The floating Wayland Agent stays open when
-another application takes keyboard focus to start a drag. Escape first closes
+another application takes keyboard focus to start a drag. GNOME includes
+that window in its window switcher, as it does for the 0.4.1 tray window.
+Escape first closes
 any open Chat actions or clears the **Search Chats** field, then returns from **Chats**
 to the current Chat. Dismissing the popover keeps the Chats search and an
 in-progress rename. **New Chat** and Ctrl+N are available after the host
