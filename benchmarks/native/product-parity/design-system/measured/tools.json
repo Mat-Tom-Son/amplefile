@@ -28,6 +28,27 @@
     "sha256": "4036e57e71b2e5ea2424f4c26d6ae3e5809d46a50f18050f945727680e768e32"
   },
   {
+    "package": "tesseract",
+    "version": "5.5.4-1.fc44",
+    "license": "Apache-2.0",
+    "url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/t/tesseract-5.5.4-1.fc44.x86_64.rpm",
+    "sha256": "8b23290fbe9683dd87ec0239bfa5c4322081da4c52c64a6a4b31102db0b2e0c7"
+  },
+  {
+    "package": "tesseract-common",
+    "version": "5.5.4-1.fc44",
+    "license": "Apache-2.0",
+    "url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/t/tesseract-common-5.5.4-1.fc44.noarch.rpm",
+    "sha256": "b7b8d11ebedb6113528feeb6248de077aaac573cad2d87ab4b09315825343e39"
+  },
+  {
+    "package": "tesseract-libs",
+    "version": "5.5.4-1.fc44",
+    "license": "Apache-2.0",
+    "url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/t/tesseract-libs-5.5.4-1.fc44.x86_64.rpm",
+    "sha256": "456380e6f815a42c6f07a7f567291702cf3c717aad03953907ee018ee53e0607"
+  },
+  {
     "package": "xdotool",
     "version": "3.20211022.1-10.fc44",
     "license": "LicenseRef-Callaway-BSD",

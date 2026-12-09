@@ -139,8 +139,11 @@ their two comparison PNGs to `compare.py --shared-suggestions BEFORE_PAIR AFTER_
 
 The window driver uses [Fedora's xdotool and libxdo](https://packages.fedoraproject.org/pkgs/xdotool/),
 [Openbox and its libraries](https://packages.fedoraproject.org/pkgs/openbox/),
-and [Imlib2](https://packages.fedoraproject.org/pkgs/imlib2/imlib2/). The
-downloaded Fedora 44 x86-64 RPMs were extracted under `target/design-tools`.
+[Imlib2](https://packages.fedoraproject.org/pkgs/imlib2/imlib2/), and
+[Tesseract](https://packages.fedoraproject.org/pkgs/tesseract/tesseract/) for
+label recognition. The Fedora 44 RPMs were extracted under
+`target/design-tools`. Tesseract used the English model already available on
+the host.
 The individual download URLs and checksums are in the
 [test tool receipt](measured/tools.json).
 
