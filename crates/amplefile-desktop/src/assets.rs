@@ -1,4 +1,4 @@
-use gpui::{AssetSource, Image, ImageFormat, SharedString};
+use gpui::{AssetSource, RenderImage, SharedString};
 use std::{borrow::Cow, cell::OnceCell, sync::Arc};
 
 pub struct Assets;
@@ -76,9 +76,9 @@ impl AssetSource for Assets {
     }
 }
 
-pub(super) fn brand_lockup(dark: bool) -> Option<Arc<Image>> {
+pub(super) fn brand_lockup(dark: bool) -> Option<Arc<RenderImage>> {
     thread_local! {
-        static IMAGES: [OnceCell<Option<Arc<Image>>>; 2] = const { [const { OnceCell::new() }; 2] };
+        static IMAGES: [OnceCell<Option<Arc<RenderImage>>>; 2] = const { [const { OnceCell::new() }; 2] };
     }
     IMAGES.with(|images| {
         images[usize::from(dark)]
@@ -100,10 +100,18 @@ pub(super) fn brand_lockup(dark: bool) -> Option<Arc<Image>> {
                     resvg::tiny_skia::Transform::from_scale(scale, scale),
                     &mut pixels.as_mut(),
                 );
-                Some(Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    pixels.encode_png().ok()?,
-                )))
+                // Supply ready pixels on the first frame so image decoding
+                // cannot consume the opacity and translation entrance.
+                let bgra = pixels
+                    .pixels()
+                    .iter()
+                    .flat_map(|pixel| {
+                        let color = pixel.demultiply();
+                        [color.blue(), color.green(), color.red(), color.alpha()]
+                    })
+                    .collect();
+                let buffer = image::RgbaImage::from_raw(pixels.width(), pixels.height(), bgra)?;
+                Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
             })
             .clone()
     })
