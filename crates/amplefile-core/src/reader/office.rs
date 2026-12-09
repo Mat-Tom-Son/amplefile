@@ -8,24 +8,24 @@ use std::{
 };
 use zip::ZipArchive;
 
-const MAX_PART: usize = 16 * 1024 * 1024;
+pub(super) const MAX_PART: usize = 16 * 1024 * 1024;
 const ELEMENTS: usize = 200_000;
 
-enum Xml<'a> {
+pub(super) enum Xml<'a> {
     Open(&'a str, BTreeMap<String, String>),
     Close(&'a str),
     Text(&'a str),
 }
-struct Archive<'a> {
+pub(super) struct Archive<'a> {
     zip: ZipArchive<Cursor<&'a [u8]>>,
-    names: HashSet<String>,
+    pub(super) names: HashSet<String>,
     bytes: usize,
     parts: usize,
     elements: usize,
     started: Instant,
 }
 impl<'a> Archive<'a> {
-    fn new(bytes: &'a [u8]) -> Result<Self, Outcome> {
+    pub(super) fn new(bytes: &'a [u8]) -> Result<Self, Outcome> {
         let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| Outcome::Damaged)?;
         if zip.len() > 32_000 {
             return Err(Outcome::TooLarge);
@@ -50,7 +50,7 @@ impl<'a> Archive<'a> {
             started: Instant::now(),
         })
     }
-    fn member(&mut self, name: &str) -> Result<Vec<u8>, Outcome> {
+    pub(super) fn member(&mut self, name: &str) -> Result<Vec<u8>, Outcome> {
         self.parts += 1;
         if self.parts > 1000 {
             return Err(Outcome::TooLarge);
@@ -71,7 +71,11 @@ impl<'a> Archive<'a> {
         self.bytes += bytes.len();
         Ok(bytes)
     }
-    fn parse(&mut self, name: &str, mut visit: impl FnMut(Xml<'_>)) -> Result<(), Outcome> {
+    pub(super) fn parse(
+        &mut self,
+        name: &str,
+        mut visit: impl FnMut(Xml<'_>),
+    ) -> Result<(), Outcome> {
         let bytes = self.member(name)?;
         let mut reader = Reader::from_reader(bytes.as_slice());
         reader.config_mut().expand_empty_elements = true;

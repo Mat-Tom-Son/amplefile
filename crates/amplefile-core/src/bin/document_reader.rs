@@ -1,16 +1,30 @@
 //! A one-request helper. No filesystem path or account data is part of its protocol.
+#[path = "../reader/avif.rs"]
+mod avif;
+#[path = "../reader/binary_office.rs"]
+mod binary_office;
 #[path = "../reader/contract.rs"]
 mod contract;
 #[path = "../reader/documents.rs"]
 mod documents;
+#[path = "../reader/iwork.rs"]
+mod iwork;
+#[path = "../reader/iwork_archive.rs"]
+mod iwork_archive;
+#[path = "../reader/iwork_table.rs"]
+mod iwork_table;
 #[path = "../reader/ocr.rs"]
 mod ocr;
 #[path = "../reader/office.rs"]
 mod office;
 #[path = "../reader/pages.rs"]
 mod pages;
+#[path = "../reader/picture_labels.rs"]
+mod picture_labels;
 #[path = "../reader/sandbox.rs"]
 mod sandbox;
+#[path = "../reader/text_report.rs"]
+mod text_report;
 use contract::{Outcome, Report};
 use std::io::{self, Read};
 
@@ -28,7 +42,21 @@ fn run() -> io::Result<Report> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(300usize)
         .min(300);
-    let mut ocr = if pictures { ocr::Ocr::open() } else { None };
+    sandbox::resources()?;
+    let labels = format == "picture-labels";
+    if pictures || labels {
+        // SAFETY: this one-request binary has yet to start any threads.
+        unsafe { std::env::set_var("RTEN_NUM_THREADS", "1") };
+        // Wait for both pools' workers to start before seccomp applies to
+        // all threads. The pthread startup syscalls must finish first.
+        rten::thread_pool().run(|| {});
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build_global()
+            .map_err(io::Error::other)?;
+        rayon::broadcast(|_| {});
+    }
+    let mut ocr = (pictures && !labels).then(ocr::Ocr::default);
     sandbox::enter()?;
     if format == "probe" {
         if std::fs::File::open("/dev/null").is_ok()
@@ -52,11 +80,18 @@ fn run() -> io::Result<Report> {
         return Ok(Report::outcome(Outcome::TooLarge));
     }
     let result = match format.as_str() {
+        "pages" | "numbers" | "keynote" => iwork::read(&bytes, &format),
+        "doc" | "ppt" => binary_office::read(&bytes, &format),
         "docx" | "xlsx" | "pptx" => office::read(&bytes, &format),
         "email" | "html" | "rtf" | "xls" => documents::read(&bytes, &format),
         "epub" => office::epub(&bytes),
         "pdf" => pages::pdf(bytes, start, pictures, remaining, ocr.as_mut()),
         "picture" => pages::picture(&bytes, ocr.as_mut()),
+        "picture-labels" => pages::picture_pixels(&bytes).and_then(|picture| {
+            picture_labels::Labels::open()
+                .ok_or(Outcome::Unavailable)?
+                .read(&picture)
+        }),
         "tiff" => pages::tiff(bytes, start, remaining, ocr.as_mut()),
         _ => Err(Outcome::Unavailable),
     };

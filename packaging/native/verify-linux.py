@@ -74,7 +74,7 @@ def unpack_rpm(artifact, root, version, rpm_release):
     ensure("c" in flags[f"/{REPO}"] and "n" in flags[f"/{REPO}"] and "c" not in flags[f"/{KEY}"],
            "The dnf repository must be config(noreplace) and its key must be replaceable.")
     license_terms = set(capture("rpm", "-qp", "--qf", "%{LICENSE}", artifact).split(" AND "))
-    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0"},
+    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0", "CC-BY-SA-4.0", "MPL-2.0"},
              "RPM license terms")
     requires(
         names(capture("rpm", "-qp", "--requires", artifact).splitlines()),
@@ -82,7 +82,7 @@ def unpack_rpm(artifact, root, version, rpm_release):
     )
     requires(
         names(capture("rpm", "-qp", "--recommends", artifact).splitlines()),
-        COMMON_RECOMMENDS | {"tesseract-libs", "tesseract-langpack-eng"}, "RPM recommendations",
+        COMMON_RECOMMENDS, "RPM recommendations",
     )
     ensure("xdg-mime" not in capture("rpm", "-qp", "--scripts", artifact),
            "The RPM changes desktop defaults.")
@@ -102,7 +102,7 @@ def unpack_deb(artifact, root, version):
     requires(names(field("Depends").split(",")),
              COMMON_REQUIRES | {"libvulkan1", "libsecret-1-0"}, "DEB dependencies")
     requires(names(field("Recommends").split(",")),
-             COMMON_RECOMMENDS | {"libtesseract5", "tesseract-ocr-eng"}, "DEB recommendations")
+             COMMON_RECOMMENDS, "DEB recommendations")
     subprocess.run(["dpkg-deb", "--raw-extract", artifact, root], check=True)
     ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst"}, "The DEB has unexpected maintainer scripts.")
 
@@ -136,7 +136,7 @@ def verify(artifact, bundle, work):
            "The bundle must record its RPM release number.")
     expected = files["files"]
     required = set(EXECUTABLES) | {
-        "THIRD-PARTY-LICENSES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
+        "THIRD-PARTY-LICENSES.txt", "DOCUMENT-READER-NOTICES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
         "node-runtime/LICENSE", "node-runtime/LICENSE-npm",
         "node-runtime/lib/node_modules/npm/bin/npm-cli.js",
         "installed-update.json", "resources/app.asar",

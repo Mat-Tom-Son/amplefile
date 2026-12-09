@@ -55,7 +55,7 @@ pub fn build(stage: &Path, artifact: &Path) -> Result<()> {
     }
     let depends = depends.into_iter().collect::<Vec<_>>().join(", ");
     let control = format!(
-        "Package: {PACKAGE}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: libc6 (>= {}.{}), {depends}\nRecommends: poppler-utils, udisks2, gnome-keyring, libtesseract5, tesseract-ocr-eng\nHomepage: https://amplefile.com\nDescription: {PROFILE} file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
+        "Package: {PACKAGE}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: libc6 (>= {}.{}), {depends}\nRecommends: poppler-utils, udisks2, gnome-keyring\nHomepage: https://amplefile.com\nDescription: {PROFILE} file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
         glibc.0, glibc.1,
     );
     put(&stage.join("DEBIAN/control"), control.as_bytes())?;

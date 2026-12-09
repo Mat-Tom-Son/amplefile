@@ -20,7 +20,7 @@ GPUI prefers native Wayland when `WAYLAND_DISPLAY` is set. The released Linux ap
 The local package tools take a bundle produced by `local_candidate`. `local_rpm` writes the Fedora RPM. `local_linux_package` creates a DEB or AppImage using the tools documented with the package checks. Pass the Linux 0.4.1 Engine directory to `local_candidate` so it stages the
 pinned Node and npm distribution with its licenses. Assembly also collects
 the locked Rust dependency notices from Cargo's offline cache. Keep a local
-build's complete bundle and companion helpers together. The RPM and DEB declare a Mesa Vulkan driver for software rendering, XDG Desktop Portal and libsecret. GNOME Keyring is a recommended Secret Service implementation. The packages recommend Tesseract and English language data for offline OCR. The document reader can still index supported embedded text without OCR. [Build and package verification](../benchmarks/native/packages/README.md)
+build's complete bundle and companion helpers together. The RPM and DEB declare a Mesa Vulkan driver for software rendering, XDG Desktop Portal and libsecret. GNOME Keyring is a recommended Secret Service implementation. Offline OCR uses the models bundled in the document reader. The package includes their licenses and attribution. [Build and package verification](../benchmarks/native/packages/README.md)
 
 Set `AMPLEFILE_LINUX_RELEASE_TAG` to the owner’s Linux tag when building the bundle and packagers. Build against the oldest supported DEB distribution and verify dependencies against that distribution. The package identifies its minimum glibc requirement from the binaries supplied. The package owns both `/usr/bin/amplefile-desktop` and `/usr/bin/amplefile`.
 

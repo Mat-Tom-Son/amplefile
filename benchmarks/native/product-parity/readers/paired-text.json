@@ -1,0 +1,44 @@
+{
+  "brief.key": {
+    "linux_0_4_1": "## 1. Zircon briefing\n\nRedwood habitats\n\n## 2. Peridot review\n\n- Aquifer mapping",
+    "rust": "## 1. Zircon briefing\n\nRedwood habitats\n\n## 2. Peridot review\n\nAquifer mapping"
+  },
+  "invoice.avif": {
+    "linux_0_4_1": "Quarterly invoice 4812",
+    "rust": "Quarterly invoice 4812"
+  },
+  "ledger.numbers": {
+    "linux_0_4_1": "# Greenhouse\n\n## Table 1\n\n| Plant | Count |\n| --- | --- |\n| Cardamom | 416 |\n| Tamarind | 8 |",
+    "rust": "# Greenhouse\n\nTable 1\n\nPlant | Count\n\nCardamom | 416\n\nTamarind | 8"
+  },
+  "legacy-ledger.numbers": {
+    "linux_0_4_1": "# Greenhouse\n\n## Table 1\n\n| Plant | Count |\n| --- | --- |\n| Cardamom | 416 |\n| Tamarind | 8 |",
+    "rust": "# Greenhouse\n\nTable 1\n\nPlant | Count\n\nCardamom | 416\n\nTamarind | 8"
+  },
+  "letter.doc": {
+    "linux_0_4_1": "# Jasper survey\n\nAmber deposits near Zürich.\n\nΛιθογραφία\n",
+    "rust": "Jasper survey\n\nAmber deposits near Zürich.\n\nΛιθογραφία"
+  },
+  "notes.doc": {
+    "linux_0_4_1": "Body on the granite survey.[^1]\n\nField material reviewed.[^2]\n\n[^1]: Footnote chrysoberyl identification.\n\n[^2]: Endnote chalcopyrite specimen.\n",
+    "rust": "Body on the granite survey.\n\nField material reviewed.\n\n\tFootnote chrysoberyl identification.\n\n\tEndnote chalcopyrite specimen."
+  },
+  "placard.png": {
+    "linux_0_4_1": "",
+    "linux_0_4_1_labels": "CARNELIAN",
+    "rust": "",
+    "rust_labels": "CARNELIAN"
+  },
+  "report.pages": {
+    "linux_0_4_1": "# Byzantium survey\n\nThe azurite mosaic needs restoration.",
+    "rust": "Byzantium survey\n\nThe azurite mosaic needs restoration."
+  },
+  "sequence.avif": {
+    "linux_0_4_1": "Quarterly invoice 4812",
+    "rust": "Quarterly invoice 4812"
+  },
+  "talk.ppt": {
+    "linux_0_4_1": "Galena observations\n\nTourmaline deposits near Bogotá.\n\nCinnabar sample\n",
+    "rust": "Galena observations\n\nTourmaline deposits near Bogotá.\n\nCinnabar sample"
+  }
+}

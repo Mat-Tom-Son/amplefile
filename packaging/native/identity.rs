@@ -1,10 +1,16 @@
 // Generate the identity shared by the desktop, Engine, CLI and packagers.
 use std::{env, fs, io, path::PathBuf};
 
+#[path = "reader-models.rs"]
+mod reader_models;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const RELEASE_TAG: &str = "AMPLEFILE_LINUX_RELEASE_TAG";
     println!("cargo:rerun-if-env-changed={RELEASE_TAG}");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../..");
+    if env::var_os("CARGO_FEATURE_DOCUMENT_READER").is_some() {
+        reader_models::verify(&root)?;
+    }
     let read = |relative: &str| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
         let file = root.join(relative);
         println!("cargo:rerun-if-changed={}", file.display());

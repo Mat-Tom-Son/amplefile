@@ -480,15 +480,16 @@ Computer Control tools refuse fields outside their advertised schema so a misspe
 
 See the [Linux package and installation guide](native-linux.md) for prerequisites and the release build identity.
 
-The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and English language data are recommended for offline OCR. The RPM and DEB declare libsecret for image-provider secure storage, a Mesa Vulkan driver for software rendering and XDG Desktop Portal for integration.
+The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The isolated document reader uses Rust decoders and embedded OCR models. The embedding worker links the upstream inference library. The desktop discovers both helpers and the pinned Granite model beside the Engine. The reader indexes binary Word and PowerPoint, iWork, and AVIF. Offline picture OCR can check sparse or turned lettering in a second disposable reader, using the packaged PaddleOCR models. The RPM and DEB declare libsecret for image-provider secure storage, a Mesa Vulkan driver for software rendering and XDG Desktop Portal for integration.
+
+The default workspace build includes the document reader. Run the fetch command once on a new checkout to populate the verified model cache in `target/reader-models`. Set `AMPLEFILE_READER_MODEL_CACHE` for both the fetch and the build to use a shared cache. Cargo checks the pinned digests and builds offline. The package embeds the verified models and includes their notices. [Reader model manifest](../resources/reader-models/manifest.json)
 
 ```sh
-export AMPLEFILE_LINUX_RELEASE_TAG="$TAG"
-cargo build --release --locked --workspace
+python3 scripts/fetch-reader-models.py
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked --workspace
 cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml --target-dir target --bin amplefile-wayland
-cargo build --release --locked -p amplefile-core --features document-reader --bin amplefile-document-reader
-cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
-cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
 target/release/examples/local_candidate target/release "$RELEASE_MODEL_DIR" out/native "$RELEASE_ENGINE_DIR"
 ```
 

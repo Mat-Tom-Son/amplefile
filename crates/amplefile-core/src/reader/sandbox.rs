@@ -1,5 +1,5 @@
 use std::io;
-fn resources() -> io::Result<()> {
+pub fn resources() -> io::Result<()> {
     // Bound allocation, CPU time and core dumps independently of format parsing.
     for (kind, limit) in [
         (libc::RLIMIT_AS, 1024 * 1024 * 1024u64),
@@ -21,7 +21,6 @@ fn resources() -> io::Result<()> {
 #[cfg(target_os = "linux")]
 pub fn enter() -> io::Result<()> {
     use seccompiler::{BpfProgram, SeccompAction, SeccompFilter};
-    resources()?;
     // Empty rule vectors accept the named syscall unconditionally. All other
     // calls, including opens, networking, exec and spawning children, return EPERM.
     let mut allowed = vec![
@@ -73,7 +72,6 @@ pub fn enter() -> io::Result<()> {
         fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> i32;
         fn sandbox_free_error(error: *mut c_char);
     }
-    resources()?;
     let mut error = std::ptr::null_mut();
     let profile =
         c"(version 1)(deny default)(allow process-info* (target self))(allow sysctl-read)";

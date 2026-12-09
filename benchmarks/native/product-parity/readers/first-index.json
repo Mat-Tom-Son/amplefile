@@ -1,0 +1,720 @@
+{
+  "baseline_commit": "22f45fad",
+  "candidate_reader_commits": [
+    "b91c517c",
+    "3c4267f6",
+    "9de93e54",
+    "bdae2c69"
+  ],
+  "profile": "Cargo dev with optimized inference crates in the candidate",
+  "fixture": "1,000 unique Markdown notes and seven reader fixtures. Picture reading on. Lexical ranking.",
+  "results": {
+    "baseline": {
+      "samples_ms": [
+        5703.162,
+        4025.704,
+        3794.818
+      ],
+      "median_ms": 4025.704,
+      "indexed_files": 1001,
+      "attention": 6
+    },
+    "candidate": {
+      "samples_ms": [
+        50302.188,
+        48600.47,
+        55546.493
+      ],
+      "median_ms": 50302.188,
+      "indexed_files": 1007,
+      "attention": 0
+    }
+  },
+  "followup": {
+    "commit": "a878f9eb",
+    "workloads": {
+      "notes": "1000 unique Markdown notes",
+      "old": "Markdown notes, invoice.png and ledger.xls",
+      "mixed": "Markdown notes and the original seven reader fixtures"
+    },
+    "release_control": "The optimized first-index driver uses the baseline Tesseract reader and the same files as the optimized candidate.",
+    "first_index_ms": {
+      "dev": {
+        "notes": {
+          "base": {
+            "indexed_files": [
+              1000,
+              1000,
+              1000,
+              1000,
+              1000
+            ],
+            "samples": [
+              2944.569,
+              1182.971,
+              1494.435,
+              1192.261,
+              1191.428
+            ],
+            "median": 1192.261
+          },
+          "final-dev": {
+            "indexed_files": [
+              1000,
+              1000,
+              1000,
+              1000,
+              1000
+            ],
+            "samples": [
+              1370.14,
+              1311.358,
+              1532.432,
+              1076.215,
+              1484.614
+            ],
+            "median": 1370.14
+          }
+        },
+        "old": {
+          "base": {
+            "indexed_files": [
+              1002,
+              1002,
+              1002,
+              1002,
+              1002
+            ],
+            "samples": [
+              1508.041,
+              2377.394,
+              1672.03,
+              1611.408,
+              1550.405
+            ],
+            "median": 1611.408
+          },
+          "final-dev": {
+            "indexed_files": [
+              1002,
+              1002,
+              1002,
+              1002,
+              1002
+            ],
+            "samples": [
+              1632.245,
+              1468.572,
+              1524.759,
+              1394.741,
+              1552.726
+            ],
+            "median": 1524.759
+          }
+        },
+        "mixed": {
+          "base": {
+            "indexed_files": [
+              1001,
+              1001,
+              1001,
+              1001,
+              1001
+            ],
+            "samples": [
+              1483.821,
+              1276.343,
+              1168.223,
+              1135.981,
+              1678.308
+            ],
+            "median": 1276.343
+          },
+          "final-dev": {
+            "indexed_files": [
+              1007,
+              1007,
+              1007,
+              1007,
+              1007
+            ],
+            "samples": [
+              4732.488,
+              6509.558,
+              5600.757,
+              5879.518,
+              5794.6
+            ],
+            "median": 5794.6
+          }
+        }
+      },
+      "release": {
+        "old": {
+          "old-release": {
+            "indexed_files": [
+              1002,
+              1002,
+              1002
+            ],
+            "samples": [
+              1531.437,
+              1453.978,
+              1288.006
+            ],
+            "median": 1453.978
+          },
+          "release": {
+            "indexed_files": [
+              1002,
+              1002,
+              1002
+            ],
+            "samples": [
+              797.197,
+              986.555,
+              691.064
+            ],
+            "median": 797.197
+          }
+        },
+        "mixed": {
+          "old-release": {
+            "indexed_files": [
+              1007,
+              1007,
+              1007
+            ],
+            "samples": [
+              4792.239,
+              5052.446,
+              4693.812
+            ],
+            "median": 4792.239
+          },
+          "release": {
+            "indexed_files": [
+              1007,
+              1007,
+              1007
+            ],
+            "samples": [
+              3502.175,
+              3593.952,
+              4005.21
+            ],
+            "median": 3593.952
+          }
+        }
+      },
+      "release_existing_format_control": {
+        "old": {
+          "release-control": {
+            "indexed_files": [
+              1002,
+              1002,
+              1002,
+              1002,
+              1002
+            ],
+            "samples": [
+              1081.905,
+              676.023,
+              673.85,
+              627.081,
+              671.28
+            ],
+            "median": 673.85
+          },
+          "release": {
+            "indexed_files": [
+              1002,
+              1002,
+              1002,
+              1002,
+              1002
+            ],
+            "samples": [
+              753.8,
+              682.493,
+              581.403,
+              804.444,
+              682.125
+            ],
+            "median": 682.493
+          }
+        }
+      }
+    },
+    "direct_reader_ms": {
+      "dev": {
+        "letter.doc": {
+          "samples_by_pass": [
+            [
+              10.183
+            ],
+            [
+              9.615
+            ],
+            [
+              9.622
+            ],
+            [
+              11.479
+            ],
+            [
+              7.14
+            ]
+          ],
+          "median_total": 9.622
+        },
+        "talk.ppt": {
+          "samples_by_pass": [
+            [
+              6.804
+            ],
+            [
+              6.29
+            ],
+            [
+              10.139
+            ],
+            [
+              12.271
+            ],
+            [
+              6.309
+            ]
+          ],
+          "median_total": 6.804
+        },
+        "report.pages": {
+          "samples_by_pass": [
+            [
+              20.212
+            ],
+            [
+              15.89
+            ],
+            [
+              18.651
+            ],
+            [
+              17.541
+            ],
+            [
+              10.403
+            ]
+          ],
+          "median_total": 17.541
+        },
+        "ledger.numbers": {
+          "samples_by_pass": [
+            [
+              18.093
+            ],
+            [
+              15.956
+            ],
+            [
+              21.488
+            ],
+            [
+              20.752
+            ],
+            [
+              12.18
+            ]
+          ],
+          "median_total": 18.093
+        },
+        "brief.key": {
+          "samples_by_pass": [
+            [
+              26.224
+            ],
+            [
+              27.046
+            ],
+            [
+              22.553
+            ],
+            [
+              26.353
+            ],
+            [
+              15.203
+            ]
+          ],
+          "median_total": 26.224
+        },
+        "invoice.png": {
+          "samples_by_pass": [
+            [
+              180.273
+            ],
+            [
+              174.04
+            ],
+            [
+              168.07
+            ],
+            [
+              183.36
+            ],
+            [
+              128.328
+            ]
+          ],
+          "median_total": 174.04
+        },
+        "invoice.avif": {
+          "samples_by_pass": [
+            [
+              204.554
+            ],
+            [
+              174.933
+            ],
+            [
+              179.88
+            ],
+            [
+              213.709
+            ],
+            [
+              132.936
+            ]
+          ],
+          "median_total": 179.88
+        },
+        "placard.png": {
+          "samples_by_pass": [
+            [
+              1347.479,
+              3174.799
+            ],
+            [
+              1022.303,
+              3084.102
+            ],
+            [
+              1209.134,
+              3223.621
+            ],
+            [
+              1381.671,
+              2954.48
+            ],
+            [
+              1072.758,
+              2558.605
+            ]
+          ],
+          "median_total": 4336.151
+        },
+        "notes.doc": {
+          "samples_by_pass": [
+            [
+              7.743
+            ],
+            [
+              7.1
+            ],
+            [
+              5.868
+            ],
+            [
+              5.63
+            ],
+            [
+              7.93
+            ]
+          ],
+          "median_total": 7.1
+        },
+        "legacy-ledger.numbers": {
+          "samples_by_pass": [
+            [
+              13.445
+            ],
+            [
+              11.831
+            ],
+            [
+              10.978
+            ],
+            [
+              12.257
+            ],
+            [
+              20.188
+            ]
+          ],
+          "median_total": 12.257
+        },
+        "sequence.avif": {
+          "samples_by_pass": [
+            [
+              159.594
+            ],
+            [
+              151.78
+            ],
+            [
+              164.27
+            ],
+            [
+              127.476
+            ],
+            [
+              182.754
+            ]
+          ],
+          "median_total": 159.594
+        }
+      },
+      "release": {
+        "letter.doc": {
+          "samples_by_pass": [
+            [
+              3.55
+            ],
+            [
+              3.016
+            ],
+            [
+              3.09
+            ],
+            [
+              3.636
+            ],
+            [
+              3.288
+            ]
+          ],
+          "median_total": 3.288
+        },
+        "talk.ppt": {
+          "samples_by_pass": [
+            [
+              3.236
+            ],
+            [
+              2.885
+            ],
+            [
+              2.804
+            ],
+            [
+              4.445
+            ],
+            [
+              3.158
+            ]
+          ],
+          "median_total": 3.158
+        },
+        "report.pages": {
+          "samples_by_pass": [
+            [
+              5.979
+            ],
+            [
+              3.444
+            ],
+            [
+              3.744
+            ],
+            [
+              7.073
+            ],
+            [
+              3.962
+            ]
+          ],
+          "median_total": 3.962
+        },
+        "ledger.numbers": {
+          "samples_by_pass": [
+            [
+              5.848
+            ],
+            [
+              3.784
+            ],
+            [
+              4.048
+            ],
+            [
+              5.724
+            ],
+            [
+              4.148
+            ]
+          ],
+          "median_total": 4.148
+        },
+        "brief.key": {
+          "samples_by_pass": [
+            [
+              7.132
+            ],
+            [
+              4.148
+            ],
+            [
+              4.982
+            ],
+            [
+              5.11
+            ],
+            [
+              4.314
+            ]
+          ],
+          "median_total": 4.982
+        },
+        "invoice.png": {
+          "samples_by_pass": [
+            [
+              115.992
+            ],
+            [
+              94.651
+            ],
+            [
+              98.857
+            ],
+            [
+              99.702
+            ],
+            [
+              92.464
+            ]
+          ],
+          "median_total": 98.857
+        },
+        "invoice.avif": {
+          "samples_by_pass": [
+            [
+              123.691
+            ],
+            [
+              96.273
+            ],
+            [
+              103.829
+            ],
+            [
+              100.689
+            ],
+            [
+              95.589
+            ]
+          ],
+          "median_total": 100.689
+        },
+        "placard.png": {
+          "samples_by_pass": [
+            [
+              870.546,
+              1372.382
+            ],
+            [
+              706.364,
+              1344.084
+            ],
+            [
+              814.87,
+              1506.246
+            ],
+            [
+              670.834,
+              1384.09
+            ],
+            [
+              637.213,
+              1358.636
+            ]
+          ],
+          "median_total": 2054.924
+        },
+        "notes.doc": {
+          "samples_by_pass": [
+            [
+              3.121
+            ],
+            [
+              3.515
+            ],
+            [
+              3.864
+            ],
+            [
+              3.189
+            ],
+            [
+              3.072
+            ]
+          ],
+          "median_total": 3.189
+        },
+        "legacy-ledger.numbers": {
+          "samples_by_pass": [
+            [
+              3.642
+            ],
+            [
+              4.563
+            ],
+            [
+              4.416
+            ],
+            [
+              4.096
+            ],
+            [
+              3.691
+            ]
+          ],
+          "median_total": 4.096
+        },
+        "sequence.avif": {
+          "samples_by_pass": [
+            [
+              98.473
+            ],
+            [
+              109.327
+            ],
+            [
+              106.412
+            ],
+            [
+              107.353
+            ],
+            [
+              99.072
+            ]
+          ],
+          "median_total": 106.412
+        }
+      }
+    },
+    "startup_repetitions": {
+      "before": {
+        "runs": 160,
+        "worker_exits": 4
+      },
+      "final_dev": {
+        "runs": 240,
+        "worker_exits": 0
+      },
+      "final_release_labels": {
+        "runs": 12,
+        "worker_exits": 0
+      }
+    }
+  }
+}
