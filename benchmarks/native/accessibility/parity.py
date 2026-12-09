@@ -3419,6 +3419,7 @@ def isolated(mode, exe):
         for key, leaf in (
             ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
             ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
+            ("XDG_STATE_HOME", "xdg-state"),
             ("AMPLEFILE_DESKTOP_STATE_DIR", "state"), ("AMPLEFILE_STATE_DIR", "state"),
         ):
             path = scratch / leaf

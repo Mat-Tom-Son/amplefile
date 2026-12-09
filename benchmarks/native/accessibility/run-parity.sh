@@ -8,14 +8,24 @@ desktop=${1:-target/debug/amplefile-desktop}
 mode=${2:-all}
 [[ -x "$desktop" ]] || { echo "Build the desktop and Engine first." >&2; exit 2; }
 
-private_session() {
+private_session() (
     local size=1440x900
     if [[ "$1" == request-work || "$1" == domain-controls || "$1" == settings-controls || "$1" == tour-failures || "$1" == app-updates ]]; then size=1280x800; fi
+    local profile
+    mkdir -p target
+    profile=$(mktemp -d "$root/target/atspi-session.XXXXXX")
+    trap 'rm -rf -- "$profile"' EXIT
+    mkdir -m 700 "$profile"/{home,config,data,cache,runtime,xdg-state}
+    export HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
+    export XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime"
+    export XDG_STATE_HOME="$profile/xdg-state"
+    unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY AT_SPI_BUS_ADDRESS DBUS_SESSION_BUS_ADDRESS
+    unset DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE
     local display=$((1000 + RANDOM))
     /usr/bin/python3 benchmarks/native/journey-process.py \
         dbus-run-session -- xvfb-run -a -n "$display" -s "-screen 0 ${size}x24" \
         /usr/bin/python3 benchmarks/native/accessibility/parity.py "$1" "$desktop"
-}
+)
 
 case "$mode" in
     all)
