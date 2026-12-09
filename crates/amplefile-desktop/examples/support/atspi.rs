@@ -29,6 +29,7 @@ pub(crate) enum Role {
     Entry = 79,
     Heading = 83,
     ListBox = 98,
+    Notification = 101,
     BlockQuote = 105,
 }
 
