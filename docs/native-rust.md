@@ -70,10 +70,11 @@ move between enabled commands.
 Escape returns focus to the trigger. The Linux AccessKit bridge publishes
 popup, expansion and autocomplete states through AT-SPI. Go to Folder
 also emits an active-descendant event when its highlighted suggestion changes.
-**View → Actual Size**, **Zoom In**, and **Zoom Out** change the current
-file window’s content scale. On Linux the shortcuts are Ctrl+0, Ctrl+Plus,
-and Ctrl+Minus. Layout, pointer targets, and accessibility geometry use
-the same scale.
+**View → Actual Size**, **Zoom In**, and **Zoom Out** adjust the shared
+content scale of Linux file windows and the Agent. New windows open at
+the current scale. Ctrl+0 resets it to exactly 100%. Ctrl+Plus and
+Ctrl+Minus adjust it by half a Chromium zoom level between 25% and 500%.
+Layout, pointer targets, and accessibility geometry use the same scale.
 
 The [AccessKit patch record](../vendor/accesskit_atspi_common/PATCHES.md)
 pins the upstream source and documents the check for unrecorded changes.
@@ -185,6 +186,7 @@ benchmarks/native/run-all-journeys.sh --list
 benchmarks/native/run-all-journeys.sh window-smoke
 benchmarks/native/run-all-journeys.sh 'window-*'
 benchmarks/native/run-all-journeys.sh 'accessibility-*'
+benchmarks/native/run-all-journeys.sh 'native-vendor-*'
 benchmarks/native/run-all-journeys.sh
 ```
 

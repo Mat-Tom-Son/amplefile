@@ -164,6 +164,21 @@ def pointer_position(trace, move, coordinate, timeout=12, expected=None):
     return at.eventually("pointer coordinates in the Wayland surface", motion, timeout=timeout)
 
 
+def surface_origin(trace, driver, probe):
+    # Refocus can report a motion at the previous pointer position. Use two
+    # samples whose local and output coordinates move by the same amount.
+    for offset in (0, 18, 36):
+        first = probe[0] + offset, probe[1]
+        second = first[0] + 8, first[1] + 6
+        try:
+            x, y = pointer_position(trace, driver.move, first, timeout=2)
+            pointer_position(trace, driver.move, second, timeout=2, expected=(x + 8, y + 6))
+            return round(first[0] - x), round(first[1] - y)
+        except AssertionError:
+            continue
+    raise AssertionError(f"could not locate the Wayland surface from {probe}")
+
+
 def exposed_point(driver, trace, points):
     for point in points:
         try:
@@ -256,7 +271,9 @@ def verify_outbound(receipt, folder, trace):
     copied = receipt / "copy"
     at.eventually("the Wayland GTK peer received a file", copied.is_file)
     assert copied.read_text().splitlines() == [(folder / "File #1.txt").as_uri()]
-    assert 'offer("x-special/gnome-copied-files")' in trace.read_text(errors="replace")
+    protocol = trace.read_text(errors="replace")
+    assert 'offer("x-special/gnome-copied-files")' in protocol
+    assert set(re.findall(r"wl_data_source#\d+\.set_actions\((\d+)\)", protocol)) == {"1"}
     print("The Wayland GTK peer received the escaped path from the native file window.")
 
 
@@ -269,6 +286,7 @@ def mutter_outbound(driver, row, folder, evidence, trace):
     rx, ry = journey.left_side(row)
     source = round(probe[0] - local_x + rx), round(probe[1] - local_y + ry)
     destination = (1405, 420)
+    before = text_count(trace, ".start_drag(")
     pointer_position(evidence / "gtk-peer.log", driver.move, destination)
     driver.move(*source)
     time.sleep(.15)
@@ -277,7 +295,7 @@ def mutter_outbound(driver, row, folder, evidence, trace):
         time.sleep(.15)
         driver.move_by(16., 0.)
         at.eventually("Mutter receives a Wayland source drag",
-                      lambda: text_count(trace, ".start_drag(") >= 1)
+                      lambda: text_count(trace, ".start_drag(") == before + 1)
         dx = (destination[0] - source[0] - 16) / 12
         dy = (destination[1] - source[1]) / 12
         for _ in range(12):
@@ -289,13 +307,17 @@ def mutter_outbound(driver, row, folder, evidence, trace):
     verify_outbound(evidence / "outbound", folder, trace)
 
 
-def niri_outbound(driver, row, folder, evidence, trace):
+def niri_outbound(driver, row, folder, evidence, trace, repeat):
     receipt = evidence / "outbound"
     receipt.mkdir()
     with journey.show_fixture(receipt, "receive") as fixture:
         journey.wait_for_fixture(fixture)
         niri_drag_to_peer(driver, row, evidence, trace, "External Drag Fixture")
         verify_outbound(receipt, folder, trace)
+        if repeat:
+            check_drag_recovery(evidence, receipt)
+            niri_drag_to_peer(driver, row, evidence, trace, "External Drag Fixture")
+            verify_outbound(receipt, folder, trace)
 
 
 def niri_drag_to_peer(driver, row, evidence, trace, title):
@@ -316,13 +338,14 @@ def niri_drag_to_peer(driver, row, evidence, trace, title):
     rx, ry = journey.left_side(row)
     source = round(probe[0] - local_x + rx), round(probe[1] - local_y + ry)
     destination = driver.outer.x + driver.outer.width - 180, driver.outer.y + 400
+    before = text_count(trace, ".start_drag(")
     driver.move(*source)
     driver.button(True)
     try:
         time.sleep(.15)
         driver.move(source[0] + 14, source[1])
         at.eventually("the compositor gets a Wayland source drag",
-                      lambda: text_count(trace, ".start_drag(") >= 1)
+                      lambda: text_count(trace, ".start_drag(") == before + 1)
         for i in range(1, 11):
             driver.move(*(a + (b - a) * i // 10 for a, b in zip(source, destination)))
             time.sleep(.04)
@@ -361,54 +384,194 @@ def text_count(path, operation):
     return path.read_text(errors="replace").count(operation)
 
 
+def verify_destroyed_popup_stops_committing(trace):
+    content = trace.read_text(errors="replace")
+    role = re.search(r"xdg_surface#(\d+)\.get_popup\(new id xdg_popup#(\d+),", content)
+    assert role, "missing xdg_popup creation in the Wayland trace"
+    shell, popup = role.groups()
+    surface = re.search(rf"\.get_xdg_surface\(new id xdg_surface#{shell}, wl_surface#(\d+)\)", content)
+    assert surface, "missing wl_surface for the destroyed popup"
+    surface = surface[1]
+    after_role = content.split(f"xdg_popup#{popup}.destroy()", 1)[1]
+    after_role = after_role.split(f"wl_surface#{surface}.destroy()", 1)[0]
+    assert f"wl_surface#{surface}.commit()" not in after_role
+    assert f"wl_surface#{surface}.attach(" not in after_role
+
+
+def pointer_popup(desktop, trace, driver, faults=None):
+    frame = at.named("AmpleFile", "frame")
+    menu_bar = at.named("Application Menu", "menu bar", frame)
+    view = at.named("View", "menu item", menu_bar)
+    if isinstance(driver, NiriInput):
+        driver.focus("AmpleFile")
+        probe = driver.outer.x + 420, driver.outer.y + 430
+    else:
+        probe = (150, 200)
+    origin = surface_origin(trace, driver, probe)
+
+    def click(node):
+        x, y, width, height = journey.extents(node)
+        x, y = x + width // 2, y + height // 2
+        pointer_position(trace, driver.move, (origin[0] + x, origin[1] + y), expected=(x, y))
+        driver.button(True)
+        time.sleep(.08)
+        driver.button(False)
+
+    click(view)
+    item = at.named("Toggle AmpleFile Agent", "menu item", at.named("View", "menu"))
+    before = trace.stat().st_size
+    if faults:
+        (faults / "reject-popup").touch()
+    click(item)
+
+    def press_used_for_grab():
+        events = trace.read_bytes()[before:]
+        press = re.search(rb"wl_pointer#\d+\.button\((\d+), \d+, 272, 1\)", events)
+        return press and re.search(rb"xdg_popup#\d+\.grab\(wl_seat#\d+, " + press[1] + rb"\)", events)
+
+    at.eventually("the pointer-opened Agent uses the pointer press serial", press_used_for_grab)
+    if faults:
+        at.eventually("the compositor configure was replaced with popup_done",
+                      (faults / "popup-rejected").is_file)
+        at.eventually("the rejected Agent reopens as a toplevel", lambda:
+                      b".get_toplevel(" in trace.read_bytes()[before:])
+    at.named("AmpleFile Agent", "frame")
+    subprocess.run([desktop, "--agent"], check=True, timeout=10)
+    at.eventually("the Agent closes after the second toggle", lambda: not any(
+        node.name == "AmpleFile Agent" and node.getRoleName() == "frame" for node in at.tree()
+    ))
+    if faults:
+        print("An early popup_done reopened the pointer-opened Agent as a floating window.")
+    else:
+        print("A pointer click opened the Agent using the press serial from the same gesture.")
+
+
+def check_drag_recovery(evidence, receipt):
+    at.eventually("the compositor drag completion was withheld",
+                  (evidence / "faults" / "drag-completion-withheld").is_file)
+    (receipt / "copy").unlink()
+
+
+def local_drag_leave(desktop, row, trace, driver):
+    subprocess.run([desktop, "--agent"], check=True, timeout=10)
+    agent = at.named("AmpleFile Agent", "frame")
+    file_id = driver.focus("AmpleFile")
+    agent_id = at.eventually("Niri mapped the separate Agent window", lambda: next(
+        (win["id"] for win in driver.windows() if win["id"] != file_id
+         and (win["app_id"] or "").startswith("com.amplefile.desktop")), None))
+    driver.action("move-window-to-tiling", "--id", str(agent_id))
+    driver.action("set-window-width", "--id", str(file_id), "45%")
+    driver.action("set-window-width", "--id", str(agent_id), "40%")
+    driver.action("center-visible-columns")
+    driver.action("focus-window", "--id", str(file_id))
+    probe = driver.outer.x + 280, driver.outer.y + 430
+    x, y = surface_origin(trace, driver, probe)
+    row.clearCache()
+    rx, ry = journey.left_side(row)
+    source = x + rx, y + ry
+    agent_point = driver.outer.x + driver.outer.width - 200, driver.outer.y + 400
+    before = text_count(trace, ".start_drag(")
+
+    def overlay():
+        return any(node.name.startswith("Drop to Add") and node.getRoleName() == "status bar"
+                   for node in at.tree(agent))
+
+    driver.move(*source)
+    driver.button(True)
+    try:
+        time.sleep(.15)
+        driver.move(source[0] + 18, source[1])
+        at.eventually("the local file drag started",
+                      lambda: text_count(trace, ".start_drag(") == before + 1)
+        driver.move(*agent_point)
+        at.eventually("the local file drag lights the Agent overlay", overlay)
+        past_overlay = trace.stat().st_size
+        driver.move(*source)
+        at.eventually("the compositor reports leaving the local drop target", lambda:
+                      re.search(rb"wl_data_device#\d+\.leave\(", trace.read_bytes()[past_overlay:]))
+        at.eventually("the local file drag clears the Agent overlay on leave", lambda: not overlay())
+        driver.move(*agent_point)
+        at.eventually("the same drag can enter the Agent again", overlay)
+    finally:
+        driver.move(*source)
+        driver.button(False)
+        subprocess.run([desktop, "--agent"], check=True, timeout=10)
+    at.eventually("the floating Agent closed after the local drag", lambda: not any(
+        node.name == "AmpleFile Agent" and node.getRoleName() == "frame" for node in at.tree()
+    ))
+    print("The local file drag cleared the Agent highlight on leave and kept the drag active.")
+
+
 def popup_and_zoom(desktop, folder, evidence, driver):
     trace = evidence / "desktop.log"
-    with trace.open("w") as log, at.process(desktop, folder, stderr=log):
-        try:
-            title = "AmpleFile"
-            if isinstance(driver, NiriInput):
-                driver.focus(title)
-            row = at.eventually("the painted file row is exposed", lambda: next(
-                (n for n in at.tree() if n.name == "File #1.txt" and n.getRoleName() == "list item"),
-                None), timeout=50)
-            before = journey.extents(row)[3]
-            assert before > 0, before
+    faults = evidence / "faults"
+    faults.mkdir()
+    fault_driver = Path(__file__).with_name("wayland-faults.py")
+    with ((faults / "relay.log").open("w") as relay_log,
+          at.process(sys.executable, fault_driver, faults, stdout=subprocess.PIPE,
+                     stderr=relay_log, text=True) as relay,
+          trace.open("w") as log):
+        journey.wait_for_fixture(relay)
+        env = {**os.environ, "WAYLAND_DISPLAY": "faults"}
+        with at.process(desktop, folder, stderr=log, env=env):
+            drive_popup_and_zoom(desktop, folder, evidence, driver, trace, faults)
 
-            if isinstance(driver, MutterInput):
-                # Mutter creates the virtual keyboard on its first input request.
-                driver.key("Shift_L")
-            at.eventually("Wayland sends keyboard focus", lambda: any(
-                "wl_keyboard#" in line and ".enter(" in line
-                for line in trace.read_text(errors="replace").splitlines()
-            ), timeout=30)
-            driver.key("Control_L+equal")
 
-            def row_height():
-                row.clearCache()
-                return journey.extents(row)[3]
-            at.eventually("zoomed file geometry on Wayland", lambda: row_height() > before)
-            assert abs(row_height() - before * 1.2 ** .5) < 2
-            driver.key("Control_L+0")
-            at.eventually("Actual Size restores file geometry", lambda: row_height() == before)
-            print("Zoom In and Actual Size changed Wayland file-row bounds by the expected scale.")
+def drive_popup_and_zoom(desktop, folder, evidence, driver, trace, faults):
+    try:
+        title = "AmpleFile"
+        if isinstance(driver, NiriInput):
+            driver.focus(title)
+        row = at.eventually("the painted file row is exposed", lambda: next(
+            (n for n in at.tree() if n.name == "File #1.txt" and n.getRoleName() == "list item"),
+            None), timeout=50)
+        before = journey.extents(row)[3]
+        assert before > 0, before
 
-            driver.key("Control_L+j")
-            at.eventually("the Agent creates an anchored xdg_popup",
-                          lambda: text_count(trace, ".get_popup(") == 1)
-            at.named("AmpleFile Agent", "frame")
-            assert "set_anchor_rect(" in trace.read_text(errors="replace")
-            assert "set_size(400, 560)" in trace.read_text(errors="replace")
-            driver.key("Escape")
-            at.eventually("the compositor popup is destroyed on Escape", lambda:
-                          any("xdg_popup#" in line and ".destroy(" in line
-                              for line in trace.read_text(errors="replace").splitlines()))
-            print("The Agent used a 400 × 560 xdg_popup and dismissed it with Escape.")
-            if isinstance(driver, NiriInput):
-                niri_outbound(driver, row, folder, evidence, trace)
-            else:
-                mutter_outbound(driver, row, folder, evidence, trace)
-        finally:
-            subprocess.run([desktop, "--quit"], check=True, timeout=20)
+        if isinstance(driver, MutterInput):
+            # Mutter creates the virtual keyboard on its first input request.
+            driver.key("Shift_L")
+        at.eventually("Wayland sends keyboard focus", lambda: any(
+            "wl_keyboard#" in line and ".enter(" in line
+            for line in trace.read_text(errors="replace").splitlines()
+        ), timeout=30)
+        driver.key("Control_L+equal")
+
+        def row_height():
+            row.clearCache()
+            return journey.extents(row)[3]
+        at.eventually("zoomed file geometry on Wayland", lambda: row_height() > before)
+        assert abs(row_height() - before * 1.2 ** .5) < 2
+        driver.key("Control_L+0")
+        at.eventually("Actual Size restores file geometry", lambda: row_height() == before)
+        print("Zoom In and Actual Size changed Wayland file-row bounds by the expected scale.")
+
+        driver.key("Control_L+j")
+        at.eventually("the Agent creates an anchored xdg_popup",
+                      lambda: text_count(trace, ".get_popup(") == 1)
+        at.named("AmpleFile Agent", "frame")
+        assert "set_anchor_rect(" in trace.read_text(errors="replace")
+        assert "set_size(400, 560)" in trace.read_text(errors="replace")
+        driver.key("Escape")
+        at.eventually("the compositor popup is destroyed on Escape", lambda:
+                      any("xdg_popup#" in line and ".destroy(" in line
+                          for line in trace.read_text(errors="replace").splitlines()))
+        verify_destroyed_popup_stops_committing(trace)
+        print("The Agent used a 400 × 560 xdg_popup and dismissed it with Escape.")
+        pointer_popup(desktop, trace, driver)
+        pointer_popup(desktop, trace, driver, faults)
+        if isinstance(driver, NiriInput):
+            local_drag_leave(desktop, row, trace, driver)
+        (faults / "lose-drag-completion").touch()
+        if isinstance(driver, NiriInput):
+            niri_outbound(driver, row, folder, evidence, trace, repeat=True)
+        else:
+            mutter_outbound(driver, row, folder, evidence, trace)
+            check_drag_recovery(evidence, evidence / "outbound")
+            mutter_outbound(driver, row, folder, evidence, trace)
+        print("A new pointer gesture recovered after the compositor's drag completion was lost.")
+    finally:
+        subprocess.run([desktop, "--quit"], check=True, timeout=20)
 
 
 def modal_chooser(desktop, evidence):

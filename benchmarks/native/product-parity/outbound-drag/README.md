@@ -6,13 +6,13 @@ uses the 32 px icon from 0.4.1. The platform owns the gesture while
 AmpleFile retains its typed transfer payload for drops in its windows.
 
 - X11 offers URI-list and GNOME files data through XDND, independent of
-  the clipboard. The recipient can choose Copy, Move or Link.
+  the clipboard. The recipient can choose Copy or Link.
 - Wayland offers the same file paths through a seat's data device, with a
-  separate drag icon surface. The Rust source offers Copy and Move. Core
+  separate drag icon surface. The Rust source offers Copy. Core
   Wayland has Copy, Move and Ask action values. A native target cannot
   negotiate a Link action through this protocol. [Core Wayland actions](https://raw.githubusercontent.com/wayland-mirror/wayland/main/protocol/wayland.xml)
-- The receiving application performs the accepted file operation. A
-  source-side completion does not delete any file.
+- Both offers preserve the original file, including in Connected Folders.
+  The receiving application performs the accepted Copy or Link operation.
 
 The [GPUI patch record](../../../../vendor/gpui/PATCHES.md) describes the
 source and the drift check. The real-window GTK peer can be driven with:
@@ -23,8 +23,11 @@ GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh wind
 
 The X11 journey checks URI escaping by dragging a multi-selection that
 contains a filename with a space and a hash, a folder and a symbolic link.
-It checks completion for Copy, Move and Link and verifies the originals
-stay available after cancellation and refusal.
+The GTK checks cover Copy, Link, refusal, and cancellation by Escape or
+another pointer button. A separate XDND peer withholds status until the
+latest queued pointer position can be delivered. The Nautilus journey
+checks that Shift-drag copies a file and leaves its Connected Folder
+original intact.
 
 The tagged 0.4.1 release calls Electron 43.9.1 `startDrag` for these
 same paths. Electron asks for Copy and Link. Its pinned Chromium Wayland

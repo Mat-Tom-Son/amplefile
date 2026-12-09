@@ -12,7 +12,7 @@ from gi.repository import Gdk, Gtk
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("receipt", type=Path)
-parser.add_argument("mode", choices=["receive", "text", "uris", "file"])
+parser.add_argument("mode", choices=["receive", "text", "uris", "file", "mixed", "plain-file"])
 parser.add_argument("--maximize", action="store_true")
 args = parser.parse_args()
 
@@ -44,7 +44,7 @@ if args.mode == "receive":
 
     pane.connect("drag-data-received", receive)
 else:
-    mime = "text/plain" if args.mode == "text" else "text/uri-list"
+    mime = "text/plain" if args.mode in ("text", "plain-file") else "text/uri-list"
     pane.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
                          [Gtk.TargetEntry.new(mime, 0, 0)], Gdk.DragAction.COPY)
 
@@ -55,6 +55,9 @@ else:
             "text": b"https://example.org/plain\n",
             "uris": b"# browser link\r\nhttps://example.org/uri?id=1\r\n",
             "file": f"{file_uri}\r\n".encode(),
+            "mixed": (f"{(args.receipt.parent / 'Mixed Reference.txt').as_uri()}\r\n"
+                      "https://example.org/mixed\r\n").encode(),
+            "plain-file": (args.receipt.parent / "Plain URI Reference.txt").as_uri().encode(),
         }[args.mode]
         selection.set(selection.get_target(), 8, data)
 

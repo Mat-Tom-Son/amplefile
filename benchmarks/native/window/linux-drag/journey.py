@@ -82,6 +82,38 @@ def drag_selection_owner():
         xcb.XCloseDisplay(display)
 
 
+def xdnd_flow_control(source, evidence):
+    evidence.mkdir()
+    peer = Path(__file__).with_name("xdnd-peer.py")
+    with at.process(sys.executable, str(peer), str(evidence), stdout=subprocess.PIPE,
+                    text=True) as fixture:
+        wait_for_fixture(fixture)
+        pointer(*source)
+        pointer(*source, "b1p")
+        try:
+            pointer(source[0] + 24, source[1])
+            at.eventually("the source owns the XDND selection", drag_selection_owner)
+            offers = subprocess.check_output(
+                ["xprop", "-id", str(drag_selection_owner()), "XdndActionList"], text=True)
+            assert set(offers.split(" = ")[1].strip().split(", ")) == {"XdndActionCopy", "XdndActionLink"}
+            first = (1190, 225)
+            pointer(*first)
+            positions = evidence / "positions"
+            at.eventually("the X11 receiver gets a first position", positions.is_file)
+            for x in (1210, 1230, 1250, 1270):
+                pointer(x, 225)
+                time.sleep(.045)
+            assert positions.read_text().splitlines() == ["1190,225"]
+            (evidence / "allow-status").touch()
+            at.eventually("status releases the latest queued pointer position", lambda:
+                          positions.read_text().splitlines() == ["1190,225", "1270,225"])
+        finally:
+            at.key("Escape")
+            pointer(1270, 225, "b1r")
+        at.eventually("cancelling a drag with status outstanding cleans up",
+                      lambda: not drag_selection_owner())
+
+
 def outbound(folder, receipt):
     names = ("File #1.txt", "Folder", "Link")
     with show_fixture(receipt, "receive") as fixture:
@@ -111,7 +143,8 @@ def outbound(folder, receipt):
         expected = {(folder / name).as_uri() for name in names}
         assert set(copied.read_text().splitlines()) == expected, copied.read_bytes()
         at.eventually("the copy releases XdndSelection", lambda: not drag_selection_owner())
-        for modifier, action in [("Shift_L", "move"), ("Alt_L", "link")]:
+        copied.unlink()
+        for modifier, action in [("Shift_L", "copy"), ("Alt_L", "link")]:
             with at.keycodes() as code, at.hold(code, [modifier]):
                 drag(source, (1280, 240), ready=drag_selection_owner)
             output = receipt / action
@@ -121,7 +154,21 @@ def outbound(folder, receipt):
         assert (folder / names[0]).is_file()
         assert (folder / names[1]).is_dir()
         assert (folder / names[2]).is_symlink()
-        print("GTK received all paths with copy, move and link; cancellation and refusal recovered.")
+        assert not (receipt / "move").exists()
+        # A new physical button press must leave the source ready to drag again.
+        pointer(*source)
+        pointer(*source, "b1p")
+        try:
+            pointer(source[0] + 24, source[1])
+            at.eventually("the interrupted gesture acquired XdndSelection", drag_selection_owner)
+            pointer(source[0] + 24, source[1], "b3p")
+            at.eventually("another button press releases XdndSelection", lambda: not drag_selection_owner())
+        finally:
+            pointer(*source, "b3r")
+            pointer(*source, "b1r")
+        at.key("Escape")
+        print("GTK received Copy and Link. Shift preserved the originals, and cancellation recovered.")
+    xdnd_flow_control(source, receipt.parent / "xdnd-flow-control")
 
 
 def external_app(folder, evidence, mode):
@@ -163,7 +210,8 @@ upload.ondrop = (event) => {
         sys.exit(77)
 
     display = Display()
-    source = at.focus_window("AmpleFile", (900, 760))
+    source_title = folder.name if mode == "nautilus" else "AmpleFile"
+    source = at.focus_window(source_title, (900, 760))
     with (evidence / f"{mode}.log").open("w") as log, at.process(*command, stderr=log):
         def peer_window():
             if mode == "chrome":
@@ -182,11 +230,15 @@ upload.ondrop = (event) => {
                                         C.c_uint, C.c_uint]
         x11.XMoveResizeWindow(display.display, peer, 982, 120, 450, 660)
         display.sync(display.display, 0)
-        at.focus_window("AmpleFile", (900, 760))
+        at.focus_window(source_title, (900, 760))
         row = at.named(expected, "list item")
         start = left_side(row)
         destination = (1270, 510 if mode == "nautilus" else 410)
-        drag(start, destination, ready=drag_selection_owner)
+        if mode == "nautilus":
+            with at.keycodes() as code, at.hold(code, ["Shift_L"]):
+                drag(start, destination, ready=drag_selection_owner)
+        else:
+            drag(start, destination, ready=drag_selection_owner)
         if mode == "chrome":
             def uploaded():
                 current = browser_title()
@@ -197,15 +249,26 @@ upload.ondrop = (event) => {
         else:
             at.eventually("Nautilus copied the file into its displayed folder",
                           lambda: (target / expected).is_file())
+            assert (folder / expected).is_file(), "Shift-drag moved the original out of AmpleFile"
             assert (target / expected).read_bytes() == (folder / expected).read_bytes()
-        print(f"{mode} accepted a file dragged from the native file list.")
+        if mode == "nautilus":
+            print("Nautilus copied a Shift-dragged file and left the Connected Folder original intact.")
+        else:
+            print(f"{mode} accepted a file dragged from the native file list.")
 
 
 def links(receipt):
     file = receipt.parent / "Dropped Reference #1.txt"
     file.write_text("fixture")
-    for mode, label in [("text", "https://example.org/plain"),
-                        ("uris", "https://example.org/uri?id=1"), ("file", file.name)]:
+    mixed_file = receipt.parent / "Mixed Reference.txt"
+    mixed_file.write_text("mixed URI fixture")
+    plain_file = receipt.parent / "Plain URI Reference.txt"
+    plain_file.write_text("a text payload must not attach this file")
+    for mode, labels in [("text", ("https://example.org/plain",)),
+                         ("uris", ("https://example.org/uri?id=1",)),
+                         ("file", (file.name,)),
+                         ("mixed", (mixed_file.name, "https://example.org/mixed")),
+                         ("plain-file", ())]:
         with show_fixture(receipt, mode) as fixture:
             wait_for_fixture(fixture)
             at.focus_window("AmpleFile", (980, 760))
@@ -215,19 +278,24 @@ def links(receipt):
             destination = x + width // 2, y + height // 2
             drag((1280, 240), destination, over=lambda: at.named(
                 "Drop to Add. Files, folders, or links", "status bar", agent))
-            at.eventually(f"an inert reference chip for {label}", lambda: any(
-                label in node.name or label in (node.description or "") for node in at.tree(agent)
-            ))
+            def staged(label):
+                return any(label in node.name or label in (node.description or "")
+                           for node in at.tree(agent))
+            for label in labels:
+                at.eventually(f"an inert reference chip for {label}", lambda: staged(label))
+            if mode == "plain-file":
+                at.eventually("the drop overlay disappears", lambda: not staged("Drop to Add"))
+                assert not staged(plain_file.name), "a text file URI was attached as a file"
             at.key("j", "Control_L")
             at.eventually("the Agent closed before the next source starts", lambda: not any(
                 node.name == "AmpleFile Agent" and node.getRoleName() == "frame" for node in at.tree()
             ))
-    print("The Agent showed the drop overlay and staged a file and both link formats.")
+    print("The Agent staged both link formats and preserved a mixed URI list. Plain text did not attach a file.")
 
 
-def zoom():
+def zoom(desktop, folder):
     def listing():
-        return at.named("File #1.txt", "list item")
+        return at.named("File #1.txt", "list item", frame)
 
     frame = at.named("AmpleFile", "frame")
     original_window = extents(frame)
@@ -244,8 +312,25 @@ def zoom():
     assert extents(frame) == original_window
     pointer(*left_side(listing()), "b1c")
     at.eventually("the scaled file row still receives pointer events", lambda: at.selected(listing()))
+    peer = folder.parent / "Zoom Peer"
+    peer.mkdir()
+    marker = peer / "Peer Row.txt"
+    marker.touch()
+    # A multi-folder activation navigates the current window to the first
+    # location and creates a separate file window for the second.
+    subprocess.run([desktop, folder, peer], check=True, timeout=10)
+    peer_row = at.named(marker.name, "list item")
+    at.eventually("the new window inherits the active zoom",
+                  lambda: extents(peer_row)[3] == zoomed_row[3])
+    at.key("0", "Control_L")
+    at.eventually("Actual Size updates the original and peer windows",
+                  lambda: extents(listing())[3] == extents(peer_row)[3] == original_row[3])
+    at.key("equal", "Control_L")
+    at.eventually("zoom updates the two existing windows",
+                  lambda: extents(listing())[3] == extents(peer_row)[3] == zoomed_row[3])
     at.key("minus", "Control_L")
-    at.eventually("Zoom Out reverses Zoom In", lambda: extents(listing()) == original_row)
+    at.eventually("Zoom Out reverses Zoom In exactly in both windows",
+                  lambda: extents(listing()) == original_row and extents(peer_row)[3] == original_row[3])
     at.key("minus", "Control_L")
     at.eventually("Zoom Out shrinks the row", lambda: extents(listing())[3] < original_row[3])
     at.key("0", "Control_L")
@@ -273,11 +358,14 @@ def main():
     args = parser.parse_args()
     assert os.environ["HOME"].startswith(str(at.ROOT / "target/"))
     evidence = args.evidence.resolve()
-    preferences = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"]) / "native-window"
+    state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
+    folder = evidence / "Drag Fixture"
+    if args.mode == "nautilus":
+        at.seed(folder, state)
+    preferences = state / "native-window"
     preferences.mkdir(parents=True, exist_ok=True)
     (preferences / "tour-done.json").write_text("true")
-    folder = evidence / "Drag Fixture"
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / "File #1.txt").write_text("fixture")
     (folder / "Folder").mkdir()
     (folder / "Link").symlink_to("File #1.txt")
@@ -291,15 +379,16 @@ def main():
           (evidence / "desktop.log").open("w") as log,
           at.process(desktop, folder, stderr=log)):
         try:
-            wid = at.focus_window("AmpleFile", (980, 760))
+            title = folder.name if args.mode == "nautilus" else "AmpleFile"
+            wid = at.focus_window(title, (980, 760))
             Display().expose(wid)
-            at.named("AmpleFile", "frame")
+            at.named(title, "frame")
             if args.mode == "outbound":
                 outbound(folder, receipt)
             elif args.mode == "links":
                 links(receipt)
             elif args.mode == "zoom":
-                zoom()
+                zoom(desktop, folder)
             elif args.mode == "popover":
                 agent_popover()
             else:

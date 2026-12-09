@@ -436,6 +436,8 @@ journey worker-permissions 1280x800 /usr/bin/python3 -B "$native/engine/worker-p
 journey engine4-tool-contract 1280x800 /usr/bin/python3 "$native/engine/engine4-tool-contract.py" "$build" '{evidence}'
 journey linux-wayland 1280x800 cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
 journey harness_protocols 1280x800 cargo test --locked --offline -j 3 -p amplefile-engine --test harness_protocols
+journey native-vendor-gpui self python3 "$root/scripts/check-gpui-vendor.py"
+journey native-vendor-accesskit self python3 "$root/scripts/check-accesskit-vendor.py"
 
 if [[ $filter == --list ]]; then exit 0; fi
 if (( ${#names[@]} == 0 )); then
