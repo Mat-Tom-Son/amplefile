@@ -247,9 +247,17 @@ pub fn scenario(ev: &Path) -> Result<()> {
         "Confirmed delete",
     )?;
     only_owned(&host, std::slice::from_ref(&budget))?;
+    rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
+    rows(&filtered, true)?;
     fs::write(&budget, b"keep me")?;
-    accessibility.activate(atspi::Role::Button, "Put Back")?;
+    let put_back = accessibility.find_when(atspi::Role::Button, "Put Back", |button| {
+        const ENABLED: u32 = 1 << 8;
+        let state: Vec<u32> = button.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & ENABLED != 0)
+            && atspi::in_active_window(button)?)
+    })?;
+    put_back.activate(&bus)?;
     accessibility.activate(atspi::Role::Button, "Show")?;
     window_place(&id, ev, "Documents")?;
     if fs::read(&budget)? != b"keep me" {
