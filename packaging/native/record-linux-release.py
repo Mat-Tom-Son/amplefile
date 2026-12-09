@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write preview release evidence for packages verified against one candidate."""
+"""Write Linux release evidence for packages verified against one candidate."""
 
 import argparse
 from datetime import datetime, timezone
@@ -28,13 +28,14 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
 
-def publish(bundle, artifacts, out):
+def assemble(bundle, artifacts, out):
     commit = git("rev-parse", "HEAD")
     if git("status", "--porcelain"):
         raise SystemExit("Build and record candidate packages from a clean source checkout.")
     manifest = json.loads((bundle / "manifest.json").read_bytes())
     if manifest.get("source") != {"commit": commit, "dirty": False}:
         raise SystemExit("The candidate was not assembled from this clean source commit.")
+    version = manifest["productVersion"]
     out.mkdir()
     try:
         with tempfile.TemporaryDirectory(prefix=".release-", dir=out.parent) as work:
@@ -46,17 +47,18 @@ def publish(bundle, artifacts, out):
             artifact_records = [record(work / path.name) for path in artifacts]
             build = work / "linux-build.json"
             write_json(build, {
-                "distribution": "rust-preview-local-candidate",
-                "version": manifest["productVersion"],
-                "platform": "linux", "arch": "x64", "automaticUpdates": False,
+                "distribution": "rust-linux",
+                "version": version,
+                "platform": "linux", "arch": "x64",
+                "updates": {"rpm": "system-package-repository", "deb": "manual", "appimage": "manual"},
                 "sourceCommit": commit, "sourceDirty": False,
                 "createdAt": datetime.now(timezone.utc).isoformat(),
                 "manifest": record(bundle / "manifest.json"),
                 "artifacts": artifact_records,
             })
-            archive = work / "AmpleFile-Rust-linux-source.tar.gz"
+            archive = work / f"AmpleFile-{version}-linux-source.tar.gz"
             with subprocess.Popen(
-                ["git", "-C", ROOT, "archive", "--prefix=amplefile-rust/", commit],
+                ["git", "-C", ROOT, "archive", f"--prefix=amplefile-{version}/", commit],
                 stdout=subprocess.PIPE,
             ) as source, archive.open("wb") as output:
                 with gzip.GzipFile(filename="", fileobj=output, mode="wb", mtime=0) as compressed:
@@ -90,7 +92,7 @@ def main():
     formats = {path.suffix.lower() for path in artifacts}
     if len(formats) != len(artifacts) or not formats <= {".rpm", ".deb", ".appimage"}:
         parser.error("Supply one verified candidate per package format.")
-    publish(args.bundle.resolve(strict=True), artifacts, args.out.resolve())
+    assemble(args.bundle.resolve(strict=True), artifacts, args.out.resolve())
 
 
 if __name__ == "__main__":

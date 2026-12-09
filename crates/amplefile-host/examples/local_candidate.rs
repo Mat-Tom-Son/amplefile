@@ -1,5 +1,8 @@
 //! Assemble a private candidate from the native executables.
 //! The model identity is shared with the release and checked before publication.
+#[cfg(target_os = "linux")]
+#[path = "package/electron_handoff.rs"]
+mod electron_handoff;
 #[cfg(target_os = "macos")]
 #[path = "package/mac_identity.rs"]
 mod mac_identity;
@@ -69,13 +72,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "version": 1,
                 "packageName": amplefile_core::identity::PACKAGE,
                 "appId": amplefile_core::identity::APP_ID,
-                "applicationVersion": env!("CARGO_PKG_VERSION"),
+                "applicationVersion": amplefile_core::identity::VERSION,
                 "files": {
                     "amplefile-desktop": manifest["files"]["amplefile-desktop"],
                     "amplefile-engine": manifest["files"]["amplefile-engine"],
                 },
             }))?,
         )?;
+        manifest["files"][name] = json!({"sha256":digest(&path)?,"bytes":path.metadata()?.len()});
+    }
+    #[cfg(target_os = "linux")]
+    if amplefile_core::identity::RELEASED_LINUX {
+        let name = "resources/app.asar";
+        let path = stage.path().join(name);
+        fs::create_dir(stage.path().join("resources"))?;
+        electron_handoff::write(fs::File::create(&path)?, amplefile_core::identity::VERSION)?;
         manifest["files"][name] = json!({"sha256":digest(&path)?,"bytes":path.metadata()?.len()});
     }
     #[cfg(target_os = "macos")]
@@ -153,7 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
         };
-        manifest["productVersion"] = json!(env!("CARGO_PKG_VERSION"));
+        manifest["productVersion"] = json!(amplefile_core::identity::VERSION);
         manifest["source"] = json!({
             "commit": git(&["rev-parse", "HEAD"])?,
             "dirty": !git(&["status", "--porcelain"])?.is_empty(),

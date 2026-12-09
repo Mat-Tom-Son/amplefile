@@ -119,7 +119,7 @@ pub fn human(command: &str, data: &Value) -> String {
             .unwrap_or_default()
             .trim_end()
             .to_owned(),
-        "version" => format!("AmpleFile {}", env!("CARGO_PKG_VERSION")),
+        "version" => format!("AmpleFile {}", amplefile_core::identity::VERSION),
         "context" => {
             let mut text = format!("Working directory: {}", one_line(data, "cwd"));
             if folder.is_object() {

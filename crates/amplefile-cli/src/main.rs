@@ -530,7 +530,7 @@ fn execute(cli: Action) -> io::Result<Output> {
         )),
         Action::Version => Ok(Output::read(
             "version",
-            json!({"name":"AmpleFile","version":env!("CARGO_PKG_VERSION"),"protocolVersion":1}),
+            json!({"name":"AmpleFile","version":amplefile_core::identity::VERSION,"protocolVersion":1}),
         )),
         Action::Context(s) => read("context", &root, s),
         Action::Automations(action) => management::automations(&root, action),

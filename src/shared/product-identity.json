@@ -11,5 +11,7 @@
   "portableMetadataDirectory": ".amplefile",
   "managementScopeId": "amplefile-agent",
   "sourceRepositoryOwner": "Mat-Tom-Son",
-  "sourceRepositoryName": "amplefile"
+  "sourceRepositoryName": "amplefile",
+  "linuxPackageRepositoryId": "amplefile",
+  "linuxPackageRepositoryUrl": "https://raw.githubusercontent.com/Mat-Tom-Son/amplefile/linux-package-repository/rpm/$basearch"
 }

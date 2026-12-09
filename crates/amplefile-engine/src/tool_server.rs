@@ -566,7 +566,7 @@ pub fn serve_harness_tools_with(
                             "protocolVersion": version,
                             "serverInfo": {
                                 "name": "amplefile",
-                                "version": env!("CARGO_PKG_VERSION")
+                                "version": amplefile_core::identity::VERSION
                             },
                             "capabilities": {
                                 "tools": {}

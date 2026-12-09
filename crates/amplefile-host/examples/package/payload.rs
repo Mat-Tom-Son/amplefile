@@ -8,6 +8,7 @@ use std::{
     process::Command,
 };
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+#[allow(unused_imports, reason = "the Mac packager uses the bundle app ID")]
 pub use amplefile_core::identity::APP_ID as ID;
 pub fn checked(cmd: &mut Command) -> Result<()> {
     let result = cmd.status()?;
@@ -22,6 +23,10 @@ pub fn put(dest: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 pub struct Bundle {
+    #[allow(
+        dead_code,
+        reason = "the Mac packager uses a content-addressed output folder"
+    )]
     pub id: String,
     manifest: Vec<u8>,
     contents: Value,

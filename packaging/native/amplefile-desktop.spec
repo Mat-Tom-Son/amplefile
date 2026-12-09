@@ -1,10 +1,10 @@
-# The native preview has its own install path, desktop identity and profile.
+# Linux package continuation from 0.4.1.
 %global debug_package %{nil}
 %global __os_install_post %{nil}
-Name:           %{preview_package}
+Name:           %{application_package}
 Version:        %{candidate_version}
-Release:        %{candidate_revision}.%{candidate_id}
-Summary:        %{preview_profile} file manager
+Release:        %{candidate_revision}
+Summary:        %{application_profile} file manager
 URL:            https://amplefile.com
 Packager:       Mat-Tom-Son
 # Project, model, Node.js, and the bundled npm distribution. See payload notices.
@@ -24,7 +24,7 @@ Recommends:     udisks2
 
 %description
 A native GPUI file manager and Rust Engine for Connected Folder Workers.
-The development application uses a separate local profile.
+
 
 %prep
 %build
@@ -32,9 +32,17 @@ The development application uses a separate local profile.
 mkdir -p "%{buildroot}"
 tar -xf "%{SOURCE0}" -C "%{buildroot}"
 
+%pre
+@CHECK_CLI_LINK@
+
 %files
-/opt/%{preview_package}
-%{_bindir}/%{preview_command}
-%{_datadir}/applications/%{preview_app_id}.desktop
-%{_datadir}/icons/hicolor/*/apps/%{preview_app_id}.*
-%license %{_licensedir}/%{preview_package}/LICENSE
+%{application_prefix}
+%{application_cli_path}
+%{application_desktop_path}
+%{_datadir}/applications/%{application_desktop_entry}
+%{_datadir}/icons/hicolor/*/apps/%{application_icon}.*
+%{_datadir}/dbus-1/services/%{application_picker_bus}.service
+%{_datadir}/xdg-desktop-portal/portals/%{application_command}.portal
+%config(noreplace) %{application_repo_path}
+%{application_key_path}
+%license %{_licensedir}/%{application_package}/LICENSE
