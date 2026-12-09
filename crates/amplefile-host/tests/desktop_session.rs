@@ -40,22 +40,23 @@ fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> 
         env!("CARGO_BIN_EXE_amplefile-engine"),
         scratch.path().join("amplefile-engine"),
     )?;
-    let result = Command::new(launcher)
-        .args([
-            "--exact",
-            "desktop_engine_readiness_starts_after_a_slow_login_shell",
-        ])
-        .env(FIXTURE, &profile)
-        .env("HOME", &home)
-        .env("XDG_DATA_HOME", home.join("data"))
-        .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("XDG_CACHE_HOME", home.join("cache"))
-        .env("SHELL", &shell)
-        .env_remove("TERM")
-        .env_remove("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV")
-        .env_remove("AMPLEFILE_RESOLVING_LOGIN_SHELL")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .output()?;
+    let result = output_of(
+        Command::new(launcher)
+            .args([
+                "--exact",
+                "desktop_engine_readiness_starts_after_a_slow_login_shell",
+            ])
+            .env(FIXTURE, &profile)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("SHELL", &shell)
+            .env_remove("TERM")
+            .env_remove("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV")
+            .env_remove("AMPLEFILE_RESOLVING_LOGIN_SHELL")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS"),
+    )?;
     assert!(
         result.status.success(),
         "{}{}",
@@ -111,16 +112,17 @@ fn concurrent_desktop_launches_share_one_failed_attempt() -> io::Result<()> {
         "#!/bin/sh\nprintf 'start\\n' >> \"$2/attempts\"\nexit 1\n",
     )?;
     fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
-    let result = Command::new(launcher)
-        .args(["--exact", TEST])
-        .env(FIXTURE, &profile)
-        .env("HOME", &home)
-        .env("XDG_DATA_HOME", home.join("data"))
-        .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("XDG_CACHE_HOME", home.join("cache"))
-        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .output()?;
+    let result = output_of(
+        Command::new(launcher)
+            .args(["--exact", TEST])
+            .env(FIXTURE, &profile)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS"),
+    )?;
     assert!(
         result.status.success(),
         "{}{}",
@@ -128,6 +130,24 @@ fn concurrent_desktop_launches_share_one_failed_attempt() -> io::Result<()> {
         String::from_utf8_lossy(&result.stderr)
     );
     Ok(())
+}
+
+/// Run a freshly written fixture executable. Another test thread may fork while the
+/// copy is still open for writing; that child holds the handle until it execs, so
+/// exec briefly fails with "text file busy". Retry only that error, for a bounded time.
+fn output_of(command: &mut Command) -> io::Result<std::process::Output> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match command.output() {
+            Err(error)
+                if error.kind() == io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
 }
 
 fn copy_desktop_fixture(launcher: &Path) -> io::Result<()> {

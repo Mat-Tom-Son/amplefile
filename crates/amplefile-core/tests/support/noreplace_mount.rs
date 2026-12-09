@@ -90,11 +90,26 @@ fn skip(reason: impl std::fmt::Display) -> io::Result<Option<NoReplaceMount>> {
 impl Drop for NoReplaceMount {
     fn drop(&mut self) {
         if let Some(scratch) = self.scratch.take() {
-            let unmounted = Command::new("fusermount3")
-                .arg("-u")
-                .arg(&self.path)
-                .status();
-            if !unmounted.is_ok_and(|status| status.success()) {
+            // A just-closed handle can keep the volume busy for a moment; retry, then
+            // detach lazily so a failed test never leaves a live mount behind.
+            let unmount = |lazy: bool| {
+                let mut command = Command::new("fusermount3");
+                command.arg("-u");
+                if lazy {
+                    command.arg("-z");
+                }
+                command
+                    .arg(&self.path)
+                    .status()
+                    .is_ok_and(|status| status.success())
+            };
+            let unmounted = (0..20).any(|_| {
+                unmount(false) || {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    false
+                }
+            }) || unmount(true);
+            if !unmounted {
                 let path = scratch.keep();
                 panic!(
                     "Could not unmount the rename qualification image under {}",
