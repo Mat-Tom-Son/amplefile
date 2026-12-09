@@ -272,6 +272,7 @@ def focus_window(title, size=None, expected_size=None):
         _fields_ = [("name", c.c_void_p), ("kind", c.c_void_p)]
     x.XGetClassHint.argtypes = [display_type, xid, c.POINTER(ClassHint)]
     x.XSetInputFocus.argtypes = [display_type, xid, c.c_int, c.c_ulong]
+    x.XClearArea.argtypes = [display_type, xid, c.c_int, c.c_int, c.c_uint, c.c_uint, c.c_int]
     x.XResizeWindow.argtypes = [display_type, xid, c.c_uint, c.c_uint]
     x.XGetGeometry.argtypes = [display_type, xid, c.POINTER(xid), c.POINTER(c.c_int),
                                c.POINTER(c.c_int), *[c.POINTER(c.c_uint)] * 4]
@@ -333,6 +334,8 @@ def focus_window(title, size=None, expected_size=None):
             if size:
                 x.XResizeWindow(display, window, *size)
             x.XSetInputFocus(display, window, 2, 0)
+            # The private display has no WM to expose the mapped window.
+            x.XClearArea(display, window, 0, 0, 0, 0, 1)
             x.XSync(display, 0)
             return window if not errors else None
 
@@ -723,6 +726,7 @@ def search_worker(exe, folder, scratch):
             focus_window("AmpleFile", (1100, 740))
             for target in (folder, child):
                 choose_fixture_worker(exe, ("--connected-folder", target.name))
+            at.Registry.generateMouseEvent(90, 90, "abs")
             sidebar = named("Sidebar", "landmark")
             standard = named("Standard Folders", "panel", sidebar)
             connected = named("Connected Folders", "panel", sidebar)
