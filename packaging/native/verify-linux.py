@@ -70,7 +70,7 @@ def unpack_rpm(artifact, root, version):
            and artifact.name == f"{PRODUCT}-{version}-{release}-linux-x86_64.rpm",
            "The RPM version, release or artifact name differs.")
     entries = capture("rpm", "-qp", "--qf", "[%{FILENAMES} %{FILEFLAGS:fflags}\n]", artifact)
-    flags = dict(line.split(" ", 1) for line in entries.split("\n"))
+    flags = {path: value for path, _, value in (line.partition(" ") for line in entries.splitlines())}
     ensure("c" in flags[f"/{REPO}"] and "n" in flags[f"/{REPO}"] and "c" not in flags[f"/{KEY}"],
            "The dnf repository must be config(noreplace) and its key must be replaceable.")
     license_terms = set(capture("rpm", "-qp", "--qf", "%{LICENSE}", artifact).split(" AND "))
@@ -192,8 +192,8 @@ def verify(artifact, bundle, work):
         subprocess.run(["desktop-file-validate", desktop], stdout=sys.stderr, check=True)
         entry = desktop.read_text().splitlines()
         command = "AppRun" if image else f"/{PREFIX}/{NAME}"
-        ensure(set([f"Exec={command} %U", f"Name={PRODUCT}", f"Icon={NAME}", f"StartupWMClass={NAME}",
-                    "MimeType=inode/directory;", "Categories=Utility;FileTools;FileManager;"]) <= set(entry),
+        ensure({f"Exec={command} %U", f"Name={PRODUCT}", f"Icon={NAME}", f"StartupWMClass={NAME}",
+                "MimeType=inode/directory;", "Categories=Utility;FileTools;FileManager;"} <= set(entry),
                "The desktop entry does not preserve the released identity.")
         icons = [ICONS / f"{size}x{size}/apps/{NAME}.png" for size in SIZES]
         for size, relative in zip(SIZES, icons):
