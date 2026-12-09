@@ -47,11 +47,14 @@ fn run() -> io::Result<Report> {
     if pictures || labels {
         // SAFETY: this one-request binary has yet to start any threads.
         unsafe { std::env::set_var("RTEN_NUM_THREADS", "1") };
-        let _ = rten::thread_pool();
+        // Wait for both pools' workers to start before seccomp applies to
+        // all threads. The pthread startup syscalls must finish first.
+        rten::thread_pool().run(|| {});
         rayon::ThreadPoolBuilder::new()
             .num_threads(1)
             .build_global()
             .map_err(io::Error::other)?;
+        rayon::broadcast(|_| {});
     }
     let mut ocr = (pictures && !labels).then(ocr::Ocr::default);
     sandbox::enter()?;
