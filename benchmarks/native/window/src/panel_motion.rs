@@ -75,13 +75,13 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
         );
     }
     control("--wait", "heading", "Changes")?;
-    let (info_center, info_y) = d.control_center(id, "page tab", "Info")?;
-    d.point_at(id, info_center, info_y)?;
-    d.press(true)?;
-    control("--focused", "page tab", "Info")?;
-    d.press(false)?;
+    // Park the pointer before sending the final input. Info selection then
+    // acknowledges the last input, including any queued pointer motion.
+    d.point_at(id, 600, 650)?;
+    control("--focused", "page tab", "History")?;
+    d.chord(&d.keys(&[0xff51])?)?;
     control("--selected", "page tab", "Info")?;
-    d.prepare(id)?;
+    control("--focused", "page tab", "Info")?;
     control("--wait", "push button", "Turn On Smart Search")?;
     wait(
         || Ok(thumb()?.is_some_and(|x| x < 16)),
@@ -91,9 +91,10 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     sleep(Duration::from_millis(1600));
     let idle = d.idle_frames(id, Duration::from_millis(1600))?;
     if idle > 0 {
-        return Err(
-            format!("Quiet file window presented {idle} frames after the panel settled").into(),
-        );
+        return Err(format!(
+            "Quiet file window presented {idle} frames after the panel settled (reduced={reduced})"
+        )
+        .into());
     }
     Ok(
         json!({"reducedMotion": reduced, "edgeChangesMsAndPx": trace, "expectedTravelPx": distance, "idleSampleMs": 1600, "idleFrames": idle}),
