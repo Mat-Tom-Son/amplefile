@@ -184,6 +184,9 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
                     finally:
                         if profile:
                             desktop.send_signal(signal.SIGUSR2)
+                    if profile:
+                        at.eventually("wheel CPU profile was written", lambda:
+                                      profile.with_name(f"{profile.name}.0").stat().st_size)
                     if wheel_only or profile:
                         assert select is not None and all(n is not None for n in wheel), (select, wheel)
                         print(json.dumps({"files": COUNT, "mode": mode, "selectedMs": select,

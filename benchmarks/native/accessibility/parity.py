@@ -2949,7 +2949,9 @@ def isolated(mode, exe):
         "Run in a dedicated Xvfb and D-Bus session"
     target = ROOT / "target"
     target.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="a11y-", dir=target) as tmp:
+    # The window walk needs the large copy to outlast the progress threshold.
+    scratch_root = target if mode == "window" else os.environ.get("AMPLEFILE_ATSPI_SCRATCH", target)
+    with tempfile.TemporaryDirectory(prefix="a11y-", dir=scratch_root) as tmp:
         scratch = Path(tmp)
         for key, leaf in (
             ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
