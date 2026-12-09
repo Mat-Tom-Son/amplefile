@@ -274,6 +274,7 @@ impl FileManager {
                 ..
             }) => {
                 let open = key.clone();
+                let frame_id = SharedString::from(format!("picture-frame-{row}-{key}"));
                 let id = SharedString::from(format!("chat-picture-{row}-{key}"));
                 let picture = crate::semantics::Description::new(
                     id.clone(),
@@ -346,7 +347,7 @@ impl FileManager {
                 }
                 return card
                     .child(PictureFrame {
-                        id: SharedString::from(format!("picture-frame-{row}-{key}")),
+                        id: frame_id,
                         picture: picture.into_any_element(),
                         toolbar: actions,
                     })
