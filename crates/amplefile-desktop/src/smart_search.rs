@@ -34,11 +34,11 @@ impl FileManager {
         }
         self.smart.version += 1;
         let version = self.smart.version;
-        self.smart.error = None;
         self.smart.busy = false;
         let new_id = folder.as_ref().map(|f| f.id.clone());
         if new_id != self.smart.folder {
             self.smart.status = None;
+            self.smart.error = None;
             self.smart.activity = IndexActivity::default();
         }
         self.smart.folder = new_id;
@@ -56,15 +56,24 @@ impl FileManager {
                 match result {
                     Ok((status, activity)) => {
                         let changed = this.smart.status.as_ref() != Some(&status);
-                        this.smart.status = Some(status);
-                        this.smart.activity = activity;
-                        if changed {
-                            this.read_related(cx);
+                        let previous_error = this.smart.error.take();
+                        if changed || this.smart.activity != activity || previous_error.is_some() {
+                            this.smart.status = Some(status);
+                            this.smart.activity = activity;
+                            if changed {
+                                this.read_related(cx);
+                            }
+                            cx.notify();
                         }
                     }
-                    Err(e) => this.smart.error = Some(e.to_string()),
+                    Err(error) => {
+                        let message = error.to_string();
+                        if this.smart.error.as_ref() != Some(&message) {
+                            this.smart.error = Some(message);
+                            cx.notify();
+                        }
+                    }
                 }
-                cx.notify();
                 if this.smart.error.is_none()
                     && this.front_tab
                     && this.panel

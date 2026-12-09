@@ -32,7 +32,7 @@ impl Customize {
                     if revision != s.search_revision {
                         return None;
                     }
-                    s.search_error = result.as_ref().err().map(ToString::to_string);
+                    let error = result.as_ref().err().map(ToString::to_string);
                     let (status, activity) = match result {
                         Ok((status, activity)) => (Some(status), activity),
                         Err(_) => (None, IndexActivity::default()),
@@ -40,12 +40,18 @@ impl Customize {
                     let changed = s.search.as_ref().and_then(|s| s.last_sync_at.as_ref())
                         != status.as_ref().and_then(|s| s.last_sync_at.as_ref());
                     let interval = status.as_ref().and_then(|s| poll_interval(s, &activity));
-                    s.search = status;
-                    s.search_activity = activity;
-                    if changed && s.search_details {
-                        s.read_attention(s.search_attention.offset, cx);
+                    if s.search != status
+                        || s.search_activity != activity
+                        || s.search_error != error
+                    {
+                        s.search = status;
+                        s.search_activity = activity;
+                        s.search_error = error;
+                        if changed && s.search_details {
+                            s.read_attention(s.search_attention.offset, cx);
+                        }
+                        cx.notify();
                     }
-                    cx.notify();
                     interval
                 });
                 let Ok(Some(interval)) = interval else {
