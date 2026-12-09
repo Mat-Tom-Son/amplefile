@@ -280,9 +280,10 @@ is open.
 The release and preview Settings drivers ran in private D-Bus and
 1280 × 800 X11 sessions. The preview also ran the Search index, device
 appearance and Connect Your AI journeys. The `native-failures` run injects
-failed reads for saved appearance presets, AI Models, Image Providers,
-Recently Deleted, File Manager and Search. It checks the scoped alerts,
-available controls or retained data, and retry after repair.
+failed reads for Appearance, saved presets, AI Models, Image Providers,
+Recently Deleted, File Manager and Search. It checks the released alert
+text, retained data, and recovery through the pane's retry or status check
+where available.
 
 The preview dims the backdrop on entry and fades it over 150 ms on exit.
 Reduced motion skips the fade. The card still disappears on close.
@@ -349,3 +350,19 @@ The release, native, Search index, device appearance, Connect Your AI,
 and failure-injection Settings runs passed. The native driver now waits
 for the final copy-conflict backdrop to clear and verifies that the New
 Connected Folder dialog appears before typing its 80-character fixture.
+
+### Independent release review
+
+The desktop SHA-256 was
+`2157e3d11a35e71461d85be3e47793161517eb1fd9e34836c5c799c97c880f70`.
+The locked workspace check passed. Desktop passed 90 tests, including the
+orphan-frame regression, with the existing timing test ignored. AccessKit
+passed seven tests. The vendoring check verified both source notices and
+the upstream licenses.
+
+All 21 AT-SPI journeys and all six Settings modes passed. The Settings
+walk checked the released read errors, the absence of a false empty
+model state, and File Manager recovery after its inline alert. The walk
+also checked the Context name and expansion, the default and waiting
+options, and the Turn Steps group after the reply settled. The tour walk
+made Documents unreadable before Make and read the released listing error.

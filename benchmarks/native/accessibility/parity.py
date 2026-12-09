@@ -1791,6 +1791,18 @@ def tour_failures(exe, folder, scratch):
         try:
             focus_window("AmpleFile", (1280, 800))
             activate(named("Start Tour", "button"))
+            documents.chmod(0)
+            activate(named("Next", "button"))
+            make = named("Try a Folder", "dialog")
+            named("AmpleFile couldn’t open Documents.", "notification", make)
+        finally:
+            documents.chmod(0o700)
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+
+    with process(exe, str(folder.parent), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1280, 800))
+            activate(named("Start Tour", "button"))
             activate(named("Next", "button"))
             activate(named("Make the Folder", "button"))
             named("AmpleFile couldn’t make the folder in Documents.", "notification")
@@ -1824,7 +1836,7 @@ def tour_failures(exe, folder, scratch):
             (target / ".amplefile").write_text("A file in the way of the Connected Folder record")
             activate(connect)
             named("AmpleFile couldn’t connect this folder.", "notification")
-            print("First tour uses the released wording for creation, picker, missing-folder, and connection failures")
+            print("First tour uses the released wording for Documents, creation, picker, missing-folder, and connection failures")
             (target / ".amplefile").unlink()
             activate(named("Connect This Folder", "button"))
             named("Connected Folder", "dialog")
@@ -1886,6 +1898,8 @@ def settings_controls(exe, folder, scratch):
     draft.write_text(json.dumps({"text": "", "items": ["Parity note.txt"]}))
     presets = scratch / "state" / "native-window" / "appearance-presets.json"
     presets.write_text("invalid JSON")
+    preferences = presets.with_name("appearance.json")
+    preferences.write_text("invalid JSON")
     proposals = scratch / "state" / "management"
     proposals.mkdir()
     proposal = proposals / "review.amplefile-automation.json"
@@ -1913,16 +1927,19 @@ def settings_controls(exe, folder, scratch):
             eventually("removing an attachment clears the draft", lambda: not draft.exists())
             eventually("the empty attachment list is gone", lambda:
                        not any(n.name == "Attached files" for n in tree()))
-            context = named("Context", "button")
+            context = named("Context. Usage updates after the next reply", "button")
             assert has_state(context, at.STATE_COLLAPSED)
+            assert not has_state(context, at.STATE_HAS_POPUP)
             activate(context)
-            details = named("Context Details", "dialog")
+            details = named("Context", "dialog")
             assert has_state(context, at.STATE_EXPANDED)
+            assert not has_state(context, at.STATE_HAS_POPUP)
             assert controls(context, details)
             named("Compact Chat", "button", details)
             named("Updates after the next reply", "label", details)
             activate(context)
-            eventually("Context details closed", lambda: not any(n.name == "Context Details" for n in tree()))
+            eventually("Context closed", lambda: not any(
+                n.name == "Context" and n.getRoleName() == "dialog" for n in tree()))
             assert has_state(context, at.STATE_COLLAPSED)
             choose = eventually("Worker Model trigger", lambda: next(
                 (n for n in tree() if n.getRoleName() == "button" and n.name.startswith("Model, ")), None))
@@ -1938,6 +1955,19 @@ def settings_controls(exe, folder, scratch):
             assert controls(choose, choices)
             assert has_state(named("Low", "radio button"), at.STATE_CHECKED)
             assert not has_state(named("High", "radio button"), at.STATE_CHECKED)
+            waiting = named("Claude Code", "list item", choices)
+            assert waiting.parent == choices and not selected(waiting)
+            activate(alternate)
+            eventually("model picker closes after selection", lambda: not any(
+                n.name == "Chat Models" for n in tree()))
+            choose = eventually("Worker Model trigger reflects the override", lambda: next(
+                (n for n in tree() if n.getRoleName() == "button" and
+                 n.name.startswith("Model, ") and "Second Fixture Model" in n.name), None))
+            activate(choose)
+            choices = named("Chat Models", "list box")
+            default = named("Use Default", "list item", choices)
+            assert default.parent == choices and not selected(default)
+            assert not any(n.getRoleName() == "panel" and not n.name for n in tree(choices))
             activate(named("Model Settings", "button"))
             tabs = named("Settings Pages", "page tab list")
             assert selected(named("AI Models", "page tab", tabs))
@@ -1951,7 +1981,7 @@ def settings_controls(exe, folder, scratch):
             registry_path.write_text("invalid JSON")
             try:
                 activate(named("AI Models", "page tab", tabs))
-                alert = named("Couldn’t read AI Models. expected value at line 1 column 1",
+                alert = named("expected value at line 1 column 1",
                               "notification", models)
                 named(folder.name, "combo box", models)
             finally:
@@ -1962,20 +1992,33 @@ def settings_controls(exe, folder, scratch):
 
             activate(named("Appearance", "page tab", tabs))
             appearance = named("Appearance", "scroll pane")
-            preset_error = "Couldn’t read saved appearance presets. expected value at line 1 column 1"
-            alert = named(preset_error, "notification", appearance)
+            named("Saved appearance settings could not be read. Your next change will try to save them again.",
+                  "notification", appearance)
+            named("Saved presets could not be read. Export any presets you want to keep before saving again.",
+                  "notification", appearance)
             named("Color Mode", "button", appearance)
+            assert not any(n.name == "Try Again" for n in tree(appearance))
             presets.unlink()
+            preferences.unlink()
+
+            registry_path.write_text("invalid JSON")
+            try:
+                activate(named("AI Models", "page tab", tabs))
+                models = named("AI Models", "scroll pane")
+                alert = named("expected value at line 1 column 1", "notification", models)
+                assert not any(n.name.startswith("No AI agent app is ready") or n.name == "No Models Available"
+                               for n in tree(models))
+            finally:
+                registry_path.write_text(saved_registry)
             activate(named("Try Again", "button", alert))
-            eventually("Appearance clears its read error after Retry",
-                       lambda: not any(n.name == preset_error for n in tree(appearance)))
+            named(folder.name, "combo box", models)
 
             activate(named("AI Providers", "page tab", tabs))
             providers = named("AI Providers", "scroll pane")
             named("Add Google API Key", "button", providers)
             image_model = scratch / "state/image-model.json"
             image_model.mkdir()
-            image_error = "Couldn’t read Image Providers. Is a directory (os error 21)"
+            image_error = "Is a directory (os error 21)"
             try:
                 activate(named("Check Again", "button", providers))
                 alert = named(image_error, "notification", providers)
@@ -2003,7 +2046,7 @@ def settings_controls(exe, folder, scratch):
             retention_file.write_text('{"retentionDays":0}')
             try:
                 activate(named("Recently Deleted", "page tab", tabs))
-                alert = named("Couldn’t load Recently Deleted. Invalid Recently Deleted retention.",
+                alert = named("Invalid Recently Deleted retention.",
                               "notification", deleted)
                 assert value(named("Keep Deleted Items", "entry", deleted)) == "35"
             finally:
@@ -2017,15 +2060,17 @@ def settings_controls(exe, folder, scratch):
             try:
                 activate(named("File Manager", "page tab", tabs))
                 page = named("File Manager", "scroll pane")
-                alert = eventually("File Manager names its failed read", lambda: next(
-                    (n for n in tree(page) if n.getRoleName() == "notification" and
-                     n.name.startswith("AmpleFile couldn't read the file manager settings.")), None))
-                picker = named("Choose Files in Other Apps", "toggle button", page)
-                assert not has_state(picker, at.STATE_SENSITIVE)
+                show = named("Show Files from Other Apps", "panel", page)
+                named("Desktop settings file is too large or is not a regular file.",
+                      "notification", show)
+                named("Checking", "label", show)
+                assert not any(n.getRoleName() in ("toggle button", "push button", "button")
+                               for n in tree(page))
             finally:
                 mimeapps.rmdir()
-            activate(named("Try Again", "button", alert))
-            named("Open Folders with This Preview", "toggle button", page)
+            eventually("File Manager recovers on the next status check", lambda: any(
+                n.name == "Open Folders with This Preview" and n.getRoleName() == "toggle button"
+                for n in tree(page)), timeout=18)
             named("Choose Files in Other Apps", "toggle button", page)
             assert not any(n.name == "Preview File Reveal" for n in tree(page))
             show = named("Show Files from Other Apps", "panel", page)
@@ -2052,7 +2097,7 @@ def settings_controls(exe, folder, scratch):
             index = named(folder.name, "panel", search)
             named("Paused", "status bar", index)
             registry_path.write_text("invalid JSON")
-            read_error = "Couldn’t read folder indexes. expected value at line 1 column 1"
+            read_error = "expected value at line 1 column 1"
             try:
                 error = named(read_error, "notification", search)
                 assert error.parent == search
@@ -2130,7 +2175,7 @@ def settings_controls(exe, folder, scratch):
             assert composer.queryEditableText().setTextContents("Review the live steps fixture")
             activate(named("Send Message", "button"))
             try:
-                named("Working…", "status bar")
+                named("Working…", "label")
             finally:
                 pause.unlink()
             trail = named("Turn Steps", "panel")
@@ -2144,7 +2189,9 @@ def settings_controls(exe, folder, scratch):
             named("Recorded Command", "label", trail)
             (peer / "settle").touch()
             named("The first reply is finished.", "paragraph")
-            print("Live Working status, busy Turn Steps, file read and expandable command passed")
+            settled = named("Turn Steps", "panel")
+            eventually("settled Turn Steps is no longer busy", lambda: not has_state(settled, at.STATE_BUSY))
+            print("Working text, busy and settled Turn Steps, file read and expandable command passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
