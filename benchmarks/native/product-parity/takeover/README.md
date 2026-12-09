@@ -1,0 +1,121 @@
+# Linux takeover qualification
+
+Baseline was `424e4256`, the tip of `codex/rust-rebuild` when this lane
+started. The [identity qualification](../identity/qualification.md) already
+covers the release-written profile, folder placement, Electron update handoff,
+and extracted installed launchers. This lane adds an actual signed DNF
+transaction and readback of release-written keys.
+
+The package receipt records the test tags `linux-0.4.2` and `linux-0.4.3`.
+These were debug compilations with the released package identity. The
+Fedora 44 container reused its original installation and had a 1500 MiB
+memory limit. RPM builds and signing ran on the host and DNF ran in the
+container. The public AmpleFile key stayed in the packages' enrollment
+files. Only disposable keys signed the local repositories and their Rust
+RPMs. [Package and signature digests](packages.json)
+
+## Register evidence
+
+| Finding | Result |
+| --- | --- |
+| BE-ENG-001 | The installed 0.4.1 desktop saved the synthetic OpenAI key through KWallet 6. The released-identity Rust Engine sent the inherited key to a loopback image provider, decoded the PNG reply, and left both ciphertext files byte-identical. `d8319fc0`, `2a77fc9e`, `65da0f35`. |
+| BE-ENG-002 | The same real-desktop round trip passed with GNOME libsecret. The two runs checked which password store supplied the inherited key. `d8319fc0`. |
+| BE-PLAT-001 | Rust opened the Connected Folder and the named Chat that the sandboxed 0.4.1 desktop wrote, without an AmpleFile profile override. `6285c9b9`. |
+| BE-PLAT-002 | DNF replaced the published 0.4.1-1 with 0.4.2-1 from the local signed repository and left one AmpleFile package and desktop entry. `afe117b5`, `f7644ab8`. |
+| BE-PLAT-003 | About, the CLI JSON and RPM metadata agreed for 0.4.2 and 0.4.3. `2bfff58e`, `dc9ab856`. |
+| BE-PLAT-004 | The extracted RPM carried the released entry as `%config(noreplace)` and the committed key. The DNF upgrade kept the edited `enabled=0` file byte for byte. `301ed7a4`, `f7644ab8`. |
+| BE-PLAT-005 | The guarded signer and a clean RPM key database passed with a disposable key. The production signer refused that keyring because it lacked the committed secret key. Production signing remains the owner's release step. `d8aa9bc5`, `301ed7a4`. |
+| BE-PLAT-033 | The guarded repository fixture produced and verified two signed metadata revisions. It refused unsigned and foreign-signed builds, a missing or changed asset, a missing matching checksum, equal and older versions, and test URLs pointed at the production checkout. `d8aa9bc5`, `301ed7a4`. |
+| BE-PLAT-034 | The first DNF attempt refused an unrelated `/usr/bin/amplefile` symlink. With the released link restored, the upgrade succeeded and `amplefile version --json` ran the Rust CLI. `f7644ab8`. |
+| BE-PLAT-037 | DNF replaced the running 0.4.2 RPM with 0.4.3. About offered **Restart to Update**, cancel left the app running, and confirmation from the sidebar reopened the saved folder with a new Engine session. `6064a647`, `ae66272f`. |
+| BE-PLAT-087 | The inherited Show Files and Open Folders settings survived. Moving the release-written service to a former-copy path exposed **Turn On**. One click restored the stable launcher, and a real FileManager1 `ShowItems` call selected the test file. `9ef7bb50`, `471e8aad`. |
+| BE-PLAT-100 | The sidebar exposed the installed version and live announcement, then opened the same confirmation dialog as About. `6064a647`. |
+| BE-PLAT-102 | A Worker command submitted after the DNF transaction received the restart refusal while the old Engine session stayed open. Relaunch selected the new release directory and a new session. `afe117b5`, `ae66272f`. |
+| BE-PLAT-103 | The RPM window showed the released wording with the repository enabled and disabled, followed by the installed-version message and restart button. `6064a647`, `2bfff58e`. |
+
+## Replay
+
+Use fresh state, a private session bus and Xvfb for each window run.
+Set `GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`. The credentials
+script starts its own sessions and removes the profiles and records.
+Both writers invoke the actual 0.4.1 renderer. Its Settings APIs write
+the credentials and desktop-integration entries.
+
+```sh
+AMPLEFILE_LINUX_RELEASE_TAG=linux-0.4.3 cargo test --locked --offline -j 1 \
+  -p amplefile-engine --lib --no-run --message-format=json > target/release-key-tests.jsonl
+ENGINE_TEST=$(jq -r 'select(.target.name == "amplefile_engine" and .profile.test and .executable) | .executable' \
+  target/release-key-tests.jsonl | tail -1)
+benchmarks/native/product-parity/takeover/image-key.sh gnome-libsecret "$ENGINE_TEST"
+benchmarks/native/product-parity/takeover/image-key.sh kwallet6 "$ENGINE_TEST"
+benchmarks/native/product-parity/takeover/repository.sh
+```
+
+The [repository fixture](repository.sh) signs and verifies its own RPM in
+a database holding only the generated key. It tests missing signatures,
+missing releases, a mismatched uploaded RPM, a stale checksum, equal and
+older versions, a production checkout combined with a local URL, and the
+absence of the production secret key. It prepares two consecutive local
+metadata commits.
+
+Build and extract the two release-tagged RPMs as described in the
+[native development guide](../../../../docs/native-rust.md#build-a-complete-local-fedora-bundle),
+using `-j 1` for builds. Run the package verifier on each build and its
+bundle.
+
+```sh
+python3 packaging/native/verify-linux.py "$BUNDLE" "$RPM" --scratch target/takeover/inspect
+```
+
+Sign copies of the RPMs with a disposable signing key in a fresh
+`GNUPGHOME`. Keep the RPMs in separate `release-proof/VERSION-RELEASE/`
+directories in the read-only input mount. Run
+`createrepo_c --workers 1 --checksum sha256 --general-compress-type=gz --no-database DIRECTORY`,
+then create `repodata/repomd.xml.asc` with `gpg --armor --detach-sign`.
+Export the disposable public key as `release-proof/public.asc`.
+Use `rpm -K --dbpath TEMPORARY_RPMDB RPM` with only that public key
+imported into the scratch database.
+
+Install the published 0.4.1 RPM in a Fedora container with
+`--memory 1500m`. Verify it with the committed public key. The container
+also needs Xvfb, xauth, xdotool, xprop, dbus-daemon, at-spi2-core,
+python3-gobject, python3-pyatspi, GTK 3, the DBus introspection typelib,
+Mesa's Vulkan driver, libxkbcommon-x11 and Openbox. No container step
+should run alongside a Cargo build.
+
+Run [seed-profile.py](seed-profile.py) with the installed, sandboxed
+0.4.1 on the host, passing the Node executable as its one argument. Use
+a fresh `/tmp/afseed.XXXXXXXX` HOME, corresponding `config`, `data`,
+`cache` and `run` XDG folders, and a private D-Bus session without service
+activation. Copy **only** the script's `handoff/` directory into the
+container, at the original synthetic HOME path inside its filesystem.
+The handoff contains the folder registration, named Chat, FileManager1
+service and folder default. The 0.4.1 launch never saves a credential in
+that profile. The empty named Chat is read explicitly by ID because both
+builds omit message-less Chats from the list.
+
+Place [container-upgrade.py](container-upgrade.py) under `/proof/drivers/`
+and the existing accessibility driver and portal fixture under
+`/proof/benchmarks/native/accessibility/`. Run the upgrade driver inside
+the container in its private X11 and session bus, with HOME pointing at
+the copied handoff and **without** an AmpleFile profile override. It
+installs from a signed `file://` repository with both DNF signature
+checks enabled, preserves an existing opt-out, and exercises the live
+replacement and restart.
+
+## Downloaded inputs
+
+| Input | Version and license | SHA-256 |
+| --- | --- | --- |
+| [AmpleFile RPM](https://github.com/Mat-Tom-Son/amplefile/releases/download/linux-0.4.1/AmpleFile-0.4.1-1-linux-x86_64.rpm) | 0.4.1-1, MIT and bundled notices | `8ab02740df6a7cbe7f2381a5a6fa7b8d25043013b7b73fce002a3057fd20ff6c` |
+| [AmpleFile SHA256SUMS](https://github.com/Mat-Tom-Son/amplefile/releases/download/linux-0.4.1/SHA256SUMS) | 0.4.1 checksum manifest | `702b9a4730ee59e5cbca2623f229e3f11de5a51c72613bc276eb62424ae046cc` |
+| [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64) | 20251108, MIT and bundled notices | `2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d` |
+| [Squashfs tools](https://github.com/plougher/squashfs-tools/archive/refs/tags/4.7.4.tar.gz) | 4.7.4, GPL-2.0 | `91c49f9a1ed972ad00688a38222119e2baf49ba74cf5fda05729a79d7d59d335` |
+| [Debian dpkg](https://deb.debian.org/debian/pool/main/d/dpkg/dpkg_1.22.22_amd64.deb) | 1.22.22, GPL-2.0-or-later | `3e800c6d75e8e709007ed1c356e5fa8509a75c1694fb0a1183709abc9cfdc1f3` |
+
+The packages reused the pinned reader models from the local build cache and
+the licensed Node, npm, and Granite files extracted from the published RPM. The [Fedora dependency inventory](fedora-inputs.tsv) records the 260 packages fetched by DNF from the Fedora 44 base and updates repositories. Each row uses the RPM version, license, repository location and SHA-256 from the cached metadata.
+The DNF proof used a copy of Fedora's `DBus-1.0.typelib` from
+`gobject-introspection-1.86.0-3.fc44` in the private input mount when
+the container's DNS became unavailable. Its SHA-256 is
+`0843f4d6a549703df7c07f8e96d3c47752123ecf910c7571d786f5347fa02234`.

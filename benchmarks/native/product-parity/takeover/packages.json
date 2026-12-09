@@ -14,11 +14,11 @@
   "packageVerifier": [
     {
       "name": "AmpleFile-0.4.2-1-linux-x86_64.rpm",
-      "sha256": "573d9af1d5a5a724175b2ed5af5e9e47db12e2a7c7a75e919a49bca75274dbd2",
-      "bundleManifestSha256": "9e81b1bb9d605ba75525104b1fda91ac63328bb94f77ed5cb3cb643b8d813f37",
+      "sha256": "7bc89bfc9577d6f8cbeb66dc85c449713fe85fa7f2300bfacf6b8fe7829f0bae",
+      "bundleManifestSha256": "8622a895e90898081424856217852b4e6083ad143f33c7459ebda1f01c68c132",
       "source": {
-        "commit": "97744a9b997a87f26b2893dc53dfb547b341c85b",
-        "dirty": false
+        "commit": "dc9ab8560cc43f1898032ab60b13e5a0c2600e9c",
+        "dirty": true
       },
       "payloadFiles": 1951,
       "verified": true
@@ -47,43 +47,43 @@
     },
     {
       "name": "AmpleFile-0.4.3-1-linux-x86_64.rpm",
-      "sha256": "7236e39aed0cda73d26c7b4f737491bd7194439c27433399a6fa770b7da7ad98",
-      "bundleManifestSha256": "840f2e81d1e107cbe134e06a5c3731a0d9c3b8098cc73290b34bbde5253ea04a",
+      "sha256": "fdbb5171eedba220ce72c11edef79515d83a8173eb37723f3f4264b0758d1c77",
+      "bundleManifestSha256": "6a0edcb6e450c74b3d6ec19d19df60bac5efa24f59876381d597871315b08efd",
       "source": {
-        "commit": "471e8aad46d99a0cd6ef724afe4e0f11bf2d1eb8",
-        "dirty": true
+        "commit": "1eecf5c1f72261e8d4c1ce13108e3700c7f2056a",
+        "dirty": false
       },
       "payloadFiles": 1951,
       "verified": true
     }
   ],
   "localRepository": {
-    "testKeyFingerprint": "95583EA3E8EED636B504853B91DBE976C46B487D",
+    "testKeyFingerprint": "F652C95DC78E8B59F71295B89C4D0484670F36B9",
     "rpmCheck": "digests signatures OK in a database holding only the test key",
     "files": [
       {
         "path": "0.4.2-1/AmpleFile-0.4.2-1-linux-x86_64.rpm",
-        "sha256": "ff9fec2177e9f11c23b9993b43342c4b6cd3fed4a3edd45057510db943f66b74"
+        "sha256": "0ec0205b865ac2cc039e774bac3c9f6ee990ea6431f0fe32c01d3d1cf7feb526"
       },
       {
         "path": "0.4.2-1/repodata/repomd.xml",
-        "sha256": "8a2fc5d92432c83a59e08acf42fad8b54b3593ff4d70dd9707891002714a088e"
+        "sha256": "a08b9164cf86504697416eb1fd0f3d90df33054b837848231284312a1a029fd5"
       },
       {
         "path": "0.4.2-1/repodata/repomd.xml.asc",
-        "sha256": "dfb2bfbdbf4fb94501f9882807851697b46a4a46c079311dbdde71b0060622af"
+        "sha256": "e590374d483eb95e1e837292bf06270832a9dabb8324546f1c583d23e9372b5b"
       },
       {
         "path": "0.4.3-1/AmpleFile-0.4.3-1-linux-x86_64.rpm",
-        "sha256": "0bdbe1a06396b5070f85ee46838aff28acdef914f7dc0da45a25138a1b6bbb97"
+        "sha256": "caffaf62bfc1efa64ccd443779d6eb1a311a1caec7da4fbb26d848df110d2495"
       },
       {
         "path": "0.4.3-1/repodata/repomd.xml",
-        "sha256": "c974fe63d8f17030fceed48675df0b94a7d4aa20fccd6918c63ae519bf009f1c"
+        "sha256": "c0df9603e4f192db9ac944eff75658628d11f050dda34d6deb0b84abeed02f63"
       },
       {
         "path": "0.4.3-1/repodata/repomd.xml.asc",
-        "sha256": "ea95142c01061b43c88b68bb3334a606ef41b3248af9875ace171807d276f6f6"
+        "sha256": "04b469ea055b53c286c040d11546de31d72ecf19e532984c148955da7c7a23ae"
       }
     ]
   }

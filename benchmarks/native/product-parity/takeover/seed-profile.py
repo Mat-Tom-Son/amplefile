@@ -68,15 +68,16 @@ try:
     cli("chat", "rename", "--connected-folder", folder_id, "--conversation", chat,
         "--title", "Chat written by Linux 0.4.1")
 finally:
-    try:
-        os.killpg(app.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
+    app.terminate()
     try:
         app.wait(timeout=12)
     except subprocess.TimeoutExpired:
         os.killpg(app.pid, signal.SIGKILL)
         app.wait()
+    try:
+        os.killpg(app.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 # Export only records involved in folder, chat and desktop integration continuity.
 handoff = scratch / "handoff"

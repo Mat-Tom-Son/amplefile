@@ -90,6 +90,12 @@ cp "$scratch/build/$a" "$scratch/published/$a"
 cp "$scratch/build/SHA256SUMS" "$scratch/published/"
 "${prepare[@]}" --tag linux-0.4.2
 refuse "is not newer" "${prepare[@]}" --tag linux-0.4.2
+gpg --batch --passphrase '' --quick-gen-key 'Unrelated qualification signer' rsa2048 sign 1d
+foreign=$(gpg --batch --with-colons --list-secret-keys 'Unrelated qualification signer' |
+  awk -F: '$1 == "fpr" { print $10; exit }')
+rpmsign --define "_gpg_name $foreign" --addsign "$scratch/build/$b"
+refuse "carries a signature the committed key does not verify" "${sign[@]}" --tag linux-0.4.3
+rpmsign --delsign "$scratch/build/$b"
 "${sign[@]}" --tag linux-0.4.3
 cp "$scratch/build/$a" "$scratch/published/$b"
 refuse "is not the local signed RPM" "${prepare[@]}" --tag linux-0.4.3

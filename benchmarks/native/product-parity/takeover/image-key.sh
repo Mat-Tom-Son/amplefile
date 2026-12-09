@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ulimit -c 0
 backend="${1:?Pass gnome-libsecret or kwallet6.}"
 [[ "$backend" == gnome-libsecret || "$backend" == kwallet6 ]]
 test_binary=$(realpath "${2:?Pass the released-identity Engine unit test executable.}")
@@ -38,8 +39,7 @@ stop() {
 }
 cleanup() {
   if [[ -v app ]]; then
-    kill -TERM -- "-$app" 2>/dev/null || true
-    wait "$app" 2>/dev/null || true
+    stop "$app"
     kill -KILL -- "-$app" 2>/dev/null || true
   fi
   if [[ -v wallet ]]; then stop "$wallet"; fi
@@ -85,13 +85,8 @@ if ! timeout 60 "$node" "$driver" "$AMPLEFILE_DESKTOP_STATE_DIR/DevToolsActivePo
   tail -25 "$work/electron.log" >&2
   exit 1
 fi
-kill -TERM -- "-$app"
-for ((try=0; try<100; try++)); do
-  if ! kill -0 "$app" 2>/dev/null; then break; fi
-  sleep 0.05
-done
+stop "$app"
 kill -KILL -- "-$app" 2>/dev/null || true
-wait "$app" || true
 unset app
 AMPLEFILE_RELEASED_KEY_BACKEND="$backend" timeout 40 "$test_binary" --ignored --exact \
   image_provider::tests::picture_with_key_saved_by_release

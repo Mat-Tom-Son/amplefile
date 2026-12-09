@@ -1,10 +1,7 @@
 use super::show_files::FILE_MANAGER_BUS;
 use crate::OpenTarget;
 use std::{path::PathBuf, sync::Arc};
-use zbus::{
-    blocking::{Connection, fdo::DBusProxy},
-    fdo,
-};
+use zbus::blocking::{Connection, fdo::DBusProxy};
 
 pub type OpenFiles = Arc<dyn Fn(Vec<OpenTarget>) + Send + Sync>;
 
