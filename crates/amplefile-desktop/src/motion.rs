@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 const BASE: Duration = Duration::from_millis(180);
 const PAGE: Duration = Duration::from_millis(240);
 const SLOW: Duration = Duration::from_millis(260);
+const FIRST_DIALOG_FRAME: Duration = Duration::from_millis(16);
 pub(crate) const DIALOG_EXIT: Duration = Duration::from_millis(150);
 
 pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
@@ -228,21 +229,31 @@ impl DialogEntrance {
     }
 
     pub fn sample(&mut self, window: &Window) -> (f32, f32) {
-        if matches!(self, Self::Settled) {
+        let frame = self.frame(Instant::now(), appearance::reduce_motion());
+        if matches!(self, Self::Moving(_)) {
+            window.request_animation_frame();
+        }
+        frame
+    }
+
+    fn frame(&mut self, now: Instant, reduced: bool) -> (f32, f32) {
+        if reduced || matches!(self, Self::Settled) {
+            *self = Self::Settled;
             return (1., 1.);
         }
-        let now = Instant::now();
         let started = match *self {
             Self::Moving(start) => start,
             _ => now,
         };
         let elapsed = now.duration_since(started);
-        if appearance::reduce_motion() || elapsed >= SLOW {
+        if elapsed >= SLOW {
             *self = Self::Settled;
             return (1., 1.);
         }
         *self = Self::Moving(started);
-        window.request_animation_frame();
+        // The first draw may spend the whole interval preparing and presenting
+        // this scene. Put visible motion into that frame.
+        let elapsed = elapsed.max(FIRST_DIALOG_FRAME);
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
         let alpha = 1. - (1. - backdrop) * (1. - backdrop);
         (alpha, smooth(elapsed.as_secs_f32() / SLOW.as_secs_f32()))
@@ -347,6 +358,20 @@ fn rise<S: Styled + IntoElement + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_entrance_paints_motion_even_if_the_first_frame_takes_the_whole_interval() {
+        let first_paint = Instant::now();
+        let mut normal = DialogEntrance::FirstFrame;
+        let (shade, card) = normal.frame(first_paint, false);
+        assert!(shade > 0. && shade < 1.);
+        assert!(card > 0. && card < 1.);
+        assert_eq!(normal.frame(first_paint + SLOW, false), (1., 1.));
+
+        let mut reduced = DialogEntrance::FirstFrame;
+        assert_eq!(reduced.frame(first_paint, true), (1., 1.));
+        assert_eq!(reduced.frame(first_paint + SLOW, false), (1., 1.));
+    }
 
     #[test]
     fn dialog_shade_fades_out_within_150_milliseconds_and_skips_reduced_motion() {
