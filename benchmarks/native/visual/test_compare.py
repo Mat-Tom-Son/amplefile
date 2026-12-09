@@ -1,0 +1,54 @@
+"""Focused checks for failures the real paired pixel runs cannot isolate."""
+import itertools
+import unittest
+
+from compare import assignment, compare_elements
+
+
+def node(name, box, font=None, mapped=True):
+    return {"role": "button", "name": name, "text": "", "box": box, "showing": True, "mapped": mapped, "path": [0],
+            "font_runs": [{"size": font}] if font else []}
+
+
+class ComparisonTest(unittest.TestCase):
+    def test_duplicate_assignment_has_the_minimum_total_delta(self):
+        matrices = (
+            [[4, 7, 8], [1, 2, 2], [1, 6, 9]],
+            [[5, 1, 6, 2], [7, 3, 0, 4], [0, 4, 8, 7]],
+            [[4, 1, 2, 3, 4], [9, 1, 0, 2, 3]],
+        )
+        for matrix in matrices:
+            pairs = assignment(matrix)
+            cost = sum(matrix[i][j] for i, j in pairs)
+            expected = min(sum(matrix[i][j] for i, j in enumerate(columns)) for columns in
+                           itertools.permutations(range(len(matrix[0])), len(matrix)))
+            self.assertEqual(cost, expected)
+
+    def test_sidebar_does_not_pair_with_breadcrumb_of_same_name(self):
+        sidebar = dict(node("Sidebar", (0, 30, 220, 800)), role="landmark", path=[0, 1])
+        path = dict(node("Path", (220, 870, 870, 28)), role="landmark", path=[0, 2])
+        breadcrumb = dict(node("Research Atlas", (500, 873, 80, 24)), path=[0, 2, 1])
+        sidebar_button = dict(node("Research Atlas", (10, 340, 200, 28)), path=[0, 1, 1])
+        rows = compare_elements([sidebar, path, breadcrumb], [sidebar, path, sidebar_button],
+                                lambda *_: True, {"position_px": 2, "size_px": 2, "font_size_pt": 0})
+        self.assertEqual({(row["region"], row["status"]) for row in rows if row["name"] == "Research Atlas"},
+                         {("Path", "reference only"), ("Sidebar", "rust only")})
+
+    def test_tolerance_keeps_boundary_font_and_unmatched_distinct(self):
+        reference = [node("Border", (0, 0, 40, 30), "12px"), node("Font", (10, 10, 40, 30), "10pt"),
+                     node("Only in release", (20, 20, 40, 30)), node("Hidden", (0, 0, 40, 30), mapped=False)]
+        rust = [node("Border", (2, -2, 38, 32), "9pt"), node("Font", (10, 10, 40, 30), "11pt"),
+                node("Only in Rust", (20, 20, 40, 30))]
+        rows = compare_elements(reference, rust, lambda role, name: name != "Only in Rust",
+                                {"position_px": 2, "size_px": 2, "font_size_pt": 0})
+        by_name = {row["name"]: row for row in rows}
+        self.assertEqual(set(by_name), {"Border", "Font", "Only in release", "Only in Rust"})
+        self.assertEqual(by_name["Border"]["status"], "within")
+        self.assertEqual(by_name["Border"]["delta"], (2, -2, -2, 2))
+        self.assertEqual(by_name["Font"]["status"], "outside")
+        self.assertTrue(by_name["Only in release"]["gated"])
+        self.assertFalse(by_name["Only in Rust"]["gated"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,55 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	scroll pane	About		500, 188, 626, 326	476, 182, 684, 588	-24	-6	58	262	262	9.0, 10.0, 15.0		0.0.0.0.0.0.0.0.1.0.0.0.2	0.0.0.2
+outside	button	Take the Tour		758, 445, 110, 27	765, 455, 96, 27	7	10	-14	0	14	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.3	0.0.0.2.3
+outside	button	Icon Credits		494, 487, 105, 27	500, 494, 110, 26	6	7	5	-1	7	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.4	0.0.0.2.4
+outside	page tab	AI Models		290, 225, 175, 28	290, 228, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.3	0.0.0.0.2
+outside	page tab	AI Providers		290, 196, 175, 28	290, 199, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.2	0.0.0.0.1
+outside	page tab	About		290, 457, 175, 28	290, 460, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.11	0.0.0.0.10
+outside	page tab	Appearance		290, 167, 175, 28	290, 170, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.1	0.0.0.0.0
+outside	page tab	Automations		290, 312, 175, 28	290, 315, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.6	0.0.0.0.5
+outside	page tab	Command Line		290, 341, 175, 28	290, 344, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.7	0.0.0.0.6
+outside	page tab	Computer Control		290, 254, 175, 28	290, 257, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.4	0.0.0.0.3
+outside	page tab	File Manager		290, 370, 175, 28	290, 373, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.8	0.0.0.0.7
+outside	page tab	Recently Deleted		290, 399, 175, 28	290, 402, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.9	0.0.0.0.8
+outside	page tab	Search		290, 283, 175, 28	290, 286, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.5	0.0.0.0.4
+outside	page tab	Shortcut Keys		290, 428, 175, 28	290, 431, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.10	0.0.0.0.9
+within	button	Close Settings		1118, 142, 28, 26	1118, 142, 28, 28	0	0	0	2	2			0.0.0.0.0.0.0.0.1.0.0.0.0.1	0.0.0.1
+within	dialog	Settings		280, 130, 880, 640	280, 130, 880, 640	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+reference only	description list			500, 355, 626, 75							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2	—
+reference only	description term	License		515, 366, 557, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.0	—
+reference only	description term	Updates		515, 402, 347, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.2	—
+reference only	description value			1087, 366, 24, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.1	—
+reference only	description value			877, 402, 234, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.3	—
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	heading	AmpleFile		764, 296, 98, 24							15.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0	—
+reference only	heading	Settings		1104, 158, 1, 1							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—
+rust only	label	MIT			1087, 371, 24, 21								—	0.0.0.2.1
+rust only	label	Updates are not available in this build.			877, 408, 234, 21								—	0.0.0.2.2
+rust only	label	Version 0.1.0			774, 324, 78, 21								—	0.0.0.2.0
+rust only	page tab list	Settings Pages			290, 170, 175, 590								—	0.0.0.0
+reference only	page tab list	Settings sections		280, 130, 196, 640							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.1	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	paragraph	Version 0.4.1		777, 322, 72, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			1104, 130, 56, 56							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	—
+reference only	section			1104, 158, 1, 1							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	section			290, 140, 175, 26							8.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	static	0.4.1		823, 323, 26, 15							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1.1	—
+reference only	static	AmpleFile		764, 296, 98, 24							15.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0	—
+reference only	static	License		515, 366, 48, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.0.0	—
+reference only	static	MIT		1087, 366, 24, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.1.0	—
+reference only	static	Settings		1104, 158, 66, 20							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0	—
+reference only	static	Settings		298, 146, 44, 14							8.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0.0	—
+reference only	static	Updates		515, 402, 52, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.2.0	—
+reference only	static	Updates are not available in this build.		877, 402, 234, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.3.0.0	—
+reference only	static	Version		777, 323, 47, 15							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1.0	—
+reference only	status bar			877, 402, 234, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2.3.0	—
