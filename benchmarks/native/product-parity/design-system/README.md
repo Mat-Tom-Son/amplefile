@@ -176,6 +176,21 @@ The paired changes were below the wheel polling interval. The desktop
 and Engine idle medians were equal. All 12 wheel sessions completed.
 [Raw pairs and hashes](measured/performance.json)
 
+The window-motion integration was measured again after the restart with two
+lavapipe threads. It used the same three-pair workload and the same
+`7749d207` baseline. The wheel samples in this run varied more than in the
+first comparison. The paired Icons median rose by 0.507 ms, with individual
+changes from −8.348 to +16.445 ms.
+
+| Workload | Before median | Integrated pilot median | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel to changed filename pixels | 41.400 ms | 41.307 ms | −1.067 ms |
+| Icons wheel to changed filename pixels | 33.242 ms | 33.749 ms | +0.507 ms |
+| Idle desktop CPU | 0.400% | 0.467% | −0.033 percentage points |
+| Idle Engine CPU | 0.033% | 0.033% | 0.000 percentage points |
+
+[Integrated raw pairs and hashes](measured/performance-integrated.json)
+
 ## Workspace verification
 
 The final workspace checks ran after the restart in a disposable profile
@@ -200,3 +215,18 @@ The optimized application and gallery also built before the restart and
 passed the four capture modes. The native display checks run after Cargo
 exits using a frozen copy of the optimized application and rebuilt
 window drivers.
+
+The runtime sweep covered all 27 AT-SPI walks and 46 window cases on the
+window-motion integration. Dialogs, Listing Details, Rich Links, and Eject
+passed on isolated reruns after the drivers were corrected. The standalone
+accessibility smoke test passed. [Qualification receipt](measured/qualification.json)
+
+```sh
+benchmarks/native/accessibility/run-parity.sh "$BUILD/amplefile-desktop" all
+benchmarks/native/run-all-journeys.sh 'window-*'
+benchmarks/native/run-all-journeys.sh accessibility-smoke
+```
+
+The sweep uses `AMPLEFILE_JOURNEY_BUILD` for the frozen build,
+`AMPLEFILE_JOURNEY_RELEASE_DESKTOP` for the extracted 0.4.1 executable,
+and `AMPLEFILE_WINDOW_CPU_SAMPLER` for the `profile_journey` binary.
