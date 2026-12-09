@@ -10905,8 +10905,13 @@
       },
       "closeWhen": "A .pages document's text is returned by recall.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "1fdb5011",
+        "note": "Readers2 lane: pre-2013 iWork XML, IWA chart text, and tiled AVIF in pure Rust",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-DOM-081",
@@ -23185,8 +23190,13 @@
       },
       "closeWhen": "Text in an AVIF picture is searchable with picture reading on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "1fdb5011",
+        "note": "Readers2 lane: pre-2013 iWork XML, IWA chart text, and tiled AVIF in pure Rust",
+        "status": "closed"
+      }
     },
     {
       "id": "BE-DOM-096",

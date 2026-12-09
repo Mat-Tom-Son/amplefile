@@ -1,0 +1,24 @@
+{
+  "reference": "linux-0.4.1",
+  "baselineCommit": "424e4256",
+  "comparison": "Passage text after trimming the release converter's terminal newline.",
+  "register": "BE-DOM-095",
+  "fixtures": [
+    {
+      "file": "grid-invoice.avif",
+      "sha256": "26d040d353ce15213da0dad2d510b74ab6b982d4f93605ee225fe48e7ade48f8",
+      "releaseText": "Quarterly invoice 4812",
+      "rustText": "Quarterly invoice 4812",
+      "baselineOutcome": "damaged",
+      "baselineText": []
+    },
+    {
+      "file": "grid-alpha.avif",
+      "sha256": "7eeb712ef0ade77b2f484e021ac1e7f955d061492a2efd39872b571eab7937b8",
+      "releaseText": "Quarterly in",
+      "rustText": "Quarterly in",
+      "baselineOutcome": "damaged",
+      "baselineText": []
+    }
+  ]
+}

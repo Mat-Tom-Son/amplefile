@@ -1,4 +1,6 @@
 #![cfg(feature = "document-reader")]
+#[path = "document_reader/avif_grid.rs"]
+mod avif_grid;
 #[path = "document_reader/crafted.rs"]
 mod crafted;
 
@@ -498,6 +500,11 @@ fn recall_indexes_the_new_documents_and_avif_and_records_damage() {
         fs::write(root.join(path), bytes).unwrap();
     }
     fs::write(root.join("invoice.avif"), AVIF).unwrap();
+    fs::write(
+        root.join("grid-invoice.avif"),
+        include_bytes!("fixtures/reader/grid-invoice.avif"),
+    )
+    .unwrap();
     fs::write(root.join("placard.png"), PLACARD).unwrap();
     fs::write(root.join("damaged.doc"), b"Damaged binary Word").unwrap();
     let (_, _, word, _) = BINARY_AND_IWORK[0];
@@ -523,7 +530,7 @@ fn recall_indexes_the_new_documents_and_avif_and_records_damage() {
     assert_eq!(primary["try_labels"], true);
     configure_smart_search(&state, &folder, None, Some(true)).unwrap();
     let status = refresh_smart_search(&state, &folder).unwrap();
-    assert_eq!(status.files, Some(7));
+    assert_eq!(status.files, Some(8));
     assert_eq!(status.unread_files, 0);
     let attention = smart_search_attention(&state, &folder, 0).unwrap();
     assert_eq!(attention.total, 2);
@@ -538,6 +545,7 @@ fn recall_indexes_the_new_documents_and_avif_and_records_damage() {
         ("Cardamom 416", "ledger.numbers"),
         ("Aquifer", "brief.key"),
         ("Quarterly invoice 4812", "invoice.avif"),
+        ("Quarterly invoice 4812", "grid-invoice.avif"),
         ("Carnelian", "placard.png"),
     ] {
         let response = smart_search(&state, &folder, query, 10).unwrap();

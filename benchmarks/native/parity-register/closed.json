@@ -308,6 +308,11 @@
   "note": "Readers lane: pure-Rust binary Office text and the gated picture-label pass",
   "status": "closed"
  },
+ "BE-DOM-080": {
+  "merge": "1fdb5011",
+  "note": "Readers2 lane: pre-2013 iWork XML, IWA chart text, and tiled AVIF in pure Rust",
+  "status": "closed"
+ },
  "BE-DOM-081": {
   "merge": "062243d7",
   "note": "Readers lane: pure-Rust binary Office text and the gated picture-label pass",
@@ -364,6 +369,11 @@
  "BE-DOM-094": {
   "merge": "20e341b8",
   "note": "Domain services, fifth pass"
+ },
+ "BE-DOM-095": {
+  "merge": "1fdb5011",
+  "note": "Readers2 lane: pre-2013 iWork XML, IWA chart text, and tiled AVIF in pure Rust",
+  "status": "closed"
  },
  "BE-DOM-096": {
   "merge": "ca2f2a81",

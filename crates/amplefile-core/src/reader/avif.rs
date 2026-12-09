@@ -1,6 +1,9 @@
 //! Read the primary AVIF image into luma for OCR. The decoder is linked as
 //! Rust with its assembly feature disabled.
-use super::contract::Outcome;
+use super::{
+    avif_grid::{self, Grid, Image},
+    contract::Outcome,
+};
 use image::{GrayImage, Luma};
 use rav1d::{include::dav1d::picture::Dav1dPicture, src::lib::dav1d_picture_unref};
 use std::{panic::RefUnwindSafe, ptr::NonNull};
@@ -71,7 +74,7 @@ fn word(bytes: &[u8], offset: usize) -> Option<u32> {
     ))
 }
 
-fn take_box<'a>(bytes: &mut &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+pub(super) fn take_box<'a>(bytes: &mut &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
     let kind = bytes.get(4..8)?;
     let (length, header) = match word(bytes, 0)? {
         0 => (bytes.len(), 8),
@@ -105,61 +108,151 @@ fn read_with_decoder(
     decode: impl Fn(&[u8], u32) -> Option<Dav1dPicture> + RefUnwindSafe,
 ) -> Result<GrayImage, Outcome> {
     use std::io::Read;
-    let frame = |obus: &[u8]| {
-        std::panic::catch_unwind(|| decode(obus, PIXELS))
+    let frame = |obus: &[u8], limit: u32, alpha: bool| {
+        let picture = std::panic::catch_unwind(|| decode(obus, limit))
             .ok()
             .flatten()
             .map(Picture)
-            .ok_or(Outcome::Damaged)
+            .ok_or(Outcome::Damaged)?;
+        luma(&picture, alpha)
     };
     let mut boxes = bytes;
     let (b"ftyp", brands) = take_box(&mut boxes).ok_or(Outcome::Damaged)? else {
         return Err(Outcome::Damaged);
     };
     let brand_offset = bytes.len() - boxes.len() - brands.len();
-    while !boxes.is_empty() {
-        take_box(&mut boxes).ok_or(Outcome::Damaged)?;
+    let major = brands.first_chunk::<4>().ok_or(Outcome::Damaged)?;
+    if !matches!(major, b"avif" | b"avis")
+        && !brands.get(8..).is_some_and(|compatible| {
+            compatible
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|brand| matches!(brand, b"avif" | b"avis"))
+        })
+    {
+        return Err(Outcome::Damaged);
     }
-    let data = match brands.first_chunk::<4>() {
-        Some(b"avif") => primary(bytes),
-        Some(major)
-            if major == b"avis"
-                || brands.get(8..).is_some_and(|compatible| {
-                    compatible
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .any(|brand| matches!(brand, b"avif" | b"avis"))
-                }) =>
-        {
-            // The reference loader uses the primary image item even on a
-            // sequence. Expose its AVIF brand to the still-image demuxer.
-            primary(
-                bytes[..brand_offset]
-                    .chain(b"avif".as_slice())
-                    .chain(&bytes[brand_offset + 4..]),
-            )
+
+    // Color and alpha share a work limit that counts decoded tile padding.
+    let mut work = 2 * PIXELS;
+    if let Some(sources) = avif_grid::read(bytes, boxes)? {
+        let mut gray = compose(sources.color, false, &frame, &mut work)?;
+        if let Some(alpha) = sources.alpha {
+            let alpha = match alpha {
+                Image::Grid(grid) => {
+                    if (grid.width, grid.height) != gray.dimensions() {
+                        return Err(Outcome::Damaged);
+                    }
+                    compose(grid, true, &frame, &mut work)?
+                }
+                Image::Frame(packet) if work > 0 => frame(&packet, work.min(PIXELS), true)?,
+                Image::Frame(_) => return Err(Outcome::TooLarge),
+            };
+            apply_alpha(&mut gray, &alpha, sources.premultiplied)?;
         }
-        _ => None,
+        return Ok(gray);
+    }
+    let data = if major == b"avif" {
+        primary(bytes)
+    } else {
+        // The reference loader uses the primary image item even on a
+        // sequence. Expose its AVIF brand to the still-image demuxer.
+        primary(
+            bytes[..brand_offset]
+                .chain(b"avif".as_slice())
+                .chain(&bytes[brand_offset + 4..]),
+        )
     }
     .ok_or(Outcome::Damaged)?;
-    let mut gray = luma(&frame(&data.primary_item)?, false)?;
+    let mut gray = frame(&data.primary_item, PIXELS, false)?;
     if let Some(alpha) = data.alpha_item {
-        let alpha = luma(&frame(&alpha)?, true)?;
-        if alpha.dimensions() != gray.dimensions() {
-            return Err(Outcome::Damaged);
-        }
-        for (Luma([pixel]), Luma([alpha])) in gray.pixels_mut().zip(alpha.pixels()) {
-            let alpha = u32::from(*alpha);
-            let foreground = if data.premultiplied_alpha {
-                u32::from(*pixel) * 255
-            } else {
-                u32::from(*pixel) * alpha
-            };
-            *pixel = ((foreground + (255 - alpha) * 255) / 255).min(255) as u8;
-        }
+        apply_alpha(
+            &mut gray,
+            &frame(&alpha, PIXELS, true)?,
+            data.premultiplied_alpha,
+        )?;
     }
     Ok(gray)
+}
+
+fn compose(
+    grid: Grid<'_>,
+    alpha: bool,
+    frame: &impl Fn(&[u8], u32, bool) -> Result<GrayImage, Outcome>,
+    work: &mut u32,
+) -> Result<GrayImage, Outcome> {
+    let mut packets = grid.tiles.into_iter();
+    let first = packets.next().ok_or(Outcome::Damaged)?;
+    let count = grid.rows * grid.columns;
+    let per_tile = (*work / count).min(PIXELS);
+    if per_tile == 0 {
+        return Err(Outcome::TooLarge);
+    }
+    let first = frame(&first, per_tile, alpha)?;
+    let (width, height) = first.dimensions();
+    if grid.width.div_ceil(width) != grid.columns || grid.height.div_ceil(height) != grid.rows {
+        return Err(Outcome::Damaged);
+    }
+    let area = width * height;
+    if area > per_tile {
+        return Err(Outcome::TooLarge);
+    }
+    *work -= area * count;
+    let mut output = GrayImage::new(grid.width, grid.height);
+    copy_tile(&mut output, &first, 0, 0);
+    for (i, packet) in (1..).zip(packets) {
+        let tile = frame(&packet, area, alpha)?;
+        if tile.dimensions() != (width, height) {
+            return Err(Outcome::Damaged);
+        }
+        copy_tile(
+            &mut output,
+            &tile,
+            (i % grid.columns) * width,
+            (i / grid.columns) * height,
+        );
+    }
+    Ok(output)
+}
+
+fn copy_tile(output: &mut GrayImage, tile: &GrayImage, x: u32, y: u32) {
+    let width = (output.width() - x).min(tile.width()) as usize;
+    let input_stride = tile.width() as usize;
+    let output_stride = output.width() as usize;
+    let height = (output.height() - y).min(tile.height()) as usize;
+    let rows = output
+        .as_mut()
+        .chunks_exact_mut(output_stride)
+        .skip(y as usize);
+    for (src, dst) in tile
+        .as_raw()
+        .chunks_exact(input_stride)
+        .zip(rows)
+        .take(height)
+    {
+        dst[x as usize..x as usize + width].copy_from_slice(&src[..width]);
+    }
+}
+
+fn apply_alpha(
+    gray: &mut GrayImage,
+    alpha: &GrayImage,
+    premultiplied: bool,
+) -> Result<(), Outcome> {
+    if alpha.dimensions() != gray.dimensions() {
+        return Err(Outcome::Damaged);
+    }
+    for (Luma([pixel]), Luma([alpha])) in gray.pixels_mut().zip(alpha.pixels()) {
+        let alpha = u32::from(*alpha);
+        let foreground = if premultiplied {
+            u32::from(*pixel) * 255
+        } else {
+            u32::from(*pixel) * alpha
+        };
+        *pixel = ((foreground + (255 - alpha) * 255) / 255).min(255) as u8;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

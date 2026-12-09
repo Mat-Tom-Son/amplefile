@@ -1,0 +1,37 @@
+{
+  "window": [
+    1280,
+    800
+  ],
+  "session": "Xvfb and a private D-Bus and profile for each app",
+  "releasedIndexed": [
+    "chart.key",
+    "chart.numbers",
+    "chart.pages",
+    "grid-invoice.avif",
+    "legacy.key",
+    "legacy.numbers",
+    "legacy.pages"
+  ],
+  "rustBestMatches": {
+    "jasper": "letter.doc",
+    "cinnabar": "talk.ppt",
+    "azurite": "report.pages",
+    "cardamom": "ledger.numbers",
+    "aquifer": "brief.key",
+    "4812": "invoice.avif",
+    "carnelian": "placard.png",
+    "chrysoberyl": "notes.doc",
+    "tamarind": "legacy-ledger.numbers",
+    "quarterly": "sequence.avif",
+    "sequoia": "attachment.pages",
+    "quercus": "legacy.pages",
+    "clematis": "legacy.numbers",
+    "terrain": "legacy.key",
+    "bramble": "package.numbers",
+    "sandstone": "chart.pages",
+    "basalt": "chart.numbers",
+    "southern": "chart.key",
+    "invoice": "grid-invoice.avif"
+  }
+}

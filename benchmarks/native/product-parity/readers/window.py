@@ -33,9 +33,29 @@ queries = {
     "tamarind": "legacy-ledger.numbers",
     "quarterly": "sequence.avif",
     "sequoia": "attachment.pages",
+    "quercus": "legacy.pages",
+    "clematis": "legacy.numbers",
+    "terrain": "legacy.key",
+    "bramble": "package.numbers",
+    "sandstone": "chart.pages",
+    "basalt": "chart.numbers",
+    "southern": "chart.key",
+    "invoice": "grid-invoice.avif",
+}
+xml_members = {
+    "legacy.pages": ("index.xml", "legacy-pages.xml"),
+    "legacy.numbers": ("index.xml", "legacy-numbers.xml"),
+    "legacy.key": ("index.apxl", "legacy-keynote.apxl"),
 }
 for name in queries.values():
-    if name == "attachment.pages":
+    if name in xml_members:
+        member, fixture = xml_members[name]
+        with ZipFile(folder / name, "w") as archive:
+            archive.write(fixtures / fixture, member)
+    elif name == "package.numbers":
+        (folder / name).mkdir()
+        shutil.copyfile(fixtures / "legacy-numbers.xml", folder / name / "index.xml")
+    elif name == "attachment.pages":
         with ZipFile(folder / name, "w") as archive:
             archive.writestr("index.xml", "<document><p>Sequoia inventory</p></document>")
             archive.writestr("Data/encrypted-notes.txt", "Synthetic attachment")
