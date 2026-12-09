@@ -35,7 +35,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         profile,
     );
     let id = app.file_window("^AmpleFile$")?;
-    xd(&["windowfocus", &id])?;
+    // A mapped Xvfb window can still be waiting for its first paint.
+    xd(&["windowfocus", &id, "mousemove", "--window", &id, "20", "40"])?;
     window_place(&id, evidence, "Transfer Source")?;
     let clipboard = clipboard::Clipboard::open()?;
     let quick_copy_uri = url::Url::from_file_path(source.join("QuickCopy.txt"))
@@ -183,9 +184,19 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+v"])?;
     // Locate the strip using the live status and its Stop control, above the path bar.
     let (_, progress_y) = label_position(&id, evidence, &["Copying"], FOOT)?;
-    let (_, stop_y) = label_position(&id, evidence, &["Stop"], FOOT)?;
+    let (stop_x, stop_y) = label_position(&id, evidence, &["Stop"], FOOT)?;
     assert!(progress_y.abs_diff(stop_y) <= 8);
     capture(&id, evidence, "long-copy.png")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &stop_x.to_string(),
+        &stop_y.to_string(),
+        "click",
+        "1",
+    ])?;
+    label_position(&id, evidence, &["stopped"], None)?;
     let footer = image_words(&evidence.join("long-copy.png"), FOOT)?;
     assert!(
         footer
@@ -193,8 +204,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .any(|(word, ..)| word.contains("Chunk") || word.contains("Parcel")),
         "{footer:?}"
     );
-    click(&["Stop"], FOOT)?;
-    label_position(&id, evidence, &["stopped"], None)?;
     assert!(!destination.join("Transfer Parcel").exists());
     assert_eq!(fs::read_dir(&parcel)?.count(), 12_000);
 
