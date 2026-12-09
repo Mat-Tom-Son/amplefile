@@ -56,7 +56,6 @@ fn batch(
         .env("OMP_NUM_THREADS", "1")
         .env("OMP_THREAD_LIMIT", "1")
         .env("RAYON_NUM_THREADS", "1")
-        .env("RTEN_NUM_THREADS", "1")
         .arg(format)
         .arg(if pictures { "pictures" } else { "text" })
         .arg(start.to_string())

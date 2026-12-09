@@ -1,6 +1,8 @@
 # AmpleFile document reader models
 
-The native document reader embeds the following unmodified ONNX model files.
+The native document reader embeds the following unmodified ONNX model files from
+the verified build cache. Fetch them with `python3 scripts/fetch-reader-models.py`.
+The exact download URLs and digests are in [manifest.json](manifest.json).
 
 | File | Model and source | License | SHA-256 |
 | --- | --- | --- | --- |

@@ -63,6 +63,7 @@ sha2 = "0.10"
 tempfile = "3"
 
 [features]
+default = ["document-reader"]
 document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:cfb", "dep:encoding_rs", "dep:snap", "dep:avif-parse", "dep:rav1d", "dep:rten", "dep:rten-imageproc", "dep:rten-tensor", "dep:ocrs", "dep:rayon","dep:libc","dep:seccompiler"]
 llama-cpp-2 = ["dep:llama-cpp-2"]
 

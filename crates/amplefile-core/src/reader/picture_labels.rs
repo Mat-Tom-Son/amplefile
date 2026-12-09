@@ -4,7 +4,7 @@ use super::{
     contract::{Outcome, Report},
     text_report::TextReport,
 };
-use image::{Rgb, RgbImage, imageops};
+use image::{GenericImageView, Rgb, RgbImage, imageops};
 use rten::Model;
 use rten_imageproc::{RetrievalMode, RotatedRect, find_contours, min_area_rect};
 use rten_tensor::{AsView, Layout, NdTensor, Tensor};
@@ -22,13 +22,15 @@ pub struct Labels {
 impl Labels {
     pub fn open() -> Option<Self> {
         Some(Self {
-            detector: Model::load_static_slice(include_bytes!(
-                concat!(env!("AMPLEFILE_VERIFIED_READER_MODELS"), "/ch_PP-OCRv4_det_infer.onnx")
-            ))
+            detector: Model::load_static_slice(include_bytes!(concat!(
+                env!("AMPLEFILE_VERIFIED_READER_MODELS"),
+                "/ch_PP-OCRv4_det_infer.onnx"
+            )))
             .ok()?,
-            recognizer: Model::load_static_slice(include_bytes!(
-                concat!(env!("AMPLEFILE_VERIFIED_READER_MODELS"), "/en_PP-OCRv4_rec.onnx")
-            ))
+            recognizer: Model::load_static_slice(include_bytes!(concat!(
+                env!("AMPLEFILE_VERIFIED_READER_MODELS"),
+                "/en_PP-OCRv4_rec.onnx"
+            )))
             .ok()?,
         })
     }
@@ -38,18 +40,23 @@ impl Labels {
         let scale = 3_f32.min(1200. / w.max(h) as f32);
         let width = (w as f32 * scale).round().max(1.) as u32;
         let height = (h as f32 * scale).round().max(1.) as u32;
-        let scaled = imageops::resize(source, width, height, imageops::FilterType::Triangle);
-        let (mut lines, mut truncated) = self.regions(&scaled)?;
+        let (mut lines, mut truncated) = self.regions(source, width, height, false)?;
         if !lines.iter().any(|line| has_word(line, 3)) && w.min(h) >= 120 {
-            let width = width.min(624);
-            let height = height.min(624);
-            let right = scaled.width() - width;
-            let bottom = scaled.height() - height;
+            let crop_width = width.min(624);
+            let crop_height = height.min(624);
+            let right = width - crop_width;
+            let bottom = height - crop_height;
             let mut seen = lines.iter().cloned().collect::<HashSet<_>>();
             for y in std::iter::once(0).chain((bottom != 0).then_some(bottom)) {
                 for x in std::iter::once(0).chain((right != 0).then_some(right)) {
-                    let crop = imageops::crop_imm(&scaled, x, y, width, height).to_image();
-                    let (extra, partial) = self.regions(&imageops::rotate90(&crop))?;
+                    // Crop the original directly and resize to inference size
+                    // once, as the release does when drawing into its canvas.
+                    let left = x * w / width;
+                    let top = y * h / height;
+                    let end_x = ((x + crop_width) * w).div_ceil(width);
+                    let end_y = ((y + crop_height) * h).div_ceil(height);
+                    let crop = imageops::crop_imm(source, left, top, end_x - left, end_y - top);
+                    let (extra, partial) = self.regions(&*crop, crop_width, crop_height, true)?;
                     truncated |= partial;
                     lines.extend(extra.into_iter().filter(|line| seen.insert(line.clone())));
                 }
@@ -62,9 +69,13 @@ impl Labels {
         Ok(report)
     }
 
-    fn regions(&self, image: &RgbImage) -> Result<(Vec<String>, bool), Outcome> {
-        let w = image.width();
-        let h = image.height();
+    fn regions(
+        &self,
+        image: &impl GenericImageView<Pixel = Rgb<u8>>,
+        w: u32,
+        h: u32,
+        rotated: bool,
+    ) -> Result<(Vec<String>, bool), Outcome> {
         let scale = 1_f32.min((400_000. / (w as f32 * h as f32)).sqrt());
         let bound = |n: u32| ((n as f32 * scale / 32.).round().max(1.) as u32) * 32;
         let (mut width, mut height) = (bound(w), bound(h));
@@ -78,6 +89,11 @@ impl Labels {
             }
         }
         let image = imageops::resize(image, width, height, imageops::FilterType::Triangle);
+        let image = if rotated {
+            imageops::rotate90(&image)
+        } else {
+            image
+        };
         let input = tensor(&image, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
         let mask = self
             .detector

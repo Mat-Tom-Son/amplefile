@@ -188,6 +188,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &notice_path,
         concat!(
             include_str!("../../../resources/reader-models/NOTICE.md"),
+            "\nPinned reader model manifest\n\n",
+            include_str!("../../../resources/reader-models/manifest.json"),
             "\nOCRS license\n\n",
             include_str!("../../../resources/reader-models/OCRS-LICENSE.txt"),
             "\nPaddleOCR license\n\n",
