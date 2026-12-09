@@ -91,9 +91,43 @@ def worker(executable, seconds):
                 subprocess.run([executable, "--quit"], timeout=8, check=False)
 
 
+def dialog(executable, seconds):
+    wheel = runpy.run_path(str(WHEEL))
+    at = wheel["at"]
+    with tempfile.TemporaryDirectory(prefix="motion-dialog-", dir=os.environ["TMPDIR"]) as tmp:
+        scratch = Path(tmp)
+        seed_profile(scratch)
+        folder = scratch / "home" / "Motion Dialog"
+        at.seed(folder, scratch / "state")
+        with wheel["private_system_bus"](), at.private_accessibility(at.portal_frontend()), \
+                (scratch / "desktop.log").open("w") as log, \
+                at.process(executable, folder, stderr=log) as desktop:
+            try:
+                at.focus_window("AmpleFile", (1280, 800))
+                at.activate(at.named("Go to Folder", "button", at.named("Path", "landmark")))
+                modal = at.named("Go to Folder", "dialog")
+                entry = at.named("Folder or file path", "combo box", modal)
+                assert entry.queryComponent().grabFocus()
+                at.eventually("path field is focused", lambda: at.focused(entry))
+                at.wait_for_caret("Go to Folder", entry, at.named(folder.name, "frame"))
+                reading = wheel["sample_idle"](desktop.pid, seconds)
+                assert at.focused(entry)
+                at.wait_for_caret("Go to Folder", entry, at.named(folder.name, "frame"))
+                return dict(reading, caretBlinking=True, privateSystemBus=True,
+                            load=os.getloadavg()[0])
+            except at.InitialTreeUnavailable as error:
+                print(error, file=sys.stderr)
+                sys.exit(75)
+            except Exception:
+                print((scratch / "desktop.log").read_text(), file=sys.stderr)
+                raise
+            finally:
+                subprocess.run([executable, "--quit"], timeout=8, check=False)
+
+
 def trial(binary, mode, output, seconds):
-    if mode == "worker":
-        driver = [sys.executable, __file__, "--worker", str(binary), "--seconds", str(seconds)]
+    if mode in ("worker", "dialog"):
+        driver = [sys.executable, __file__, f"--{mode}", str(binary), "--seconds", str(seconds)]
     else:
         driver = [sys.executable, str(WHEEL), str(binary), mode, "--wheel-only"]
         if mode == "list" and seconds:
@@ -122,7 +156,7 @@ def aggregate(pairs):
         "listWheelMs": ("list", "wheel", lambda row: statistics.median(row["wheelMs"])),
         "iconsWheelMs": ("icons", "wheel", lambda row: statistics.median(row["wheelMs"])),
     }
-    for scenario, prefix in (("list", "still"), ("worker", "worker")):
+    for scenario, prefix in (("list", "still"), ("worker", "worker"), ("dialog", "dialog")):
         for process in ("desktop", "engine"):
             metrics[f"{prefix}{process.title()}CpuPercent"] = (
                 scenario, "cpu", lambda row, process=process:
@@ -148,28 +182,35 @@ def main():
     parser.add_argument("tip", type=Path, nargs="?")
     parser.add_argument("work", type=Path, nargs="?")
     parser.add_argument("--worker", type=Path)
+    parser.add_argument("--dialog", type=Path)
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--pairs", type=int, default=5)
-    parser.add_argument("--mode", choices=["list", "icons", "worker"], action="append")
+    parser.add_argument("--mode", choices=["list", "icons", "worker", "dialog"], action="append")
     args = parser.parse_args()
     if args.worker:
         print(json.dumps(worker(args.worker.resolve(), args.seconds)))
         return
+    if args.dialog:
+        print(json.dumps(dialog(args.dialog.resolve(), args.seconds)))
+        return
     if not all((args.base, args.tip, args.work)) or args.pairs < 1 or args.seconds < 0:
         parser.error("provide BASE TIP WORK and positive pairs")
-    if args.seconds == 0 and (not args.mode or "worker" in args.mode):
-        parser.error("the Worker requires a positive sample duration")
+    if args.seconds == 0 and (not args.mode or {"worker", "dialog"}.intersection(args.mode)):
+        parser.error("Worker and dialog CPU samples require a positive duration")
 
     work = args.work.resolve()
     assert work.is_relative_to(ROOT / "target")
     work.mkdir(parents=True)
-    fixture = work / "files"
-    fixture.mkdir()
-    for index in range(1, 100_001):
-        (fixture / f"Item-{index:06d}.txt").touch()
+    modes = args.mode or ("list", "icons", "worker")
+    if {"list", "icons"}.intersection(modes):
+        fixture = work / "files"
+        fixture.mkdir()
+        for index in range(1, 100_001):
+            (fixture / f"Item-{index:06d}.txt").touch()
+        os.environ["AMPLEFILE_WINDOW_FIXTURE"] = str(fixture)
     scratch = work / "scratch"
     scratch.mkdir(mode=0o700)
-    os.environ.update(TMPDIR=str(scratch), AMPLEFILE_WINDOW_FIXTURE=str(fixture),
+    os.environ.update(TMPDIR=str(scratch),
                       PYTHONDONTWRITEBYTECODE="1", GVFS_DISABLE_FUSE="1", GIO_USE_VFS="local")
     os.environ.setdefault("LP_NUM_THREADS", "4")
     os.environ.setdefault("VK_DRIVER_FILES", LAVAPIPE)
@@ -189,7 +230,7 @@ def main():
     for index in range(args.pairs):
         order = ["base", "tip"] if index % 2 == 0 else ["tip", "base"]
         pair = {"order": order, "base": {}, "tip": {}}
-        for mode in args.mode or ("list", "icons", "worker"):
+        for mode in modes:
             for side in order:
                 print(f"Pair {index + 1}, {mode}, {side}", flush=True)
                 pair[side][mode] = trial(binaries[side], mode,

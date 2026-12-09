@@ -2,7 +2,7 @@
 
 The [inventory](inventory.md) records the tagged Linux 0.4.1 CSS and scripted motion. The Rust starting point is the GPUI merge `1be0b782`. The status counts describe the implemented effects. The window probes record which of those effects qualified in the isolated display.
 
-GPUI records only scene operations for an outgoing element. Dismissal removes the element from layout, focus and accessibility before the next paint. The window can replay the saved operations while fading or scaling them. The capture belongs to its originating window, display scale and sprite atlas revision. Blade uses the normal render target on frames that have no backdrop blur. [GPUI patches](../../../../vendor/gpui/PATCHES.md)
+GPUI tracks a subtree's range in the scene and copies its last drawn operations when an exit starts. Dismissal removes the element from layout, focus and accessibility before the next paint. The window replay observes the destination clip and the snapshot belongs to its originating window, display scale and sprite atlas revision. Blade limits Gaussian sampling to the blurred rectangle and kernel margin. The first frame without blur draws directly and retires the temporary textures after the preceding GPU work finishes. [GPUI patches](../../../../vendor/gpui/PATCHES.md)
 
 ## Reproduce
 
@@ -60,6 +60,26 @@ LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh /opt/Am
 ```
 
 Two fresh merged release launches passed the cold Settings geometry check. At backdrop progress 0.936 and 0.892 the measured card edges were within half a pixel of the reference calculation. A third launch showed its first moving card at progress 0.958, past the probe's 0.95 cutoff. The initial run during heavy host load jumped to the settled backdrop. Cold Reduce Motion showed only the endpoints. The shipped 0.4.1 reference passed the same recorder. [Paired release readings and cold frames](release-qualification.json)
+
+### Review qualification
+
+The GPUI fixture verifies actual X11 pixels on both sides of a fixed ancestor clip, a clip introduced within a transformed subtree, and the current exit slot. It changes paint indices before capturing from a cached child. It also checks neighboring blur regions at two opacities, untouched pixels outside them, and selection dropping transition state before deselection. The application probe opens New Folder from a context menu and measures menu text contrast and the dialog shade in the same frame.
+
+```sh
+LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/debug/examples/motion-paint --paint-primitives
+LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/debug/amplefile-desktop --menu-dialog --warm
+LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/debug/amplefile-desktop --menu-dialog --reduced
+LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/debug/amplefile-desktop --press
+LP_NUM_THREADS=4 bash benchmarks/native/product-parity/motion/capture.sh target/debug/amplefile-desktop --file-manager-press
+```
+
+The additional release CPU workload compares frozen pre-review and fixed builds. It opens Go to Folder and verifies the input's focus and changing caret pixels before and after a 30-second sample. It uses the same private system and session buses as the 100,000-file and waiting Worker trials.
+
+```sh
+/usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  target/motion-qualify/tip-bin/amplefile-desktop \
+  target/motion-review/fixed-bin/amplefile-desktop target/motion-review/dialog-pairs --mode dialog
+```
 
 ## Local verification tools
 

@@ -270,10 +270,12 @@ def menu_trial(window, warm):
     }
 
 
-def button_trial(window, at):
-    at.activate(at.named("New Folder…", "button"))
-    cancel = at.named("Cancel", "button")
-    x, y, width, height = cancel.queryComponent().getExtents(at.at.DESKTOP_COORDS)
+def button_trial(window, at, file_manager):
+    target = at.named("New Folder…", "button")
+    if not file_manager:
+        at.activate(target)
+        target = at.named("Cancel", "button")
+    x, y, width, height = target.queryComponent().getExtents(at.at.DESKTOP_COORDS)
     assert width > 30 and height > 16, (x, y, width, height)
     x11.move(x + width // 2, y + height // 2)
 
@@ -311,16 +313,118 @@ def button_trial(window, at):
         assert rest is not None and held is not None, (rest, held, changes)
         unpressed_width = rest[1] - rest[0] + 1
         held_width = held[1] - held[0] + 1
-        assert 1 <= unpressed_width - held_width <= 5, (rest, held, changes)
+        scale = 0.95 if file_manager else 0.96
+        assert abs(held_width - scale * unpressed_width) <= 1.25, (rest, held, changes)
         assert held[1] < width - 1, (held, width)
         x11.move(x + width - 1, y + height // 2)
     finally:
         x11.button(x11.display, 1, 0, 0)
         x11.sync(x11.display, 0)
-    at.eventually("Release in the original hitbox dismissed the dialog",
-                  lambda: not any(node.getRoleName() == "dialog" for node in at.tree()))
+    at.eventually("Release in the original hitbox reached the button",
+                  lambda: any(node.getRoleName() == "dialog" for node in at.tree()) == file_manager)
     return {"rest": rest, "held": held, "accessibleWidth": width,
-            "releasedFromStableHitbox": True, "samples": changes}
+            "referenceScale": scale, "releasedFromStableHitbox": True, "samples": changes}
+
+
+def paint_primitive_trial(binary, output):
+    points = {
+        "translatedInside": (90, 36), "translatedOutside": (110, 36),
+        "nestedClipInside": (90, 60), "nestedClipOutside": (110, 60),
+        "captured": (190, 35), "replayedInside": (320, 35), "replayedOutside": (360, 35),
+        "row": (45, 108), "phaseMarker": (147, 105),
+        "firstBlur": (244, 180), "secondBlur": (344, 180), "aboveBlur": (244, 165),
+        "whiteOutsideBlur": (247, 165),
+    }
+
+    def sample(window):
+        stride = 400 * 4
+        data = pixels(window, 0, 0, 400, 220)
+        return {name: tuple(data[y * stride + x * 4:y * stride + x * 4 + 3][::-1])
+                for name, (x, y) in points.items()}
+
+    def wait_for(window, field, expected):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            frame = sample(window)
+            if expected(frame[field]):
+                return frame
+            time.sleep(0.01)
+        raise AssertionError((field, frame))
+
+    black, red, green, blue = (0, 0, 0), (255, 0, 0), (0, 255, 0), (0, 0, 255)
+    with (output / "desktop.log").open("w") as log:
+        app = subprocess.Popen([binary], start_new_session=True, stdout=log, stderr=log)
+        try:
+            window = x11.wait_window("Motion Paint Probe", app.pid)
+            x11.front(window, resize=True)
+            first = wait_for(window, "captured", lambda color: color == green)
+            assert first["translatedInside"] == red and first["translatedOutside"] == black, first
+            assert first["nestedClipInside"] == blue and first["nestedClipOutside"] == black, first
+            assert 0 < first["secondBlur"][0] < first["firstBlur"][0] < 255, first
+            assert first["aboveBlur"] == black and first["whiteOutsideBlur"] == (255, 255, 255), first
+            x11.click(10, 10)
+            selected = wait_for(window, "phaseMarker", lambda color: color == blue)
+            assert selected["row"] == blue and selected["captured"] == green, selected
+            x11.click(10, 10)
+            replay = wait_for(window, "replayedInside", lambda color: 0 < color[1] < 255)
+            assert replay["replayedOutside"] == black and replay["captured"] == black, replay
+            assert replay["row"] == green, replay
+            assert replay["firstBlur"] == replay["secondBlur"] == black, replay
+        finally:
+            stop(app)
+    return {"initial": first, "cachedPaint": selected, "exit": replay}
+
+
+def menu_dialog_trial(window, at, reduced, warm):
+    if warm:
+        x11.click(945, 545, 3)
+        at.activate(at.named("New Folder Here…", "menu item"))
+        at.named("New Folder", "dialog")
+        time.sleep(0.4)
+        x11.keys("Escape")
+        time.sleep(0.4)
+    x11.click(945, 545, 3)
+    item = at.named("New Folder Here…", "menu item")
+    x, y, width, height = item.queryComponent().getExtents(at.at.DESKTOP_COORDS)
+    assert width > 80 and y > 200, (x, y, width, height)
+    x11.move(x + width // 2, y + height // 2)
+    time.sleep(0.3)
+
+    def sample():
+        # The menu label and a neutral patch above it come from a single paint.
+        stride = (1279 - x) * 4
+        data = pixels(window, x, 100, 1279 - x, y + height - 100)
+        label = [data[(row - 100) * stride + column * 4]
+                 for row in range(y + 5, y + height - 5)
+                 for column in range(10, min(width - 8, 160))]
+        shade = statistics.mean(data[row * stride + 4 * (1245 - x)]
+                                for row in range(8))
+        label.sort()
+        label_contrast = statistics.mean(label[-32:]) - statistics.mean(label[:32])
+        return round(shade, 2), round(label_contrast, 2)
+
+    before_shade, before_contrast = sample()
+    assert before_contrast > 25, before_contrast
+    recorder = DamageRecorder(window)
+    try:
+        start = time.monotonic()
+        x11.button(x11.display, 1, 1, 0)
+        x11.button(x11.display, 1, 0, 0)
+        x11.sync(x11.display, 0)
+        frames = []
+        while recorder.next(start + 1.5):
+            shade, contrast = sample()
+            frames.append({"ms": round((time.monotonic() - start) * 1000, 1),
+                           "shade": shade, "menuContrast": contrast})
+    finally:
+        recorder.close()
+    at.named("New Folder", "dialog")
+    final_shade, final_contrast = sample()
+    assert abs(final_shade - before_shade) > 8 and final_contrast < 8
+    overlap = [frame for frame in frames
+               if abs(frame["shade"] - before_shade) > 3 and frame["menuContrast"] > 12]
+    return {"reduced": reduced, "openMenu": [before_shade, before_contrast],
+            "settledDialog": [final_shade, final_contrast], "overlap": overlap, "frames": frames}
 
 
 def assert_menu_frames(result, reduced):
@@ -415,16 +519,24 @@ def main():
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")
     parser.add_argument("--press", action="store_true")
+    parser.add_argument("--file-manager-press", action="store_true")
+    parser.add_argument("--paint-primitives", action="store_true")
+    parser.add_argument("--menu-dialog", action="store_true")
     parser.add_argument("--warm", action="store_true", help="open and close the surface once before sampling")
     args = parser.parse_args()
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
     assert state.is_dir() and state.parent == args.output
+    if args.paint_primitives:
+        result = paint_primitive_trial(args.binary.resolve(), args.output)
+        (args.output / "paint-primitives.json").write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result))
+        return
     folder = args.output / "Fixture"
     folder.mkdir()
     if args.performance:
         for index in range(100_000):
             (folder / f"Item-{index:06d}.txt").touch()
-    elif not args.press:
+    elif not (args.press or args.file_manager_press):
         (folder / "Reference.txt").write_text("Motion fixture\n")
     if not args.release:
         preferences = state / "native-window"
@@ -437,7 +549,7 @@ def main():
     if args.release and args.reduced:
         flags.append("--force-prefers-reduced-motion")
     accessibility = nullcontext()
-    if args.press:
+    if args.press or args.file_manager_press or args.menu_dialog:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
         import parity as at
         accessibility = at.private_accessibility(at.portal_frontend())
@@ -459,10 +571,16 @@ def main():
                 (args.output / "performance.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result))
                 return
-            if args.press:
-                result = button_trial(window, at)
+            if args.press or args.file_manager_press:
+                result = button_trial(window, at, args.file_manager_press)
                 (args.output / "button-frames.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result))
+                return
+            if args.menu_dialog:
+                result = menu_dialog_trial(window, at, args.reduced, args.warm)
+                (args.output / "menu-dialog.json").write_text(json.dumps(result, indent=2) + "\n")
+                print(json.dumps(result))
+                assert bool(result["overlap"]) != args.reduced, result
                 return
             if args.menu:
                 result = menu_trial(window, args.warm)
