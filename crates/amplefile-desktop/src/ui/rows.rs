@@ -1,4 +1,4 @@
-use super::{Ui, button::feedback, icons, row, tokens::*};
+use super::{Ui, button::feedback, row, tokens::*};
 use gpui::{Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*};
 
 #[derive(Clone, Copy, Debug)]
@@ -260,15 +260,12 @@ impl UpdateRow {
 }
 
 /// The .fm-chats-disclosure glyph and label within a SectionHeader.
-pub fn chat_heading_label(ui: Ui, folded: bool, count: Option<usize>) -> Div {
+pub fn chat_heading_label(ui: Ui, caret: impl IntoElement, count: Option<impl IntoElement>) -> Div {
     row()
         .min_h(CHAT_HEADING_ACTION)
         .gap(SPACE_4)
         .text_color(ui.palette.subtle)
-        .child(icons::glyph(
-            if folded { "chevron" } else { "chevron-down" },
-            SPACE_12,
-        ))
+        .child(caret)
         .child("Chats")
-        .children(count.map(|count| count.to_string()))
+        .children(count)
 }

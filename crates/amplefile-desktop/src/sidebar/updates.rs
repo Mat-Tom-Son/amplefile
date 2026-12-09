@@ -10,6 +10,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Default)]
+pub(crate) struct UpdateCards(HashMap<Harness, UpdateCard>);
+
+struct UpdateCard {
+    focus: gpui::FocusHandle,
+    motion: crate::motion::CollapsingPaint,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Update {
     Available(String),
@@ -248,14 +256,36 @@ fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
     )
 }
 
-pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement {
+pub(super) fn footer(
+    _width: f32,
+    cards: &mut UpdateCards,
+    window: &Window,
+    cx: &Context<FileManager>,
+) -> impl IntoElement {
     let updates = cx.global::<Updates>();
     let ui = crate::appearance::ui();
-    let providers = column().children(updates.rows.iter().filter_map(|(harness, update)| {
-        let harness = *harness;
-        if !updates.visible(harness, update) {
-            return None;
-        }
+    let mut providers = column();
+    for harness in Harness::ALL {
+        let update = updates.rows.iter().find_map(|(key, row)| {
+            (*key == harness && updates.visible(harness, row)).then_some(row)
+        });
+        let Some(update) = update else {
+            if let Some(slot) = cards
+                .0
+                .get_mut(&harness)
+                .and_then(|card| card.motion.departing(window))
+            {
+                providers = providers.child(slot);
+            } else {
+                cards.0.remove(&harness);
+            }
+            continue;
+        };
+        let card = cards.0.entry(harness).or_insert_with(|| UpdateCard {
+            focus: cx.focus_handle(),
+            motion: Default::default(),
+        });
+        let focused_inside = card.focus.contains_focused(window, cx);
         let app = harness.label();
         let (label, action) = match update {
             Update::Available(_) => (format!("Update {app}"), None),
@@ -295,7 +325,8 @@ pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement
                     hide_label,
                 )
                 .press(
-                    UpdateRow::hide(ui, ("hide-update", harness as usize), "Hide"),
+                    UpdateRow::hide(ui, ("hide-update", harness as usize), "Hide")
+                        .when(focused_inside, |hide| hide.opacity(1.)),
                     cx.listener(move |view, _, _, cx| {
                         if let Err(error) = Updates::dismiss(harness, &version, &view.state, cx) {
                             view.error = Some(error.to_string());
@@ -336,8 +367,17 @@ pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement
                 UpdateRow::layout(row().w_full().child(status).child(action), None::<Div>)
             }
         };
-        Some(row().w_full().px(tokens::SPACE_10).child(line))
-    }));
+        providers = providers.child(
+            row()
+                .w_full()
+                .flex_none()
+                .px(tokens::SPACE_10)
+                .child(line.track_focus(&card.focus))
+                .when_some(card.motion.mounted(), |slot, paint| {
+                    slot.capture_paint(paint)
+                }),
+        );
+    }
     #[cfg(target_os = "linux")]
     let providers = providers.children(installed_update(_width, cx));
     providers

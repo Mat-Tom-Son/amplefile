@@ -30,6 +30,7 @@ pub struct PressTransition {
 
 #[derive(Default)]
 pub(super) struct StyleTransitionState {
+    inset: Option<Box<Track<crate::InsetOutline>>>,
     background: Option<Track<Option<Hsla>>>,
     foreground: Option<Track<Option<Hsla>>>,
     border: Option<Track<Option<Hsla>>>,
@@ -130,6 +131,35 @@ impl StyleTransitionState {
         if style.opacity.is_some() || opacity != 1. {
             style.opacity = Some(opacity);
         }
+        if style.inset_outline.is_some() || self.inset.is_some() {
+            let has_outline = style.inset_outline.is_some();
+            let mut outline = style.inset_outline.as_deref().copied().unwrap_or_default();
+            let track = self.inset.get_or_insert_with(|| {
+                Box::new(Track {
+                    target: crate::InsetOutline::default(),
+                    flight: None,
+                })
+            });
+            let moving = sample_track(
+                track,
+                &mut outline,
+                now,
+                duration,
+                timing.easing,
+                |from, to, t| crate::InsetOutline {
+                    width: from.width + (to.width - from.width) * t,
+                    color: blend_color(Some(from.color), Some(to.color), t).unwrap_or_default(),
+                },
+            );
+            active |= moving;
+            if !moving && !has_outline {
+                self.inset = None;
+            } else if let Some(target) = style.inset_outline.as_mut() {
+                **target = outline;
+            } else {
+                style.inset_outline = Some(Box::new(outline));
+            }
+        }
         let mut scale = 1.;
         if let Some(press) = timing.press {
             let duration = if timing.reduced {
@@ -225,6 +255,17 @@ fn sample<T: Copy + PartialEq>(
         target: *value,
         flight: None,
     });
+    sample_track(track, value, now, duration, ease, interpolate)
+}
+
+fn sample_track<T: Copy + PartialEq>(
+    track: &mut Track<T>,
+    value: &mut T,
+    now: Instant,
+    duration: Duration,
+    ease: fn(f32) -> f32,
+    interpolate: impl Fn(T, T, f32) -> T,
+) -> bool {
     if duration.is_zero() {
         track.flight = None;
         track.target = *value;

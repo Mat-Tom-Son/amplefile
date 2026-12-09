@@ -200,7 +200,7 @@ After the pointer-cancellation fix, the workspace check, 133 desktop tests and b
 
 The inventory records 21 matched, 39 partial, 57 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
 
-- List and tab removal drops the layout slot immediately. Collapsing the gap requires a shrinking slot in addition to the outgoing paint.
+- Folder tabs and nested sidebar folders now shrink their layout slots while their captured paint leaves. Several other row and card departures still remove their layout slots immediately. [File-window qualification](window-qualification.md)
 - Chat swaps and transcript entry still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent on those surfaces.
 - Common dialogs, menus, model catalogs and Tour steps use inert replay. The dialog lane notes list the specialty popover and flipped placement captures that still need qualification.
-- Shared controls cover foreground, fill, border, opacity, press scale, shadow and vector brightness. Several custom controls and specialty progress and activity marks still need qualification against the release.
+- Shared controls cover foreground, fill, border, opacity, press scale, shadow, vector brightness and inset outlines. Several custom controls and specialty progress and activity marks still need qualification against the release.

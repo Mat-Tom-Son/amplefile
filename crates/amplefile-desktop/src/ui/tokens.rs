@@ -55,6 +55,13 @@ pub const SWITCH_KNOB: Pixels = px(16.);
 pub const DIALOG_WIDTH: Pixels = px(420.);
 pub const DIALOG_BUTTON_WIDTH: Pixels = px(84.);
 pub const SEND_SIZE: Pixels = px(28.);
+pub const TAB_WIDTH: Pixels = px(200.);
+pub const TAB_HEIGHT: Pixels = px(28.);
+pub const TAB_GAP: Pixels = SPACE_2;
+pub const FILE_WINDOW_LOCKUP_WIDTH: Pixels = px(216.85);
+pub const FILE_WINDOW_LOCKUP_HEIGHT: Pixels = px(40.);
+pub const SEARCH_FIELD_HEIGHT: Pixels = px(32.);
+pub const DROP_TARGET_OUTLINE: Pixels = px(1.5);
 pub const MESSAGE_LINES: usize = 4;
 
 const BODY_LEADING: f32 = 1.35;

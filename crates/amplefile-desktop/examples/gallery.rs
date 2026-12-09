@@ -129,7 +129,7 @@ impl Gallery {
             .child(SectionHeader::render(
                 ui,
                 SectionKind::Chats,
-                chat_heading_label(ui, false, None),
+                chat_heading_label(ui, icons::glyph("chevron-down", SPACE_12), None::<Div>),
                 Some(
                     IconButton::new(ui, "new-chat", "New Chat", "plus")
                         .size(IconButtonSize::ChatHeading)

@@ -6,6 +6,12 @@ including its Apache 2.0 license. The archive SHA-256 is
 Cargo records upstream commit `69e2130295c2649963eb639fc70b4f2ee8ea1624`
 and marks its publication checkout as dirty.
 
+New patch filenames use `<area>-<number>-<purpose>.patch`. Each parallel lane
+owns its area prefix and starts after the highest number in the relevant
+integration branches. The prefix keeps independently assigned numbers from
+colliding. `scripts/check-gpui-vendor.py` records the application order, which
+follows patch dependencies.
+
 1. [Native file drag API](patches/01-file-drag-api.patch) lets applications
    pair their typed in-window drag with an OS offer of local paths.
    [Wayland](patches/01-wayland-file-drag.patch) and
@@ -111,6 +117,10 @@ and marks its publication checkout as dirty.
 26. [Retained glyph shader pipeline](patches/26-glyph-ramp-pipeline.patch)
     confines the ramp uniforms and color sampling to the animated glyph
     rectangles. Ordinary text uses the original monochrome sprite pipeline.
+
+27. [Inset outlines](patches/window-27-inset-outline.patch) paint solid strokes
+    inside the element and interpolate their thickness and color with resolved
+    style transitions. Their paint leaves layout and hitboxes fixed.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

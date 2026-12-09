@@ -37,6 +37,8 @@ fn navigation_slide(
         return None;
     }
     match (from, to, mode) {
+        (Location::Special(SpecialPlace::Recents), Location::Folder(_), _)
+        | (_, Location::Special(SpecialPlace::Recents), _) => Some(FolderSlide::Settle),
         (_, Location::Special(_), _) => None,
         (Location::Special(_), Location::Folder(_), _) => Some(FolderSlide::InPlace),
         (_, _, Navigation::Back) => Some(FolderSlide::Left),
@@ -327,7 +329,11 @@ mod tests {
             for special in [SpecialPlace::Recents, SpecialPlace::Trash] {
                 assert_eq!(
                     navigation_slide(&Location::Special(special), &documents, false, mode),
-                    Some(FolderSlide::InPlace)
+                    Some(if special == SpecialPlace::Recents {
+                        FolderSlide::Settle
+                    } else {
+                        FolderSlide::InPlace
+                    })
                 );
             }
         }

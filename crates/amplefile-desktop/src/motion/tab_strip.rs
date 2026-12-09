@@ -1,14 +1,80 @@
-use super::{BASE, appearance, smooth};
-use gpui::{Bounds, Pixels, Window};
-use std::time::Instant;
+use super::{BASE, appearance, ease_out, replay_in_slot, smooth};
+use amplefile_desktop::ui::tokens::{TAB_GAP, TAB_HEIGHT, TAB_WIDTH};
+use gpui::{AnyElement, Bounds, PaintSnapshot, Pixels, Window, div, prelude::*, px};
+use std::time::{Duration, Instant};
+
+const CLOSE_DURATION: Duration = Duration::from_millis(170);
+
+pub(crate) struct ClosingTab {
+    pub before: Option<u64>,
+    started: Instant,
+    paint: PaintSnapshot,
+}
+
+impl ClosingTab {
+    pub fn new(before: Option<u64>, paint: PaintSnapshot) -> Self {
+        Self {
+            before,
+            started: Instant::now(),
+            paint,
+        }
+    }
+
+    pub fn active(&self, now: Instant) -> bool {
+        now.duration_since(self.started) < CLOSE_DURATION
+    }
+
+    fn time(&self, now: Instant) -> f32 {
+        now.duration_since(self.started).as_secs_f32() / CLOSE_DURATION.as_secs_f32()
+    }
+
+    pub fn width_with_gap(&self, now: Instant) -> f32 {
+        f32::from(self.paint.bounds().size.width + TAB_GAP) * (1. - smooth(self.time(now)))
+    }
+
+    pub fn element(&self, now: Instant, has_next: bool) -> AnyElement {
+        let time = self.time(now);
+        let width = self.paint.bounds().size.width * (1. - smooth(time));
+        let margin = -TAB_GAP * smooth(time);
+        let opacity = (1. - ease_out(time) / 0.6).max(0.);
+        div()
+            .flex_none()
+            .w(width)
+            .h(TAB_HEIGHT)
+            .overflow_hidden()
+            .map(|slot| {
+                if has_next {
+                    slot.mr(margin)
+                } else {
+                    slot.ml(margin)
+                }
+            })
+            .child(replay_in_slot(self.paint.clone(), opacity))
+            .into_any_element()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct TabChrome {
     current: Option<(u64, Bounds<Pixels>)>,
     flight: Option<(Instant, Bounds<Pixels>)>,
+    compact_tabs: Vec<u64>,
 }
 
 impl TabChrome {
+    pub fn compact(&self, id: u64) -> bool {
+        self.compact_tabs.contains(&id)
+    }
+
+    pub fn sync_compact(&mut self, compact: impl Iterator<Item = u64> + Clone) -> bool {
+        if self.compact_tabs.iter().copied().eq(compact.clone()) {
+            return false;
+        }
+        self.compact_tabs.clear();
+        self.compact_tabs.extend(compact);
+        true
+    }
+
     pub fn sample(&mut self, id: u64, bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
         let now = Instant::now();
         let visible = self.current.map(|(_, target)| self.visible(now, target));
@@ -48,27 +114,34 @@ impl TabChrome {
     }
 }
 
-pub(crate) fn tab_entry<T: gpui::Styled + gpui::IntoElement + 'static>(
-    tab: T,
-    id: u64,
-) -> gpui::AnyElement {
-    use gpui::{Animation, AnimationExt, IntoElement, px};
-    if appearance::reduce_motion() {
-        return tab.into_any_element();
-    }
-    tab.with_animation(
-        ("folder-tab-enter", id),
-        Animation::new(BASE).with_easing(smooth),
-        |tab, t| {
-            if t >= 1. {
-                tab
-            } else {
-                tab.min_w(px(85. * t))
-                    .max_w(px(205. * t))
+#[derive(Default)]
+pub(crate) struct TabEntry {
+    started: Option<Instant>,
+    settled: bool,
+}
+
+impl TabEntry {
+    pub fn apply<T: Styled>(&mut self, tab: T, minimum: f32, window: &Window) -> (T, f32) {
+        if self.settled {
+            return (tab, f32::from(TAB_WIDTH));
+        }
+        let started = *self.started.get_or_insert_with(Instant::now);
+        if appearance::reduce_motion() || started.elapsed() >= BASE {
+            self.settled = true;
+            (tab, f32::from(TAB_WIDTH))
+        } else {
+            window.request_animation_frame();
+            let t = smooth(started.elapsed().as_secs_f32() / BASE.as_secs_f32());
+            let width = TAB_WIDTH * t;
+            (
+                tab.flex_basis(width)
+                    .w(width)
+                    .min_w(px(minimum * t))
+                    .max_w(width)
                     .overflow_hidden()
-                    .opacity(t)
-            }
-        },
-    )
-    .into_any_element()
+                    .opacity(t),
+                f32::from(width),
+            )
+        }
+    }
 }

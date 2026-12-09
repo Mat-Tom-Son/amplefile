@@ -459,7 +459,7 @@ def rapid_pointer_trial(window, at):
         x11.move(sample_x, y + height - 2)
         time.sleep(0.2)
         hover = sample()
-        assert hover != rest
+        assert hover == rest
         # Send the press and cancellation before the application can repaint.
         x11.button(x11.display, 1, 1, 0)
         x11.motion(x11.display, 0, sample_x, y + height + 1, 0)

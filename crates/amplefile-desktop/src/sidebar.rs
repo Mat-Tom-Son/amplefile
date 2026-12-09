@@ -5,7 +5,7 @@ mod activity;
 mod drive_list;
 mod folder_tree;
 mod updates;
-use crate::appearance::rgb;
+use crate::appearance::{rgb, theme::Color};
 use crate::controls::ControlFeedback;
 use crate::menus::{ContextMenuExt, MenuButton};
 use crate::semantics::{Click, Description, Press};
@@ -24,6 +24,7 @@ use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::io;
 use std::rc::Rc;
+pub(crate) use updates::UpdateCards;
 
 pub(super) const ADD_STANDARD_FOLDER: &str = "Add a Folder to the Sidebar";
 
@@ -371,7 +372,11 @@ impl FileManager {
                     node.set_description(activity.label());
                 }
             }),
-            crate::transfers::destination(place, drop_target, cx),
+            crate::transfers::destination(
+                crate::transfers::drop_feedback(place, tokens::DROP_TARGET_OUTLINE, true),
+                drop_target,
+                cx,
+            ),
             Location::Folder(path.clone()),
             move |this, w, cx| {
                 if let Some((id, open)) = &parent {
@@ -405,9 +410,9 @@ impl FileManager {
         })
     }
     pub(super) fn sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.update_folder_activity_pulse(cx);
         let frame_time = self.extras.branches.motion.update(window);
-        let sidebar_time = self.sidebar_motion.update(window);
+        let sidebar_time = self.sync_sidebar_motion(window, cx);
+        let capture_rows = !crate::appearance::reduce_motion();
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
@@ -561,6 +566,7 @@ impl FileManager {
         };
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
+            folders = folders.children(self.sidebar_motion.exits(Some(&f.id), sidebar_time));
             let arrival = self.sidebar_motion.arrival(&f.id, sidebar_time);
             let gutter = if item.parent
                 && let Some(focus) = self.sidebar_focus.get(&f.id)
@@ -589,18 +595,22 @@ impl FileManager {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .control_feedback()
+                    .text_color(rgb(if f.root == self.path {
+                        Color::TextMuted
+                    } else {
+                        Color::TextSubtle
+                    }))
+                    .hover(|caret| caret.text_color(rgb(Color::Text)))
+                    .transition_feedback(120, None)
                     .tab_index(0)
                     .track_focus(&focus)
                     .focus(|s| s.border_1().border_color(rgb(BLUE)))
-                    .child(
-                        crate::motion::disclosure_chevron(self.sidebar_motion.caret(
-                            &f.id,
-                            open,
-                            sidebar_time,
-                        ))
-                        .size(tokens::CARET_ICON),
-                    )
+                    .child(crate::motion::control_glyph(
+                        "forward",
+                        tokens::CARET_ICON,
+                        std::f32::consts::FRAC_PI_2
+                            * self.sidebar_motion.caret(&f.id, open, sidebar_time),
+                    ))
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                         if let Some(next) = disclosure_key(
@@ -663,18 +673,23 @@ impl FileManager {
                         .left(tokens::NAV_CARET_INSET + tokens::NAV_INDENT * item.row.depth as f32)
                         .child(caret)
                 }));
-            folders = if let Some((height, _)) = arrival {
-                folders.child(
-                    div()
-                        .h(ui.metrics.nav_row() * height)
+            let slot = div()
+                .flex_none()
+                .when_some(arrival, |slot, (height, _)| {
+                    slot.h(ui.metrics.nav_row() * height)
                         .overflow_hidden()
                         .opacity(height)
-                        .child(row),
+                })
+                .when_some(
+                    capture_rows
+                        .then(|| self.sidebar_motion.capture(&f.id))
+                        .flatten(),
+                    |slot, paint| slot.capture_paint(paint),
                 )
-            } else {
-                folders.child(row)
-            };
+                .child(row);
+            folders = folders.child(slot);
         }
+        folders = folders.children(self.sidebar_motion.exits(None, sidebar_time));
         body = body
             .child(
                 Description::new("sidebar-standard", Role::Group, "Standard Folders")
@@ -685,18 +700,35 @@ impl FileManager {
                     .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
             );
         body = body.child(self.sidebar_drives(cx));
-        let chats = self.sidebar_chats(frame_time, cx);
+        let chats = if let Some(chats) = self.sidebar_chats(frame_time, window, cx) {
+            let section = chats
+                .children(self.tour.mark(tour::Step::Chats, cx))
+                .when_some(self.sidebar_chat_exit.mounted(), |section, paint| {
+                    section.capture_paint(paint)
+                });
+            Some(
+                Description::new("sidebar-chats-section", Role::Group, "Chats")
+                    .wrap(section)
+                    .into_any_element(),
+            )
+        } else {
+            self.sidebar_chat_exit
+                .departing(window)
+                .map(IntoElement::into_any_element)
+        };
         let sidebar = column()
             .flex_shrink_0()
             .w(px(self.side_width(window)))
             .h_full()
             .bg(crate::appearance::sidebar_color())
             .map(|pane| with_separator(pane, Placement::Right))
-            .child(body.children(chats.map(|chats| {
-                Description::new("sidebar-chats-section", Role::Group, "Chats")
-                    .wrap(chats.children(self.tour.mark(tour::Step::Chats, cx)))
-            })))
-            .child(updates::footer(self.side_width(window), cx))
+            .child(body.children(chats))
+            .child(updates::footer(
+                self.side_width(window),
+                &mut self.sidebar_updates,
+                window,
+                cx,
+            ))
             .child(
                 Description::new("sidebar-settings", Role::Button, "Settings").press(
                     row()

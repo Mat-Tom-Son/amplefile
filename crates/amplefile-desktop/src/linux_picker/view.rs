@@ -11,46 +11,12 @@ use crate::{
 use accesskit::{Live, NodeId, Role, SortDirection};
 use amplefile_core::EntryKind;
 use amplefile_desktop::ui::{icons, tokens};
-use gpui::{Context, Image, ImageFormat, Render, Window, div, img, prelude::*, px, uniform_list};
+use gpui::{Context, Render, Window, div, img, prelude::*, px, uniform_list};
 use gpui_component::{ActiveTheme, Disableable, Selectable, StyledExt, input::Input};
-use std::{cell::OnceCell, path::Path, rc::Rc, sync::Arc};
+use std::{path::Path, rc::Rc};
 
 fn row_id(path: &Path) -> NodeId {
     crate::accessibility::id(("chooser-row", path))
-}
-
-fn lockup(dark: bool) -> Option<Arc<Image>> {
-    thread_local! {
-        static IMAGES: [OnceCell<Option<Arc<Image>>>; 2] = const { [const { OnceCell::new() }; 2] };
-    }
-    IMAGES.with(|images| {
-        images[usize::from(dark)]
-            .get_or_init(|| {
-                let svg = if dark {
-                    include_bytes!("../../../../desktop/assets/brand/amplefile-lockup-dark.svg")
-                        .as_slice()
-                } else {
-                    include_bytes!("../../../../desktop/assets/brand/amplefile-lockup.svg")
-                        .as_slice()
-                };
-                let tree = resvg::usvg::Tree::from_data(svg, &Default::default()).ok()?;
-                let scale = 260. / tree.size().width();
-                let mut pixels = resvg::tiny_skia::Pixmap::new(
-                    260,
-                    (tree.size().height() * scale).ceil() as u32,
-                )?;
-                resvg::render(
-                    &tree,
-                    resvg::tiny_skia::Transform::from_scale(scale, scale),
-                    &mut pixels.as_mut(),
-                );
-                Some(Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    pixels.encode_png().ok()?,
-                )))
-            })
-            .clone()
-    })
 }
 
 impl Dialog {
@@ -68,10 +34,12 @@ impl Dialog {
             .border_r_1()
             .border_color(rgb(Color::Border))
             .bg(rgb(Color::Sidebar))
-            .children(lockup(cx.theme().is_dark()).map(|image| {
-                Description::new("chooser-lockup", Role::Image, "AmpleFile")
-                    .wrap(img(image).ml_1().w(px(130.)).h(px(24.)))
-            }))
+            .children(
+                crate::assets::brand_lockup(cx.theme().is_dark()).map(|image| {
+                    Description::new("chooser-lockup", Role::Image, "AmpleFile")
+                        .wrap(img(image).ml_1().w(px(130.)).h(px(24.)))
+                }),
+            )
             .children(
                 self.places
                     .iter()
