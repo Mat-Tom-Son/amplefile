@@ -143,7 +143,7 @@ On the merged build, the Hide Update opacity fit 120 ms Ease Out with a maximum 
 
 ```sh
 capture=benchmarks/native/product-parity/motion/capture.sh
-build=target/motion-window/followup/outline-bin/amplefile-desktop
+build=target/motion-window/followup/chat-merged/final-bin/amplefile-desktop
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs --compact-only --reduced app
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window operations --determinate
@@ -165,6 +165,6 @@ cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
 python3 scripts/check-gpui-vendor.py
 python3 scripts/check-accesskit-vendor.py
 export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey"
-bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/outline-bin/amplefile-desktop all
+bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/chat-merged/final-bin/amplefile-desktop all
 bash benchmarks/native/run-all-journeys.sh 'window-*'
 ```
