@@ -168,8 +168,11 @@ def check_window(exe, side, evidence, image, loop, nodes, files, names):
     ):
         try:
             x11 = runpy.run_path(str(ROOT / "benchmarks/native/product-parity/settings/x11.py"))
-            windows = AT["eventually"]("mapped file window", x11["windows"])
-            window = windows[-1][0]
+            if native:
+                window = AT["focus_window"]("AmpleFile")
+            else:
+                windows = AT["eventually"]("mapped file window", x11["windows"])
+                window = windows[-1][0]
             x11["move_resize"](x11["display"], window, 0, 0, 1100, 740)
             x11["front"](window)
             size = x11["attributes"](window)
