@@ -1,7 +1,12 @@
 use super::{MENU_ENTRANCE, OutgoingOverlay, OverlayExit, appearance, menu_paint};
-use gpui::{AnyElement, App, Div, PaintCapture, Window, deferred, div, point, prelude::*};
+use gpui::{
+    AnyElement, App, Div, PaintCapture, Window, canvas, deferred, div, point, prelude::*, px,
+};
 use gpui_component::StyledExt;
-use std::cell::RefCell;
+use std::{
+    cell::RefCell,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 struct MenuExit {
@@ -15,9 +20,51 @@ pub(crate) struct ComposerMotion {
     pub context: PaintCapture,
     pub mentions: PaintCapture,
     exits: RefCell<[MenuExit; 3]>,
+    field_focus: RefCell<super::Track>,
 }
 
 impl ComposerMotion {
+    pub fn field_ring(
+        &self,
+        focused: bool,
+        accent: gpui::Rgba,
+        window: &Window,
+    ) -> Option<AnyElement> {
+        let mut track = self.field_focus.borrow_mut();
+        let amount = track.sample(
+            focused,
+            Duration::from_millis(180),
+            Instant::now(),
+            !appearance::reduce_motion(),
+        );
+        if track.travel.is_some() {
+            window.request_animation_frame();
+        }
+        (amount > 0.).then(|| {
+            let spread = px(3. * amount);
+            let ink = gpui::Rgba {
+                a: 0.14 * amount,
+                ..accent
+            };
+            canvas(
+                |_, _, _| (),
+                move |bounds, (), window, _| {
+                    window.paint_quad(gpui::quad(
+                        bounds.dilate(spread),
+                        px(17.) + spread,
+                        gpui::transparent_black(),
+                        spread,
+                        ink,
+                        gpui::BorderStyle::Solid,
+                    ));
+                },
+            )
+            .absolute()
+            .inset_0()
+            .into_any_element()
+        })
+    }
+
     pub fn exits(&self, visible: [bool; 3], agent: bool, window: &Window) -> Vec<AnyElement> {
         let captures = [
             (&self.model, agent),

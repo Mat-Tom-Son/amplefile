@@ -202,61 +202,60 @@ impl FileManager {
                     .collect::<Vec<_>>()
                     .join("\n");
                 chips = chips.child(
-                    Button::new((gpui::SharedString::from(format!("question-{qi}")), oi))
-                        .accessible_as(role, o.label.clone())
-                        .accessible_properties(move |node| {
-                            if !send_on_choice {
-                                node.set_toggled(selected.into());
+                    crate::motion::chat::question_choice(
+                        Button::new((gpui::SharedString::from(format!("question-{qi}")), oi)),
+                        selected,
+                        cx,
+                    )
+                    .accessible_as(role, o.label.clone())
+                    .accessible_properties(move |node| {
+                        if !send_on_choice {
+                            node.set_toggled(selected.into());
+                        }
+                        if !details.is_empty() {
+                            node.set_description(details);
+                        }
+                    })
+                    .h(gpui::auto())
+                    .max_w_full()
+                    .py(px(7.))
+                    .child(
+                        column()
+                            .w_full()
+                            .min_w_0()
+                            .child(o.label.clone())
+                            .children(o.description.as_ref().map(|text| caption(text.clone())))
+                            .children(o.preview.as_ref().map(|text| {
+                                caption(text.clone()).font_family(crate::appearance::code_family())
+                            })),
+                    )
+                    .disabled(form.sending || form.sent)
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        let Some(f) = this.chat.form.as_mut().filter(|f| {
+                            f.turn == active_id.0 && f.ask.id == active_id.1 && f.can_stash()
+                        }) else {
+                            return;
+                        };
+                        let field = &mut f.fields[qi];
+                        let remove = !send_on_choice && field.selected.contains(&option);
+                        if !multiple {
+                            field.selected.clear();
+                            if let Some(input) = &field.input {
+                                input.update(cx, |s, cx| s.set_value("", w, cx));
                             }
-                            if !details.is_empty() {
-                                node.set_description(details);
-                            }
-                        })
-                        .h(gpui::auto())
-                        .max_w_full()
-                        .py(px(7.))
-                        .child(
-                            column()
-                                .w_full()
-                                .min_w_0()
-                                .child(o.label.clone())
-                                .children(o.description.as_ref().map(|text| caption(text.clone())))
-                                .children(o.preview.as_ref().map(|text| {
-                                    caption(text.clone())
-                                        .font_family(crate::appearance::code_family())
-                                })),
-                        )
-                        .disabled(form.sending || form.sent)
-                        .when(selected, |b| {
-                            b.bg(rgb(Color::SelectedSurface))
-                                .border_color(rgb(Color::AccentText))
-                        })
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            let Some(f) = this.chat.form.as_mut().filter(|f| {
-                                f.turn == active_id.0 && f.ask.id == active_id.1 && f.can_stash()
-                            }) else {
-                                return;
-                            };
-                            let field = &mut f.fields[qi];
-                            let remove = !send_on_choice && field.selected.contains(&option);
-                            if !multiple {
-                                field.selected.clear();
-                                if let Some(input) = &field.input {
-                                    input.update(cx, |s, cx| s.set_value("", w, cx));
-                                }
-                            }
-                            if remove {
-                                field.selected.remove(&option);
-                            } else {
-                                field.selected.insert(option.clone());
-                            }
-                            f.error = None;
-                            if send_on_choice {
-                                this.submit_interaction(active_id.0, &active_id.1, cx);
-                            } else {
-                                cx.notify();
-                            }
-                        })),
+                        }
+                        if remove {
+                            field.selected.remove(&option);
+                        } else {
+                            field.selected.insert(option.clone());
+                        }
+                        f.error = None;
+                        if send_on_choice {
+                            this.submit_interaction(active_id.0, &active_id.1, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    })),
                 );
             }
             if !q.options.is_empty() {

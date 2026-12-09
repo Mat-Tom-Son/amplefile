@@ -356,6 +356,47 @@ pub struct QuestionField {
     pub input: AnyElement,
 }
 
+pub fn question_choice(
+    button: crate::controls::Button,
+    selected: bool,
+    cx: &gpui::App,
+) -> crate::controls::Button {
+    use crate::appearance::{rgb, theme::Color};
+    use gpui_component::button::{ButtonCustomVariant, ButtonVariant};
+
+    let accent = gpui::rgb(appearance::accent_roles().focus);
+    let fill = |a| gpui::Rgba { a, ..accent }.into();
+    let tint = ButtonCustomVariant::new(cx)
+        .color(fill(0.08))
+        .foreground(rgb(Color::Text).into())
+        .hover(fill(0.16))
+        .active(fill(0.16))
+        .border(fill(if selected { 1. } else { 0.55 }));
+    button
+        .command_variant(ButtonVariant::Custom(tint))
+        .relative()
+        .rounded_md()
+        .when(selected, |button| {
+            button.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        window.paint_quad(gpui::quad(
+                            bounds.dilate(px(-1.)),
+                            px(6.),
+                            gpui::transparent_black(),
+                            px(1.),
+                            accent,
+                            gpui::BorderStyle::Solid,
+                        ));
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+        })
+}
+
 impl RenderOnce for QuestionField {
     fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
         use crate::appearance::{rgb, theme::Color};

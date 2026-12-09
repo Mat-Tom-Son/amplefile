@@ -577,6 +577,12 @@ impl FileManager {
                 } else {
                     "Copy Message"
                 };
+                let copy_ink = if self.agent {
+                    Color::TextMuted
+                } else {
+                    Color::TextSubtle
+                };
+                let copy_hover_ink = if self.agent { copy_ink } else { Color::Text };
                 let copy = Description::new(copy_id.clone(), Role::Button, label).press(
                     row()
                         .id(copy_id)
@@ -584,24 +590,25 @@ impl FileManager {
                         .w(px(22.))
                         .h(px(20.))
                         .rounded(px(5.))
-                        .border_1()
-                        .border_color(gpui::transparent_black())
                         .cursor_default()
-                        .text_color(rgb(MUTED))
-                        .opacity(if copied { 1. } else { 0.6 })
+                        .text_color(rgb(copy_ink))
+                        .opacity(if copied || self.agent { 1. } else { 0.6 })
                         .hover(|style| {
                             style
                                 .opacity(1.)
-                                .bg(rgb(Color::ButtonHover))
-                                .text_color(rgb(Color::Text))
+                                .bg(rgb(Color::RowHover))
+                                .text_color(rgb(copy_hover_ink))
                         })
                         .in_focus(|style| {
                             style
                                 .opacity(1.)
-                                .bg(rgb(Color::ButtonHover))
-                                .text_color(rgb(Color::Text))
+                                .bg(rgb(Color::RowHover))
+                                .text_color(rgb(copy_hover_ink))
                         })
-                        .transition_feedback(110, Some(crate::controls::CONTROL_PRESS_SCALE))
+                        .transition_feedback(
+                            if self.agent { 100 } else { 110 },
+                            (!self.agent).then_some(crate::controls::CONTROL_PRESS_SCALE),
+                        )
                         .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                         .child(copied_at.map_or_else(
                             || crate::motion::chat::control_icon("copy", 13.).into_any_element(),
@@ -632,19 +639,18 @@ impl FileManager {
                 d.child(
                     row()
                         .id(SharedString::from(format!("message-footer-{id}")))
+                        .opacity(if copied || message_focused { 1. } else { 0. })
+                        .group_hover("chat-message", |style| style.opacity(1.))
                         .when(!self.agent, |footer| {
-                            footer
-                                .opacity(if copied || message_focused { 1. } else { 0. })
-                                .group_hover("chat-message", |style| style.opacity(1.))
-                                .map(|mut footer| {
-                                    footer.interactivity().set_style_transition(
-                                        gpui::StyleTransition {
-                                            easing: crate::motion::ease,
-                                            ..crate::controls::transition(120, None)
-                                        },
-                                    );
-                                    footer
-                                })
+                            footer.map(|mut footer| {
+                                footer.interactivity().set_style_transition(
+                                    gpui::StyleTransition {
+                                        easing: crate::motion::ease,
+                                        ..crate::controls::transition(120, None)
+                                    },
+                                );
+                                footer
+                            })
                         })
                         .h(px(24.))
                         .mt(px(2.))
@@ -851,8 +857,9 @@ impl FileManager {
                 68.
             })
         .max(1.));
-        let agent_focused =
-            self.agent && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
+        let field_focused = self.chat.input.read(cx).focus_handle(cx).is_focused(window)
+            || self.chat.send_focus.is_focused(window);
+        let accent = gpui::rgb(crate::appearance::accent_roles().focus);
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
         let enabled = !self.chat.stopping && (running || can_send);
@@ -910,7 +917,7 @@ impl FileManager {
             command
         };
         let desc = Description::new("composer-command", Role::Button, label);
-        let desc = if chat_panel && enabled {
+        let desc = if enabled {
             desc.focused_with(self.chat.send_focus.clone())
         } else {
             desc
@@ -1002,10 +1009,20 @@ impl FileManager {
                             this.chat.input.update(cx, |s, cx| s.focus(w, cx))
                         }),
                     )
-                    .bg(rgb(CONTROL))
+                    .bg(rgb(if chat_panel { Color::Field } else { CONTROL }))
                     .rounded(px(17.))
                     .border_1()
-                    .border_color(rgb(if agent_focused { BLUE } else { ACTIVE }))
+                    .border_color(if chat_panel && field_focused {
+                        accent
+                    } else if chat_panel {
+                        rgb(Color::FieldBorder)
+                    } else {
+                        rgb(if self.agent && field_focused {
+                            BLUE
+                        } else {
+                            ACTIVE
+                        })
+                    })
                     .p(px(3.))
                     .pl(px(10.))
                     .child(
@@ -1016,7 +1033,14 @@ impl FileManager {
                             .map(|input| self.delivery_input(input, mention_keys, cx))
                             .child(self.composer_entry(input_width, cx)),
                     )
-                    .child(command),
+                    .child(command)
+                    .when(chat_panel, |row| {
+                        row.children(self.chat.models.motion.field_ring(
+                            field_focused,
+                            accent,
+                            window,
+                        ))
+                    }),
             )
             .children(self.delivery_actions(cx))
             .child(self.model_control(cx))

@@ -235,14 +235,21 @@ impl FileManager {
                 for (i, option) in question.options.into_iter().enumerate() {
                     let id = id.clone();
                     options = options.child(
-                        Button::new((gpui::SharedString::from(format!("question-option-{id}")), i))
-                            .label(option.clone())
-                            .accessible()
-                            .compact()
-                            .disabled(sending)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.answer_person_question(&id, option.clone(), cx)
-                            })),
+                        crate::motion::chat::question_choice(
+                            Button::new((
+                                gpui::SharedString::from(format!("question-option-{id}")),
+                                i,
+                            )),
+                            false,
+                            cx,
+                        )
+                        .label(option.clone())
+                        .accessible()
+                        .compact()
+                        .disabled(sending)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.answer_person_question(&id, option.clone(), cx)
+                        })),
                     );
                 }
                 card = card.child(options);
