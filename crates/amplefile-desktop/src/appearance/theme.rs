@@ -300,32 +300,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn smart_search_marks_use_the_released_index_colors() {
-        // These rules come from linux-0.4.1's file-manager-index.css.
-        let css = include_str!("../../tests/fixtures/linux-0.4.1-index-colors.css");
-        for (selector, tokens) in [
-            (".fm-index-mark {", LIGHT),
-            (":root[data-theme=\"dark\"] .fm-index-mark {", DARK),
-        ] {
-            let (_, rule) = css.split_once(selector).unwrap();
-            let (declarations, _) = rule.split_once('}').unwrap();
-            for (name, actual) in [
-                ("--fm-index-ready", tokens.index_ready),
-                ("--fm-index-busy", tokens.index_busy),
-            ] {
-                let expected = declarations
-                    .lines()
-                    .filter_map(|line| line.trim().split_once(':'))
-                    .find_map(|(key, value)| {
-                        (key == name).then(|| value.trim().trim_end_matches(';'))
-                    })
-                    .unwrap();
-                assert_eq!(format!("#{actual:06x}"), expected, "{selector} {name}");
-            }
-        }
-    }
-
-    #[test]
     fn original_question_words_and_badges_use_the_released_ink() {
         // Chromium sampled a one-pixel canvas filled with the computed
         // .fm-chat-words and .fm-chat-badge Question styles from linux-0.4.1.

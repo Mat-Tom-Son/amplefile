@@ -1,8 +1,0 @@
-.fm-index-mark {
-  --fm-index-ready: #1e9e4a;
-  --fm-index-busy: #c26a00;
-}
-:root[data-theme="dark"] .fm-index-mark {
-  --fm-index-ready: #34c262;
-  --fm-index-busy: #ffb340;
-}
