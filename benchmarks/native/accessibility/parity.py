@@ -2643,7 +2643,11 @@ def settings_controls(exe, folder, scratch):
             pause = peer / "pause-first-step"
             pause.touch()
             assert composer.queryEditableText().setTextContents("Review the live steps fixture")
-            activate(named("Send Message", "button"))
+            send = eventually("Send Message is enabled for the entered draft", lambda: next(
+                (node for node in tree() if node.name == "Send Message"
+                 and node.getRoleName() == "button" and has_state(node, at.STATE_SENSITIVE)),
+                None))
+            activate(send)
             try:
                 named("Working…", "label")
             finally:
