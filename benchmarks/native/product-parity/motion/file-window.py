@@ -119,7 +119,7 @@ def longest_band(frame, width, y, ink, x1, x2):
 
 
 def verify_curve(samples, duration, curve, reduced, tolerance, label, linear=lambda t: t,
-                 earliest_start=0, resolution=None):
+                 earliest_start=0, resolution=None, latest_start=None):
     """Fit presentation delay, then require the tagged curve to fit the entire trace."""
     start, end = samples[0][1], samples[-1][1]
     assert abs(start - end) > 4 * tolerance, (label, samples)
@@ -139,7 +139,8 @@ def verify_curve(samples, duration, curve, reduced, tolerance, label, linear=lam
                                 fn(min(1., max(0., (t - delay) / duration)))))
                    for t, value in samples)
 
-    delays = range(earliest_start, int(first_change) + 1)
+    upper = int(first_change) if latest_start is None else min(int(first_change), latest_start)
+    delays = range(earliest_start, upper + 1)
     assert delays, (label, "pixels changed before the transition could start", samples)
     delay = min(delays, key=lambda offset: worst_error(offset, curve))
     error = worst_error(delay, curve)
@@ -277,6 +278,8 @@ def divider_frames(window, args, dispatch):
 
 
 def chats_frames(window, args, dispatch):
+    if args.chat_list:
+        return chat_list_frames(window, args, dispatch)
     sidebar = at.named("Sidebar", "landmark")
     title = extent("Planning — Fixture", "button", sidebar)
     hide = center(extent("Hide Chats", "button", sidebar))
@@ -311,6 +314,94 @@ def chats_frames(window, args, dispatch):
             args.reduced, .10, name, linear=lambda t: combined(t, closes, lambda t: t), resolution=.06,
         ))
     comparison(report, "statusWords", lambda: archived_chat_frames(window, args, dispatch, sidebar, title))
+    return report
+
+
+def chat_list_frames(window, args, dispatch):
+    sidebar = at.named("Sidebar", "landmark")
+    show = at.named("Show All", "button", sidebar)
+    x, y, width, height = bounds(show)
+    row_height = extent("Planning — Fixture", "button", sidebar)[3]
+    growth = row_height
+    rect = (x, y, width, height + growth + 4)
+    frames = capture(window, rect, lambda: at.activate(show), 180, dispatch,
+                     include_unchanged=True)
+    less = at.named("Show Less", "button", sidebar)
+    _, settled_y, _, _ = bounds(less)
+    assert abs(settled_y - y - growth) <= 2, (y, settled_y, growth)
+
+    # Locate the new button's text in each frame. Its position tracks the
+    # list's height independently of the opacity of newly included rows.
+    ink = [(col, row, gray(frames[-1][1], width, col, row))
+           for row in range(growth, growth + height) for col in range(width)
+           if gray(frames[-1][1], width, col, row) > 95]
+    assert len(ink) > 20, "Show Less label did not paint"
+    energy = sum(value * value for _, _, value in ink)
+
+    def support(image, shift):
+        return sum(value * gray(image, width, col, row - shift)
+                   for col, row, value in ink) / energy
+
+    track = [(0., 0)]
+    for time, frame in frames[1:]:
+        shift = max(range(growth + 1), key=lambda shift: support(frame, shift))
+        if support(frame, shift) >= .86:
+            track.append((round(time, 2), growth - shift))
+    assert track[-1][1] == growth, track
+    report = {}
+    comparison(report, "height", lambda: verify_curve(
+        track, 180, lambda t: css_bezier(t, *SMOOTH), args.reduced, .075 * growth,
+        "sidebar Chat list height", resolution=2.,
+    ))
+
+    # The first new row occupies the former end of the list. Read the title
+    # away from the moving button and model which ink is inside the clip.
+    row_left, row_top, row_width, _ = extent("Task 6 — Fixture", "button", sidebar)
+    text_left = max(row_left + 30 - x, 0)
+    text_right = min(row_left + min(row_width, 106) - x, width)
+    text_top = max(row_top + 4 - y, 0)
+    text_bottom = min(row_top + row_height // 2 - y, rect[3])
+    before, after = frames[0][1], frames[-1][1]
+    title = []
+    for line in range(text_top, text_bottom):
+        for col in range(text_left, text_right):
+            index = (line * width + col) * 4 + 2
+            difference = after[index] - before[index]
+            if difference > 65:
+                title.append((line, index, difference))
+    assert len(title) >= 20, "new sidebar Chat title did not paint"
+    title_energy = sum(weight ** 2 for _, _, weight in title)
+
+    def title_ink(image):
+        return sum(weight * (image[index] - before[index])
+                   for _, index, weight in title) / title_energy
+
+    def expected_title(t, fade):
+        clip = growth * css_bezier(t, *SMOOTH)
+        coverage = sum(weight ** 2 * max(0., min(1., clip - line))
+                       for line, _, weight in title) / title_energy
+        return coverage * fade(t)
+
+    # Exclude frames where the moving Show Less label shares the title's
+    # pixel band. Height and opacity still come from the same capture.
+    height_at = dict(track)
+    title_frames = [frames[0], *(sample for sample in frames[1:]
+                    if height_at.get(round(sample[0], 2), 0) >= text_bottom)]
+    def verify_title():
+        timing = {}
+        if not args.reduced:
+            # The list grows in the same layout that mounts the row. Anchor
+            # the opacity fit to that independently observed change.
+            delay = report["height"].get("presentationDelayMs")
+            assert delay is not None, "the Chat list height did not establish the shared onset"
+            timing = {"earliest_start": max(0, delay - 8), "latest_start": delay + 8}
+        return verify_curve(
+            measured(title_frames, title_ink), 180, lambda t: expected_title(t, lambda u: css_bezier(u, *EASE_OUT)),
+            args.reduced, .10, "new sidebar Chat title", linear=lambda t: expected_title(t, lambda u: u),
+            resolution=.05, **timing,
+        )
+
+    comparison(report, "rowEntrance", verify_title)
     return report
 
 
@@ -971,11 +1062,14 @@ def main():
     parser.add_argument("--reduced", choices=("app", "system"))
     parser.add_argument("--determinate", action="store_true", help="stream a local archive instead of holding the Engine")
     parser.add_argument("--compact-only", action="store_true", help="limit the tab probe to width cutoffs")
+    parser.add_argument("--chat-list", action="store_true", help="measure an expanding sidebar Chat list")
     args = parser.parse_args()
     if args.determinate and (args.component != "operations" or args.release):
         parser.error("--determinate requires the native operations probe")
     if args.compact_only and (args.component != "tabs" or args.release):
         parser.error("--compact-only requires the native tabs probe")
+    if args.chat_list and (args.component != "chats" or args.release):
+        parser.error("--chat-list requires the native chats probe")
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
     assert state.parent == args.output
     fixture = args.output / "Fixture"
@@ -987,6 +1081,16 @@ def main():
         at.seed(fixture, state)
     else:
         fixture.mkdir()
+    if args.chat_list:
+        logs = fixture / ".amplefile/conversations"
+        date = json.loads((logs / "conversation-planning.jsonl").read_text().splitlines()[0])["createdAt"]
+        for number in range(1, 7):
+            events = [
+                {"id": f"task-{number}", "role": "user", "content": "Plan this task", "createdAt": date},
+                {"id": f"title-{number}", "role": "system", "kind": "conversation_title",
+                 "content": f"Task {number}", "createdAt": date},
+            ]
+            (logs / f"conversation-task-{number}.jsonl").write_text("\n".join(map(json.dumps, events)) + "\n")
     if args.component == "sidebar":
         registry = state / "connected-folder-registry.json"
         folders = json.loads(registry.read_text())
