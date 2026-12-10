@@ -51,7 +51,11 @@ impl FileManager {
                 key,
                 NavRowKind::Place { depth: 0 },
                 active,
-                place_icon("drive"),
+                place_icon(if drive.ejectable {
+                    "place-removable-drive"
+                } else {
+                    "place-drive"
+                }),
                 ui.ellipsis(drive.name.clone(), tokens::Text::Body),
             )
             .when(drive.ejectable && mounted, |row| {

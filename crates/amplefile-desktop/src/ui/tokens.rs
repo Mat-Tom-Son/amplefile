@@ -52,6 +52,7 @@ pub const NAV_ACTION_INSET: Pixels = SPACE_2;
 pub const TOOL_WIDTH: Pixels = px(28.);
 pub const TOOL_HEIGHT: Pixels = px(26.);
 pub const TOOLBAR_HEIGHT: Pixels = px(56.);
+pub const TOOLBAR_TITLE_OFFSET: Pixels = SPACE_4;
 pub const TOOL_GROUP_HEIGHT: Pixels = px(32.);
 pub const SEARCH_TOOL_WIDTH: Pixels = px(34.);
 pub const SEARCH_EXPANDED_WIDTH: Pixels = px(236.);
@@ -70,6 +71,8 @@ pub const SWITCH_KNOB: Pixels = px(16.);
 pub const DIALOG_WIDTH: Pixels = px(420.);
 pub const DIALOG_BUTTON_WIDTH: Pixels = px(84.);
 pub const SEND_SIZE: Pixels = px(28.);
+pub const COMPOSER_META_HEIGHT: Pixels = SPACE_20;
+pub const COMPOSER_META_ICON: Pixels = px(11.);
 pub const NOTICE_CLOSE: Pixels = px(22.);
 pub const TAB_WIDTH: Pixels = px(200.);
 pub const TAB_HEIGHT: Pixels = px(28.);
@@ -79,6 +82,10 @@ pub const FILE_WINDOW_LOCKUP_HEIGHT: Pixels = px(40.);
 pub const SEARCH_FIELD_HEIGHT: Pixels = px(32.);
 pub const DROP_TARGET_OUTLINE: Pixels = px(1.5);
 pub const MESSAGE_LINES: usize = 4;
+pub const INFO_PREVIEW_HEIGHT: Pixels = px(124.);
+pub const INFO_FOLDER_ICON: Pixels = px(106.72);
+pub const INFO_TABS_WIDTH: Pixels = px(240.);
+pub const INFO_TABS_HEIGHT: Pixels = px(28.);
 
 const BODY_LEADING: f32 = 1.35;
 const SETTINGS_LEADING: f32 = 1.4;
@@ -223,6 +230,14 @@ impl Metrics {
 
     pub fn sidebar_folder_icon(self) -> Pixels {
         self.scaled(17.4)
+    }
+
+    pub fn toolbar_folder_icon(self) -> Pixels {
+        self.scaled(19.72)
+    }
+
+    pub fn automation_heading(self) -> Pixels {
+        self.line(Text::Compact) + SPACE_8
     }
 
     pub fn chat_row(self) -> Pixels {

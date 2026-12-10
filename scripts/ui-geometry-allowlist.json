@@ -38,7 +38,7 @@
   "history_comparison.rs": 10,
   "history_panel.rs": 5,
   "history_text.rs": 2,
-  "inspector.rs": 52,
+  "inspector.rs": 51,
   "interactions.rs": 5,
   "linux_integration.rs": 2,
   "linux_picker.rs": 2,
@@ -72,7 +72,7 @@
   "transfers.rs": 2,
   "trash_contents.rs": 22,
   "version_history.rs": 8,
-  "views.rs": 60,
+  "views.rs": 29,
   "window_book.rs": 21,
   "window_titlebar.rs": 4
 }

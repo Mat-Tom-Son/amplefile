@@ -26,7 +26,7 @@ impl Page {
             Self::Providers => "providers",
             Self::Models => "models",
             Self::ComputerControl => "desktop",
-            Self::Search => "search",
+            Self::Search => "search-20",
             Self::Automations => "automations",
             Self::CommandLine => "terminal",
             #[cfg(target_os = "linux")]
@@ -57,7 +57,7 @@ fn close() -> impl IntoElement {
             style
         })
         .transition_feedback(110, Some(crate::controls::CONTROL_PRESS_SCALE))
-        .child(gpui::svg().path("close").size(px(14.)))
+        .child(gpui::svg().path("close-20").size(px(14.)))
         .tooltip(|_, cx| crate::controls::tooltip("Close Settings", cx));
     Description::new("close-settings", Role::Button, "Close Settings")
         .press(button, |_, w, cx| crate::dialog::close(w, cx))

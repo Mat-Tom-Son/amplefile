@@ -231,7 +231,9 @@ impl Gallery {
             .child(NavRow::render(
                 ui,
                 "chat",
-                NavRowKind::Chat,
+                NavRowKind::Chat {
+                    reserve_action: false,
+                },
                 false,
                 icons::glyph("chat", ICON).text_color(ui.palette.link),
                 div()

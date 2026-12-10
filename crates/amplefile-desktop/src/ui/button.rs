@@ -106,7 +106,10 @@ impl Button {
     }
 
     pub fn icon(self, icon: &'static str) -> Self {
-        self.leading(icons::glyph(icon, ICON))
+        let glyph = icons::glyph(icon, ICON).when(matches!(self.size, ButtonSize::Tile), |glyph| {
+            glyph.text_color(self.ui.palette.muted)
+        });
+        self.leading(glyph)
     }
 
     pub fn leading(mut self, leading: impl IntoElement) -> Self {
@@ -168,7 +171,9 @@ impl Button {
             .gap(gap)
             .rounded(radius)
             .text_color(foreground)
-            .font_weight(if matches!(self.variant, ButtonVariant::Link) {
+            .font_weight(if tile {
+                FontWeight::NORMAL
+            } else if matches!(self.variant, ButtonVariant::Link) {
                 FontWeight::SEMIBOLD
             } else {
                 FontWeight::MEDIUM
@@ -190,6 +195,7 @@ pub enum IconButtonSize {
     Tool,
     SearchClear,
     Heading,
+    UpdateHide,
     ChatHeading,
     DialogClose,
     NoticeClose,
@@ -207,6 +213,7 @@ impl IconButtonSize {
                 RADIUS_CAPSULE,
             ),
             Self::Heading => (HEADING_ACTION, HEADING_ACTION, SMALL_ICON, RADIUS_SMALL),
+            Self::UpdateHide => (HEADING_ACTION, HEADING_ACTION, SPACE_10, RADIUS_SMALL),
             Self::ChatHeading => (
                 CHAT_HEADING_ACTION,
                 CHAT_HEADING_ACTION,

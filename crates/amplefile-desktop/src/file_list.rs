@@ -134,7 +134,7 @@ fn link_badge(grid: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(icons::glyph("open", px(width - 3.)))
+        .child(icons::glyph("file-link", px(width - 3.)))
 }
 
 impl FileManager {

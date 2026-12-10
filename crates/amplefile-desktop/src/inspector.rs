@@ -159,7 +159,7 @@ impl FileManager {
                 } else {
                     "In the Trash".into()
                 },
-                icon("trash", 36., BLUE).into_any_element(),
+                icon("place-trash", 36., BLUE).into_any_element(),
                 false,
             ));
         };
@@ -207,7 +207,7 @@ impl FileManager {
         body().child(header(
             "Recents".into(),
             "Files changed in the last 30 days".into(),
-            icon("history", 36., BLUE).into_any_element(),
+            icon("place-recents", 36., BLUE).into_any_element(),
             false,
         ))
     }
@@ -876,7 +876,7 @@ impl FileManager {
         let tabs = row()
             .relative()
             .w(px(width))
-            .h(px(29.))
+            .h(tokens::INFO_TABS_HEIGHT)
             .bg(rgb(CONTROL))
             .rounded(px(7.))
             .p(px(2.))
