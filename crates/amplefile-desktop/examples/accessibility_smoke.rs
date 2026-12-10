@@ -356,7 +356,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wait_for(&bus, &format!("{} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
     wait_for(&bus, "Close Settings")?;
-    accessibility.select_menu_option("Text Size", "Comfortable")?;
+    accessibility.select_menu_option("Text Size", "Comfortable · 16 px")?;
     let appearance_file = state.join("native-window/appearance.json");
     let check_preference = |key: &str, value: &str| -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(5);
