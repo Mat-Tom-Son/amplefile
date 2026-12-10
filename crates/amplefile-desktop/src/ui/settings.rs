@@ -451,7 +451,7 @@ impl ProviderChoice {
             row()
                 .justify_between()
                 .gap(SPACE_12)
-                .child(Self::hint(ui, text).min_w_0())
+                    .child(Self::hint(ui, text).flex_1().min_w_0())
                 .child(actions),
         )
     }
