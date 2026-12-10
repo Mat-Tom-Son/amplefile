@@ -672,7 +672,7 @@ fn sample_pdf(path: &Path) -> Result<()> {
     fs::write(path, out)?;
     Ok(())
 }
-fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3]) -> bool {
+fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3], tolerance: u8) -> bool {
     Command::new("import")
         .args([
             "-window",
@@ -684,10 +684,18 @@ fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3]) -> bool {
             "rgb:-",
         ])
         .output()
-        .is_ok_and(|r| r.status.success() && r.stdout.as_slice() == want)
+        .is_ok_and(|r| {
+            r.status.success()
+                && r.stdout.len() == want.len()
+                && r.stdout
+                    .iter()
+                    .zip(want)
+                    .all(|(&a, b)| a.abs_diff(b) <= tolerance)
+        })
 }
 fn preview_color(w: &str, want: [u8; 3]) -> bool {
-    sample_color(w, 635, 420, want)
+    // Sampling a scaled preview can move a channel by one level on X11.
+    sample_color(w, 635, 420, want, 1)
 }
 fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]

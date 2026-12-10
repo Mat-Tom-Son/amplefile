@@ -118,7 +118,7 @@ pub(super) fn scenario(
     wait_until(|| mode("light"), "Light appearance saved")?;
     close()?;
     wait_until(
-        || sample_color(window, 810, 753, [255, 255, 255]),
+        || sample_color(window, 810, 753, [255, 255, 255], 0),
         "Light settings applied to the file window",
     )?;
     capture(window, evidence, "light-settings.png")?;
@@ -128,7 +128,7 @@ pub(super) fn scenario(
     wait_until(|| mode("dark"), "Dark appearance saved")?;
     close()?;
     wait_until(
-        || sample_color(window, 810, 753, [30, 30, 33]),
+        || sample_color(window, 810, 753, [30, 30, 33], 0),
         "Dark settings restored",
     )?;
     Ok(())
