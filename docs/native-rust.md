@@ -435,6 +435,18 @@ frame tags and decodes payloads into the type requested by each client method.
 Saved turn listings use a per-Chat index. The Engine snapshots active records
 under its state lock and reads saved records after releasing it.
 
+The Host builds CLI task status, request trees and Chat replies in
+`amplefile-host/src/conversation/views.rs`. The same Agent placement
+projection supplies status replies and Chat work rows. The projections retain
+the wire's nullable fields and optional sections. The Engine keeps arbitrary
+result data and newer fields in their owning journal records.
+
+Core's `checkpoint/entries/conflicts` modules own transfer review, placement
+planning, staging, execution and History capture. Its
+`checkpoint/smart_search/sync` modules own file indexing, Chat indexing, chunk
+storage and refresh transactions. The parent modules expose the operations
+used by the Host and Desktop.
+
 The file window composes the [file list](../crates/amplefile-desktop/src/file_list.rs), [sidebar](../crates/amplefile-desktop/src/sidebar.rs), and [toolbar](../crates/amplefile-desktop/src/toolbar.rs). The file list owns selection and keyboard movement. Its [row renderer](../crates/amplefile-desktop/src/file_list/row.rs) borrows visible entries and owns their pointer and accessibility actions. The sidebar owns folder disclosure and drive controls. See the [desktop window ownership map](../crates/amplefile-desktop/src/README.md) for the state and event boundaries.
 
 ### Shared window controls
