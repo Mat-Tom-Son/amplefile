@@ -158,7 +158,7 @@ impl FileManager {
 
     pub(crate) fn model_picker(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
-        let ui = crate::appearance::ui();
+        let ui = crate::appearance::chat_ui();
         let query = if picker.filterable() {
             picker.filter.read(cx).value().trim().to_lowercase()
         } else {
@@ -526,7 +526,7 @@ impl FileManager {
         ("Updates after the next reply".into(), None)
     }
     pub(crate) fn context_control(&self, cx: &Context<Self>) -> impl IntoElement {
-        let ui = crate::appearance::ui();
+        let ui = crate::appearance::chat_ui();
         let (label, percent) = self.context_details();
         let compacting = self
             .chat

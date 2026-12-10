@@ -238,7 +238,7 @@ impl RenderOnce for MotionPopover {
                         appearance::ui(),
                         (available_width - tokens::SPACE_8).max(tokens::TOOL_GROUP_HEIGHT),
                         max_height,
-                        appearance::rgb(appearance::theme::Color::Panel),
+                        appearance::composer_menu_surface(),
                     )
                 } else {
                     div()

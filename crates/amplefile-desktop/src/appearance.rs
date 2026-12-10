@@ -250,6 +250,18 @@ pub fn chat_bubble() -> gpui::Rgba {
     tint.a = if colors.light { 0.14 } else { 0.30 };
     tint
 }
+pub fn chat_ui() -> amplefile_desktop::ui::Ui {
+    let mut ui = ui();
+    if settings().palette == Palette::Original && settings().accent == Accent::System {
+        ui.palette.accent = gpui::rgb(theme::ACCENT);
+        ui.palette.on_accent = gpui::rgb(theme::ON_ACCENT);
+    }
+    ui
+}
+
+pub fn composer_menu_surface() -> gpui::Rgba {
+    gpui::rgb(COLORS.get().ground.surface)
+}
 pub fn rgb(role: theme::Color) -> gpui::Rgba {
     resolve(role, settings(), DEVICE.get(), COLORS.get())
 }

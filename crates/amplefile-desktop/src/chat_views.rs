@@ -286,8 +286,8 @@ impl FileManager {
         // The panel includes a one-pixel divider. Give Markdown its actual reading
         // width during layout so wrapped lines count toward their message's height.
         let column_width = (viewport - f32::from(tokens::BORDER)).min(style::chat_width());
-        let wrap = Transcript::line(gpui::Pixels::from(column_width));
-        let available = (column_width - f32::from(tokens::SPACE_16 * 2.)).max(1.);
+        let wrap = Transcript::line(gpui::Pixels::from(column_width), self.agent);
+        let available = (column_width - f32::from(Transcript::inset(self.agent) * 2.)).max(1.);
         let Some(line) = self.chat.transcript.line(index) else {
             return wrap.into_any_element();
         };
@@ -491,7 +491,7 @@ impl FileManager {
         let (id, user, content, timestamp) = text;
         let files = file_message.and_then(|index| self.reply_files(index, cx));
         let content: SharedString = content.into();
-        let mut text_width = available;
+        let mut text_width = (available - f32::from(SPACE_4)).max(1.);
         if user {
             // Short prompts hug their text. A long or multiline prompt uses the
             // same 85% maximum as the release, regardless of the selected font.
@@ -525,9 +525,14 @@ impl FileManager {
         let links = saved_reply.then(|| self.reply_file_links(cx)).flatten();
         let body = crate::chat_prose::message(&id, content.clone(), text_width, links, window, cx);
         let surface = if user {
-            Transcript::user_bubble(style::chat_bubble())
+            let margin = if self.agent {
+                0.
+            } else {
+                style::paragraph_gap()
+            };
+            Transcript::user_bubble(style::chat_bubble(), gpui::Pixels::from(margin))
         } else {
-            column().flex_shrink_0()
+            column().flex_shrink_0().px(SPACE_2)
         }
         .child(body);
         let message_focus = window
@@ -576,7 +581,7 @@ impl FileManager {
                     "Copy Message"
                 };
                 let copy = Description::new(copy_id.clone(), Role::Button, label).press(
-                    Transcript::copy(style::ui(), copy_id)
+                    Transcript::copy(style::ui(), copy_id, self.agent)
                         .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                         .child(copied_at.map_or_else(
                             || crate::motion::chat::control_icon("copy", 13.).into_any_element(),
@@ -770,7 +775,7 @@ impl FileManager {
             .to_owned();
         let view = cx.weak_entity();
         let back_label = self.back_label();
-        let ui = crate::appearance::ui();
+        let ui = crate::appearance::chat_ui();
         let header = ChatHeader::Worker
             .layout(ui)
             .id("worker-chat-header")
@@ -812,7 +817,7 @@ impl FileManager {
         };
         // GPUI's text input needs a measured width for its text and caret layout.
         let chat_panel = !self.agent && self.chat.tab == PanelTab::Chat;
-        let ui = crate::appearance::ui();
+        let ui = crate::appearance::chat_ui();
         let input_width = Field::composer_text_width(gpui::Pixels::from(panel_width));
         let field_focused = self.chat.input.read(cx).focus_handle(cx).is_focused(window)
             || self.chat.send_focus.is_focused(window);

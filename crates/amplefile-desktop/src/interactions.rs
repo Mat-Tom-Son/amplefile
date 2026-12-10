@@ -166,7 +166,7 @@ impl FileManager {
                 Some(draft.unwrap_or_else(|| AnswerForm::new(turn, ask.clone(), window, cx)));
         }
         let form = self.chat.form.as_ref()?;
-        let ui = crate::appearance::ui();
+        let ui = crate::appearance::chat_ui();
         let mut block = WorkQuestion::layout(ui.palette.accent)
             .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {

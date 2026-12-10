@@ -173,7 +173,7 @@ impl FileManager {
         for question in self.chat.questions.rows.clone() {
             let id = question.question_id;
             let scope = gpui::SharedString::from(format!("person-question-{id}"));
-            let ui = crate::appearance::ui();
+            let ui = crate::appearance::chat_ui();
             let mut card = WorkQuestion::layout(ui.palette.accent)
                 .child(crate::views::caption(format!(
                     "{} asks",

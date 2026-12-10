@@ -352,26 +352,29 @@ impl Gallery {
                     .child(ChatHeader::menu_button(ui, "title", "Field Notes", false)),
             )
             .child(
-                Transcript::line(AGENT_WIDTH)
+                Transcript::line(AGENT_WIDTH, false)
                     .items_end()
                     .child(
-                        Transcript::user_bubble(Rgba {
-                            a: 0.14,
-                            ..ui.palette.accent
-                        })
+                        Transcript::user_bubble(
+                            Rgba {
+                                a: 0.14,
+                                ..ui.palette.accent
+                            },
+                            SPACE_9,
+                        )
                         .child(rail(note)),
                     )
                     .child(
                         Transcript::footer(true, false)
                             .child(
-                                Transcript::copy(ui, "copy")
+                                Transcript::copy(ui, "copy", false)
                                     .child(icons::glyph("copy", SMALL_ICON)),
                             )
                             .child(ui.ellipsis("Dec 6, 10:42 AM", Text::Caption)),
                     ),
             )
             .child(
-                Transcript::line(AGENT_WIDTH)
+                Transcript::line(AGENT_WIDTH, false)
                     .child(div().child(WorkSteps::summary(
                         ui,
                         "steps",
@@ -390,6 +393,7 @@ impl Gallery {
                         "Check the Sample Counts",
                         model,
                         "Finished",
+                        Some("12s".into()),
                     ))
                     .child(ChildChatRow::breadcrumb(ui, "parent", "Field Notes"))
                     .child(

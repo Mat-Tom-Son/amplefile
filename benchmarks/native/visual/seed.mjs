@@ -68,7 +68,7 @@ const { file: _imagePath, ...image } = await new GeneratedImageStore(join(state,
 );
 await appendMessage(parent, chats[1][1], {
   id: "30000000-0000-4000-8000-000000000003", role: "assistant",
-  content: "The [field notes](Field%20notes.txt) describe both plots.",
+  content: "The [Field notes.txt](Field%20notes.txt) describe both plots.",
   createdAt: now,
   workTrail: [{
     kind: "tool", text: "Made a picture", toolName: "generate_image", phase: "complete", order: 0,

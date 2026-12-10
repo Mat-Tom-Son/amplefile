@@ -143,7 +143,7 @@ class Journey:
 
     def connected(self):
         self.place("Research Atlas(?: Working)?")
-        self.find(r"Field notes\.txt", x=(220, 1120))
+        self.find(r"Field notes\.txt", x=(220, 1120), seconds=15)
 
     def view(self, label):
         self.click(label, "button|toggle button", (220, 1400))
@@ -454,7 +454,7 @@ class Journey:
             self.click(r"(?!Actions for).*Sort the Quarterly Research Notes.*",
                        "button|list item|tree item", (0, 228))
             self.find(r"Survey Picture\.png", "image", (1000, 1440), seconds=12)
-            self.find("field notes", "link|button", (1000, 1440))
+            self.find(r"Field notes\.txt", "link|button", (1000, 1440))
         self.stage("worker-chat-media", media, r"Survey Picture\.png")
 
         settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour"))

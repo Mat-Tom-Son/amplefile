@@ -269,11 +269,12 @@ impl FileManager {
                         ui,
                         control,
                         child.title.clone(),
-                        child
-                            .model
-                            .clone()
-                            .unwrap_or_else(|| child.harness.label().into()),
+                        child.model.as_deref().map_or_else(
+                            || child.harness.label().to_owned(),
+                            |model| format!("{} · {model}", child.harness.label()),
+                        ),
                         child.status.clone(),
+                        child_elapsed(child).map(SharedString::from),
                     ),
                     cx.listener(move |v, _, w, cx| v.open_chat(id.clone(), w, cx)),
                 ),
@@ -352,26 +353,34 @@ impl FileManager {
     }
 
     pub fn child_meta(&self, child: &ChildChat) -> String {
-        let end = child
-            .ended
-            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis().max(0) as u64);
-        let seconds = end.saturating_sub(child.started) / 1000;
-        let elapsed = if seconds < 60 {
-            format!("{seconds}s")
-        } else {
-            format!("{}m {}s", seconds / 60, seconds % 60)
-        };
+        let elapsed = child_elapsed(child);
         [
             Some(child.status.as_str()),
             Some(child.harness.label()),
             child.model.as_deref(),
-            Some(&elapsed),
+            elapsed.as_deref(),
         ]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ")
     }
+}
+
+fn child_elapsed(child: &ChildChat) -> Option<String> {
+    let end = child.ended.or_else(|| {
+        matches!(
+            child.status.as_str(),
+            "Starting" | "Working" | "Waiting" | "Question"
+        )
+        .then(|| chrono::Utc::now().timestamp_millis().max(0) as u64)
+    })?;
+    let seconds = end.saturating_sub(child.started) / 1000;
+    Some(if seconds < 60 {
+        format!("{seconds}s")
+    } else {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    })
 }
 
 use crate::menus::{PopupMenu, PopupMenuItem};

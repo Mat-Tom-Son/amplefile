@@ -25,6 +25,36 @@ chrome, and differences in the two accessibility trees.
 The Standard Text Size matrix completed with tolerance violations. The
 first Large Text Size attempt encountered a release Engine startup timeout.
 
+## First candidate at Standard Text Size
+
+The 0.4.1 screenshot is on the left in every pair. This iteration improved
+the Worker header and field geometry. The Agent reached the right edge of
+the window, with a remaining 40 px vertical offset. The strict gate still
+found whole-window geometry and accessibility differences. Both builds
+answered the live question and continued the original turn in both themes.
+The media fixture reached the image, then the Rust driver timed out waiting
+for the Markdown label. Rust had exposed the linked file's filename.
+
+| Theme | State | Within tolerance | Same pixels | Evidence or capture failure |
+| --- | --- | ---: | ---: | --- |
+| dark | worker-chat | 11.5% | 72.8% | [Pair](standard-first/dark/worker-chat-pair.png) · [Geometry](standard-first/dark/worker-chat.tsv) |
+| dark | worker-chat-media | — | — | Rust Timed out waiting for field notes |
+| dark | message-suggestions | 15.0% | 76.4% | [Pair](standard-first/dark/message-suggestions-pair.png) · [Geometry](standard-first/dark/message-suggestions.tsv) |
+| dark | model-picker | 12.3% | 67.4% | [Pair](standard-first/dark/model-picker-pair.png) · [Geometry](standard-first/dark/model-picker.tsv) |
+| dark | context-control | 13.2% | 74.8% | [Pair](standard-first/dark/context-control-pair.png) · [Geometry](standard-first/dark/context-control.tsv) |
+| dark | agent-popover | 10.4% | 76.7% | [Pair](standard-first/dark/agent-popover-pair.png) · [Geometry](standard-first/dark/agent-popover.tsv) |
+| light | worker-chat | 11.4% | 83.9% | [Pair](standard-first/light/worker-chat-pair.png) · [Geometry](standard-first/light/worker-chat.tsv) |
+| light | worker-chat-media | — | — | Rust Timed out waiting for field notes |
+| light | message-suggestions | — | — | 0.4.1 Timed out waiting for Field notes\.txt |
+| light | model-picker | 12.1% | 78.8% | [Pair](standard-first/light/model-picker-pair.png) · [Geometry](standard-first/light/model-picker.tsv) |
+| light | context-control | 13.1% | 85.8% | [Pair](standard-first/light/context-control-pair.png) · [Geometry](standard-first/light/context-control.tsv) |
+| light | agent-popover | 10.3% | 86.9% | [Pair](standard-first/light/agent-popover-pair.png) · [Geometry](standard-first/light/agent-popover.tsv) |
+
+The [released Chat measurements](../design-system/linux-0.4.1-chat-geometry.json)
+extend the design-system fixture with the computed styles and geometry
+collected in these states. Worker and Agent transcript insets, composer menu
+surfaces, and the Worker message footer use the measured dimensions.
+
 ## Component mapping
 
 | Shared component | Released classes |

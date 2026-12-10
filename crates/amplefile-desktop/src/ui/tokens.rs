@@ -86,6 +86,7 @@ pub const MESSAGE_COPY_WIDTH: Pixels = px(22.);
 pub const MODEL_MENU_WIDTH: Pixels = px(280.);
 pub const MODEL_OPTIONS_HEIGHT: Pixels = px(260.);
 pub const AGENT_MODEL_MENU_WIDTH: Pixels = px(300.);
+pub const POPOVER_SHADOW_BLUR: Pixels = px(35.);
 pub const CONTEXT_MENU_WIDTH: Pixels = px(248.);
 pub const MESSAGE_LINES: usize = 4;
 

@@ -65,38 +65,51 @@ impl ChatHeader {
 pub struct Transcript;
 
 impl Transcript {
-    pub fn line(width: Pixels) -> Div {
+    pub fn inset(agent: bool) -> Pixels {
+        if agent { SPACE_16 } else { SPACE_20 }
+    }
+
+    pub fn line(width: Pixels, agent: bool) -> Div {
         column()
             .w(width)
             .flex_shrink_0()
             .mx_auto()
-            .px(SPACE_16)
+            .px(Self::inset(agent))
             .py(SPACE_7)
     }
 
-    pub fn user_bubble(fill: Rgba) -> Div {
+    pub fn user_bubble(fill: Rgba, paragraph_margin: Pixels) -> Div {
         column()
             .flex_shrink_0()
             .px(SPACE_12)
-            .py(SPACE_7)
+            .pt(SPACE_7)
+            .pb(SPACE_7 + paragraph_margin)
             .rounded(RADIUS_BUBBLE)
             .bg(fill)
     }
 
     pub fn footer(user: bool, agent: bool) -> Div {
         row()
-            .min_h(HEADING_ACTION)
+            .min_h(if agent {
+                HEADING_ACTION
+            } else {
+                CHAT_HEADING_ACTION
+            })
             .mt(SPACE_2)
             .gap(SPACE_5)
             .when(user && !agent, |footer| footer.mb(-SPACE_8))
     }
 
-    pub fn copy(ui: Ui, id: impl Into<ElementId>) -> Stateful<Div> {
+    pub fn copy(ui: Ui, id: impl Into<ElementId>, agent: bool) -> Stateful<Div> {
         feedback(
             row()
                 .id(id)
                 .w(MESSAGE_COPY_WIDTH)
-                .h(HEADING_ACTION)
+                .h(if agent {
+                    HEADING_ACTION
+                } else {
+                    CHAT_HEADING_ACTION
+                })
                 .justify_center()
                 .rounded(RADIUS_SMALL)
                 .text_color(ui.palette.subtle),
@@ -133,15 +146,21 @@ impl ComposerMenu {
             .p(SPACE_6)
             .gap(SPACE_4)
             .bg(paper)
-            .border(BORDER)
-            .border_color(ui.palette.card_border)
-            .rounded(RADIUS_MENU)
-            .shadow(vec![BoxShadow {
-                color: gpui::black().opacity(0.16),
-                offset: point(Pixels::ZERO, SPACE_4),
-                blur_radius: SPACE_20,
-                spread_radius: Pixels::ZERO,
-            }])
+            .rounded(RADIUS_SOFT)
+            .shadow(vec![
+                BoxShadow {
+                    color: ui.palette.card_border.into(),
+                    offset: point(Pixels::ZERO, Pixels::ZERO),
+                    blur_radius: Pixels::ZERO,
+                    spread_radius: BORDER,
+                },
+                BoxShadow {
+                    color: gpui::black().opacity(0.16),
+                    offset: point(Pixels::ZERO, SPACE_10),
+                    blur_radius: POPOVER_SHADOW_BLUR,
+                    spread_radius: Pixels::ZERO,
+                },
+            ])
     }
 
     pub fn heading(ui: Ui, title: impl Into<SharedString>) -> Div {
@@ -306,7 +325,7 @@ impl ComposerMeta {
                     let disk = bounds.dilate(-SPACE_2);
                     window.paint_quad(gpui::quad(
                         disk,
-                        RADIUS_CAPSULE,
+                        disk.size.width / 2.,
                         gpui::transparent_black(),
                         SPACE_2,
                         gpui::Hsla::from(color).opacity(0.55),
@@ -453,6 +472,7 @@ impl ChildChatRow {
         title: impl Into<SharedString>,
         detail: impl Into<SharedString>,
         state: impl Into<SharedString>,
+        elapsed: Option<SharedString>,
     ) -> Stateful<Div> {
         feedback(
             row()
@@ -479,8 +499,18 @@ impl ChildChatRow {
                         ),
                 )
                 .child(
-                    ui.ellipsis(state, Text::Caption)
-                        .text_color(ui.palette.muted),
+                    column()
+                        .items_end()
+                        .gap(SPACE_2)
+                        .child(
+                            ui.ellipsis(state, Text::Compact)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(ui.palette.muted),
+                        )
+                        .children(elapsed.map(|time| {
+                            ui.ellipsis(time, Text::Caption)
+                                .text_color(ui.palette.muted)
+                        })),
                 )
                 .child(icons::glyph("chevron", SPACE_12).text_color(ui.palette.muted)),
             ui,

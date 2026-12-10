@@ -320,7 +320,7 @@ impl FileManager {
                 duration: 200,
             };
             list = list.child(
-                div().child(
+                crate::views::row().child(
                     crate::semantics::Description::new(
                         SharedString::from(key.clone()),
                         accesskit::Role::Button,

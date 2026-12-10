@@ -111,11 +111,13 @@ pub(super) fn options(
         if anchor.is_some() {
             return None;
         }
-        cx.active_window().and_then(|handle| {
-            handle
-                .update(cx, |_, window, _| window.window_bounds().get_bounds())
-                .ok()
-        })
+        cx.active_window()
+            .or_else(|| crate::window_book::front_window(cx))
+            .and_then(|handle| {
+                handle
+                    .update(cx, |_, window, _| window.window_bounds().get_bounds())
+                    .ok()
+            })
     });
     let nearest = cursor.or_else(|| invoking.map(|bounds| bounds.center()));
     let display = nearest
