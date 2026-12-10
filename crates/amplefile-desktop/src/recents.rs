@@ -215,6 +215,7 @@ impl FileManager {
                     }
                 }
                 this.restore_tab(w, cx);
+                this.advance_tour_for_location(w, cx);
                 cx.notify()
             });
         })

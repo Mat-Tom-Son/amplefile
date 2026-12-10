@@ -682,41 +682,18 @@ impl FileManager {
 impl Render for FileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.boot_loading {
-            if self.loading {
-                let progress = if crate::appearance::reduce_motion() {
-                    1.
-                } else if let Some(started) = self.boot_brand_started {
+            let progress = if crate::appearance::reduce_motion() {
+                1.
+            } else {
+                self.boot_brand_started.map_or(0., |started| {
                     (started.elapsed().as_secs_f32() / 0.460).min(1.)
-                } else {
-                    // The first layout can finish before the platform makes
-                    // its first presentation. Run the entry from that frame.
-                    let view = cx.weak_entity();
-                    window.on_next_frame(move |_, cx| {
-                        let _ = view.update(cx, |view, cx| {
-                            if view.boot_loading && view.loading {
-                                view.boot_brand_started
-                                    .get_or_insert_with(std::time::Instant::now);
-                                cx.notify();
-                            }
-                        });
-                    });
-                    0.
-                };
-                if progress < 1. {
-                    window.request_animation_frame();
-                }
-                return crate::file_list::boot_loading(progress).into_any_element();
+                })
+            };
+            if progress < 1. {
+                window.request_animation_frame();
             }
-            self.boot_loading = false;
+            return crate::file_list::boot_loading(progress).into_any_element();
         }
-        self.focus_model_menu(window, cx);
-        self.sync_tour(window, cx);
-        self.sync_folder_suggestions(cx);
-        if self.chat.tab == PanelTab::Chat {
-            self.prepare_question_inputs(window, cx);
-        }
-        self.prepare_agent_history();
-        self.accessibility.update(self, cx);
         if self.agent {
             let content = self
                 .render_agent(window, cx)

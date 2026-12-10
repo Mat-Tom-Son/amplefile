@@ -469,7 +469,9 @@ impl FileTabs {
                 manager.extras.sidebar_chats.filter = self.chats_filter;
                 manager.edits.jobs = Some(self.jobs.clone());
                 if first {
-                    manager.boot_loading = saved.special().is_none();
+                    if saved.special().is_none() {
+                        manager.show_startup_placeholder(window, cx);
+                    }
                     manager.ready_marker =
                         env::var_os("AMPLEFILE_BENCHMARK_READY_FILE").map(PathBuf::from);
                 }
@@ -529,6 +531,12 @@ impl FileTabs {
             eprintln!("Could not activate folder tab {index}");
             return;
         };
+        view.update(cx, |view, cx| {
+            view.publish_window_title(window, cx);
+            view.focus.focus(window);
+            view.advance_tour_for_location(window, cx);
+            view.refresh_folder_suggestions(cx);
+        });
         let view = view.read(cx);
         view.remember_connected_folder();
         #[cfg(target_os = "linux")]
@@ -537,8 +545,6 @@ impl FileTabs {
         {
             crate::application_menu::record_recent(folder, cx);
         }
-        window.set_window_title(view.window_title());
-        view.focus.focus(window);
         self.tabs_changed(cx);
         cx.notify();
     }

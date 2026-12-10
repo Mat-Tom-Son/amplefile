@@ -918,6 +918,7 @@ impl FileManager {
             self.settle_file_contents();
         }
         self.search.close(w, cx);
+        self.refresh_folder_suggestions(cx);
         if was_inspecting {
             self.refresh_search_inspector(cx);
         }
@@ -939,6 +940,7 @@ impl FileManager {
         }
         if self.search.has_query != has_query {
             self.search.has_query = has_query;
+            self.refresh_folder_suggestions(cx);
             self.settle_file_contents();
         }
         if !resume {

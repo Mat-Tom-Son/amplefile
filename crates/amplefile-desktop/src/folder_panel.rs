@@ -227,7 +227,7 @@ impl FileManager {
                         }
                         if this.extras.branches.rows != branches {
                             this.extras.branches.rows = branches;
-                            this.invalidate_agent_history();
+                            this.invalidate_agent_history(cx);
                         }
                     }
                     rows.retain(|r| {

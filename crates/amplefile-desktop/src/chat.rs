@@ -105,14 +105,12 @@ impl ChatPanel {
                 return;
             }
             if matches!(ev, InputEvent::Change) {
-                this.schedule_draft_write(cx);
                 let addressing_changed = this.refresh_draft_addressing(cx);
                 let has_message = !this.chat.input.read(cx).value().trim().is_empty();
-                if this.chat.has_message != has_message
-                    || addressing_changed
-                    || this.accessibility.is_listening()
-                {
-                    this.chat.has_message = has_message;
+                let message_changed = this.chat.has_message != has_message;
+                this.chat.has_message = has_message;
+                this.schedule_draft_write(cx);
+                if message_changed || addressing_changed || this.accessibility.is_listening() {
                     cx.notify();
                 }
             }
@@ -319,7 +317,7 @@ impl FileManager {
         }
     }
 
-    pub fn stash_draft(&mut self, cx: &App) {
+    pub fn stash_draft(&mut self, cx: &mut Context<Self>) {
         self.update_agent_draft_presence(cx);
         self.flush_chat_draft(cx);
         if self.chat.id.is_empty() || self.chat.child.is_some() {
@@ -377,6 +375,7 @@ impl FileManager {
             .input
             .update(cx, |s, cx| s.set_placeholder(hint, w, cx));
         self.read_saved_model(false, cx);
+        self.refresh_folder_suggestions(cx);
     }
 
     pub fn show_folder_panel(&mut self, history: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -429,6 +428,7 @@ impl FileManager {
             self.cancel_size_walk();
             self.chat.return_to_history = self.chat.tab == PanelTab::History;
             self.chat.tab = PanelTab::Chat;
+            self.refresh_folder_suggestions(cx);
         }
         let hint = self.composer_hint();
         self.chat
@@ -484,7 +484,7 @@ impl FileManager {
         }
         self.chat_for_folder.insert(folder_id.clone(), root_chat);
         self.chat.id = id.clone();
-        self.invalidate_agent_history();
+        self.invalidate_agent_history(cx);
         self.update_agent_reference_checks();
         self.panel = true;
         self.chat.busy = true;
@@ -751,7 +751,7 @@ impl FileManager {
                     match result {
                         Ok(turn) => {
                             let done = turn.status.is_terminal();
-                            this.sync_native_children(&turn);
+                            this.sync_native_children(&turn, cx);
                             if let Some(current) =
                                 this.chat.turns.iter_mut().find(|t| t.request.id == id)
                                 && (!current.status.is_terminal() || turn.status.is_terminal())
@@ -894,6 +894,7 @@ impl FileManager {
         self.cancel_size_walk();
         self.chat.return_to_history = true;
         self.chat.tab = PanelTab::History;
+        self.refresh_folder_suggestions(cx);
         self.chat.error = None;
         self.chat.history.clear();
         self.chat.history_read_error = None;

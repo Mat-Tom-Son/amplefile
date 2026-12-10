@@ -29,21 +29,63 @@ pub(super) struct Projection {
 }
 
 impl FileManager {
-    pub(crate) fn invalidate_agent_history(&mut self) {
-        if let Some(history) = &mut self.agent_history {
-            history.dirty = true;
+    pub(crate) fn invalidate_agent_history(&mut self, cx: &mut Context<Self>) {
+        let Some(history) = &mut self.agent_history else {
+            return;
+        };
+        if std::mem::replace(&mut history.dirty, true) {
+            return;
+        }
+        let view = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = view.update(cx, |view, cx| {
+                view.refresh_agent_history();
+                cx.notify();
+            });
+        });
+    }
+
+    pub(crate) fn observe_agent_history_day(&mut self, cx: &mut Context<Self>) {
+        let Some(history) = &mut self.agent_history else {
+            return;
+        };
+        history.calendar = Some(cx.spawn(async move |view, cx| {
+            loop {
+                use chrono::TimeZone;
+                let now = Local::now();
+                let delay = now
+                    .date_naive()
+                    .succ_opt()
+                    .and_then(|day| day.and_hms_opt(0, 0, 0))
+                    .and_then(|midnight| Local.from_local_datetime(&midnight).earliest())
+                    .and_then(|midnight| (midnight - now).to_std().ok())
+                    .unwrap_or(std::time::Duration::from_secs(3600));
+                cx.background_executor().timer(delay).await;
+                if view
+                    .update(cx, |view, cx| view.refresh_agent_history_day(cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    pub(crate) fn refresh_agent_history_day(&mut self, cx: &mut Context<Self>) {
+        if self
+            .agent_history
+            .as_ref()
+            .is_some_and(|history| history.projection.day != Some(Local::now().date_naive()))
+        {
+            self.invalidate_agent_history(cx);
         }
     }
 
-    // Both GPUI and AccessKit consume the same snapshot for a given frame.
-    pub(crate) fn prepare_agent_history(&mut self) {
+    fn refresh_agent_history(&mut self) {
         let Some(history) = &self.agent_history else {
             return;
         };
         let today = Local::now().date_naive();
-        if !history.dirty && history.projection.day == Some(today) {
-            return;
-        }
 
         let query = history.last_query.trim().to_lowercase();
         let mut groups: Vec<DayGroup> = Vec::new();

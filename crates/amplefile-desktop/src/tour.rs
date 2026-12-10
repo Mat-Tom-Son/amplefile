@@ -308,7 +308,15 @@ impl FileManager {
         self.tour.step.filter(|_| !self.tour.creating)
     }
     pub fn begin_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        cx.global_mut::<Session>().owner = Some(cx.weak_entity());
+        let previous = cx.global_mut::<Session>().owner.replace(cx.weak_entity());
+        if let Some(previous) = previous.filter(|owner| owner.entity_id() != cx.entity_id()) {
+            let _ = previous.update(cx, |view, cx| {
+                view.tour.step = None;
+                view.tour.motion = Default::default();
+                view.refresh_folder_suggestions(cx);
+                cx.notify();
+            });
+        }
         self.extras.suggestion_read = None;
         self.tour.first = self.folders.is_empty();
         self.tour.target = None;
@@ -414,9 +422,10 @@ impl FileManager {
         self.tour.motion = Default::default();
         self.tour.serial += 1;
         self.focus.focus(w);
+        self.refresh_folder_suggestions(cx);
         cx.notify();
     }
-    pub fn sync_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn advance_tour_for_location(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.agent || !self.front_tab || self.loading {
             return;
         }
@@ -451,7 +460,7 @@ impl FileManager {
                 self.tour_step(Connect, w, cx);
             } else if self.tour.step == Some(Open)
                 && target.parent().is_some_and(|parent| parent == self.path)
-                && !self.entries.iter().any(|entry| &entry.path == target)
+                && self.entries.index(target).is_none()
             {
                 self.tour.error = Some("AmpleFile couldn’t find the folder in Documents.".into());
             } else if self.tour.step == Some(Connect)
@@ -545,6 +554,7 @@ impl FileManager {
             C::NewFolder => {
                 self.tour.creating = true;
                 self.name(file_actions::NameAction::NewConnectedFolder, w, cx);
+                self.advance_tour_for_location(w, cx);
             }
             C::Browse => {
                 let ticket = self.tour.serial;

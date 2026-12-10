@@ -165,6 +165,7 @@ struct FileManager {
     sidebar_focus: HashMap<String, FocusHandle>,
     sidebar_location: Option<PathBuf>,
     state: PathBuf,
+    window: gpui::AnyWindowHandle,
     path: PathBuf,
     active_connected_folder: Rc<RefCell<Option<String>>>,
     folder: Option<ConnectedFolder>,
@@ -265,6 +266,7 @@ impl FileManager {
             panes: panes::Panes::new(&state, cx),
             extras: folder_panel::FolderPanel::new(&state),
             state,
+            window: window.window_handle(),
             active_connected_folder: Default::default(),
             path,
             folder: None,
@@ -350,6 +352,7 @@ impl FileManager {
                     if view.front_tab && view.is_trash() {
                         view.read_trash(w, cx);
                     }
+                    view.advance_tour_for_location(w, cx);
                     if view.tour.step == Some(tour::Step::Model) {
                         view.read_tour_apps(cx);
                     }
@@ -359,9 +362,33 @@ impl FileManager {
             .detach();
         }
         if agent {
+            view.accessibility.set_front_view("AmpleFile Agent", cx);
+            cx.observe_window_activation(window, |view, w, cx| {
+                if w.is_window_active() {
+                    view.refresh_agent_history_day(cx);
+                }
+            })
+            .detach();
+            view.observe_agent_history_day(cx);
             view.load_agent(window, cx);
         }
         view
+    }
+
+    fn show_startup_placeholder(&mut self, window: &Window, cx: &Context<Self>) {
+        self.boot_loading = true;
+        if crate::appearance::reduce_motion() {
+            return;
+        }
+        let view = cx.weak_entity();
+        window.on_next_frame(move |_, cx| {
+            let _ = view.update(cx, |view, cx| {
+                if view.boot_loading {
+                    view.boot_brand_started = Some(std::time::Instant::now());
+                    cx.notify();
+                }
+            });
+        });
     }
 
     fn replace_folders(&mut self, folders: Vec<ConnectedFolder>, cx: &mut Context<Self>) {
@@ -396,7 +423,13 @@ impl FileManager {
         }
     }
 
-    fn resolve_folder_title(&mut self, window: &mut Window) {
+    fn publish_window_title(&self, window: &mut Window, cx: &Context<Self>) {
+        let title = self.window_title();
+        window.set_window_title(title);
+        self.accessibility.set_front_view(title, cx);
+    }
+
+    fn resolve_folder_title(&mut self, window: &mut Window, cx: &Context<Self>) {
         let title = self
             .folder
             .as_ref()
@@ -404,7 +437,7 @@ impl FileManager {
         if self.folder_title != title {
             self.folder_title = title.to_owned();
             if self.front_tab && !self.agent {
-                window.set_window_title(title);
+                self.publish_window_title(window, cx);
             }
         }
     }
@@ -450,6 +483,7 @@ impl FileManager {
                     return;
                 }
                 this.loading = false;
+                this.boot_loading = false;
                 this.folder_unavailable = result.is_err();
                 match result {
                     Ok((snapshot, entries)) => {
@@ -471,7 +505,7 @@ impl FileManager {
                             cx.emit(tabs::TabEvent::Navigated);
                         }
                         this.remember_connected_folder();
-                        this.resolve_folder_title(window);
+                        this.resolve_folder_title(window, cx);
                         this.read_smart_search(cx);
                         this.replace_folders(snapshot.folders, cx);
                         this.reveal_sidebar_parents(cx);
@@ -534,11 +568,13 @@ impl FileManager {
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;
-                        this.resolve_folder_title(window);
+                        this.resolve_folder_title(window, cx);
                         this.chat.reset(window, cx);
                         this.error = Some(error.to_string());
                     }
                 }
+                this.advance_tour_for_location(window, cx);
+                this.refresh_folder_suggestions(cx);
                 cx.notify();
             });
         })
@@ -562,7 +598,7 @@ impl FileManager {
         self.stash_draft(cx);
         if self.front_tab {
             if self.special.is_some() {
-                window.set_window_title("AmpleFile");
+                self.publish_window_title(window, cx);
             }
             self.clear_name(window, cx);
             self.focus.focus(window);
@@ -584,6 +620,7 @@ impl FileManager {
         self.scroll = Default::default();
         self.selection_rectangle = None;
         self.chat.reset(window, cx);
+        self.refresh_folder_suggestions(cx);
         self.load(window, cx);
     }
     fn pick(&mut self, connect: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -655,6 +692,7 @@ impl FileManager {
                     Err(err) => {
                         this.loading = false;
                         this.error = Some(err.to_string());
+                        this.advance_tour_for_location(window, cx);
                         cx.notify()
                     }
                 }

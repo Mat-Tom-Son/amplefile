@@ -19,6 +19,7 @@ pub(crate) struct History {
     pub(super) hovered_chat: Option<String>,
     pub(super) child_fades: std::cell::RefCell<crate::motion::chat::RowFades>,
     observation: Option<gpui::Task<()>>,
+    pub(super) calendar: Option<gpui::Task<()>>,
 }
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
@@ -38,7 +39,7 @@ impl History {
             {
                 history.last_query = input.read(cx).value().to_string();
                 history.editing = None;
-                history.dirty = true;
+                this.invalidate_agent_history(cx);
                 cx.notify();
             }
         })
@@ -68,9 +69,10 @@ impl History {
             activity: HashMap::new(),
             hovered_chat: None,
             child_fades: Default::default(),
-            dirty: true,
+            dirty: false,
             projection: Projection::default(),
             observation: None,
+            calendar: None,
         }
     }
 }
@@ -161,7 +163,7 @@ impl FileManager {
                             history.error = None;
                         }
                         view.chat.chats = chats;
-                        history.dirty = true;
+                        view.invalidate_agent_history(cx);
                     }
                     Err(error) => history.error = Some(error.to_string()),
                 }
@@ -215,7 +217,7 @@ impl FileManager {
                                 .collect::<std::collections::HashSet<_>>();
                             let missing = activity.keys().any(|id| !known.contains(id.as_str()));
                             history.activity = activity;
-                            history.dirty = true;
+                            view.invalidate_agent_history(cx);
                             if missing {
                                 view.read_agent_chat_list(cx);
                             }
@@ -334,7 +336,7 @@ impl FileManager {
                         history.editing = None;
                         history.query.update(cx, |input, cx| input.focus(w, cx));
                         view.chat.chats = chats;
-                        history.dirty = true;
+                        view.invalidate_agent_history(cx);
                         if let Some(deleted) = deleting {
                             view.drafts.remove(&(SCOPE.into(), deleted.clone()));
                             view.agent_state.drafts_present.remove(&deleted);

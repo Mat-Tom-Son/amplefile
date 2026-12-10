@@ -230,7 +230,7 @@ impl FileManager {
         self.agent_state.drafts_present.contains(id)
     }
 
-    pub(super) fn update_agent_draft_presence(&mut self, cx: &App) {
+    pub(super) fn update_agent_draft_presence(&mut self, cx: &mut Context<Self>) {
         if self.agent && self.chat.child.is_none() && !self.chat.id.is_empty() {
             let present = !self.chat.input.read(cx).value().trim().is_empty()
                 || !self.chat.refs.items.is_empty();
@@ -240,7 +240,7 @@ impl FileManager {
                 self.agent_state.drafts_present.remove(&self.chat.id)
             };
             if changed {
-                self.invalidate_agent_history();
+                self.invalidate_agent_history(cx);
             }
         }
     }
@@ -311,7 +311,7 @@ impl FileManager {
                         this.agent_state.new_chat = saved_draft;
                         this.agent_state.drafts_present = drafts_present;
                         this.chat.chats = chats;
-                        this.invalidate_agent_history();
+                        this.invalidate_agent_history(cx);
                         this.folders = folders;
                         this.refresh_worker_registry(w, cx);
                         this.observe_agent_activity(cx);

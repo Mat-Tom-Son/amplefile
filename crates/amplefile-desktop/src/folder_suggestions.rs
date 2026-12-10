@@ -71,7 +71,7 @@ impl FileManager {
             .get(folder, relative)
     }
 
-    pub(super) fn sync_folder_suggestions(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_folder_suggestions(&mut self, cx: &mut Context<Self>) {
         let eligible = self.front_tab
             && self.panel
             && self.special.is_none()

@@ -259,7 +259,7 @@ impl FileManager {
         let mut changed = false;
         let mut settled = false;
         for turn in turns {
-            self.sync_native_children(&turn);
+            self.sync_native_children(&turn, cx);
             let id = turn.request.id;
             let done = turn.status.is_terminal();
             if let Some(old) = self.chat.turns.iter_mut().find(|r| r.request.id == id) {

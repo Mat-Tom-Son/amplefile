@@ -128,7 +128,11 @@ pub struct SidebarBranch<'a> {
 }
 
 impl FileManager {
-    pub fn sync_native_children(&mut self, turn: &amplefile_engine::TurnRecord) {
+    pub fn sync_native_children(
+        &mut self,
+        turn: &amplefile_engine::TurnRecord,
+        cx: &mut Context<Self>,
+    ) {
         let folder = turn
             .connected_folder_id
             .as_deref()
@@ -153,7 +157,7 @@ impl FileManager {
             }
         }
         if changed {
-            self.invalidate_agent_history();
+            self.invalidate_agent_history(cx);
         }
     }
 

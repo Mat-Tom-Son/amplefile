@@ -319,6 +319,7 @@ impl FileManager {
         .detach();
     }
     pub fn refresh_item_info(&mut self, cx: &mut Context<Self>) {
+        self.refresh_folder_suggestions(cx);
         self.item_info.generation += 1;
         self.read_related(cx);
         self.item_info.selection_refs.clear();
@@ -450,6 +451,7 @@ impl FileManager {
             self.read_smart_search(cx);
         } else {
             self.cancel_size_walk();
+            self.refresh_folder_suggestions(cx);
         }
         self.mark_current_reply_seen();
         cx.notify();

@@ -31,6 +31,7 @@ impl FileManager {
     ) {
         self.chat.questions.notice = None;
         let generation = self.chat.generation;
+        let window = self.window;
         let state = self.state.clone();
         let setup = cx.background_executor().spawn(async move {
             let host = HostClient::launch(&state)?;
@@ -65,52 +66,55 @@ impl FileManager {
                         (rows, work)
                     })
                     .await;
-                let current = weak.update(cx, |view, cx| {
-                    if view.chat.generation != generation {
-                        return false;
-                    }
-                    let q = &mut view.chat.questions;
-                    if rows.is_ok() && work.is_ok() && q.notice.take().is_some() {
-                        cx.notify();
-                    }
-                    match work {
-                        Ok(work) if q.work != work => {
-                            if q.work.as_ref().map(|work| &work.request_id)
-                                != work.as_ref().map(|work| &work.request_id)
-                            {
-                                q.show_children = false;
+                let current = window.update(cx, |_, w, cx| {
+                    weak.update(cx, |view, cx| {
+                        if view.chat.generation != generation {
+                            return false;
+                        }
+                        let q = &mut view.chat.questions;
+                        if rows.is_ok() && work.is_ok() && q.notice.take().is_some() {
+                            cx.notify();
+                        }
+                        match work {
+                            Ok(work) if q.work != work => {
+                                if q.work.as_ref().map(|work| &work.request_id)
+                                    != work.as_ref().map(|work| &work.request_id)
+                                {
+                                    q.show_children = false;
+                                }
+                                if !work.as_ref().is_some_and(|work| work.can_stop)
+                                    && view.chat.running().is_none()
+                                {
+                                    view.chat.stopping = false;
+                                }
+                                view.chat.questions.work = work;
+                                cx.notify();
                             }
-                            if !work.as_ref().is_some_and(|work| work.can_stop)
-                                && view.chat.running().is_none()
-                            {
-                                view.chat.stopping = false;
+                            Ok(_) => {}
+                            Err(error) => {
+                                view.chat.questions.notice = Some(error.to_string());
+                                cx.notify();
                             }
-                            view.chat.questions.work = work;
-                            cx.notify();
                         }
-                        Ok(_) => {}
-                        Err(error) => {
-                            view.chat.questions.notice = Some(error.to_string());
-                            cx.notify();
+                        let q = &mut view.chat.questions;
+                        match rows {
+                            Ok(rows) if rows != q.rows => {
+                                q.inputs
+                                    .retain(|id, _| rows.iter().any(|r| &r.question_id == id));
+                                q.rows = rows;
+                                view.prepare_question_inputs(w, cx);
+                                cx.notify();
+                            }
+                            Ok(_) => (),
+                            Err(e) => {
+                                q.notice = Some(e.to_string());
+                                cx.notify();
+                            }
                         }
-                    }
-                    let q = &mut view.chat.questions;
-                    match rows {
-                        Ok(rows) if rows != q.rows => {
-                            q.inputs
-                                .retain(|id, _| rows.iter().any(|r| &r.question_id == id));
-                            q.rows = rows;
-                            cx.notify();
-                        }
-                        Ok(_) => (),
-                        Err(e) => {
-                            q.notice = Some(e.to_string());
-                            cx.notify();
-                        }
-                    }
-                    true
+                        true
+                    })
                 });
-                if !matches!(current, Ok(true)) {
+                if !matches!(current, Ok(Ok(true))) {
                     return;
                 }
                 loop {
@@ -130,7 +134,7 @@ impl FileManager {
         }));
     }
 
-    pub fn prepare_question_inputs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn prepare_question_inputs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for question in &self.chat.questions.rows {
             let key = &question.question_id;
             if question.saved_answer.is_some() || self.chat.questions.inputs.contains_key(key) {

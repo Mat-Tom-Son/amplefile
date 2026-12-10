@@ -121,7 +121,7 @@ impl FileManager {
                         eprintln!("Could not save the AmpleFile Agent draft: {error}");
                     }
                     if draft_added {
-                        view.invalidate_agent_history();
+                        view.invalidate_agent_history(cx);
                         cx.notify();
                     }
                 }

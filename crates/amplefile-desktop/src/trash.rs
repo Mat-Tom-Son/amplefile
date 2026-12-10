@@ -335,6 +335,7 @@ impl FileManager {
                 let query = v.search.input.read(cx).value();
                 v.trash.filter(&query);
                 v.restore_tab(w, cx);
+                v.advance_tour_for_location(w, cx);
                 cx.notify();
             });
         })

@@ -242,6 +242,7 @@ impl FileManager {
                         .is_some_and(|form| form.entity_id() == id)
                     {
                         v.edits.form = None;
+                        v.resume_tour_after_name_dialog(cx);
                         cx.notify();
                     }
                 });
@@ -303,6 +304,19 @@ impl FileManager {
             );
             crate::dialog::refresh(w, cx);
         }
+    }
+
+    fn resume_tour_after_name_dialog(&self, cx: &mut Context<Self>) {
+        if self.visible_tour() == self.tour.step {
+            return;
+        }
+        let window = self.window;
+        let view = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |view, cx| view.advance_tour_for_location(w, cx));
+            });
+        });
     }
 
     pub(super) fn name_error(&mut self, id: EntityId, error: String, cx: &mut Context<Self>) {
@@ -498,6 +512,8 @@ impl FileManager {
                                 this.focus.focus(window);
                             }
                             this.load(window, cx)
+                        } else {
+                            this.advance_tour_for_location(window, cx);
                         }
                     }
                     Err(e) => {
