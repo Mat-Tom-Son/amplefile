@@ -445,6 +445,7 @@ impl Gallery {
             .child(TrashBar::note(
                 ui,
                 "Find deleted Chats and Connected Folders in Settings → Recently Deleted.",
+                false,
             ))
             .child(
                 TrashBar::actions().child(

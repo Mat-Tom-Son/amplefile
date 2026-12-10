@@ -81,16 +81,20 @@ impl TrashBar {
         row().flex_shrink_0().gap(SPACE_6)
     }
 
-    pub fn note(ui: Ui, label: &'static str) -> Div {
-        ui.metrics
-            .text(div(), Text::Compact)
-            .line_height(ui.metrics.font(Text::Compact) * 1.4)
+    pub fn note(ui: Ui, label: &'static str, wrap: bool) -> Div {
+        let note = if wrap {
+            ui.metrics
+                .text(div(), Text::Compact)
+                .whitespace_normal()
+                .child(label)
+        } else {
+            ui.ellipsis(label, Text::Compact)
+        };
+        note.line_height(ui.metrics.font(Text::Compact) * 1.4)
             .min_w_0()
             .flex_auto()
             .flex_basis(TRASH_NOTE_BASIS)
-            .whitespace_normal()
             .text_color(ui.palette.subtle)
-            .child(label)
     }
 
     pub fn columns(width: Pixels) -> [Pixels; 4] {

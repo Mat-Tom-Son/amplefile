@@ -93,7 +93,8 @@ impl FileManager {
         } else {
             "Find deleted Chats and Connected Folders in Settings → Recently Deleted."
         };
-        let widths = TrashBar::columns(self.contents_width(w));
+        let width = self.contents_width(w);
+        let widths = TrashBar::columns(width);
         let focused = self.focus.is_focused(w) && w.is_window_active();
         let actions = TrashBar::actions()
             .when(selected && contents.put_back_available, |d| {
@@ -130,7 +131,11 @@ impl FileManager {
             );
         list = list.child(
             TrashBar::layout()
-                .child(TrashBar::note(ui, about))
+                .child(TrashBar::note(
+                    ui,
+                    about,
+                    width <= tokens::TRASH_NARROW_WIDTH,
+                ))
                 .child(actions),
         );
         if let Some(progress) = self.trash.busy {
