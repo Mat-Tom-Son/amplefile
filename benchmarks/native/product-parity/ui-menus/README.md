@@ -120,3 +120,30 @@ Each link opens a pair with 0.4.1 on the left and Rust on the right. The label i
 | tooltip | 1.0 | [75.3%](evidence/standard/dark/tooltip-pair.png) | [90.6%](evidence/standard/light/tooltip-pair.png) |
 | tour-intro | 1.0 | [23.3%](evidence/standard/dark/tour-intro-pair.png) | [45.1%](evidence/standard/light/tour-intro-pair.png) |
 | tour-model | 1.0 | [15.2%](evidence/standard/dark/tour-model-pair.png) | [59.8%](evidence/standard/light/tour-model-pair.png) |
+
+## Behavior qualification
+
+| Surface | Register findings exercised | Lane commits |
+| --- | --- | --- |
+| Item, Action, folder, drive and Chat menus | `FE-WIN-012`, `FE-WIN-023`, `FE-WIN-024`, `FE-WIN-033`, `FE-SET-120`, `BE-PLAT-092` | `575cf470`, `da17c1cd`, `094917fe`, `65b69f03` |
+| Folder Suggestions, Go to Folder and model and Context popovers | `FE-SET-057`, `FE-SET-161`, `FE-PANEL-055`, `FE-PANEL-139`, `FE-PANEL-140` | `575cf470`, `da17c1cd`, `094917fe` |
+| Tooltips, notices and toasts | `FE-WIN-061`, `FE-WIN-069`, `FE-PANEL-036`, `FE-PANEL-049` | `575cf470`, `b516da3c`, `9d0f057e`, `ee8f7c1f` |
+| Welcome and Tour | `FE-PANEL-133` through `FE-PANEL-139` | `575cf470`, `da17c1cd`, `9d0f057e`, `7d689b38` |
+
+The full AT-SPI sweep reported 16 passes and nine failures. The dialog recheck passed after the watcher assertion started counting table rows. The file-window recheck timed out waiting for Folder Tabs. The unresolved full-sweep cases also include Settings controls, Chats filtering and status order, folder-tab traversal, listing details, new-window placement and request work. The sweep passed drive menus, ordinary notices, notice timeout, notice cards and tour failures. [AT-SPI driver](../../accessibility/parity.py)
+
+The full window sweep reported 27 passes, 18 failures and one blocked case. The tour, dialog motion, panel motion, pointer feedback and Agent popover journeys passed. The blocked Wayland terminal-drop case requires `foot`. The background and Open With journeys were initially using the old file-list roles, then switched to the merged table roles in `65b69f03`. The [file navigation](../../../../crates/amplefile-desktop/examples/window-smoke/file_navigation.rs#L113) and [setup](../../../../crates/amplefile-desktop/examples/window-smoke/setup.rs#L75) journeys still query the old list roles. [Window journey inventory](../../run-all-journeys.sh)
+
+```sh
+python3 scripts/check-ui-geometry.py
+/usr/bin/python3 -B benchmarks/native/visual/test_compare.py
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo build --locked --offline -j 4 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example window-smoke
+cargo test --workspace --locked --offline -j 4 --no-fail-fast
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop all
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop dialogs
+benchmarks/native/run-all-journeys.sh 'window-*'
+```
+
+The visual comparator tests and geometry lint passed. The lint reports 1,002 existing allowances across 76 files, with allowances removed for the migrated views. Formatting, the all-targets workspace check and the desktop build passed after merging `a0012dfc` as `b7ad534a`.
