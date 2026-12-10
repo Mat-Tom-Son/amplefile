@@ -96,7 +96,7 @@ impl Graph {
                 .iter()
                 .any(|record| record.request_id.as_deref() == Some(id))
             {
-                return Err(invalid("Invalid native request owner.").into());
+                return Err(RequestError::NativeOwner.into());
             }
             self.mark_native_owner(id)?;
         }
@@ -104,7 +104,7 @@ impl Graph {
             let request = required(&result.request_id, "requestId")?;
             let id = required(&result.result_id, "resultId")?;
             if !safe_id(request, "req") || !safe_id(id, "res") {
-                return Err(invalid("Invalid result identity.").into());
+                return Err(RequestError::ResultIdentity.into());
             }
             let dir = self.base.join("results").join(request);
             private_dir(&dir)?;
@@ -117,12 +117,7 @@ impl Graph {
         ];
         File::open(&self.base)?.sync_all()?;
         fs::remove_file(&self.pending)?;
-        File::open(
-            self.pending
-                .parent()
-                .ok_or_else(|| invalid("Missing request journal folder."))?,
-        )?
-        .sync_all()?;
+        File::open(self.pending.parent().ok_or(RequestError::MissingJournal)?)?.sync_all()?;
         for r in change.records {
             self.index(r)?
         }
@@ -221,7 +216,7 @@ impl Graph {
 
     pub(super) fn mark_native_owner(&self, id: &str) -> crate::EngineResult<()> {
         if !safe_id(id, "req") {
-            return Err(invalid("Invalid native request owner.").into());
+            return Err(RequestError::NativeOwner.into());
         }
         let path = self.owners.join(id);
         if !path.is_file() {
@@ -489,7 +484,7 @@ impl Graph {
         use std::collections::BTreeSet;
         let ids: BTreeSet<String> = serde_json::from_reader(File::open(path)?)?;
         if ids.iter().any(|id| !safe_id(id, "req")) {
-            return Err(invalid("Invalid retained request identity.").into());
+            return Err(RequestError::RetainedIdentity.into());
         }
         for suffix in [".1.jsonl", ".jsonl"] {
             discard(
@@ -512,11 +507,7 @@ impl Graph {
         self.questions
             .retain(|_, q| q.request_id.as_deref().is_none_or(|id| !ids.contains(id)));
         remove(path, false)?;
-        File::open(
-            path.parent()
-                .ok_or_else(|| invalid("Missing request retention folder."))?,
-        )?
-        .sync_all()?;
+        File::open(path.parent().ok_or(RequestError::MissingRetention)?)?.sync_all()?;
         Ok(ids.len())
     }
     pub fn purge(&mut self, cutoff: u64) -> crate::EngineResult<usize> {
@@ -526,7 +517,7 @@ impl Graph {
             return self.resume_purge(&path);
         }
         if self.pending.try_exists()? {
-            return Err(invalid("A request transaction needs recovery.").into());
+            return Err(RequestError::TransactionNeedsRecovery.into());
         }
         let mut families = BTreeMap::<&str, Vec<&RequestRecord>>::new();
         for r in self.records.values() {
@@ -576,6 +567,7 @@ impl Graph {
 mod journal_tests {
     use super::*;
     use crate::{TurnRecord, TurnStatus, Uuid, requests::Admission};
+    use serde_json::json;
 
     #[test]
     fn a_release_request_continued_natively_keeps_its_pending_work_after_restart() -> io::Result<()>

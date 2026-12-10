@@ -584,7 +584,7 @@ impl Server {
         let _fence = self
             .work_fence
             .write()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         let reg = Registry::load(&self.root)?;
         if let WindowAction::ReverseFileChange { token } = action {
             return self.reverse_file_change(&reg, token, receipt);
@@ -909,10 +909,9 @@ impl Server {
                 }
                 _ => unreachable!(),
             };
-            let _fence = self
-                .work_fence
-                .write()
-                .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            let _fence = self.work_fence.write().map_err(|_| {
+                io::Error::other(crate::error::HostProblem::WorkReservationUnavailable)
+            })?;
             let reg = Registry::load(&self.root)?;
             let settled = prepared.settled_folders(&self.root)?;
             self.automations

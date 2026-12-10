@@ -272,10 +272,9 @@ impl Server {
                 crate::command_line::remove(&self.root, target.as_deref())
             }
             ManagementAct::DeleteRecentlyDeleted { id } => {
-                let _fence = self
-                    .work_fence
-                    .write()
-                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+                let _fence = self.work_fence.write().map_err(|_| {
+                    io::Error::other(crate::error::HostProblem::WorkReservationUnavailable)
+                })?;
                 amplefile_core::delete_recently_deleted(&self.root, &id).map_err(Into::into)
             }
             ManagementAct::InstallCommandLine { targets } => crate::command_line::install(&targets),
@@ -419,7 +418,7 @@ impl Server {
         let _fence = self
             .work_fence
             .write()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         let items = amplefile_core::list_recently_deleted(&self.root)?;
         let folder = items
             .entries
@@ -451,7 +450,7 @@ impl Server {
         let read = self
             .work_fence
             .read()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         let list = amplefile_core::list_recently_deleted(&self.root)?;
         let entry = list
             .entries
@@ -472,7 +471,7 @@ impl Server {
         let fence = self
             .work_fence
             .write()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         if entry["connectedFolderId"] == "amplefile-agent" && entry["reason"] == "agent.chat.delete"
         {
             let chat = entry["originalPath"]

@@ -1,6 +1,5 @@
 //! Machine-local combined stdout and stderr in the release's two-segment format.
-use crate::requests::JobOutput;
-use serde_json::{Value, json};
+use crate::requests::{Field, JobOutput};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
@@ -187,12 +186,26 @@ impl Scan {
     }
 }
 
-pub(super) fn read(
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OutputPage<'a> {
+    pub(super) content: String,
+    from_line: u64,
+    to_line: u64,
+    total_lines: u64,
+    total_bytes: &'a Field<u64>,
+    dropped_lines: u64,
+    dropped_bytes: &'a Field<u64>,
+    truncated: bool,
+    next_offset: u64,
+}
+
+pub(super) fn read<'a>(
     dir: &Path,
-    counters: &JobOutput,
+    counters: &'a JobOutput,
     offset: Option<u64>,
     limit: Option<u64>,
-) -> crate::EngineResult<Value> {
+) -> crate::EngineResult<OutputPage<'a>> {
     let first = counters.dropped_lines.as_ref().copied().unwrap_or(0) + 1;
     let total = counters.lines.as_ref().copied().unwrap_or(0);
     let max_lines = limit.unwrap_or(LINES as u64).clamp(1, LINES as u64) as usize;
@@ -292,17 +305,17 @@ pub(super) fn read(
         };
         (lines, start, end, cut)
     };
-    Ok(json!({
-        "content": lines.join("\n"),
-        "fromLine": start,
-        "toLine": end,
-        "totalLines": total,
-        "totalBytes": counters.bytes,
-        "droppedLines": first-1,
-        "droppedBytes": counters.dropped_bytes,
-        "truncated": cut||start>first||end<total,
-        "nextOffset": if end==0{total+1}else{end+1}
-    }))
+    Ok(OutputPage {
+        content: lines.join("\n"),
+        from_line: start,
+        to_line: end,
+        total_lines: total,
+        total_bytes: &counters.bytes,
+        dropped_lines: first - 1,
+        dropped_bytes: &counters.dropped_bytes,
+        truncated: cut || start > first || end < total,
+        next_offset: if end == 0 { total + 1 } else { end + 1 },
+    })
 }
 
 #[cfg(test)]
@@ -320,7 +333,7 @@ mod wait_tests {
         writer.write(b"bui")?;
         let output = writer.counters();
         let tail = read(fixture.path(), &output, None, None)?;
-        assert_eq!(tail["fromLine"], 1003);
+        assert_eq!(serde_json::to_value(tail)?["fromLine"], 1003);
         let mut scan = Scan::default();
         let pattern = crate::job_pattern::output_pattern(Some("^ready$"))?.unwrap();
         assert_eq!(

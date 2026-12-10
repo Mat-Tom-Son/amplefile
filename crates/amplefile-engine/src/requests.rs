@@ -4,11 +4,11 @@
 use crate::{
     TurnRecord, TurnStatus, Uuid,
     error::RequestError,
-    invalid, now, stamp,
+    now, stamp,
     store::{self, Store},
 };
 use chrono::{DateTime, Utc};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -25,8 +25,11 @@ use projection::{DelegatedRequest, RequestAccessSnapshot};
 mod records;
 use journal::Changes;
 use records::*;
-pub(crate) use records::{Field, JobDelivery, JobHistory, JobOutput, JobRecord};
-pub use records::{Question, RequestDetail, RequestRecord};
+pub use records::{
+    Action, AttachmentReference, EngineChild, Field, Job, LimitHit, Question, RequestDetail,
+    RequestRecord, RequestUsage, ResultEnvelope, ResultFile, ResultRecord,
+};
+pub(crate) use records::{JobDelivery, JobHistory, JobOutput, JobRecord, ReportInput};
 mod work_view;
 pub use work_view::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
 
@@ -165,7 +168,7 @@ impl RequestSnapshot {
             let result = required(&reference.result_id, "resultId")?;
             let request = required(&self.record.request_id, "requestId")?;
             if !safe_id(result, "res") || !safe_id(request, "req") {
-                return Err(invalid("Invalid recorded result id.").into());
+                return Err(RequestError::RecordedResultId.into());
             }
             results.push(serde_json::from_reader(File::open(
                 self.results_root
@@ -491,7 +494,7 @@ impl Graph {
                 Some("working" | "handed_off" | "waiting")
             )
         {
-            return Err(invalid("The calling request has stopped.").into());
+            return Err(RequestError::RequestStopped.into());
         }
         if caller.owner().connected_folder_id.as_deref() == Some(folder)
             && caller.owner().conversation_id.as_deref() == Some(chat)
@@ -516,7 +519,7 @@ impl Graph {
         }) {
             return Ok(());
         }
-        Err(invalid("This Chat has not handed work to the selected Chat.").into())
+        Err(RequestError::HandoffRequired.into())
     }
     pub fn in_lineage(&self, origin: Uuid, folder: Option<&str>, task: Option<Uuid>) -> bool {
         let Some(r) = self
@@ -558,7 +561,7 @@ impl Graph {
         if !r.turns.iter().any(|t| {
             same_task(t, task) && matches!(t.state.as_deref(), Some("running" | "accepted"))
         }) {
-            return Err(invalid("This task has already finished.").into());
+            return Err(RequestError::TaskAlreadyFinished.into());
         }
         Ok(r.clone())
     }
@@ -570,7 +573,7 @@ impl Graph {
         let task = record.request.id;
         let at = stamp(record.started_at_ms);
         if self.tasks.contains_key(&task.to_string()) {
-            return Err(invalid("An existing request already owns this task.").into());
+            return Err(RequestError::DuplicateTask.into());
         }
         let turn = RequestTurn {
             task_id: task.to_string().into(),
@@ -622,7 +625,7 @@ impl Graph {
         }
         let rid = match admission {
             Admission::Compact => {
-                return Err(invalid("Compaction has a separate kernel task.").into());
+                return Err(RequestError::CompactionTask.into());
             }
             Admission::Root {
                 parent,
@@ -634,7 +637,7 @@ impl Graph {
                     *surface,
                     "cli" | "popover" | "main-window" | "renderer" | "system"
                 ) {
-                    return Err(invalid("Unknown request surface.").into());
+                    return Err(RequestError::UnknownSurface.into());
                 }
                 let rid = id("req", task);
                 if self.records.contains_key(&rid) {
@@ -660,13 +663,10 @@ impl Graph {
                         .any(|t| same_task(t, *parent) && t.state.as_deref() == Some("running"))
                         || !r.stop_requested_at.as_ref().is_none()
                     {
-                        return Err(invalid("The parent task is no longer running.").into());
+                        return Err(RequestError::ParentTaskStopped.into());
                     }
                     if record.is_agent && !r.owner().connected_folder_id.as_ref().is_none() {
-                        return Err(invalid(
-                            "A Worker cannot transfer its private Chat to the AmpleFile Agent.",
-                        )
-                        .into());
+                        return Err(RequestError::WorkerToAgent.into());
                     }
                     root = required(&r.root_id, "rootId")?.to_owned();
                     parent_id = r.request_id.clone();
@@ -741,9 +741,9 @@ impl Graph {
                     .ok_or_else(missing)?;
                 let eligible = self
                     .delivery(&batch.request, batch.manual)?
-                    .ok_or_else(|| invalid("This child result was already delivered."))?;
+                    .ok_or(RequestError::AlreadyDelivered)?;
                 if eligible.tasks != batch.tasks || eligible.jobs != batch.jobs {
-                    return Err(invalid("The child results changed.").into());
+                    return Err(RequestError::ChildResultsChanged.into());
                 }
                 for task in &batch.tasks {
                     append(
@@ -778,7 +778,7 @@ impl Graph {
                         && q.answer.as_deref() == Some(*text)))
                     || !r.stop_requested_at.as_ref().is_none()
                 {
-                    return Err(invalid("This question has already closed.").into());
+                    return Err(RequestError::QuestionAlreadyClosed.into());
                 }
                 record_answer(&mut q, text, task, &at, *owner);
                 append_continuation(&mut r, turn, &at)?;
@@ -821,7 +821,7 @@ impl Graph {
         if !r.stop_requested_at.as_ref().is_none()
             || matches!(r.state.as_deref(), Some("stopped" | "expired"))
         {
-            return Err(invalid("This request has closed.").into());
+            return Err(RequestError::RequestClosed.into());
         }
         if q.state.as_deref() == Some("answered")
             && q.continuation_task_id.is_null()
@@ -830,7 +830,7 @@ impl Graph {
             return Ok(());
         }
         if q.state.as_deref() != Some("open") {
-            return Err(invalid("This question already has an answer.").into());
+            return Err(RequestError::QuestionAlreadyAnswered.into());
         }
         q.state = "answered".into();
         q.updated_at = stamp(now()).into();
@@ -904,7 +904,7 @@ impl Graph {
             respondent
         };
         if !matches!(respondent, "person" | "parent") {
-            return Err(invalid("This task has no such respondent.").into());
+            return Err(RequestError::UnknownRespondent.into());
         }
         use crate::limits::{QUESTION_BYTES, QUESTION_CHOICE_BYTES, QUESTION_CHOICES, refusal};
         if text.len() > QUESTION_BYTES {
@@ -931,19 +931,19 @@ impl Graph {
             .into());
         }
         if text.trim().is_empty() {
-            return Err(invalid("A question cannot be empty.").into());
+            return Err(RequestError::EmptyQuestion.into());
         }
         let options: Vec<_> = options.iter().map(|choice| choice.trim()).collect();
         let mut offered = std::collections::HashSet::new();
         for &choice in &options {
             if choice.is_empty() {
-                return Err(invalid("A question choice cannot be empty.").into());
+                return Err(RequestError::EmptyChoice.into());
             }
             if choice.contains(['\n', '\r']) {
-                return Err(invalid("A question choice must be one line.").into());
+                return Err(RequestError::MultilineChoice.into());
             }
             if !offered.insert(choice) {
-                return Err(invalid("A question offers the same choice twice.").into());
+                return Err(RequestError::DuplicateChoice.into());
             }
         }
         let at = stamp(now());
@@ -997,46 +997,41 @@ impl Graph {
         receipt: Uuid,
         task: Uuid,
         owner: Option<&str>,
-        envelope: Value,
-    ) -> crate::EngineResult<Value> {
+        input: Option<ReportInput>,
+        files: Field<Vec<ResultFile>>,
+    ) -> crate::EngineResult<ResultRecord> {
         let mut r = self.own(task, owner)?;
-        let obj = envelope
-            .as_object()
-            .ok_or_else(|| invalid("A result envelope must be an object."))?;
-        use crate::limits::{RESULT_DATA_BYTES, SUMMARY_BYTES, refusal};
-        if obj
-            .keys()
-            .any(|k| !matches!(k.as_str(), "outcome" | "summary" | "data" | "files"))
-            || !matches!(
-                envelope["outcome"].as_str(),
-                Some("succeeded" | "partial" | "failed")
-            )
-        {
-            return Err(invalid("Invalid result envelope.").into());
-        }
-        let summary = envelope["summary"]
+        let input = input.ok_or(RequestError::ResultObject)?;
+        use crate::limits::{RESULT_DATA_BYTES, SUMMARY_BYTES};
+        let outcome = input
+            .outcome
+            .as_str()
+            .filter(|outcome| {
+                input.extra.is_empty() && matches!(*outcome, "succeeded" | "partial" | "failed")
+            })
+            .ok_or(RequestError::ResultEnvelope)?;
+        let summary = input
+            .summary
             .as_str()
             .filter(|text| !text.trim().is_empty())
-            .ok_or_else(|| invalid("A result needs a summary."))?;
+            .ok_or(RequestError::ResultSummary)?;
         if summary.len() > SUMMARY_BYTES {
-            return Err(refusal(format!(
-                "A result summary may be at most {} KB of text.",
-                SUMMARY_BYTES / 1024
-            ))
-            .into());
+            return Err(RequestError::ResultSummaryLimit.into());
         }
-        if serde_json::to_vec(&envelope["data"])?.len() > RESULT_DATA_BYTES {
-            return Err(refusal(format!(
-                "Result details may be at most {} KB of JSON.",
-                RESULT_DATA_BYTES / 1024
-            ))
-            .into());
+        if serde_json::to_vec(&input.data)?.len() > RESULT_DATA_BYTES {
+            return Err(RequestError::ResultDataLimit.into());
         }
-        let file_count = envelope["files"].as_array().map_or(0, Vec::len);
+        let file_count = files.iter().len();
         let at = stamp(now());
         let result_id = id("res", receipt);
         let rid = required(&r.request_id, "requestId")?.to_owned();
-        let envelope: ResultEnvelope = serde_json::from_value(envelope)?;
+        let envelope = ResultEnvelope {
+            outcome: outcome.into(),
+            summary: summary.into(),
+            data: input.data,
+            files,
+            ..Default::default()
+        };
         let result = ResultRecord {
             schema: "amplefile.request-result.v1".into(),
             result_id: result_id.clone().into(),
@@ -1068,7 +1063,7 @@ impl Graph {
             ..Default::default()
         })?;
         self.refresh(&rid)?;
-        Ok(serde_json::to_value(result)?)
+        Ok(result)
     }
     pub fn job(&mut self, source: &JobRecord, recovered: bool) -> crate::EngineResult<()> {
         let rid = required(&source.request_id, "requestId")?;
@@ -1080,7 +1075,7 @@ impl Graph {
         let state = match source.state.as_deref() {
             Some("accepted" | "running") => "running",
             Some(v) => v,
-            None => return Err(invalid("Invalid job state.").into()),
+            None => return Err(RequestError::JobState.into()),
         };
         let row = Job {
             job_id: id.into(),
@@ -1134,24 +1129,42 @@ impl Graph {
         for item in items
             .as_array()
             .filter(|a| a.len() <= 200)
-            .ok_or_else(|| invalid("A checklist has at most 200 items."))?
+            .ok_or(RequestError::ChecklistSize)?
         {
-            let text = item["text"]
+            #[derive(serde::Deserialize, Default)]
+            #[serde(default)]
+            struct ChecklistInput {
+                text: Value,
+                status: Value,
+                #[serde(flatten)]
+                extra: BTreeMap<String, Value>,
+            }
+
+            if !item.is_object() {
+                return Err(RequestError::ChecklistText.into());
+            }
+            let input = serde_json::from_value::<ChecklistInput>(item.clone())
+                .map_err(|_| RequestError::ChecklistText)?;
+            let text = input
+                .text
                 .as_str()
                 .filter(|s| s.len() <= 2048)
-                .ok_or_else(|| invalid("A checklist item must fit in 2 KiB."))?
+                .ok_or(RequestError::ChecklistText)?
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ");
-            if text.is_empty()
-                || !matches!(item["status"].as_str(), Some("todo" | "doing" | "done"))
-                || item.as_object().is_none_or(|o| o.len() != 2)
-            {
-                return Err(invalid("Invalid checklist item.").into());
-            }
+            let status = input
+                .status
+                .as_str()
+                .filter(|status| {
+                    matches!(*status, "todo" | "doing" | "done")
+                        && input.extra.is_empty()
+                        && !text.is_empty()
+                })
+                .ok_or(RequestError::ChecklistItem)?;
             clean.push(ChecklistItem {
                 text: text.into(),
-                status: item["status"].as_str().map(str::to_owned).into(),
+                status: status.into(),
                 ..Default::default()
             });
         }
@@ -1352,7 +1365,7 @@ impl Graph {
         let mut seen = HashSet::new();
         while let Some(id) = current {
             if !seen.insert(id.clone()) {
-                return Err(invalid("Cyclic request ancestry.").into());
+                return Err(RequestError::CyclicAncestry.into());
             }
             let mut r = self.records.get(&id).cloned().ok_or_else(missing)?;
             current = r.parent_request_id.as_deref().map(str::to_owned);

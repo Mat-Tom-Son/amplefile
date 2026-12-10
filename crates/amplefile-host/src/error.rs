@@ -48,6 +48,12 @@ pub(crate) enum HostProblem {
     ChatMessageLimit,
     RequestReadFromConnectedFolder,
     CyclicRequest,
+    WorkerChatRequired,
+    WorkerAssignmentMessage,
+    FolderAdmissionUnavailable,
+    WorkReservationUnavailable,
+    RecordedTurnFailed,
+    TurnFailed,
 }
 
 impl std::fmt::Display for HostProblem {
@@ -94,6 +100,14 @@ impl std::fmt::Display for HostProblem {
                 f.write_str("Use chat status to follow work inside a Connected Folder.")
             }
             CyclicRequest => f.write_str("Cyclic request graph."),
+            WorkerChatRequired => f.write_str("This action needs a Worker Chat."),
+            WorkerAssignmentMessage => {
+                f.write_str("A Worker assignment needs a message of up to 1 MiB.")
+            }
+            FolderAdmissionUnavailable => f.write_str("Connected Folder admission unavailable."),
+            WorkReservationUnavailable => f.write_str("Active work reservation unavailable"),
+            RecordedTurnFailed => f.write_str("The recorded turn did not succeed."),
+            TurnFailed => f.write_str("The turn failed."),
         }
     }
 }
@@ -112,7 +126,13 @@ impl From<HostProblem> for HostError {
             | TaskWithoutRequest | TaskInAnotherFolder | SupersededTask | TurnSettling => {
                 Self::Busy(Box::new(problem))
             }
-            ChatMessageLimit => Self::Refused(Box::new(problem)),
+            ChatMessageLimit | WorkerChatRequired | WorkerAssignmentMessage => {
+                Self::Refused(Box::new(problem))
+            }
+            FolderAdmissionUnavailable
+            | WorkReservationUnavailable
+            | RecordedTurnFailed
+            | TurnFailed => Self::Failure(Box::new(problem)),
             RequestReadFromConnectedFolder => Self::Denied(Box::new(problem)),
             CyclicRequest => Self::InvalidData(Box::new(problem)),
         }
