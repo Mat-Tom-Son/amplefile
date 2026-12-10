@@ -125,6 +125,21 @@ are identical.
 [Standard Icons recapture](../../../../target/visual/run-n09s2yt7/report.md) ·
 [Large Icons recapture](../../../../target/visual/run-swgiz0ht/report.md)
 
+The clipped renderer in `a907908a` preserves the artwork. The entire
+891 × 768 px Icons viewport is pixel-identical in three appearances. Large
+dark differs at one caption edge by one RGB level when compared with the
+fixed-size recapture. That capture already differed from the original at
+the same pixel. The 1.2 reference recapture collapsed the nested Connected
+Folder in the sidebar, shifting its drive and Chat rows by 33–34 px.
+
+| Text scale | Dark | Light |
+| --- | --- | --- |
+| 1.0 | [32.4%, 44 of 136](icons-scroll/1.0-dark-pair.png) | [32.4%, 44 of 136](icons-scroll/1.0-light-pair.png) |
+| 1.2 | [24.8%, 34 of 137](icons-scroll/1.2-dark-pair.png) | [24.8%, 34 of 137](icons-scroll/1.2-light-pair.png) |
+
+[Clipped-renderer Standard report](../../../../target/visual/run-zypcxrny/report.md) ·
+[Clipped-renderer Large report](../../../../target/visual/run-cyq4ts9b/report.md)
+
 ## Release performance
 
 Three alternating baseline and candidate pairs used a shared 100,000-file
@@ -166,6 +181,12 @@ pairs comparing the native artwork with the experimental cached raster were
 and caption pixels at both text scales.
 [Fixed-size repeat](performance-icons-fixed-repeat.json) ·
 [Renderer experiment](performance-icons-render-ab.json)
+
+The native renderer batches the five document rules and limits masked quads
+to their visible raster area. The existing paint still shades the same
+shapes and clips. Five focused release pairs had a +0.06 ms median paired
+change against an 8 ms pixel polling interval. Load readings were between
+5.25 and 7.02. [Clipped-renderer release pairs](performance-icons-native.json)
 
 The earlier `99b237ce` run at load 2.51 to 4.92 had median paired changes
 of +0.72 ms for List and +0.09 ms for Icons. The first List pair was
