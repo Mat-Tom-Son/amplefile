@@ -187,7 +187,7 @@ left for the latter value.
 | FE-SET-033 | Hold individual Automation actions long enough to verify every in-progress label in its row. The fixture verifies the resulting changes. |
 | FE-SET-097 | Check white text on the focused selected row and the grey transition after clicking away. The device driver samples the focused blue fill. |
 | FE-SET-098 | Sample the remaining Original palette surfaces and their shadows in both modes. |
-| FE-SET-104 | An inert card during the closing fade needs a paint-only subtree or snapshot API. [Motion scope](../leftovers/README.md#motion) |
+| FE-SET-104 | An inert card during the closing fade needs a paint-only subtree or snapshot API. [Motion scope](../leftovers/README.md#motion-before-the-gpui-paint-patches) |
 
 ## Reproduction
 

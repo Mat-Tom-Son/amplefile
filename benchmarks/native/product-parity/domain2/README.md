@@ -60,7 +60,7 @@ The shared capacity fix has no separate register ID. Commit `cebe5b1f` gives tim
 - **041** — The window issues a transfer-level receipt. Release parity needs per-row `files.delete` calls and receipts for the source side of outbound moves, including failures. [Window transfer](../../../../crates/amplefile-host/src/window.rs#L234)
 - **012** and **026** — The connect entry still gates the path through its current resolver and has outstanding refusal text. [Connect](../../../../crates/amplefile-core/src/connect.rs#L133)
 - **016** and **022** — The shared ignore loader still uses Gitignore rules. The release's act and matching forms need their own targeted contract coverage. [Ignore loader](../../../../crates/amplefile-core/src/checkpoint.rs#L644)
-- **074** — Index progress and the final write batch still need a restart contract for partial first-scan durability. [Index synchronization](../../../../crates/amplefile-core/src/index_sync.rs#L585)
+- **074** — Index progress and the final write batch still need a restart contract for partial first-scan durability. [Index synchronization](../../../../crates/amplefile-core/src/checkpoint/smart_search/sync.rs)
 - The Standard Folder result now carries encountered Connected Folders. The window still has its separate All Connected Folders search route. [Window search](../../../../crates/amplefile-desktop/src/search.rs)
 - The recovery confirmation uses the stock prompt. Its fixed-width body can truncate the text shown in the native window.
 
