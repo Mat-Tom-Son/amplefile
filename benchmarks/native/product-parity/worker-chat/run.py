@@ -89,8 +89,13 @@ def run(options, accessibility=None):
         env["NO_AT_BRIDGE"] = "0"
         shutil.copy(HERE / "pi-fixture.py", scratch / "bin/pi")
         (scratch / "bin/pi").chmod(0o700)
-        (state / "native-window").mkdir()
-        (state / "native-window/tour-done.json").write_text("true\n")
+        window_state = state / "native-window"
+        window_state.mkdir()
+        (window_state / "tour-done.json").write_text("true\n")
+        (window_state / "windows.json").write_text(json.dumps({
+            "front": "primary",
+            "windows": [{"id": "primary", "bounds": [0, 0, 1280, 800], "maximized": False}],
+        }) + "\n")
     display = Display()
     snapshots = []
     checks = {}
