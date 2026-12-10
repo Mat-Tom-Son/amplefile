@@ -893,8 +893,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     ])?;
     #[cfg(target_os = "linux")]
     {
-        accessibility.activate(atspi::Role::ListItem, "appearance")?;
-        accessibility.find_when(atspi::Role::ListItem, "appearance", atspi::is_selected)?;
+        accessibility.activate(atspi::Role::TableRow, "appearance")?;
+        accessibility.find_when(atspi::Role::TableRow, "appearance", atspi::is_selected)?;
     }
     #[cfg(not(target_os = "linux"))]
     click_label_in(
