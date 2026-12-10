@@ -490,6 +490,7 @@ fn window_words(id: &str, dir: &Path) -> Result<String> {
 }
 /// Find a visible label in a screenshot. A wrapped profile path or a different
 /// interface font can change control positions even at the same window size.
+#[cfg(not(target_os = "linux"))]
 fn click_label(window: &str, evidence: &Path, label: &[&str], row_x: Option<u32>) -> Result<()> {
     click_label_in(window, evidence, label, row_x, None, "1")
 }
