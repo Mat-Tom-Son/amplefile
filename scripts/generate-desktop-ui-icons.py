@@ -76,6 +76,9 @@ ICONS = {
     "terminal": "WindowConsole20Regular",
     "trash": "Delete20Regular",
     "warning": "Warning16Filled",
+    "book-open": "BookOpen16Regular",
+    "branch-fork": "BranchFork16Regular",
+    "wrench": "Wrench16Regular",
 }
 
 RELEASE = "linux-0.4.1"

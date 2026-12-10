@@ -1,0 +1,87 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	button	Copy Message		1398, 177, 22, 25	1307, 176, 22, 24	-91	-1	0	-1	91			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.0	0.0.18
+outside	button	Copy Message		1398, 391, 22, 25	1308, 372, 22, 24	-90	-19	0	-1	90			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1.0	0.0.23
+outside	button	Field notes.txt		1202, 437, 81, 19	1200, 406, 81, 16	-2	-31	0	-3	31	9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0.0.1	0.0.24.1
+outside	list item	Field Notes Model		1055, 465, 286, 27	1054, 495, 288, 34	-1	30	2	7	30	10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.1.0.0	0.1.8.0.0
+outside	paragraph	Prepare the next field visit		1247, 353, 161, 21	1234, 327, 186, 43	-13	-26	25	22	26	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.0	0.0.22
+outside	button	Copy Message		1143, 499, 22, 25	1141, 474, 22, 24	-2	-25	0	-1	25			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.2.0	0.0.26
+outside	panel	Default		1055, 444, 286, 48	1054, 468, 288, 27	-1	24	2	-21	24	10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.1.0	0.1.8.0
+outside	paragraph	Compare the notes from the north and south plots.		1186, 119, 222, 41	1183, 111, 237, 63	-3	-8	15	22	22	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0	0.0.17
+outside	paragraph	The fixture received both field visit answers.		1143, 469, 275, 22	1141, 452, 279, 20	-2	-17	4	-2	17	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.1	0.0.25
+outside	button	Copy Message		1143, 302, 22, 25	1141, 288, 22, 24	-2	-14	0	-1	14			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.0	0.0.21
+outside	button	Model Settings		1055, 541, 286, 26	1054, 533, 288, 35	-1	-8	2	9	9	10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.2	0.1.9
+outside	button	Read Field notes.txt		1143, 213, 168, 25	1141, 206, 167, 24	-2	-7	-1	-1	7	9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0.0	0.0.19.0
+outside	paragraph	Both plots recorded the same oak species. The north plot had three more samples.		1143, 253, 275, 41	1141, 246, 279, 41	-2	-7	4	0	7	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1	0.0.20
+within	button	Chats		1344, 54, 28, 27	1342, 55, 28, 26	-2	1	0	-1	2			0.1.0.0.0.0.0.0.1.0.0.0.1	0.1.1
+within	heading	New Chat		1042, 59, 298, 17	1042, 59, 296, 17	0	0	-2	0	2	10.0		0.1.0.0.0.0.0.0.1.0.0.0.0	0.1.0
+within	button	Back to Info		1133, 55, 28, 26	1133, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	0.0.14
+within	button	Change the model saved for the AmpleFile Agent. Selected model: Field Notes Model		1048, 579, 121, 22	1048, 579, 120, 22	0	0	-1	0	1	8.5		0.1.0.0.0.0.0.0.1.0.0.1.1.2.0	0.1.6
+within	button	New Chat		1374, 54, 28, 27	1374, 55, 28, 26	0	1	0	-1	1			0.1.0.0.0.0.0.0.1.0.0.0.2	0.1.2
+within	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting		1167, 55, 241, 26	1167, 54, 241, 26	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1	0.0.15
+within	entry	Message AmpleFile Agent		1055, 541, 322, 28	1055, 541, 321, 28	0	0	-1	0	1			0.1.0.0.0.0.0.0.1.0.0.1.1.0.0	0.1.4
+within	entry	Search Research Atlas		1028, 52, 34, 32	1028, 51, 34, 32	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.6.0	0.0.10
+within	image	Runs on Pi		1414, 61, 14, 14	1414, 60, 14, 14	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.2	0.0.16
+within	image	Runs on Pi		1406, 60, 14, 15	1406, 61, 14, 14	0	1	0	-1	1			0.1.0.0.0.0.0.0.1.0.0.0.3	0.1.3
+within	toggle button	Show or hide the panel		1075, 55, 28, 26	1075, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.7	0.0.11
+within	frame	AmpleFile Agent		1028, 46, 400, 560	1028, 46, 400, 560	0	0	0	0	0			0.1	0.1
+reference only	article			1174, 112, 246, 82							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0	—
+reference only	article			1141, 207, 279, 126							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1	—
+reference only	article			1235, 346, 185, 62							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2	—
+reference only	article			1141, 421, 279, 109							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3	—
+rust only	button	Send			1382, 541, 28, 28								—	0.1.5
+reference only	button	Send Message		1383, 541, 28, 28									0.1.0.0.0.0.0.0.1.0.0.1.1.1	—
+reference only	document web	AmpleFile Agent		1028, 46, 400, 560							11.5		0.1.0.0.0.0.0.0.1	—
+reference only	footer			1174, 177, 246, 25							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1	—
+reference only	footer			1143, 302, 275, 25							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2	—
+reference only	footer			1235, 391, 185, 25							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1	—
+reference only	footer			1143, 499, 275, 25							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.2	—
+rust only	heading	Model for Next Message			1054, 437, 288, 27								—	0.1.7
+rust only	label	Read			1165, 406, 29, 16								—	0.0.24.0
+reference only	landmark			1028, 46, 400, 44							10.0		0.1.0.0.0.0.0.0.1.0.0.0	—
+reference only	landmark	AmpleFile Agent chat		1028, 90, 400, 434									0.1.0.0.0.0.0.0.1.0.0.1.0.0	—
+reference only	landmark	Turn Steps		1143, 213, 275, 31							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0	—
+reference only	landmark	Turn Steps		1143, 433, 275, 27							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0	—
+rust only	list box	Chat Models			1054, 468, 288, 61								—	0.1.8
+reference only	list box	Model for Next Message		1055, 444, 286, 94							10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.1	—
+reference only	list item	Pi default		1055, 511, 286, 27							10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.1.1.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0.0.1	—
+reference only	panel	Pi		1055, 491, 286, 47							10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.1.1	—
+rust only	panel	Turn Steps			1141, 206, 279, 40								—	0.0.19
+rust only	panel	Turn Steps			1141, 402, 279, 36								—	0.0.24
+reference only	section			1028, 52, 34, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.0.6	—
+reference only	section			1121, 96, 319, 804							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
+reference only	section			1121, 96, 319, 804							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	—
+reference only	section			1121, 96, 319, 722							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1	—
+reference only	section			1121, 96, 319, 722							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1	—
+reference only	section			1143, 433, 275, 27							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0	—
+reference only	section			1143, 433, 275, 27							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0.0	—
+reference only	section			1028, 46, 400, 560							10.0		0.1.0.0.0.0.0.0.1.0	—
+reference only	section			1028, 46, 400, 560							10.0		0.1.0.0.0.0.0.0.1.0.0	—
+reference only	section			1028, 90, 400, 516							10.0		0.1.0.0.0.0.0.0.1.0.0.1	—
+reference only	section			1028, 90, 400, 434							10.0		0.1.0.0.0.0.0.0.1.0.0.1.0	—
+reference only	section			1028, 524, 400, 82							10.0		0.1.0.0.0.0.0.0.1.0.0.1.1	—
+reference only	section			1055, 541, 322, 28							10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.0	—
+reference only	section			1048, 579, 121, 22							8.5, 10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2	—
+reference only	section			1048, 412, 300, 162							8.5, 10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1	—
+reference only	section			1055, 419, 286, 22							8.5		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.0	—
+reference only	static	Both plots recorded the same oak species. The north plot had three more samples.		1143, 255, 266, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.0	—
+reference only	static	Compare the notes from the north and south plots.		1186, 121, 214, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0.0	—
+reference only	static	Dec 10, 6:58 AM		1301, 183, 89, 12							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1	—
+reference only	static	Dec 10, 6:58 AM		1301, 181, 89, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1.0	—
+reference only	static	Dec 10, 6:58 AM		1171, 309, 89, 12							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1	—
+reference only	static	Dec 10, 6:58 AM		1171, 307, 89, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1.0	—
+reference only	static	Dec 10, 6:59 AM		1301, 398, 89, 12							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1.1	—
+reference only	static	Dec 10, 6:59 AM		1301, 396, 89, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1.1.0	—
+reference only	static	Dec 10, 6:59 AM		1171, 505, 89, 12							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.2.1	—
+reference only	static	Dec 10, 6:59 AM		1171, 503, 89, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.2.1.0	—
+reference only	static	Model for Next Message		1062, 422, 128, 15							8.5		0.1.0.0.0.0.0.0.1.0.0.1.1.2.1.0.0	—
+reference only	static	New Chat		1042, 59, 62, 17							10.0		0.1.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	static	Prepare the next field visit		1247, 355, 161, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.0.0	—
+reference only	static	Read		1167, 440, 30, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0.0.0	—
+reference only	static	The fixture received both field visit answers.		1143, 471, 273, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.1.0	—

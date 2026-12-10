@@ -3,6 +3,7 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::chat_file_links::{self, FileLinks};
+use amplefile_desktop::ui::tokens::*;
 use gpui::{
     AnyElement, ClipboardItem, FontStyle, FontWeight, HighlightStyle, MouseButton, Pixels, Point,
     SharedString, StyledText, TextLayout, div,
@@ -106,8 +107,12 @@ impl Prose {
                     .enumerate()
                     .min_by_key(|(_, layout)| {
                         let bounds = layout.bounds();
-                        let dx = (bounds.left() - p.x).max(p.x - bounds.right()).max(px(0.));
-                        let dy = (bounds.top() - p.y).max(p.y - bounds.bottom()).max(px(0.));
+                        let dx = (bounds.left() - p.x)
+                            .max(p.x - bounds.right())
+                            .max(gpui::Pixels::ZERO);
+                        let dy = (bounds.top() - p.y)
+                            .max(p.y - bounds.bottom())
+                            .max(gpui::Pixels::ZERO);
                         (dy, dx)
                     })
                     .map(|(i, _)| i)
@@ -284,7 +289,7 @@ impl Render for Prose {
             .id("prose")
             .flex()
             .flex_col()
-            .w(px(width))
+            .w(gpui::Pixels::from(width))
             .flex_shrink_0()
             .track_focus(&self.focus)
             .key_context("ChatProse")
@@ -296,8 +301,8 @@ impl Render for Prose {
                 |d| d.cursor_default(),
             )
             .font_family(style::reading_family())
-            .text_size(px(style::reading_size()))
-            .line_height(px(style::reading_leading()))
+            .text_size(gpui::Pixels::from(style::reading_size()))
+            .line_height(gpui::Pixels::from(style::reading_leading()))
             .on_hover(cx.listener(|s, inside: &bool, _, cx| {
                 if !inside && s.hovered.take().is_some() {
                     cx.notify();
@@ -389,7 +394,7 @@ impl Render for Prose {
                 }
                 if m.strike {
                     highlight.strikethrough = Some(gpui::StrikethroughStyle {
-                        thickness: px(1.),
+                        thickness: BORDER,
                         ..Default::default()
                     });
                 }
@@ -397,7 +402,7 @@ impl Render for Prose {
                     highlight.color = Some(style::rgb(Color::AccentText).into());
                     if self.hovered == Some((i, j)) {
                         highlight.underline = Some(gpui::UnderlineStyle {
-                            thickness: px(1.),
+                            thickness: BORDER,
                             ..Default::default()
                         });
                     }
@@ -454,8 +459,8 @@ impl Render for Prose {
                         Some(gpui::Bounds::from_corners(
                             start,
                             gpui::point(
-                                end.x.max(start.x + px(1.)),
-                                end.y + px(style::reading_leading()),
+                                end.x.max(start.x + BORDER),
+                                end.y + gpui::Pixels::from(style::reading_leading()),
                             ),
                         ))
                     })
@@ -474,14 +479,14 @@ impl Render for Prose {
                 crate::controls::Button::new(("copy-code", index))
                     .ghost()
                     .compact()
-                    .h(px(26.))
-                    .px(px(7.))
+                    .h(TOOL_HEIGHT)
+                    .px(SPACE_7)
                     .cursor_default()
                     .tooltip(if copied { "Copied Code" } else { "Copy Code" })
                     .child(
                         gpui::svg()
                             .path(if copied { "check-20" } else { "copy" })
-                            .size(px(14.))
+                            .size(SPACE_14)
                             .text_color(style::rgb(Color::TextMuted)),
                     )
                     .child(if copied { "Copied" } else { "Copy" })

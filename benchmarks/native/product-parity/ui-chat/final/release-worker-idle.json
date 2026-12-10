@@ -1,0 +1,144 @@
+{
+  "binaries": {
+    "base": {
+      "amplefile-desktop": "7e40a6184c55eb207db250eae2615ba1b28d949c65cd960a40a38af3268aae9a",
+      "amplefile-engine": "d149c165a5a2a781b5bb08482d74921bad4175ae89e51647f87e1b78386c1304"
+    },
+    "tip": {
+      "amplefile-desktop": "6b68b957169c84198eaa2950f316a67dd9477ff63d65f084e019fdd12b1faebd",
+      "amplefile-engine": "d149c165a5a2a781b5bb08482d74921bad4175ae89e51647f87e1b78386c1304"
+    }
+  },
+  "vulkanDriver": "lvp_icd.x86_64.json",
+  "lavapipeThreads": "4",
+  "pairs": [
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "worker": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000465507997433,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 6035,
+            "engineTicks": 10,
+            "workerActive": true,
+            "privateSystemBus": true,
+            "load": 2.98681640625
+          }
+        }
+      },
+      "tip": {
+        "worker": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000323867003317,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 6130,
+            "engineTicks": 9,
+            "workerActive": true,
+            "privateSystemBus": true,
+            "load": 3.60107421875
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "tip",
+        "base"
+      ],
+      "base": {
+        "worker": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000307305002934,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 6089,
+            "engineTicks": 9,
+            "workerActive": true,
+            "privateSystemBus": true,
+            "load": 3.4677734375
+          }
+        }
+      },
+      "tip": {
+        "worker": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000373499999114,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 6000,
+            "engineTicks": 10,
+            "workerActive": true,
+            "privateSystemBus": true,
+            "load": 4.1826171875
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "worker": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000327292000293,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 6070,
+            "engineTicks": 9,
+            "workerActive": true,
+            "privateSystemBus": true,
+            "load": 3.47216796875
+          }
+        }
+      },
+      "tip": {
+        "worker": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000333855001372,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 6050,
+            "engineTicks": 11,
+            "workerActive": true,
+            "privateSystemBus": true,
+            "load": 3.59765625
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "workerDesktopCpuPercent": {
+      "base": 202.331,
+      "tip": 201.664,
+      "medianPairedChange": -0.667,
+      "pairedChanges": [
+        3.168,
+        -2.967,
+        -0.667
+      ]
+    },
+    "workerEngineCpuPercent": {
+      "base": 0.3,
+      "tip": 0.333,
+      "medianPairedChange": 0.033,
+      "pairedChanges": [
+        -0.033,
+        0.033,
+        0.067
+      ]
+    }
+  },
+  "source": {
+    "base": "ca566a08ec0684ee21b66782fc15954bb7a31593",
+    "tip": "c2f4cb997cb499f590ddb499db1ff8c802d0d649"
+  }
+}

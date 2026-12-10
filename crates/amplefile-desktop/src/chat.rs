@@ -301,7 +301,7 @@ impl ChatPanel {
 impl FileManager {
     pub fn composer_hint(&self) -> String {
         if self.agent {
-            "Message the AmpleFile Agent".into()
+            crate::agent::MESSAGE_HINT.into()
         } else if self.chat.tab == PanelTab::Chat {
             if self.draft_for_next_message() {
                 "Draft for Next Message".into()

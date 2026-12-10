@@ -11,6 +11,19 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let bin = evidence.join("bin");
     let folder = evidence.join("Estimates");
     previously_onboarded(&state)?;
+    let paired_capture = env::var_os("AMPLEFILE_CHILD_CHAT_APPEARANCE");
+    if let Some(appearance) = &paired_capture {
+        let native = state.join("native-window");
+        fs::copy(appearance, native.join("appearance.json"))?;
+        fs::write(
+            native.join("windows.json"),
+            json!({
+                "windows": [{"id": "primary", "bounds": [0, 0, 1440, 900], "maximized": true}],
+                "front": "primary",
+            })
+            .to_string(),
+        )?;
+    }
     for dir in [&bin, &home, &folder] {
         fs::create_dir(dir)?;
     }
@@ -178,6 +191,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     press("Show child Chats of Estimate Review")?;
     open_child("Compare Prices")?;
     atspi::wait_for(&bus, "Back to Estimate Review")?;
+    if paired_capture.is_some() {
+        capture(&window, evidence, "child-chat.png")?;
+    }
     expand("Compare Prices")?;
     open_child("Tax Detail")?;
     atspi::wait_for(&bus, "Back to Compare Prices")?;

@@ -1,0 +1,11 @@
+{
+  "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+  "rust_worktree": "18d156ed495d5f6b67a6c95071fea3c6f13e9fe9",
+  "executables_sha256": {
+    "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "Rust desktop": "0f325d651fa3cd2be068bdf459f5b16cf7e910e1577e302d840d7173fcd093b0",
+    "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+    "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+    "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+  }
+}

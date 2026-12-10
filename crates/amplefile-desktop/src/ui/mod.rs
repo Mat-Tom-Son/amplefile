@@ -3,6 +3,7 @@
 mod appearance;
 mod button;
 pub mod colors;
+mod conversation;
 mod ellipsis;
 mod file_artwork;
 mod file_panels;
@@ -20,6 +21,10 @@ mod tour;
 
 pub use appearance::{AppearancePreview, PresetSwatch};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
+pub use conversation::{
+    ChatHeader, ChatPicture, ChildChatRow, ComposerMenu, ComposerMeta, Transcript, WorkQuestion,
+    WorkSteps,
+};
 pub use file_artwork::FileArtwork;
 pub use file_panels::{ItemInfo, PreviewFrame, TrashBar};
 pub use files::{ColumnHeader, EmptyFiles, FileRow, FileTile, PathBar, ResultColumns};

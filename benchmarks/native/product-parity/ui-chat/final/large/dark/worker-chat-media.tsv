@@ -1,0 +1,50 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	button	Copy Message		1143, 437, 22, 25	1141, 246, 22, 24	-2	-191	0	-1	191			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.3.0	0.0.21
+outside	button	Copy Message		1398, 157, 22, 25	1291, 156, 22, 24	-107	-1	0	-1	107			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.0	0.0.18
+outside	paragraph	Review the relevant field notes.		1216, 119, 192, 21	1203, 111, 217, 43	-13	-8	25	22	25	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0	0.0.17
+outside	button	Field notes.txt		1170, 238, 109, 21	1170, 223, 86, 20	0	-15	-23	-1	23	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.1	0.0.20.0
+outside	image	Survey Picture.png		1144, 269, 273, 166	1141, 280, 279, 170	-3	11	6	4	11			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.0	0.0.22
+within	button	Back to Info		1133, 55, 28, 26	1133, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	0.0.14
+within	button	Change the model saved for Research Atlas. Selected model: Field Notes Model		1141, 874, 141, 20	1141, 874, 140, 20	0	0	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.1.0	0.0.27
+within	button	Context. Usage updates after the next reply		1343, 874, 76, 20	1344, 874, 75, 20	1	0	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2.0	0.0.28
+within	button	Sort the Quarterly Research Notes by Date and Topic		1167, 53, 241, 30	1167, 52, 241, 30	0	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1	0.0.15
+within	image	Runs on Pi		1414, 61, 14, 14	1414, 60, 14, 14	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.2	0.0.16
+within	entry	Message Worker		1148, 835, 241, 28	1148, 835, 241, 28	0	0	0	0	0			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0.0	0.0.25
+reference only	article			1204, 112, 216, 62							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0	—
+reference only	article			1141, 187, 279, 281							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1	—
+reference only	button	Add to Folder		1265, 398, 144, 29							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1.1	—
+rust only	button	Add to Folder, Survey Picture.png			1303, 414, 109, 28								—	0.0.24
+reference only	button	Copy		1177, 398, 83, 29							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1.0	—
+rust only	button	Copy Picture			1241, 414, 56, 28								—	0.0.23
+rust only	button	Send			1395, 835, 28, 28								—	0.0.26
+reference only	button	Send Message		1395, 835, 28, 28									0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0.1	—
+reference only	footer			1204, 157, 216, 25							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1	—
+reference only	footer			1143, 437, 275, 25							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.3	—
+rust only	label	Used Generate Image			1165, 190, 148, 20								—	0.0.19.0
+reference only	landmark	Chat		1120, 40, 320, 860							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4	—
+reference only	landmark	Turn Steps		1143, 199, 275, 30							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0	—
+reference only	panel			1143, 268, 275, 168							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2	—
+rust only	panel	Turn Steps			1141, 186, 279, 38								—	0.0.19
+rust only	paragraph	The [Field notes.txt](Field%20notes.txt) describe both plots.			1141, 223, 279, 20								—	0.0.20
+reference only	paragraph	The ￼ describe both plots.		1143, 238, 275, 21							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1	—
+reference only	section			1121, 40, 319, 56							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0	—
+reference only	section			1121, 96, 319, 804							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
+reference only	section			1121, 96, 319, 804							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	—
+reference only	section			1121, 96, 319, 722							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1	—
+reference only	section			1121, 96, 319, 722							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1	—
+reference only	section			1143, 199, 275, 30							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0.0	—
+reference only	section			1173, 242, 12, 12									0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.1.0	—
+reference only	section			1177, 398, 232, 29							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1	—
+reference only	section			1121, 818, 319, 82							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2	—
+reference only	section			1133, 830, 295, 38							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0	—
+reference only	section			1141, 874, 141, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.1	—
+reference only	section			1343, 874, 76, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2	—
+reference only	static	Dec 10, 7:02 AM		1283, 162, 107, 14							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1	—
+reference only	static	Dec 10, 7:02 AM		1283, 160, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1.0	—
+reference only	static	Dec 10, 7:02 AM		1171, 443, 107, 14							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.3.1	—
+reference only	static	Dec 10, 7:02 AM		1171, 441, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.3.1.0	—
+reference only	static	Field notes.txt		1187, 240, 89, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.1.1	—
+reference only	static	Review the relevant field notes.		1216, 121, 192, 16							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0.0	—
+reference only	static	The		1143, 240, 28, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.0	—
+reference only	static	Used Generate Image		1167, 204, 149, 18							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0.0.0	—
+reference only	static	describe both plots.		1278, 240, 127, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.2	—

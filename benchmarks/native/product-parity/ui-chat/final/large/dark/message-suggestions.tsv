@@ -1,0 +1,25 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+within	heading	Research Atlas		1137, 234, 287, 25	1137, 234, 287, 23	0	0	0	-2	2	13.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	0.0.15
+within	page tab	History		1280, 56, 119, 24	1282, 55, 117, 24	2	-1	-2	0	2	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1	0.0.14.1
+within	toggle button	Weekly Tidy-Up		1138, 389, 285, 45	1138, 388, 285, 43	0	-1	0	-2	2	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0	0.0.20
+within	button	Automations		1137, 357, 287, 28	1137, 356, 287, 27	0	-1	0	-1	1	11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.0.0	0.0.19
+within	button	Calculate Size		1267, 261, 97, 20	1268, 260, 97, 19	1	-1	0	-1	1	11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.2	0.0.16
+within	button	Change the model saved for Research Atlas. Selected model: Field Notes Model		1141, 874, 141, 20	1141, 874, 140, 20	0	0	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.6.0	0.0.26
+within	button	Customize		1284, 296, 140, 42	1285, 295, 139, 41	1	-1	-1	-1	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.4	0.0.18
+within	button	Turn On Smart Search		1137, 296, 140, 42	1137, 295, 140, 41	0	-1	0	-1	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.3	0.0.17
+within	entry	Message the Worker		1148, 836, 241, 26	1148, 837, 241, 26	0	1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.5.0	0.0.24
+within	page tab	Info		1162, 56, 119, 24	1163, 55, 119, 24	1	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	0.0.14.0
+within	page tab list	Panel		1160, 54, 241, 28	1161, 53, 240, 28	1	-1	-1	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0	0.0.14
+within	button	Compare the north and south plots		1133, 712, 295, 32	1133, 712, 295, 32	0	0	0	0	0	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.2	0.0.21
+within	button	Outline the next field visit		1133, 788, 295, 32	1133, 788, 295, 32	0	0	0	0	0	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.4	0.0.23
+within	button	Review the Atlas field notes		1133, 750, 295, 32	1133, 750, 295, 32	0	0	0	0	0	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.3	0.0.22
+within	button	Send		1395, 835, 28, 28	1395, 835, 28, 28	0	0	0	0	0			0.0.0.0.0.0.0.0.1.0.0.1.4.5.1	0.0.25
+reference only	form			1133, 830, 295, 38							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.5	—
+reference only	heading	Automations		1137, 357, 287, 28							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.0	—
+reference only	landmark	Info and History		1120, 40, 320, 860							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4	—
+reference only	scroll pane	Info		1121, 96, 319, 566							11.0, 11.5, 13.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
+reference only	section			1137, 357, 287, 77							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5	—
+reference only	section			1137, 388, 287, 46							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1	—
+reference only	section			1141, 874, 141, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.6	—
+reference only	static	3 items		1197, 262, 51, 18							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.1	—
+reference only	static	Research Atlas		1216, 235, 129, 21							13.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.0	—

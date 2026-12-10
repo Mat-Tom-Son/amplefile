@@ -234,7 +234,9 @@ def main(activate_work_control=None, select_work_chat=None):
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
-                pattern = re.compile(r"\b" + re.escape(label).replace(r"\.", r"\.\s*").replace("'", "['’]") + r"\b", re.IGNORECASE)
+                # Tesseract can read the capital I in Inter as a vertical bar.
+                literal = re.escape(label).replace(r"\ I\ ", r"\ [I|]\ ")
+                pattern = re.compile(r"\b" + literal.replace(r"\.", r"\.\s*").replace("'", "['’]") + r"\b", re.IGNORECASE)
                 for content, words in sorted(lines, key=lambda row: len(row[0])):
                     match = pattern.search(content)
                     if match:
@@ -736,7 +738,7 @@ def main(activate_work_control=None, select_work_chat=None):
                 display.click(1220, 777)
                 display.move(978, 660)
                 context_rect = (930, 506, 350, 280)
-                button = visible("compact-unavailable", ["Compact Chat"], (1060, 735, 160, 25))["Compact Chat"]
+                button = visible("compact-unavailable", ["Compact Chat"], context_rect)["Compact Chat"]
                 display.move(*button)
                 visible("compact-unavailable-reason", ["This harness does not offer compaction"],
                         (800, 505, 480, 292))
@@ -766,10 +768,16 @@ def main(activate_work_control=None, select_work_chat=None):
                     select_folder_chat(parent, "Brief Review")
                     visible("folded-steps", ["Read a file, ran a command"])
                     click("Read a file, ran a command")
-                    click("Thought for")
-                    visible("recorded-reasoning", ["Check the outline before revising"])
-                    visible("expanded-steps", ["Read ideas.md"])
-                    click("Read ideas.md")
+                    detail = "Check the outline before revising"
+                    preview = visible(None, [detail])[detail]
+                    click("Thought Check")
+                    # In the open block the detail starts to the left of the
+                    # original preview, which followed the word “Thought”.
+                    until(lambda: visible(None, [detail])[detail][0] < preview[0],
+                          "Thought details to expand")
+                    visible("recorded-reasoning", [detail])
+                    read_step = visible("expanded-steps", ["Read ideas.md"])["Read ideas.md"]
+                    click("ideas.md", (965, read_step[1] - 10, 315, 20))
                     opened = home / "fixture-opened"
                     until(opened.exists, "the Work-step link handed the file to the desktop")
                     assert opened.read_text().strip() == str(parent / "ideas.md")

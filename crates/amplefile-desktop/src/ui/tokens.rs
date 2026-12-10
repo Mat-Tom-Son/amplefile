@@ -22,11 +22,15 @@ pub const SPACE_24: Pixels = px(24.);
 pub const SPACE_28: Pixels = px(28.);
 pub const SPACE_30: Pixels = px(30.);
 
+pub const RADIUS_TIGHT: Pixels = px(4.);
+pub const RADIUS_SOFT: Pixels = px(8.);
 pub const RADIUS_SMALL: Pixels = px(5.);
 pub const RADIUS_COMPACT: Pixels = px(6.);
 pub const RADIUS_CONTROL: Pixels = px(7.);
 pub const RADIUS_CARD: Pixels = px(10.);
 pub const RADIUS_DIALOG: Pixels = px(12.);
+pub const RADIUS_MENU: Pixels = px(9.);
+pub const RADIUS_BUBBLE: Pixels = px(16.);
 pub const RADIUS_SHEET: Pixels = px(14.);
 pub const RADIUS_MESSAGE: Pixels = px(18.);
 pub const RADIUS_CAPSULE: Pixels = px(999.);
@@ -132,6 +136,30 @@ pub const FILE_WINDOW_LOCKUP_WIDTH: Pixels = px(216.85);
 pub const FILE_WINDOW_LOCKUP_HEIGHT: Pixels = px(40.);
 pub const SEARCH_FIELD_HEIGHT: Pixels = px(32.);
 pub const DROP_TARGET_OUTLINE: Pixels = px(1.5);
+pub const TITLE_ROW_HEIGHT: Pixels = px(30.);
+pub const QUESTION_FIELD_HEIGHT: Pixels = px(64.);
+pub const WORK_ANSWER_DISABLED_OPACITY: f32 = 0.5;
+pub const WORK_QUESTION_ORIGIN_OPACITY: f32 = 0.7;
+pub const QUESTION_OPTION_HEIGHT: Pixels = px(31.);
+pub const AGENT_HISTORY_ROW_HEIGHT: Pixels = px(39.);
+pub const AGENT_WINDOW_OFFSET: Pixels = px(46.);
+pub const AGENT_ANCHOR_INSET: Pixels = px(13.);
+pub const CHILD_LINKS_HEIGHT: Pixels = px(130.);
+pub const PICTURE_PLACEHOLDER_HEIGHT: Pixels = px(160.);
+pub const GENERATED_PICTURE_WIDTH: Pixels = px(520.);
+pub const GENERATED_PICTURE_HEIGHT: Pixels = px(480.);
+pub const CATALOG_OPTIONS_HEIGHT: Pixels = px(220.);
+pub const PROSE_IMAGE_HEIGHT: Pixels = px(360.);
+pub const AGENT_WIDTH: Pixels = px(400.);
+pub const AGENT_HEIGHT: Pixels = px(560.);
+pub const AGENT_HEADER_HEIGHT: Pixels = px(44.);
+pub const MESSAGE_COPY_WIDTH: Pixels = px(22.);
+pub const MODEL_MENU_WIDTH: Pixels = px(280.);
+pub const MODEL_OPTIONS_HEIGHT: Pixels = px(260.);
+pub const AGENT_MODEL_MENU_WIDTH: Pixels = px(300.);
+pub const POPOVER_SHADOW_BLUR: Pixels = px(35.);
+pub const CONTEXT_MENU_WIDTH: Pixels = px(248.);
+
 // FileEntries, FileResultList, and the file-window footer.
 pub const FILE_HEADER_HEIGHT: Pixels = px(28.);
 pub const FILE_SIZE_INSET: Pixels = px(22.);
@@ -256,6 +284,10 @@ pub enum Text {
     TourTitle,
     TourBody,
     Settings,
+    QuestionHeading,
+    QuestionOrigin,
+    QuestionPrompt,
+    QuestionInput,
     Description,
     DialogParagraph,
 }
@@ -264,12 +296,15 @@ impl Text {
     const fn base(self) -> f32 {
         match self {
             Self::Caption => 11.,
-            Self::Compact | Self::Description => 12.,
+            Self::QuestionHeading => 13. * 5. / 6.,
+            Self::Compact | Self::Description | Self::QuestionOrigin => 12.,
             Self::Body
             | Self::Emphasis
             | Self::Settings
             | Self::DialogParagraph
+            | Self::QuestionInput
             | Self::TourBody => 13.,
+            Self::QuestionPrompt => 14.,
             Self::Title => 15.,
             Self::Heading | Self::TourTitle => 17.,
             Self::Display => 20.,
@@ -282,9 +317,18 @@ impl Text {
             Self::Title | Self::TourTitle => TITLE_LEADING,
             Self::TourBody => 1.48,
             Self::Settings => SETTINGS_LEADING,
+            Self::QuestionOrigin => 1.5,
+            Self::QuestionPrompt => 1.55,
             Self::Description | Self::DialogParagraph => 1.45,
             _ => BODY_LEADING,
         }
+    }
+
+    const fn scales(self) -> bool {
+        !matches!(
+            self,
+            Self::QuestionOrigin | Self::QuestionPrompt | Self::QuestionInput
+        )
     }
 }
 
@@ -296,7 +340,12 @@ pub struct Metrics {
 
 impl Metrics {
     pub fn font(self, style: Text) -> Pixels {
-        px(style.base() * self.text_scale.factor())
+        let scale = if style.scales() {
+            self.text_scale.factor()
+        } else {
+            1.
+        };
+        px(style.base() * scale)
     }
 
     pub fn line(self, style: Text) -> Pixels {

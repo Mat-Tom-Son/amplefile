@@ -1,10 +1,10 @@
 //! Generated picture references can travel with a Chat; their bytes are local.
 use super::*;
-use crate::appearance::theme::Color;
 use crate::controls::{Button, ControlFeedback};
 use crate::views::caption;
-use amplefile_desktop::ui::{icons, tokens};
-use amplefile_engine::{ChatToolImage, generated_image_path, read_generated_image};
+use amplefile_desktop::ui::tokens::*;
+use amplefile_desktop::ui::{ChatPicture, icons, tokens};
+use amplefile_engine::{ChatToolImage, read_generated_image};
 use amplefile_host::HostClient;
 use gpui::{AnyElement, App, Div, Image, ObjectFit, SharedString, Stateful, Window, div};
 use gpui_component::{Disableable, Sizable};
@@ -241,73 +241,50 @@ impl FileManager {
         cx.notify();
     }
 
-    pub(super) fn open_chat_picture(&mut self, id: String, cx: &mut Context<Self>) {
-        let state = self.state.clone();
-        let check = cx
-            .background_executor()
-            .spawn(async move { generated_image_path(&state, &id) });
-        cx.spawn(async move |view, cx| {
-            let path = check.await;
-            let _ = view.update(cx, |v, cx| match path {
-                Ok(path) => cx.open_with_system(&path),
-                Err(e) => {
-                    v.chat.error = Some(e.to_string());
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
     pub fn chat_picture(
         &self,
         row: &str,
         picture: ChatToolImage,
+        width: gpui::Pixels,
         cx: &Context<Self>,
     ) -> AnyElement {
         let key = picture.id;
         let state = &self.chat.pictures;
         let label = picture.name;
-        let mut card = div().flex().flex_col().gap(px(4.)).w_full();
+        let ratio = picture
+            .width
+            .zip(picture.height)
+            .filter(|(width, height)| *width > 0 && *height > 0)
+            .map(|(width, height)| width as f32 / height as f32);
+        let ui = crate::appearance::ui();
+        let mut card = div().flex().flex_col().gap(SPACE_4).w_full();
         match state.ready.iter().find(|v| v.id == key) {
             Some(Cached {
                 preview: Some(image),
                 placed,
                 ..
             }) => {
-                let open = key.clone();
                 let frame_id = SharedString::from(format!("picture-frame-{row}-{key}"));
-                let id = SharedString::from(format!("chat-picture-{row}-{key}"));
                 let picture = crate::semantics::Description::new(
-                    id.clone(),
-                    accesskit::Role::Button,
-                    format!("Open {label}"),
+                    SharedString::from(format!("chat-picture-{row}-{key}")),
+                    accesskit::Role::Image,
+                    label.clone(),
                 )
-                .press(
-                    div()
-                        .id(id)
-                        .w_full()
-                        .h(px(154.))
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(gpui::transparent_black())
-                        .cursor_default()
-                        .hover(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
-                        .child(
-                            gpui::img(image.clone())
-                                .size_full()
-                                .object_fit(ObjectFit::Contain),
-                        ),
-                    cx.listener(move |v, _, _, cx| v.open_chat_picture(open.clone(), cx)),
+                .wrap(
+                    ChatPicture::frame(ui, width, ratio).child(
+                        gpui::img(image.clone())
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    ),
                 );
                 let copy = key.clone();
                 let copied = state.copied.as_ref().is_some_and(|(id, _)| id == &key);
                 let mut actions = crate::views::row()
                     .id(SharedString::from(format!("picture-actions-{row}-{key}")))
                     .absolute()
-                    .bottom(px(8.))
-                    .right(px(8.))
-                    .gap(px(6.))
+                    .bottom(SPACE_8)
+                    .right(SPACE_8)
+                    .gap(SPACE_6)
                     .group_hover(frame_id.clone(), |style| style.opacity(1.))
                     .transition_feedback_with(120, None, crate::motion::ease)
                     .child(
@@ -319,8 +296,8 @@ impl FileManager {
                                 accesskit::Role::Button,
                                 if copied { "Copied" } else { "Copy Picture" },
                             )
-                            .h(px(28.))
-                            .px(px(10.))
+                            .h(TOOL_WIDTH)
+                            .px(SPACE_10)
                             .children(copied.then(|| icons::glyph("check", tokens::SPACE_12)))
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 v.copy_chat_picture(copy.clone(), w, cx)
@@ -339,8 +316,8 @@ impl FileManager {
                             .label(action)
                             .accessible_as(accesskit::Role::Button, format!("{action}, {label}"))
                             .small()
-                            .h(px(28.))
-                            .px(px(10.))
+                            .h(TOOL_WIDTH)
+                            .px(SPACE_10)
                             .disabled(busy)
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 v.folder_picture(key.clone(), reveal, w, cx)
@@ -354,7 +331,6 @@ impl FileManager {
                         toolbar: actions,
                         copied,
                     })
-                    .child(caption(label))
                     .into_any_element();
             }
             Some(_) => {
@@ -384,23 +360,26 @@ impl FileManager {
                 let view = cx.weak_entity();
                 let generation = self.chat.generation;
                 card = card.child(
-                    gpui::canvas(
-                        move |bounds, w, cx| {
-                            if bounds.intersects(&w.content_mask().bounds) {
-                                w.defer(cx, move |_, cx| {
-                                    let _ = view.update(cx, |v, cx| {
-                                        v.load_chat_picture(key, generation, cx)
+                    ChatPicture::frame(ui, width, ratio).relative().child(
+                        gpui::canvas(
+                            move |bounds, w, cx| {
+                                if bounds.intersects(&w.content_mask().bounds) {
+                                    w.defer(cx, move |_, cx| {
+                                        let _ = view.update(cx, |v, cx| {
+                                            v.load_chat_picture(key, generation, cx)
+                                        });
                                     });
-                                });
-                            }
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .w_full()
-                    .h(px(154.)),
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .size_full()
+                        .absolute()
+                        .inset_0(),
+                    ),
                 );
             }
         }
-        card.child(caption(label)).into_any_element()
+        card.into_any_element()
     }
 }

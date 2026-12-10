@@ -216,18 +216,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     // Match the release's original Markdown copy, including the table, fence,
     // image source and reference definition that were transformed for display.
-    let (_, last_y) = locate("Diagram")?;
-    xd(&[
-        "mousemove",
-        "--window",
-        w,
-        "993",
-        &(last_y + 29).to_string(),
-        "sleep",
-        "0.15",
-        "click",
-        "1",
-    ])?;
+    click_link("Copy Message")?;
     wait_until(
         || {
             clipboard

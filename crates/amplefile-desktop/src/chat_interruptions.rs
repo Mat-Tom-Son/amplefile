@@ -1,6 +1,7 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::Button, semantics::Description, views::caption};
+use amplefile_desktop::ui::tokens::*;
 use amplefile_engine::{TurnRecord, TurnStatus};
 use gpui::{Div, div};
 use serde_json::Value;
@@ -226,9 +227,9 @@ impl FileManager {
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(6.))
-            .p(px(10.))
-            .rounded(px(8.))
+            .gap(SPACE_6)
+            .p(SPACE_10)
+            .rounded(RADIUS_SOFT)
             .bg(rgb(Color::Button))
             .child(heading.wrap(div().child(recovery.heading)))
             .when_some(recovery.detail, |card, detail| {

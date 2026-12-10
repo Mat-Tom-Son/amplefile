@@ -2,6 +2,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use amplefile_core::ChatMessage;
+use amplefile_desktop::ui::{WorkSteps, tokens::*};
 use amplefile_engine::{TurnRecord, WorkFile};
 use gpui::{Div, SharedString, div};
 
@@ -28,6 +29,7 @@ enum Action {
     Edit,
     Command,
     Search,
+    Picture,
     Other,
 }
 
@@ -39,9 +41,20 @@ impl Action {
             "edit" | "filechange" | "file change" | "apply_patch" | "multiedit" => Self::Edit,
             "bash" | "command" | "commandexecution" | "shell" | "executing" => Self::Command,
             "grep" | "find" | "search" | "websearch" | "glob" => Self::Search,
+            "generate_image" => Self::Picture,
             _ => Self::Other,
         }
     }
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Read => "book-open",
+            Self::Write | Self::Edit => "documents",
+            Self::Command => "terminal",
+            Self::Search => "search",
+            Self::Picture | Self::Other => "wrench",
+        }
+    }
+
     fn words(self, running: bool, count: usize) -> String {
         match (self, running, count) {
             (Self::Read, true, _) => "Reading a file".into(),
@@ -58,6 +71,8 @@ impl Action {
             (Self::Command, false, n) => format!("Ran {n} commands"),
             (Self::Search, true, _) => "Searching".into(),
             (Self::Search, false, _) => "Searched".into(),
+            (Self::Picture, true, _) => "Using Generate Image".into(),
+            (Self::Picture, false, _) => "Used Generate Image".into(),
             (Self::Other, true, _) => "Using a tool".into(),
             (Self::Other, false, 1) => "Used a tool".into(),
             (Self::Other, false, n) => format!("Used {n} tools"),
@@ -259,7 +274,7 @@ impl FileManager {
         if activity.is_empty() {
             return None;
         }
-        let mut trail = crate::views::column().gap(px(5.));
+        let mut trail = crate::views::column().gap(SPACE_5);
         for row in activity {
             let key = format!("{chat}-{}", row.id);
             match row.title.as_str() {
@@ -302,9 +317,6 @@ impl FileManager {
         let steps = rows
             .iter()
             .filter_map(|row| {
-                if row.get("image").is_some() {
-                    return None;
-                }
                 let kind = match row["kind"].as_str()? {
                     "tool" => StepKind::Tool,
                     "thinking" => StepKind::Thought,
@@ -370,7 +382,6 @@ impl FileManager {
         let start = turn.tools.len().saturating_sub(count);
         let steps = turn.tools[start..]
             .iter()
-            .filter(|tool| tool.image.is_none())
             .map(|tool| Step {
                 id: Some(&tool.id),
                 name: &tool.name,
@@ -426,7 +437,8 @@ impl FileManager {
         };
         let open =
             group_label.is_none() || (self.chat.expanded_steps.contains(&key) ^ show_progress);
-        let mut list = div().flex().flex_col().gap(px(4.));
+        let ui = crate::appearance::ui();
+        let mut list = div().flex().flex_col().gap(SPACE_6).pb(SPACE_10);
         if let Some(label) = group_label {
             let chevron = crate::motion::chat::StepChevron {
                 id: SharedString::from(format!("{key}-chevron")).into(),
@@ -434,23 +446,33 @@ impl FileManager {
                 duration: 200,
             };
             list = list.child(
-                Button::new(SharedString::from(key.clone()))
-                    .compact()
-                    .ghost()
-                    .w_full()
-                    .min_w_0()
-                    .justify_start()
-                    .accessible_as(accesskit::Role::Button, label.clone())
-                    .accessible_properties(move |node| node.set_expanded(open))
-                    .child(chevron)
-                    .child(caption(label).min_w_0().truncate())
-                    .on_click(cx.listener({
-                        let key = key.clone();
-                        move |v, _, _, cx| v.toggle_step(&key, cx)
-                    })),
+                crate::views::row().child(
+                    crate::semantics::Description::new(
+                        SharedString::from(key.clone()),
+                        accesskit::Role::Button,
+                        label.clone(),
+                    )
+                    .properties(move |node| node.set_expanded(open))
+                    .press(
+                        WorkSteps::summary(
+                            ui,
+                            SharedString::from(key.clone()),
+                            label,
+                            steps
+                                .iter()
+                                .find(|step| step.kind == StepKind::Tool)
+                                .map_or("sparkle", |step| Action::from_tool(step.name).icon()),
+                            chevron,
+                        ),
+                        cx.listener({
+                            let key = key.clone();
+                            move |v, _, _, cx| v.toggle_step(&key, cx)
+                        }),
+                    ),
+                ),
             );
         }
-        let mut fold = div().flex().flex_col().gap(px(3.));
+        let mut fold = div().flex().flex_col().gap(SPACE_3);
         for (index, step) in steps.iter().enumerate().filter(|_| open) {
             let key = step.id.map_or_else(
                 || format!("{message}-step-{index}"),
@@ -474,10 +496,11 @@ impl FileManager {
                     }
                     .into_any_element()
                 } else {
-                    caption(text).into_any_element()
+                    WorkSteps::label(ui, text).into_any_element()
                 }
             };
-            let mut item = div().flex().flex_col().gap(px(3.));
+            let mut item = div().flex().items_center().flex_wrap().gap(SPACE_6);
+            let mut expanded_detail = None;
             let label = step
                 .recorded_title
                 .map_or_else(|| step.words(), str::to_owned);
@@ -493,7 +516,7 @@ impl FileManager {
                 .copied()
                 .chain(step.recorded_path().filter(|_| step.paths.is_empty()))
                 .filter_map(|path| rooted_work_file(folder?, path));
-            let mut file_links = div().flex().flex_wrap().gap(px(4.));
+            let mut file_links = div().flex().flex_wrap().gap(SPACE_4);
             let mut has_links = false;
             for (index, file) in files.enumerate() {
                 has_links = true;
@@ -508,22 +531,28 @@ impl FileManager {
                     title.to_owned()
                 };
                 file_links = file_links.child(
-                    Button::new((SharedString::from(key.clone()), index))
-                        .child(step_label(title.clone()))
-                        .ghost()
-                        .compact()
-                        .accessible_as(accesskit::Role::Button, title)
-                        .tooltip(folder.map_or_else(
-                            || file.path.clone(),
-                            |folder| folder.root.join(path).display().to_string(),
-                        ))
-                        .on_click(
-                            cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
-                        ),
+                    crate::semantics::Description::new(
+                        (SharedString::from(key.clone()), index),
+                        accesskit::Role::Button,
+                        title.clone(),
+                    )
+                    .press(
+                        WorkSteps::file_link(ui, (SharedString::from(key.clone()), index), title)
+                            .tooltip({
+                                let path = folder.map_or_else(
+                                    || file.path.clone(),
+                                    |folder| folder.root.join(path).display().to_string(),
+                                );
+                                move |w, cx| {
+                                    gpui_component::tooltip::Tooltip::new(path.clone()).build(w, cx)
+                                }
+                            }),
+                        cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
+                    ),
                 );
             }
             let saved = matches!(trail, Trail::Saved { .. });
-            let mut file_links = has_links.then_some(file_links);
+            let file_links = has_links.then_some(file_links);
             if let Some(detail) = detail {
                 let open = self.chat.expanded_steps.contains(&key);
                 let label = if saved && step.kind == StepKind::Thought {
@@ -553,13 +582,13 @@ impl FileManager {
                         Action::Edit => Some("Captured when this edit completed."),
                         _ => None,
                     };
-                    item = item.child(
+                    expanded_detail = Some(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(4.))
-                            .p(px(6.))
-                            .rounded(px(5.))
+                            .gap(SPACE_4)
+                            .p(SPACE_6)
+                            .rounded(RADIUS_SMALL)
                             .bg(rgb(Color::Button))
                             .children(heading.map(|heading| {
                                 crate::semantics::text(
@@ -573,7 +602,7 @@ impl FileManager {
                                 detail,
                                 div()
                                     .font_family(crate::appearance::code_family())
-                                    .text_size(px(12.))
+                                    .text_size(crate::appearance::ui().metrics.font(Text::Compact))
                                     .child(detail.to_owned()),
                             )),
                     );
@@ -585,16 +614,7 @@ impl FileManager {
                     verb,
                     step_label(verb.into()),
                 );
-                item = if saved {
-                    item.child(
-                        crate::views::row()
-                            .gap(amplefile_desktop::ui::tokens::SPACE_4)
-                            .child(verb)
-                            .children(file_links.take()),
-                    )
-                } else {
-                    item.child(verb)
-                };
+                item = item.child(verb);
             } else if !has_links || step.recorded_path().is_none() {
                 item = item.child(crate::semantics::text(
                     SharedString::from(key.to_owned()),
@@ -602,7 +622,17 @@ impl FileManager {
                     step_label(label),
                 ));
             }
-            item = item.children(file_links);
+            let item = WorkSteps::line(
+                ui,
+                if step.kind == StepKind::Thought {
+                    "sparkle"
+                } else {
+                    Action::from_tool(step.name).icon()
+                },
+                crate::views::column()
+                    .child(item.children(file_links))
+                    .children(expanded_detail),
+            );
             let row = {
                 let mut mounted = self.chat.mounted_steps.borrow_mut();
                 let start = mounted
@@ -736,7 +766,7 @@ impl FileManager {
         let all = self.chat.expanded_steps.contains(&key);
         let label = if all { "Show Less" } else { "Show All" };
         let list = crate::views::column()
-            .gap(px(4.))
+            .gap(SPACE_4)
             .child(caption("Files from this reply"))
             .children(
                 files

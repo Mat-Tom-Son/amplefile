@@ -445,10 +445,14 @@ sidebar, file toolbar, Info composer, file views, Search, Trash, Recents,
 Preview, folder tabs, Settings and file-window dialogs use these components.
 Settings and Customize share pane chrome, rows, select triggers and field
 geometry. The file-window dialog stack keeps keyboard focus, accessible names,
-validation and dismissal with the owning views. The
+validation and dismissal with the owning views.
+Worker Chat and the AmpleFile Agent share transcript surfaces, the composer
+field, model controls, and work-step and question layouts. The
 [component gallery and pilot evidence](../benchmarks/native/product-parity/design-system/README.md)
 show how to regenerate the release fixture and compare rendered controls.
 Run the gallery with `--settings` to see the Settings and path-sheet controls.
+The [Chat parity evidence](../benchmarks/native/product-parity/ui-chat/README.md)
+records the paired Chat states and the gallery's `--chat` entry.
 Run `python3 scripts/check-ui-geometry.py` to check the remaining legacy
 geometry counts.
 

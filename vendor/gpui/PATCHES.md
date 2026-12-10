@@ -135,6 +135,10 @@ follows patch dependencies.
     The fragment shader still evaluates the original geometry and clip, so
     masked border strips skip rasterizing the rest of the element.
 
+31. [X11 floating popover placement](patches/chat-31-x11-popover-placement.patch)
+    advertises the requested position of immovable floating windows to the
+    window manager through ICCCM normal hints.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

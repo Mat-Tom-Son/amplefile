@@ -1,0 +1,27 @@
+{
+  "answers": [
+    {
+      "type": "extension_ui_response",
+      "id": "field-priority",
+      "value": "Use the plots with the most recent samples."
+    },
+    {
+      "type": "extension_ui_response",
+      "id": "field-filing",
+      "value": "South Plot"
+    }
+  ],
+  "assistant_outcome_recorded": true,
+  "user_messages": [
+    "Compare the notes from the north and south plots.",
+    "Prepare the next field visit"
+  ],
+  "engine_records": [
+    {
+      "decision": "Use the plots with the most recent samples."
+    },
+    {
+      "decision": "South Plot"
+    }
+  ]
+}

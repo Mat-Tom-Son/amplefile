@@ -14,7 +14,11 @@ pub(super) fn flow(
     copy_button: &mut impl FnMut(usize) -> AnyElement,
 ) -> Div {
     let size = style::reading_size();
-    let mut root = div().flex().flex_col().w(px(width)).flex_shrink_0();
+    let mut root = div()
+        .flex()
+        .flex_col()
+        .w(gpui::Pixels::from(width))
+        .flex_shrink_0();
     let mut previous_list = false;
     for (i, section) in sections.iter().enumerate() {
         let in_list = matches!(section, Section::Paragraph(index) if blocks[*index].depth > 0);
@@ -29,21 +33,26 @@ pub(super) fn flow(
             Section::Paragraph(index) => {
                 let b = &blocks[*index];
                 let indent = (b.depth as f32 * size * 1.3).min(width / 2.);
-                let mut row = div().relative().flex_shrink_0().pl(px(indent));
+                let mut row = div()
+                    .relative()
+                    .flex_shrink_0()
+                    .pl(gpui::Pixels::from(indent));
                 if let Some(marker) = &b.marker {
                     row = row.child(
                         div()
                             .absolute()
-                            .left(px((indent - size * 1.3).max(0.)))
+                            .left(gpui::Pixels::from((indent - size * 1.3).max(0.)))
                             .text_color(style::rgb(Color::TextMuted))
                             .child(marker.clone()),
                     );
                 }
                 row.child(
                     div()
-                        .w(px(width - indent))
+                        .w(gpui::Pixels::from(width - indent))
                         .when(b.heading > 0, |d| {
-                            d.text_size(px(size * if b.heading == 1 { 1.5 } else { 1.16 }))
+                            d.text_size(gpui::Pixels::from(
+                                size * if b.heading == 1 { 1.5 } else { 1.16 },
+                            ))
                         })
                         .children(text.next()),
                 )
@@ -58,23 +67,23 @@ pub(super) fn flow(
                     .flex()
                     .items_center()
                     .justify_between()
-                    .pl(px(12.))
-                    .pr(px(7.))
-                    .h(px(34.))
+                    .pl(SPACE_12)
+                    .pr(SPACE_7)
+                    .h(SEARCH_TOOL_WIDTH)
                     .cursor_default()
                     .bg(style::rgb(Color::Button))
                     .border_b_1()
                     .border_color(style::rgb(Color::Border))
-                    .text_size(px(style::text_size() * 0.85))
+                    .text_size(crate::appearance::ui().metrics.font(Text::Caption))
                     .text_color(style::rgb(Color::TextMuted))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(label.clone())
                     .child(copy_button(*index));
-                div().pl(px(inset)).child(
+                div().pl(gpui::Pixels::from(inset)).child(
                     div()
-                        .w(px(width - inset))
-                        .rounded(px(8.))
+                        .w(gpui::Pixels::from(width - inset))
+                        .rounded(RADIUS_SOFT)
                         .overflow_hidden()
                         .border_1()
                         .border_color(style::rgb(Color::Border))
@@ -85,8 +94,8 @@ pub(super) fn flow(
                                 .id(("fenced-code", *index))
                                 .w_full()
                                 .overflow_x_scroll()
-                                .px(px(12.))
-                                .py(px(9.))
+                                .px(SPACE_12)
+                                .py(SPACE_9)
                                 .when(!*wraps, |d| d.whitespace_nowrap())
                                 .font_family(style::code_family())
                                 .children(text.next()),
@@ -94,7 +103,7 @@ pub(super) fn flow(
                 )
             }
             Section::Quote(children) => div()
-                .pl(px(12.))
+                .pl(SPACE_12)
                 .border_l_2()
                 .border_color(style::rgb(Color::QuoteBorder))
                 .child(flow(
@@ -104,16 +113,16 @@ pub(super) fn flow(
                     (width - 14.).max(1.),
                     copy_button,
                 )),
-            Section::Rule => div().h(px(1.)).bg(style::rgb(Color::ProseRule)),
+            Section::Rule => div().h(BORDER).bg(style::rgb(Color::ProseRule)),
             Section::Table { rows, columns } => table(rows, columns, text, width),
             Section::EmbeddedImage(image) => div().child(
                 gpui::img(image.clone())
-                    .max_w(px(width))
-                    .max_h(px(360.))
+                    .max_w(gpui::Pixels::from(width))
+                    .max_h(PROSE_IMAGE_HEIGHT)
                     .object_fit(ObjectFit::Contain),
             ),
         };
-        root = root.child(element.mt(px(gap)));
+        root = root.child(element.mt(gpui::Pixels::from(gap)));
         previous_list = in_list;
     }
     root
@@ -133,10 +142,9 @@ fn table(
         .map(|c| (c.longest_word as f32 * size * 0.62 + 2. * pad).clamp(52., 240.))
         .collect();
     let free = (width - 2. - widths.iter().sum::<f32>()).max(0.) / columns.len().max(1) as f32;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .w(px(widths.iter().sum::<f32>() + free * columns.len() as f32));
+    let mut body = div().flex().flex_col().w(gpui::Pixels::from(
+        widths.iter().sum::<f32>() + free * columns.len() as f32,
+    ));
     for (row_index, row) in rows.iter().enumerate() {
         let mut line = div()
             .flex()
@@ -148,11 +156,11 @@ fn table(
         for (j, _) in row.clone().enumerate() {
             let cell = div()
                 .flex_none()
-                .w(px(widths[j] + free))
-                .px(px(pad))
-                .py(px(5.))
-                .text_size(px(size))
-                .line_height(px(size * 1.4))
+                .w(gpui::Pixels::from(widths[j] + free))
+                .px(gpui::Pixels::from(pad))
+                .py(SPACE_5)
+                .text_size(gpui::Pixels::from(size))
+                .line_height(gpui::Pixels::from(size * 1.4))
                 .flex()
                 .map(|d| match columns[j].align {
                     AlignKind::Right => d.justify_end(),
@@ -166,9 +174,9 @@ fn table(
     }
     let first = rows.first().map_or(0, |r| r.start);
     div()
-        .w(px(width))
+        .w(gpui::Pixels::from(width))
         .overflow_hidden()
-        .rounded(px(8.))
+        .rounded(RADIUS_SOFT)
         .border_1()
         .border_color(style::rgb(Color::Border))
         .child(

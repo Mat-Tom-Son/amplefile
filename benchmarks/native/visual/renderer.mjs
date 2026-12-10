@@ -12,6 +12,7 @@ const { defaultApplicationAppearance } = await releaseModules(source)("src/share
 const preferences = {
   "amplefile.application-appearance.v1": { ...defaultApplicationAppearance, mode: theme, motion: "reduce", textSize },
 };
+const reload = phase === "child-chat" ? 'location.search = "?fixture=connected-folder"' : "location.reload()";
 if (phase === "seed") {
   Object.assign(preferences, {
     "amplefile.file-manager.tour-done.v1": true,
@@ -41,7 +42,7 @@ await new Promise((resolve, reject) => {
   socket.addEventListener("open", () => socket.send(JSON.stringify({
     id: 1, method: "Runtime.evaluate", params: { returnByValue: true, expression:
       `Object.entries(${JSON.stringify(preferences)}).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));
-       setTimeout(() => location.reload(), 100);`,
+       setTimeout(() => { ${reload} }, 100);`,
     },
   })));
   socket.addEventListener("message", ({ data }) => {

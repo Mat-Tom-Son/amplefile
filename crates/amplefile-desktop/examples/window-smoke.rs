@@ -802,15 +802,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     // An accessibility label alone cannot prove that GPUI painted the input.
     let composer_region = Some((977, 709, 1267, 753));
     click_label_in(&id, evidence, &["Work", "in"], None, composer_region, "1")?;
-    xd(&["type", "--clearmodifiers", "Visible draft"])?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Visible", "draft"],
-        None,
-        composer_region,
-        "1",
-    )?;
+    xd(&["type", "--clearmodifiers", "New draft"])?;
+    click_label_in(&id, evidence, &["New", "draft"], None, composer_region, "1")?;
     xd(&["key", "ctrl+a", "BackSpace"])?;
     let folder = amplefile_core::Registry::load(&profile)?
         .context(&sample)
