@@ -145,9 +145,11 @@ of Child Chat captures remains open.
 Revision `63dad68b` restores the generated-picture step and exposes the
 full Context surface to AT-SPI. The Standard dark Context dialog has the
 released x position and 248 px width. Its y position and height differ by
-2 px, which is within tolerance. The picture step is visible in both apps,
-and the remaining vertical picture offset is 12 px. The refreshed Light
-model-picker capture timed out in the release.
+2 px at Standard Text Size and 3 px at Large. The picture step is visible
+in both apps, and the remaining Standard dark picture offset is 12 px.
+The refreshed Light Standard and both Large model-picker captures timed out
+in the release. The final rechecks reported 617
+violations in the five Standard pairs and 498 in the four Large pairs.
 
 | Size | Theme | State | Within tolerance | Same pixels | Evidence |
 | --- | --- | --- | ---: | ---: | --- |
@@ -156,6 +158,10 @@ model-picker capture timed out in the release.
 | Standard | dark | context-control | 26.2% | 76.2% | [Pair](refined/standard/dark/context-control-pair.png) · [Geometry](refined/standard/dark/context-control.tsv) |
 | Standard | light | worker-chat-media | 24.1% | 92.6% | [Pair](refined/standard/light/worker-chat-media-pair.png) · [Geometry](refined/standard/light/worker-chat-media.tsv) |
 | Standard | light | context-control | 26.2% | 90.4% | [Pair](refined/standard/light/context-control-pair.png) · [Geometry](refined/standard/light/context-control.tsv) |
+| Large | dark | worker-chat-media | 23.5% | 77.3% | [Pair](refined/large/dark/worker-chat-media-pair.png) · [Geometry](refined/large/dark/worker-chat-media.tsv) |
+| Large | dark | context-control | 23.8% | 75.5% | [Pair](refined/large/dark/context-control-pair.png) · [Geometry](refined/large/dark/context-control.tsv) |
+| Large | light | worker-chat-media | 23.5% | 91.8% | [Pair](refined/large/light/worker-chat-media-pair.png) · [Geometry](refined/large/light/worker-chat-media.tsv) |
+| Large | light | context-control | 23.8% | 89.5% | [Pair](refined/large/light/context-control-pair.png) · [Geometry](refined/large/light/context-control.tsv) |
 
 ## Component mapping
 
