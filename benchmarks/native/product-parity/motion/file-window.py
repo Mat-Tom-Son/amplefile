@@ -524,7 +524,7 @@ def update_frames(window, args, dispatch):
 
 def files_frames(window, args, dispatch):
     selection = (bounds(at.named("Alpha.txt", "table cell").parent) if args.release
-                 else extent("Alpha.txt", "list item"))
+                 else extent("Alpha.txt", "table row"))
     x, y, w, h = selection
     pointer = (x + min(210, w // 2), y + h // 2)
     rect = (*pointer, 10, 3)
@@ -669,10 +669,10 @@ def drop_frames(window, args, dispatch):
 def operations_frames(window, args, dispatch, desktop, state):
     assert not args.release, "the stopped-Engine fixture is native"
     if args.determinate:
-        at.pointer(at.named("Archive.bin", "list item"), "b3c")
+        at.pointer(at.named("Archive.bin", "table row"), "b3c")
         action = at.named("Compress “Archive.bin”", "menu item", at.named("Context Menu", "menu"))
     else:
-        at.pointer(at.named("Alpha.txt", "list item"), "b3c")
+        at.pointer(at.named("Alpha.txt", "table row"), "b3c")
         action = at.named("Duplicate", "menu item", at.named("Context Menu", "menu"))
     path_x, path_y, path_width, _ = extent("Path", "landmark")
     # This edge stays clear of the Stop command and copies' progress text.

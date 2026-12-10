@@ -580,7 +580,7 @@ def nested_folders(exe, folder, scratch):
                 assert hidden(child, scope) and hidden(deep, scope)
                 if relaunch:
                     subprocess.run([exe, str(deep)], check=True, timeout=8)
-                    named("Meeting notes.txt", "list item")
+                    named("Meeting notes.txt", "table row")
                     named(deep.name, "button", scope)
                     disclosure(folder, True, scope)
                     disclosure(child, True, scope)
@@ -748,7 +748,7 @@ def search_worker(exe, folder, scratch):
     home = scratch / "home"
 
     def set_query(place, query, scope_all):
-        activate(named("Search", "button"))
+        key("f", "Control_L")
         search = named(f"Search {place}", "entry")
         assert search.queryEditableText().setTextContents(query)
         activate(named(f"“{place}”", "toggle button"))
@@ -775,7 +775,7 @@ def search_worker(exe, folder, scratch):
             query = "a silver lighthouse"
             set_query("home", query, True)
             activate(named(f"Ask the {folder.name} Worker to find “{query}”", "button"))
-            named(f"{folder.name} contents", "list box")
+            named(f"{folder.name} contents", "table")
             eventually("the first Connected Folder received the fallback query", lambda: prompts(folder, query) == 1)
 
             query = "a blue lighthouse"
@@ -786,19 +786,19 @@ def search_worker(exe, folder, scratch):
 
             activate(named(f"Show Connected Folders inside {folder.name}", "button", connected))
             activate(named(child.name, "button", connected))
-            named(f"{child.name} contents", "list box")
+            named(f"{child.name} contents", "table")
             activate(named("home", "button", standard))
-            named("home contents", "list box")
+            named("home contents", "table")
 
             query = "a red lighthouse"
             set_query("home", query, True)
             activate(named(f"Ask the {child.name} Worker to find “{query}”", "button"))
-            named(f"{child.name} contents", "list box")
+            named(f"{child.name} contents", "table")
             eventually("the last shown Connected Folder received the query", lambda: prompts(child, query) == 1)
             assert prompts(folder, query) == 0
 
             activate(named("home", "button", standard))
-            named("home contents", "list box")
+            named("home contents", "table")
             query = "a lighthouse while unavailable"
             set_query("home", query, True)
             ask = named(f"Ask the {child.name} Worker to find “{query}”", "button")
@@ -810,7 +810,7 @@ def search_worker(exe, folder, scratch):
             finally:
                 moved.rename(child)
             activate(try_again)
-            named(f"{child.name} contents", "list box")
+            named(f"{child.name} contents", "table")
             until = time.monotonic() + 1
             while time.monotonic() < until:
                 assert prompts(child, query) == 0
@@ -824,7 +824,7 @@ def notice_cards(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
-            listing = named(f"{folder.name} contents", "list box")
+            listing = named(f"{folder.name} contents", "table")
             message = "Copy files or folders before pasting."
             with announcements() as heard:
                 key("v", "Control_L")
@@ -863,8 +863,8 @@ def notice_color_count(notice, offset, width, channel):
 
 
 def copy_notice(folder):
-    listing = named(f"{folder.name} contents", "list box")
-    pointer(named("Parity note.txt", "list item", listing), "b3c")
+    listing = named(f"{folder.name} contents", "table")
+    pointer(named("Parity note.txt", "table row", listing), "b3c")
     activate(named("Copy File Path", "menu item", named("Context Menu", "menu")))
     return listing
 
@@ -876,10 +876,10 @@ def ordinary_notice(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
-            listing = named(f"{folder.name} contents", "list box")
+            listing = named(f"{folder.name} contents", "table")
             frame = named(folder.name, "frame")
             places = named("Standard Folders", "panel", named("Sidebar", "landmark"))
-            activate(named("Parity note.txt", "list item", listing))
+            activate(named("Parity note.txt", "table row", listing))
             current_path = named("Parity note.txt", "button", named("Path", "landmark"))
             pointer(named(added.name, "button", places), "b3c")
             with announcements() as heard:
@@ -920,14 +920,14 @@ def notice_timeout(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
-            listing = named(f"{folder.name} contents", "list box")
+            listing = named(f"{folder.name} contents", "table")
             warning = eventually("folder preference warning", lambda: next(
                 (node for node in tree() if node.getRoleName() == "notification"
                  and "line 1 column" in node.name), None))
             message = warning.name
             activate(named("Dismiss Notification", "button", warning))
             key("r", "Control_L")
-            named("Parity note.txt", "list item", listing)
+            named("Parity note.txt", "table row", listing)
             # Wait long enough for the asynchronous reload and subsequent expiry to be distinguishable.
             until = time.monotonic() + .8
             while time.monotonic() < until:
@@ -964,8 +964,8 @@ def trash_show(exe, folder, scratch):
             activate(named("Put Back", "button"))
             notice = named(f"Put back “{item.name}”.", "status bar")
             activate(named("Show", "button", notice))
-            listing = named(f"{origin.name} contents", "list box")
-            restored = named(item.name, "list item", listing)
+            listing = named(f"{origin.name} contents", "table")
+            restored = named(item.name, "table row", listing)
             eventually("Show reveals and selects the restored original", lambda: selected(restored))
             assert item.read_text() == "A disposable Trash fixture.\n"
         finally:
@@ -987,7 +987,7 @@ def drive_menu(exe, folder, scratch):
             assert [n.name for n in items] == expected
             assert all(n.getState().contains(at.STATE_SENSITIVE) for n in items)
             activate(items[0])
-            named("File System contents", "list box")
+            named("File System contents", "table")
             tabs = named("Folder Tabs", "page tab list")
             assert len([n for n in tree(tabs) if n.getRoleName() == "page tab"]) == 2
         finally:
@@ -1110,7 +1110,7 @@ def drives(exe, folder, scratch):
             activate(added)
             eventually("mount command reached the disposable volume", state.is_file)
             named("AmpleFile", "frame")
-            named("Disposable drive file.txt", "list item")
+            named("Disposable drive file.txt", "table row")
             eventually("slow drive capacity probe started", state.with_suffix(".probing").is_file)
             assert not named("AT-SPI Drive", "button", group).description
             second = state.with_suffix(".second")
@@ -1152,7 +1152,7 @@ def drives(exe, folder, scratch):
             eventually("eject command reached the mounted volume", lambda: not state.exists())
             named("Mount AT-SPI Drive", "button", group)
             named(folder.name, "frame")
-            named("Parity note.txt", "list item")
+            named("Parity note.txt", "table row")
             print("Mount, the busy Worker refusal, and Eject passed through AT-SPI and the private drive fixture")
         finally:
             subprocess.run([*command, exe, "--quit"], timeout=8, check=False)
@@ -1208,11 +1208,11 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
                 time.sleep(.08)
             assert focused(strip), "Tab traversal never reached the folder tab strip"
             key("Right")
-            named("Work note.txt", "list item")
+            named("Work note.txt", "table row")
             key("Home")
-            named("Lab note.txt", "list item")
+            named("Lab note.txt", "table row")
             key("End")
-            named("Work note.txt", "list item")
+            named("Work note.txt", "table row")
 
             def drag(source, destination, *, after):
                 def center(node):
@@ -1237,11 +1237,11 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
             drag(work_tab, lab_tab, after=False)
             eventually("the left half inserts before the target", lambda:
                        first_tab() == list(os.fsencode(work)))
-            named("Work note.txt", "list item")
+            named("Work note.txt", "table row")
             drag(work_tab, lab_tab, after=True)
             eventually("the right half inserts after the target", lambda:
                        first_tab() == list(os.fsencode(lab)))
-            named("Work note.txt", "list item")
+            named("Work note.txt", "table row")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=True)
 
@@ -1284,37 +1284,37 @@ def listing_details(exe, folder, scratch):
             window = focus_window("AmpleFile", (1280, 800))
             subprocess.run(["xdotool", "mousemove", "--window", str(window), "20", "40"], check=True)
             frame = named(folder.name, "frame")
-            listing = named(f"{folder.name} contents", "list box", frame)
+            listing = named(f"{folder.name} contents", "table", frame)
             titles = scratch / "window-titles.txt"
             with titles.open("w") as recorded, process(
                 "xprop", "-spy", "-id", hex(window), "_NET_WM_NAME", stdout=recorded
             ):
                 eventually("title observer attached", lambda: folder.name in titles.read_text())
-                sized = named("Sized", "list item", listing)
+                sized = named("Sized", "table row", listing)
                 activate(sized)
                 eventually("the file list reports Sized selected", lambda:
                            has_state(sized, at.STATE_SELECTED))
                 key("Down", "Control_L")
-                destination = named("Sized contents", "list box")
-                named("Inside.txt", "list item", destination)
+                destination = named("Sized contents", "table")
+                named("Inside.txt", "table row", destination)
                 named(folder.name, "frame")
                 activate(named("Back", "button"))
-                listing = named(f"{folder.name} contents", "list box")
+                listing = named(f"{folder.name} contents", "table")
             assert '"AmpleFile"' not in titles.read_text(), titles.read_text()
-            link = named("Folder link", "list item", listing)
+            link = named("Folder link", "table row", listing)
             assert link.description.startswith("Link to Folder"), link.description
-            broken = named("Missing link", "list item", listing)
+            broken = named("Missing link", "table row", listing)
             assert broken.description.startswith("Broken Link"), broken.description
-            activate(named("Sized", "list item", listing))
+            activate(named("Sized", "table row", listing))
             eventually("the calculated size is exposed in the file row",
-                       lambda: "3.0 KB" in named("Sized", "list item", listing).description,
+                       lambda: "3.0 KB" in named("Sized", "table row", listing).description,
                        timeout=30)
             activate(named("Size", "column header"))
             eventually("measured folders precede smaller files in descending Size order", lambda:
-                       named("Sized", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y
-                       < named("Smaller.txt", "list item", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y)
-            upper = named("Sized", "list item", listing)
-            lower = named("Smaller.txt", "list item", listing)
+                       named("Sized", "table row", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y
+                       < named("Smaller.txt", "table row", listing).queryComponent().getExtents(at.DESKTOP_COORDS).y)
+            upper = named("Sized", "table row", listing)
+            lower = named("Smaller.txt", "table row", listing)
             x, y, _, h = upper.queryComponent().getExtents(at.DESKTOP_COORDS)
             _, target, _, _ = lower.queryComponent().getExtents(at.DESKTOP_COORDS)
             at.Registry.generateMouseEvent(x + 185, y + 3, "abs")
@@ -1397,7 +1397,7 @@ def new_window_position(exe, _folder, scratch):
         try:
             focus_window("AmpleFile", (1100, 740))
             named("AmpleFile", "frame")
-            named("Test download.txt", "list item")
+            named("Test download.txt", "table row")
             first = eventually("the resized window is saved", lambda:
                                rows if (rows := placements())[0]["bounds"][2:] == [1100, 740] else None)
             key("n", "Control_L")
@@ -1648,18 +1648,20 @@ def file_window(exe, folder, scratch):
             activate(hidden)
 
             activate(named(added.name, "button", named("Sidebar", "landmark")))
-            named(f"{added.name} contents", "list box")
+            named(f"{added.name} contents", "table")
             assert not any(n.name in {"Action", "Refresh"} and n.getRoleName() == "button"
                            for n in tree())
             activate(named("Back", "button"))
             window = named(folder.name, "frame")
-            named(f"{folder.name} contents", "list box", window)
-            toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Show or hide the panel", "Refresh"}
-            toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button"}
+            named(f"{folder.name} contents", "table", window)
+            search_label = f"Search {folder.name}"
+            toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", search_label, "Show or hide the panel", "Refresh"}
+            toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button", "entry"}
                              and n.name in toolbar_labels]
             assert toolbar_order == [
-                "Back", "Forward", "Icons", "List", "Action", "Search", "Show or hide the panel",
+                "Back", "Forward", "Icons", "List", "Action", search_label, "Show or hide the panel",
             ], toolbar_order
+            named(search_label, "entry", window)
 
             action = named("Action", "button")
             assert has_state(action, at.STATE_HAS_POPUP)
@@ -1682,7 +1684,7 @@ def file_window(exe, folder, scratch):
             eventually("Action trigger regained focus", lambda: focused(action))
             assert has_state(action, at.STATE_COLLAPSED)
             print("Toolbar presence and command order, and the Show Hidden Files check state passed")
-            pointer(named(f"{folder.name} contents", "list box"), "b3c")
+            pointer(named(f"{folder.name} contents", "table"), "b3c")
             menu = named("Context Menu", "menu")
             activate(named("New Folder Here…", "menu item", menu))
             form = named("New Folder", "dialog")
@@ -1695,7 +1697,7 @@ def file_window(exe, folder, scratch):
             activate(create)
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
 
-            activate(named("Search", "button"))
+            key("f", "Control_L")
             search = named(f"Search {folder.name}", "entry")
             named("Icons", "toggle button")
             assert not any(node.name == "All Connected Folders" for node in tree())
@@ -1741,9 +1743,9 @@ def file_window(exe, folder, scratch):
             eventually("the selected Search result is focused", lambda: focused(result))
             key("Return")
             named(folder.name, "frame")
-            files = named(f"{scroll_fixture.name} contents", "list box")
-            chosen = named("Scroll 12.txt", "list item", files)
-            marker = named("Scroll 09.txt", "list item", files)
+            files = named(f"{scroll_fixture.name} contents", "table")
+            chosen = named("Scroll 12.txt", "table row", files)
+            marker = named("Scroll 09.txt", "table row", files)
             activate(chosen)
             eventually("Scroll 12 is selected before scrolling", lambda: selected(chosen))
             component = marker.queryComponent()
@@ -1759,7 +1761,7 @@ def file_window(exe, folder, scratch):
             print("Window menu, title-bar buttons, tabs, New Folder, Search, and selection-preserving scroll passed")
 
             activate(named(folder.name, "button", named("Sidebar", "landmark")))
-            source_folder = named("Conflict source", "list item")
+            source_folder = named("Conflict source", "table row")
             activate(source_folder)
             eventually("source folder selected", lambda: selected(source_folder))
             key("F10", "Shift_L")
@@ -1777,11 +1779,11 @@ def file_window(exe, folder, scratch):
             eventually("keyboard context menu restored file focus", lambda: focused(source_folder))
             path_bar = named("Path", "landmark")
             pointer(named("Conflict source", "button", path_bar), "b1d")
-            source_rows = named("Conflict source contents", "list box")
+            source_rows = named("Conflict source contents", "table")
             activate(named("Edit", "menu item"))
             activate(named("Select All", "menu item", named("Edit", "menu")))
             eventually("both copy sources selected", lambda: all(
-                has_state(named(label, "list item", source_rows), at.STATE_SELECTED)
+                has_state(named(label, "table row", source_rows), at.STATE_SELECTED)
                 for label in ("Parity note.txt", "Second note.txt")
             ))
             activate(named("Edit", "menu item"))
@@ -1790,13 +1792,13 @@ def file_window(exe, folder, scratch):
                 node.name == "Edit" and node.getRoleName() == "menu" for node in tree()
             ))
             def open_destination():
-                row = named("Conflict destination", "list item")
+                row = named("Conflict destination", "table row")
                 assert row.queryComponent().grabFocus()
                 eventually("the destination row has keyboard focus", lambda: focused(row))
                 key("F10", "Shift_L")
                 menu = named("Context Menu", "menu")
                 activate(named("Open Folder", "menu item", menu))
-                named("Conflict destination contents", "list box")
+                named("Conflict destination contents", "table")
 
             activate(named(folder.name, "button", named("Sidebar", "landmark")))
             open_destination()
@@ -1890,7 +1892,7 @@ def file_window(exe, folder, scratch):
             parcel.mkdir()
             for i in range(12_000):
                 (parcel / f"Chunk-{i:05}.txt").write_text("transfer fixture")
-            activate(named(parcel.name, "list item"))
+            activate(named(parcel.name, "table row"))
             activate(named("Edit", "menu item"))
             activate(named("Copy", "menu item", named("Edit", "menu")))
             open_destination()
@@ -1914,8 +1916,8 @@ def file_window(exe, folder, scratch):
             recoverable = scratch / "home/Retry search fixture.txt"
             recoverable.write_text("Disposable search recovery.\n")
             activate(named("home", "button", named("Sidebar", "landmark")))
-            named("home contents", "list box")
-            activate(named("Search", "button"))
+            named("home contents", "table")
+            key("f", "Control_L")
             query = named("Search home", "entry")
             registry = scratch / "state/connected-folder-registry.json"
             saved = registry.read_bytes()
@@ -2008,7 +2010,7 @@ def dialogs(exe, folder, scratch):
         try:
             focus_window("AmpleFile", (1100, 740))
             window = named(folder.name, "frame")
-            listing = named(f"{folder.name} contents", "list box", window)
+            listing = named(f"{folder.name} contents", "table", window)
             note_path = alias / folder.name / "Parity note.txt"
             original = note_path.read_bytes()
             stamp = note_path.stat()
@@ -2130,7 +2132,7 @@ def dialogs(exe, folder, scratch):
             activate(header)
             eventually("Size sort descending", lambda: header.description == "Descending")
 
-            note = named("Parity note.txt", "list item")
+            note = named("Parity note.txt", "table row")
             assert "Plain text, Jan 1, 2024 at 12:00 AM" in note.description, note.description
             activate(note)
             eventually("Preview target selected", lambda: selected(note))
@@ -2175,7 +2177,7 @@ def dialogs(exe, folder, scratch):
             eventually("Version History undo restored live bytes", lambda: version_bytes_are(live))
             activate(named("Close Version History", "button", versions))
             named("Settings", "button", named("Sidebar", "landmark"))
-            note = named("Parity note.txt", "list item")
+            note = named("Parity note.txt", "table row")
             activate(note)
             assert note.queryComponent().grabFocus()
             eventually("file row regained focus after Version History", lambda: focused(note))
@@ -2184,7 +2186,7 @@ def dialogs(exe, folder, scratch):
             activate(named("Close Preview", "button", preview))
             eventually("Preview closed", lambda: not any(n.name == "Preview of Parity note.txt" for n in tree()))
 
-            activate(named("Parity note.txt", "list item"))
+            activate(named("Parity note.txt", "table row"))
             activate(named("History", "page tab", named("Panel", "page tab list")))
             activate(named("Restore Before restoring", "button"))
             eventually("History panel restored saved bytes", lambda: version_bytes_are(saved))
@@ -2197,7 +2199,7 @@ def dialogs(exe, folder, scratch):
             for section in ("Standard Folders", "Connected Folders", "Drives", "Chats"):
                 named(section, "panel", sidebar)
             assert selected(named(folder.name, "button", sidebar))
-            files = named(f"{folder.name} contents", "list box")
+            files = named(f"{folder.name} contents", "table")
             recents_button = named("Recents", "button", sidebar)
             trash_button = named("Trash", "button", sidebar)
             expected = {
@@ -2230,19 +2232,19 @@ def dialogs(exe, folder, scratch):
             assert recents_button.queryComponent().grabFocus()
             eventually("Recents focus", lambda: focused(recents_button))
             key("Return")
-            named("Recent files", "list box")
+            named("Recent files", "table")
             assert trash_button.queryComponent().grabFocus()
             eventually("Trash focus", lambda: focused(trash_button))
             key("space")
             named("Trash contents", "list box")
             activate(named(folder.name, "button", sidebar))
-            named(f"{folder.name} contents", "list box")
+            named(f"{folder.name} contents", "table")
             print("Tab and Shift+Tab reached sidebar controls with a visible ring, Return opened Recents, and Space opened Trash")
             recent_file = folder / "Recently edited.txt"
             recent_file.write_text("Recent disposable file.\n")
             activate(named("Recents", "button", sidebar))
-            recents = named("Recent files", "list box")
-            recent_row = named(recent_file.name, "list item", recents)
+            recents = named("Recent files", "table")
+            recent_row = named(recent_file.name, "table row", recents)
             assert str(folder) in recent_row.description, recent_row.description
             activate(recent_row)
             eventually("Recents row selected through AT-SPI", lambda: selected(recent_row))
@@ -2390,9 +2392,9 @@ def tour_failures(exe, folder, scratch):
             eventually("tour created the folder", target.is_dir, timeout=30)
             open_step = named("AmpleFile", "dialog")
             named("Double-click AmpleFile to open it.", "label", open_step)
-            spotlight = named("AmpleFile", "list item", open_step)
+            spotlight = named("AmpleFile", "table row", open_step)
             eventually("spotlighted folder is selected", lambda: selected(spotlight))
-            assert [node.name for node in tree(open_step) if node.getRoleName() == "list item"] == [
+            assert [node.name for node in tree(open_step) if node.getRoleName() == "table row"] == [
                 "AmpleFile"
             ]
             target.rmdir()
@@ -2405,7 +2407,7 @@ def tour_failures(exe, folder, scratch):
             activate(named("Next", "button"))
             activate(named("Make the Folder", "button"))
             open_step = named("AmpleFile", "dialog")
-            activate(named("AmpleFile", "list item", open_step))
+            activate(named("AmpleFile", "table row", open_step))
             named("AmpleFile", "frame")
             connect = named("Connect This Folder", "button")
             (target / ".amplefile").write_text("A file in the way of the Connected Folder record")
@@ -2497,7 +2499,7 @@ def settings_controls(exe, folder, scratch):
             activate(named(f"Planning — {folder.name}", "button", chats))
             named("Plan the project", "paragraph")
             attachments = named("Attached files", "list")
-            item = named("Parity note.txt", "list item", attachments)
+            item = named("Parity note.txt", "table row", attachments)
             activate(named("Remove Parity note.txt", "button", item))
             eventually("removing an attachment clears the draft", lambda: not draft.exists())
             eventually("the empty attachment list is gone", lambda:
@@ -3440,7 +3442,7 @@ def caret_idle(exe, folder, scratch, chooser_only=False):
         with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as app:
             try:
                 focus_window("AmpleFile", (1100, 740))
-                activate(named("Search", "button"))
+                key("f", "Control_L")
                 search = named(f"Search {folder.name}", "entry")
                 sample("File window Search", app, search, named(folder.name, "frame"), tag)
             finally:

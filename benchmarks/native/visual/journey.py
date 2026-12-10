@@ -10,6 +10,7 @@ from PIL import Image
 
 from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
 from fixture import PARENT, STANDARD, write_json
+from feature_states import FEATURE_STATES, feature_states
 from peer import FOLLOW_UP, QUESTION, REFRESHED_SUGGESTION, SUGGESTION_MARKER
 from x11 import expose, maximize
 
@@ -22,6 +23,7 @@ STATES = (
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
     "action-menu", "search", "agent-popover", "trash", "recents", "tour",
+    *FEATURE_STATES,
 )
 
 
@@ -410,6 +412,7 @@ class Journey:
                 except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                     self.failure("sidebar-actions", error)
             return
+        feature_states(self)
         self.stage("list-selection", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
         self.stage("info-file", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
         self.stage("info-folder", lambda: self.info_item("Drafts"), "Drafts")

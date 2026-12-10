@@ -84,7 +84,7 @@ def row_name(i):
 
 def selected_items():
     return [n.name for n in at.tree() if n.name.startswith("Item-")
-            and n.getRoleName() in ("list item", "table cell") and at.selected(n)]
+            and n.getRoleName() in ("table row", "table cell") and at.selected(n)]
 
 
 @contextmanager
@@ -197,7 +197,7 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, 
         ) as desktop:
             try:
                 window = at.focus_window("AmpleFile", (1280, 800))
-                role = "table cell" if mode == "icons" else "list item"
+                role = "table cell" if mode == "icons" else "table row"
                 reflowed = False
                 try:
                     node = at.named(row_name(1), role)
@@ -215,7 +215,7 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, 
                     at.named(note, "status bar")
                     at.activate(node)
                     at.key("End")
-                    last = at.named(row_name(200_000), "list item")
+                    last = at.named(row_name(200_000), "table row")
                     at.eventually("the final retained row is selected", lambda: at.selected(last))
                     print(json.dumps({"files": 250_000, "lastVisible": last.name, "note": note}))
                     return

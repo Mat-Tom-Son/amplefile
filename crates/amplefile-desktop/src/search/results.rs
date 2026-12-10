@@ -3,12 +3,11 @@ use super::*;
 use crate::appearance::rgb;
 use crate::controls::{ControlFeedback, text_button};
 use crate::menus::ContextMenuExt;
-use crate::semantics::{self, Description};
+use crate::semantics::Description;
 use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
-use amplefile_desktop::ui::tokens;
 use gpui::{Div, FontWeight, div, uniform_list};
-use gpui_component::input::{Enter, Escape, Input, MoveDown, MoveUp};
+use gpui_component::input::{Enter, Escape, MoveDown, MoveUp};
 
 fn row_name(icon: impl IntoElement, name: &str) -> Div {
     row()
@@ -65,71 +64,7 @@ fn search_columns(
 }
 
 impl FileManager {
-    pub(crate) fn search_contents(
-        &mut self,
-        window: &Window,
-        cx: &Context<Self>,
-        folder_contents: Option<Div>,
-    ) -> Div {
-        let focus = gpui::Focusable::focus_handle(self.search.input.read(cx), cx);
-        let fraction = self
-            .search
-            .focus_motion
-            .focus(focus.is_focused(window), window);
-        let capsule = rgb(CONTROL);
-        let field = gpui::Rgba {
-            a: fraction,
-            ..rgb(crate::appearance::theme::Color::Field)
-        };
-        let accent = gpui::rgb(crate::appearance::selection_color(true));
-        let soft = if crate::appearance::is_light() {
-            0.14
-        } else {
-            0.30
-        };
-        let search = div()
-            .flex_1()
-            .min_w_0()
-            .h(tokens::SEARCH_FIELD_HEIGHT)
-            .rounded_full()
-            .bg(capsule.blend(field))
-            .when(fraction > 0., |search| {
-                search
-                    .inset_outline(
-                        tokens::BORDER * fraction,
-                        gpui::Rgba {
-                            a: fraction,
-                            ..accent
-                        },
-                    )
-                    .shadow(vec![gpui::BoxShadow {
-                        color: gpui::Rgba {
-                            a: soft * fraction,
-                            ..accent
-                        }
-                        .into(),
-                        offset: gpui::point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
-                        blur_radius: gpui::Pixels::ZERO,
-                        spread_radius: tokens::SPACE_3 * fraction,
-                    }])
-            })
-            .child(semantics::input(
-                "file-search",
-                format!("Search {}", self.place_name()),
-                &self.search.input,
-                cx,
-                Input::new(&self.search.input)
-                    .w_full()
-                    .h(tokens::SEARCH_FIELD_HEIGHT)
-                    .appearance(false),
-            ));
-        let controls = row()
-            .w_full()
-            .gap(px(5.))
-            .px(px(8.))
-            .py(px(5.))
-            .child(search)
-            .children(self.clear_search_control(cx));
+    pub(crate) fn search_contents(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let shell = column()
             .key_context("SearchFiles")
             .capture_action(cx.listener(|s, _: &MoveDown, w, cx| {
@@ -151,7 +86,7 @@ impl FileManager {
                 }
             }))
             .capture_action(cx.listener(|s, _: &Escape, w, cx| {
-                s.toggle_search(w, cx);
+                s.end_search(w, cx);
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|s, _: &NextMatch, w, cx| {
@@ -167,11 +102,7 @@ impl FileManager {
                 cx.stop_propagation();
             }))
             .flex_1()
-            .min_h_0()
-            .child(controls);
-        if let Some(folder_contents) = folder_contents {
-            return shell.child(folder_contents);
-        }
+            .min_h_0();
         let shell = shell.when(self.special != Some(SpecialPlace::Recents), |body| {
             use gpui::AnimationExt;
             let scope = self.search_scope_bar(cx);
@@ -296,7 +227,7 @@ impl FileManager {
                                             .key_context("SearchResult")
                                             .on_action(cx.listener(
                                                 move |this, _: &OpenMatch, w, cx| {
-                                                    if this.search.open
+                                                    if this.search.has_query
                                                         && this.search.work.generation == generation
                                                     {
                                                         this.open_search_result(
@@ -378,7 +309,7 @@ impl FileManager {
                                             cx.listener(
                                                 move |this, event: &gpui::ClickEvent, w, cx| {
                                                     if this.search.work.generation != generation
-                                                        || !this.search.open
+                                                        || !this.search.has_query
                                                     {
                                                         return;
                                                     }

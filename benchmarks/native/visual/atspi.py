@@ -21,6 +21,8 @@ class Element:
     mapped: bool
     text: str = ""
     font_runs: list | None = None
+    description: str = ""
+    expanded: bool | None = None
 
     def record(self):
         return asdict(self)
@@ -78,8 +80,12 @@ def elements(pid, detailed=False, mapped_sizes=None):
         text, fonts = ("", [])
         if detailed and showing and mapped and on_screen(box) and role != "password text":
             text, fonts = read_text(node)
+        expanded = (True if states.contains(at.STATE_EXPANDED) else
+                    False if states.contains(at.STATE_COLLAPSED) or states.contains(at.STATE_EXPANDABLE)
+                    else None)
         rows.append(Element(role, name, box, path, showing, states.contains(at.STATE_SELECTED),
-                            states.contains(at.STATE_FOCUSED), mapped, text, fonts))
+                            states.contains(at.STATE_FOCUSED), mapped, text, fonts,
+                            node.description if detailed and role != "password text" else "", expanded))
         for index in range(node.childCount):
             child = node.getChildAtIndex(index)
             if child is not None:
@@ -91,6 +97,15 @@ def elements(pid, detailed=False, mapped_sizes=None):
             app.clearCache()
             walk(app, (index,))
     return rows
+
+
+def accessible(element):
+    node = at.Registry.getDesktop(0)
+    for index in element.path:
+        node = node.getChildAtIndex(index)
+        if node is None:
+            raise RuntimeError(f"{element.name!r} disappeared from the AT-SPI tree")
+    return node
 
 
 def wait(label, predicate, seconds=8):

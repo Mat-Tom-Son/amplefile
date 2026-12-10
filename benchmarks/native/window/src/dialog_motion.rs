@@ -260,7 +260,7 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let id = id.unwrap();
     d.first_frame(id, "file window paint")?;
     d.prepare(id)?;
-    control("--wait", "list item", "Item-0003.txt")?;
+    control("--wait", "table row", "Item-0003.txt")?;
     d.first_frame(id, "resized file window paint")?;
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
@@ -279,7 +279,7 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     control("--focused", "combo box", "Folder or file path")?;
     wait(|| Ok(sheet_edge()? != before), "first Go to Folder paint")?;
     d.chord(&escape)?;
-    control("--wait", "list item", "Item-0003.txt")?;
+    control("--wait", "table row", "Item-0003.txt")?;
     wait(
         || Ok(sheet_edge()? == before),
         "first Go to Folder dismissal",
@@ -327,7 +327,7 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     )?;
     xd(&["key", "Return"])?;
     // The native title follows the Connected Folder even inside a subfolder.
-    control("--wait", "list item", marker)?;
+    control("--wait", "table row", marker)?;
     Ok(
         json!({"appearance":mode, "reduceMotion":reduced,"presentations":samples,"confirmations":confirmations,"reopenSelectedInputAndNavigated":true}),
     )

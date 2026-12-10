@@ -130,7 +130,7 @@ impl Notices {
 impl FileManager {
     pub(super) fn has_inline_folder_error(&self) -> bool {
         self.is_trash() && self.trash.list.is_none()
-            || self.special.is_none() && self.folder_unavailable && !self.search.open
+            || self.special.is_none() && self.folder_unavailable && !self.search.has_query
     }
 
     pub(super) fn report_folder_warning(
