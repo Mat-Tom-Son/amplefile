@@ -310,6 +310,14 @@ waiting for the follow-up. Its attached continuation receipt comes
 from the full sweep. Rust completed both answers in all four final
 rechecks.
 
+Formatting, geometry lint, the workspace check, strict Clippy, and the
+complete workspace test suite passed after the vendor merge. The workspace
+reported 661 passing tests, 21 ignored tests, and 34 successful standalone
+Engine protocol checks. Development builds used
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only`. Test builds left
+`CARGO_PROFILE_TEST_DEBUG` unset, producing a 95,311,744-byte Engine
+protocol executable. [Build and test commands](final/checks.tsv)
+
 ## Paired screenshots
 
 | State | Standard dark | Standard light | Large dark | Large light |
