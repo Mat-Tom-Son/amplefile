@@ -426,7 +426,11 @@ pub fn render(
             intro,
             crate::settings::note(intro).my(SPACE_12),
         ))
-        .child(SettingsRow::section(ui, "Other Apps", card))
+        .child(SettingsRow::section(
+            ui,
+            "Other Apps",
+            SettingsRow::list_panel(ui, card),
+        ))
 }
 pub(super) fn observe(version: u64, cx: &mut Context<crate::settings::Settings>) {
     let Ok(manager) = service(cx) else { return };

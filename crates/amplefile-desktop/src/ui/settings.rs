@@ -390,6 +390,11 @@ impl SettingsRow {
             .child(actions)
     }
 
+    /// The .settings-list starts below the top inset of its enclosing section.
+    pub fn list_panel(ui: Ui, card: Div) -> Div {
+        super::Card::render(ui, [card]).pt(SPACE_18)
+    }
+
     pub fn list_details() -> Div {
         column().gap(SPACE_1)
     }

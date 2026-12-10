@@ -491,20 +491,23 @@ impl Gallery {
             .child(SettingsRow::section(
                 ui,
                 "Other Apps",
-                Card::render(
+                SettingsRow::list_panel(
                     ui,
-                    [SettingsRow::list_item(
+                    Card::render(
                         ui,
-                        "Show Files from Other Apps",
-                        SettingsRow::list_note(ui, "Off: Files shows them."),
-                        SettingsRow::list_actions().child("Off").child(
-                            Button::new(ui, "file-manager-action", "Turn On")
-                                .size(ButtonSize::Settings)
-                                .variant(ButtonVariant::Primary)
-                                .build(),
-                        ),
-                        false,
-                    )],
+                        [SettingsRow::list_item(
+                            ui,
+                            "Show Files from Other Apps",
+                            SettingsRow::list_note(ui, "Off: Files shows them."),
+                            SettingsRow::list_actions().child("Off").child(
+                                Button::new(ui, "file-manager-action", "Turn On")
+                                    .size(ButtonSize::Settings)
+                                    .variant(ButtonVariant::Primary)
+                                    .build(),
+                            ),
+                            false,
+                        )],
+                    ),
                 ),
             ))
             .child(keys)
