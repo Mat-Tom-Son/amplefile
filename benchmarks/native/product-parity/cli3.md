@@ -86,7 +86,7 @@ and the existing receipt admission path. The register remains with the coordinat
 - The RPM builder reported that the spec has no changelog date for
   `SOURCE_DATE_EPOCH`. Both package extractions also produced a
   desktop-file validation hint about the FileManager category.
-  [RPM spec](../../../packaging/native/amplefile-native-local.spec) · [Desktop entry](../../../packaging/native/com.amplefile.desktop.rust-development.desktop)
+  [RPM spec](../../../packaging/native/amplefile-desktop.spec) · [Desktop entry](../../../packaging/native/linux.desktop.in)
 
 ## Final checks
 
