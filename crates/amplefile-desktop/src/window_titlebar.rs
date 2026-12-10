@@ -41,13 +41,12 @@ pub(super) fn titlebar(
                 .flatten()
                 .map(|button| control(button, maximized)),
         )
-        .child(
-            crate::semantics::Description::new("window-brand", accesskit::Role::Label, "AmpleFile")
-                .wrap(
-                    WindowBrand::render(appearance::ui(), appearance::rgb(Color::ChromeText))
-                        .font_family(appearance::interface_semibold_family()),
-                ),
-        )
+        .child(crate::semantics::text(
+            "window-brand",
+            "AmpleFile",
+            WindowBrand::render(appearance::ui(), appearance::rgb(Color::ChromeText))
+                .font_family(appearance::interface_semibold_family()),
+        ))
         .child(menus)
         .child(
             div()

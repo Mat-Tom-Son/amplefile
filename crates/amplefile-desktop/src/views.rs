@@ -300,8 +300,10 @@ impl FileManager {
                 tokens::INFO_FOLDER_ART,
             )))
             .child(
-                Description::new("folder-info-heading", Role::Heading, name.clone())
-                    .wrap(amplefile_desktop::ui::ItemInfo::title(ui, name, true)),
+                Description::new("folder-info-heading", Role::Heading, name.clone()).wrap(
+                    amplefile_desktop::ui::ItemInfo::title(ui, name, true)
+                        .font_family(crate::appearance::interface_semibold_family()),
+                ),
             )
             .child(
                 ui.metrics
