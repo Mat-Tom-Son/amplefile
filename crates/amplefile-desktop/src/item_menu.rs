@@ -76,7 +76,7 @@ impl FileManager {
             let _ = view.update_in(cx, |this, window, cx| {
                 if revision != this.revision
                     || !this.front_tab
-                    || this.search.open
+                    || this.search.has_query
                     || !this.selected.iter().eq(&targets)
                 {
                     return;

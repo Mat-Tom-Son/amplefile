@@ -650,7 +650,10 @@ other surface.
   folder with the file selected. It opens any folder or file on the
   computer, completes names in any folder, and says so plainly when nothing
   is at the path or it is hidden AmpleFile or Pi data.
-- **Search** reads names and contents. A scope bar offers **All Connected
+- **Search** reads names and contents. The toolbar entry expands when focused
+  or when it contains a query. Ctrl+F focuses it and selects the query.
+  **Clear Search** keeps focus in the entry. Escape from the entry clears
+  the query and returns focus to the contents. A scope bar offers **All Connected
   Folders** (while any exist) or the folder shown; results list name
   matches, then text matches with the words around them, in Name, Match, and
   Connected Folder columns. In a Standard Folder or any other folder the

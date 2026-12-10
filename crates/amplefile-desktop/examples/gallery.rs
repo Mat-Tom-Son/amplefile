@@ -272,9 +272,9 @@ impl Gallery {
                         ],
                     ))
                     .child(
-                        IconButton::new(ui, "find", "Search", "search")
-                            .size(IconButtonSize::Search)
-                            .build(),
+                        Field::toolbar_search(ui, "find", false, 0., 0.)
+                            .justify_center()
+                            .child(icons::glyph("search", ICON).text_color(ui.palette.muted)),
                     ),
             )
             .children(sizes.into_iter().enumerate().map(|(index, size)| {

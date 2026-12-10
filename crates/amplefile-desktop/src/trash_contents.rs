@@ -62,30 +62,7 @@ fn trash_spinner() -> gpui::AnyElement {
 }
 
 impl FileManager {
-    pub(crate) fn trash_files(&self, mut area: Div, w: &Window, cx: &Context<Self>) -> Div {
-        if self.search.open {
-            area = area.child(
-                row()
-                    .key_context("SearchFiles")
-                    .gap(px(5.))
-                    .px(px(8.))
-                    .py(px(5.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .relative()
-                            .child(crate::semantics::input(
-                                "trash-search-field",
-                                "Search Trash",
-                                &self.search.input,
-                                cx,
-                                Input::new(&self.search.input).w_full(),
-                            )),
-                    )
-                    .children(self.clear_search_control(cx)),
-            );
-        }
+    pub(crate) fn trash_files(&self, area: Div, w: &Window, cx: &Context<Self>) -> Div {
         let mut list = column()
             .id("trash-contents")
             .key_context("Files Trash")

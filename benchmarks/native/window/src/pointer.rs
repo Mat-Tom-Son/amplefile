@@ -24,7 +24,7 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
     d.point_at(window, 1200, 470)?;
     sleep(Duration::from_millis(140));
     let neutral = d.cursor_image()?;
-    let (x, y, width, height) = d.control_bounds(window, "list item", "Item-0002.txt")?;
+    let (x, y, width, height) = d.control_bounds(window, "table row", "Item-0002.txt")?;
     let sample_x = x + width / 3;
     let sample = || d.pixel(window, sample_x, y + height / 2);
     // Use the resting color after the initial folder motion has settled.

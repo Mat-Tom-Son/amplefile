@@ -30,8 +30,8 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
         .args(["-window", &id.to_string()])
         .arg(out.join("before.png"))
         .status()?;
-    activate("list item", "Item-0001.txt")?;
-    let (x, y, width, height) = d.control_bounds(id, "list box", "Window Trial contents")?;
+    activate("table row", "Item-0001.txt")?;
+    let (x, y, width, height) = d.control_bounds(id, "table", "Window Trial contents")?;
     xd(&[
         "mousemove",
         "--window",
@@ -56,7 +56,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     let created = folder.join("First Folder");
     let renamed = folder.join("Renamed Folder");
     wait(|| Ok(created.is_dir()), "create folder")?;
-    activate("list item", "First Folder")?;
+    activate("table row", "First Folder")?;
     key("Return")?;
     control("--wait", "entry", "Name")?;
     edit_name("Renamed Folder")?;
@@ -98,7 +98,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
         "Undo Rename again",
     )?;
     key("ctrl+t")?;
-    activate("list item", "Item-0001.txt")?;
+    activate("table row", "Item-0001.txt")?;
     key("ctrl+z")?;
     wait(
         || Ok(!created.exists() && !renamed.exists()),
