@@ -1,5 +1,6 @@
 //! Remove expired or explicitly selected recovery entries under the store lease.
 use super::*;
+use crate::error::HistoryProblem;
 
 pub fn set_recently_deleted_retention(state: &Path, days: u64) -> crate::CoreResult<()> {
     if !(1..=365).contains(&days) {
@@ -134,13 +135,10 @@ pub fn delete_recently_deleted(state: &Path, id: &str) -> crate::CoreResult<Valu
     }
     match purge_record(&entries, id, Utc::now(), false) {
         Ok(Some(true)) => Ok(json!({"removed":true})),
-        Ok(_) => Err(crate::CoreError::with_kind(
-            io::ErrorKind::WouldBlock,
-            format!(
-                "AmpleFile could not look through everything in this item, so it will not erase it. Open its folder to handle it yourself: {}",
-                state.join("recently-deleted/entries").join(id).display()
-            ),
-        )),
+        Ok(_) => Err(HistoryProblem::PurgeUnverified(
+            state.join("recently-deleted/entries").join(id),
+        )
+        .into()),
         Err(error)
             if error.kind() == io::ErrorKind::NotFound
                 && optional(child_dir(&entries, id))?.is_none() =>

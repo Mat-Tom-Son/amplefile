@@ -71,14 +71,16 @@ pub use operations::EngineOperation;
 pub use worktrees::WorktreeAction;
 mod protocol;
 mod recorded_turn;
+pub use recorded_turn::RecordedTurn;
 mod retention;
 pub use interactions::{
     Interaction, InteractionOption, InteractionQuestion, ToolActivity, ToolActivityStatus,
 };
 mod requests;
 pub use requests::{
-    ChatWork, ChatWorkState, ChildRequests, ChildSummary, PersonQuestion, Question, RequestDetail,
-    RequestRecord, WorkFile, WorkPlacement, WorkerChatActivity,
+    Action, AttachmentReference, ChatWork, ChatWorkState, ChildRequests, ChildSummary, EngineChild,
+    Field, Job, LimitHit, PersonQuestion, Question, RequestDetail, RequestRecord, RequestUsage,
+    ResultEnvelope, ResultFile, ResultRecord, WorkFile, WorkPlacement, WorkerChatActivity,
 };
 pub const DELEGATED_FOLLOW_UP_NOTE: &str =
     "Continuing with results or questions from delegated work.";

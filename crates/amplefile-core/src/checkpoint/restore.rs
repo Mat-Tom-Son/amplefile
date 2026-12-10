@@ -1,5 +1,6 @@
 use super::entries::{Stage, check_parent, fingerprint};
 use super::*;
+use crate::error::HistoryProblem;
 use rustix::fs::Mode;
 use serde_json::{Value, json};
 use std::{
@@ -58,10 +59,7 @@ fn check_ownership(scope: &Scope, path: &str, whole: bool) -> crate::CoreResult<
         .iter()
         .any(|nested| path.starts_with(nested) || whole && nested.starts_with(path))
     {
-        return Err(invalid(&format!(
-            "Restore refused: {} belongs to or contains another registered Connected Folder. No files were changed.",
-            path.display()
-        )).into());
+        return Err(HistoryProblem::CrossFolderRestore(path.into()).into());
     }
     scope.check_read_path(path)?;
     if file_kind(scope, path)? == Some(DiskType::Directory) {
@@ -323,10 +321,7 @@ fn scoped_move(
         locations,
     )?;
     if !result.original_removed {
-        return Err(crate::CoreError::failure(format!(
-            "The copy is in place. A complete source removal could not be verified. {}",
-            result.note.unwrap_or_default()
-        )));
+        return Err(HistoryProblem::SourceRemovalUnverified(result.note).into());
     }
     Ok(result.landed_stamp)
 }
@@ -854,10 +849,7 @@ fn validate_restore_paths<'a>(
             ));
         }
         if file_kind(scope, Path::new(from))?.is_none() {
-            return Err(invalid(&format!(
-                "Cannot undo move because {from} no longer exists."
-            ))
-            .into());
+            return Err(HistoryProblem::UndoSourceMissing(from.to_owned()).into());
         }
     }
     Ok(files)
@@ -878,11 +870,7 @@ fn assert_restore_coverage(cp: &Checkpoint, capture: &Capture) -> crate::CoreRes
         .map(|skip| format!("{} ({})", skip.path, skip.reason))
         .collect::<Vec<_>>();
     if !uncovered.is_empty() {
-        return Err(invalid(&format!(
-            "Restore refused: current content cannot be recovered: {}. No files were changed.",
-            uncovered.join(", ")
-        ))
-        .into());
+        return Err(HistoryProblem::RestoreCoverage(uncovered).into());
     }
     Ok(())
 }
@@ -982,9 +970,8 @@ pub fn preview_checkpoint_restore(
                 .any(|path| covers(path, &file.path))
                 && file_kind(&scope, Path::new(&file.path))? == Some(DiskType::Directory)
             {
-                return Err(invalid(&format!(
-                    "Cannot restore file over folder: {}",
-                    file.path
+                return Err(io::Error::from(HistoryProblem::RestoreFileOverFolder(
+                    file.path.clone(),
                 )));
             }
         }
@@ -1091,10 +1078,7 @@ fn apply_checkpoint(
                 None => kind.is_none(),
             };
             if !matches {
-                return Err(crate::CoreError::failure(format!(
-                    "{} changed again before undo.",
-                    path
-                )));
+                return Err(HistoryProblem::UndoSourceChanged(path.clone()).into());
             }
         }
     }
@@ -1249,10 +1233,12 @@ fn apply_checkpoint(
     })();
     if let Err(error) = apply {
         if let Err(rollback) = changes.rollback() {
-            return Err(crate::CoreError::failure(format!(
-                "{error}. Rollback needs attention: {rollback}. Original files were retained in {}.",
-                stage_parent.join(&changes.stage.name).display()
-            )));
+            return Err(HistoryProblem::RestoreRollback {
+                source: error,
+                rollback,
+                staging: stage_parent.join(&changes.stage.name),
+            }
+            .into());
         }
         return Err(error.into());
     }

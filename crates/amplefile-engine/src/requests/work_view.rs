@@ -349,7 +349,7 @@ impl Graph {
         let id = required(&record.request_id, "requestId")?;
         let result_id = required(&report.result_id, "resultId")?;
         if !safe_id(id, "req") || !safe_id(result_id, "res") {
-            return Err(invalid("Invalid recorded result id.").into());
+            return Err(RequestError::RecordedResultId.into());
         }
         let result: ResultRecord = serde_json::from_reader(File::open(
             self.base
@@ -429,10 +429,7 @@ impl Engine {
                 .filter(|r| r.request_id.as_deref() == Some(request))
                 .ok_or_else(missing)?;
             if outstanding(record) {
-                return Err(invalid(
-                    "This work cannot continue here. Open the Chat for its current state.",
-                )
-                .into());
+                return Err(RequestError::ContinuationUnavailable.into());
             }
             graph.delivery(request, true)?.ok_or_else(missing)?
         };

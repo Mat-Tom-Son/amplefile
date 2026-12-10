@@ -1,5 +1,6 @@
 //! Discover drives through the operating system. Actions re-resolve the drive
 //! immediately before invoking the system utility, then verify the mount.
+use crate::error::DriveProblem;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -39,10 +40,7 @@ impl EjectPlan {
     pub fn prepare(id: &str) -> crate::PlatformResult<Self> {
         let volume = resolve(id)?;
         if !volume.drive.ejectable {
-            return Err(crate::PlatformError::with_kind(
-                io::ErrorKind::PermissionDenied,
-                format!("“{}” can’t be ejected.", volume.drive.name),
-            ));
+            return Err(DriveProblem::EjectDenied(volume.drive.name).into());
         }
         Ok(Self { volume })
     }
@@ -64,16 +62,12 @@ impl EjectPlan {
         if current.volume.device != self.volume.device
             || current.volume.disk_mounts != self.volume.disk_mounts
         {
-            return Err(crate::PlatformError::failure(
-                "The drive changed. Try Eject again.",
-            ));
+            return Err(DriveProblem::Changed.into());
         }
         #[cfg(target_os = "linux")]
         {
             if current.volume.disk != self.volume.disk {
-                return Err(crate::PlatformError::failure(
-                    "The drive changed. Try Eject again.",
-                ));
+                return Err(DriveProblem::Changed.into());
             }
             linux::eject(&current.volume)
         }
@@ -105,10 +99,7 @@ fn root() -> Volume {
     }
 }
 fn no_drive() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::NotFound,
-        "The selected drive is no longer available.",
-    )
+    DriveProblem::Unavailable.into()
 }
 fn run(program: &str, args: &[&str]) -> crate::PlatformResult<Vec<u8>> {
     use std::{
@@ -147,29 +138,19 @@ fn run(program: &str, args: &[&str]) -> crate::PlatformResult<Vec<u8>> {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(crate::PlatformError::with_kind(
-                io::ErrorKind::TimedOut,
-                "Drive operation timed out.",
-            ));
+            return Err(DriveProblem::TimedOut.into());
         }
         thread::sleep(Duration::from_millis(15));
     };
-    let output = out
-        .join()
-        .map_err(|_| io::Error::other("Drive output unavailable."))??;
-    let error = err
-        .join()
-        .map_err(|_| io::Error::other("Drive output unavailable."))??;
+    let output = out.join().map_err(|_| DriveProblem::OutputUnavailable)??;
+    let error = err.join().map_err(|_| DriveProblem::OutputUnavailable)??;
     if !status.success() {
         return Err(crate::PlatformError::failure(
             String::from_utf8_lossy(&error).trim().to_owned(),
         ));
     }
     if output.len() > 4 * 1024 * 1024 {
-        return Err(crate::PlatformError::with_kind(
-            io::ErrorKind::InvalidData,
-            "Drive list is too large.",
-        ));
+        return Err(DriveProblem::ListingTooLarge.into());
     }
     Ok(output)
 }
@@ -189,10 +170,7 @@ pub fn mount_drive(id: &str) -> crate::PlatformResult<PathBuf> {
         return Ok(path);
     }
     if !selected.drive.mountable {
-        return Err(crate::PlatformError::with_kind(
-            io::ErrorKind::PermissionDenied,
-            "This drive cannot be mounted.",
-        ));
+        return Err(DriveProblem::MountDenied.into());
     }
     #[cfg(target_os = "linux")]
     run(

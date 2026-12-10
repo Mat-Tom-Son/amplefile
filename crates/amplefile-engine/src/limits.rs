@@ -18,10 +18,71 @@ pub const RESOLVED_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const PLACEHOLDER_BYTES: usize = 1024 * 1024;
 pub const PLACEHOLDER_ITEMS: usize = 10_000;
 
-pub(crate) fn refusal(message: String) -> std::io::Error {
-    crate::invalid(format!(
-        "{message} Settings → Automations → Limits shows this number."
-    ))
+#[derive(Debug)]
+pub enum LimitProblem {
+    Question,
+    QuestionChoices,
+    ChoiceText,
+    AnswerFile,
+    ResultSummary,
+    ResultData,
+    RunningJobs,
+    JobCommand { bytes: usize },
+}
+
+impl std::fmt::Display for LimitProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Question => write!(
+                f,
+                "A question may be at most {} KB of text.",
+                QUESTION_BYTES / 1024
+            )?,
+            Self::QuestionChoices => write!(
+                f,
+                "A question may offer at most {QUESTION_CHOICES} choices."
+            )?,
+            Self::ChoiceText => write!(
+                f,
+                "Each choice may be at most {} KB of text.",
+                QUESTION_CHOICE_BYTES / 1024
+            )?,
+            Self::AnswerFile => write!(
+                f,
+                "An answer may be at most {} KB of text.",
+                ANSWER_BYTES / 1024
+            )?,
+            Self::ResultSummary => write!(
+                f,
+                "A result summary may be at most {} KB of text.",
+                SUMMARY_BYTES / 1024
+            )?,
+            Self::ResultData => write!(
+                f,
+                "Result details may be at most {} KB of JSON.",
+                RESULT_DATA_BYTES / 1024
+            )?,
+            Self::RunningJobs => write!(
+                f,
+                "{RUNNING_JOBS} background jobs are already running on this computer, the most AmpleFile runs at once. Stop one or wait for one to finish."
+            )?,
+            Self::JobCommand { bytes } => write!(
+                f,
+                "A background job's command can be at most {} KiB; this one is {} KiB.",
+                COMMAND_BYTES / 1024,
+                bytes.div_ceil(1024),
+            )?,
+        }
+        f.write_str(" Settings → Automations → Limits shows this number.")
+    }
+}
+
+impl std::error::Error for LimitProblem {}
+
+impl From<LimitProblem> for crate::EngineError {
+    fn from(problem: LimitProblem) -> Self {
+        Self::Refused(Box::new(problem))
+    }
 }
 
 pub(crate) fn forbidden(c: char) -> bool {

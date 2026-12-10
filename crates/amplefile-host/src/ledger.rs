@@ -213,13 +213,18 @@ impl Ledger {
         if let Some(h) = self.history.get(&id.to_string())
             && (h.admitted || h.settled.is_some())
         {
-            let ran = h.accepted.as_ref().map_or(String::new(), |accepted| {
-                let verb = accepted.command.replace('.', " ");
-                let outcome = h.settled.as_ref().map_or_else(
-                    || format!("started at {}", accepted.at),
-                    |settled| format!("{} at {}", settled.outcome, settled.at),
-                );
-                format!(" ({verb}, {outcome})")
+            let attempt = h.accepted.as_ref().map(|accepted| {
+                let (timestamp, outcome) = h
+                    .settled
+                    .as_ref()
+                    .map_or((accepted.at.clone(), None), |settled| {
+                        (settled.at.clone(), Some(settled.outcome.clone()))
+                    });
+                crate::error::PreviousAttempt {
+                    command: accepted.command.clone(),
+                    timestamp,
+                    outcome,
+                }
             });
             let _ = self.append(
                 id,
@@ -229,13 +234,7 @@ impl Ledger {
                 Some("conflict"),
                 Some(&json!({"detail":"duplicate act request id"})),
             );
-            return Err(crate::HostError::with_kind(
-                io::ErrorKind::AlreadyExists,
-                format!(
-                    "This act request id was already executed{ran}, so it was not run again. '{} receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again.",
-                    amplefile_core::identity::CLI_COMMAND
-                ),
-            ));
+            return Err(crate::error::HostProblem::DuplicateAct { id, attempt }.into());
         }
         Ok(())
     }

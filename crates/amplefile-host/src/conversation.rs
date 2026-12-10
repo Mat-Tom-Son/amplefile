@@ -2,15 +2,20 @@
 //! determines the transcript, model choice, and which tasks may be observed.
 use crate::error::HostProblem;
 use crate::{ActText, ChatAdmission, ChatStart, InputPath, Server, Surface, cli_input, folder_ref};
-use amplefile_core::{ChatMessage, ConnectedFolder, Registry};
+use amplefile_core::{ConnectedFolder, Registry};
+use amplefile_engine::{Field, Question, RequestDetail, ResultEnvelope};
 use amplefile_engine::{Harness, TurnRecord, TurnRequest, TurnStatus};
-use amplefile_engine::{Question, RequestDetail, RequestRecord};
 use chrono::{DateTime, SecondsFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
+
 use std::{io, path::Path};
 use uuid::Uuid;
+
+mod placements;
+mod views;
+use placements::{AgentPlacements, placement_rows};
+use views::*;
 
 #[derive(Serialize, Deserialize)]
 pub enum Selection {
@@ -184,115 +189,45 @@ pub(crate) fn timestamp(ms: u64) -> Option<String> {
     DateTime::from_timestamp_millis(ms.try_into().ok()?)
         .map(|t| t.to_rfc3339_opts(SecondsFormat::Millis, true))
 }
-fn state(r: &TurnRecord) -> &'static str {
-    match r.status {
-        TurnStatus::Running => "running",
-        TurnStatus::Succeeded => "succeeded",
-        TurnStatus::Failed | TurnStatus::Interrupted => "failed",
-        TurnStatus::Stopped => "aborted",
-    }
-}
-fn message(m: &ChatMessage) -> Value {
-    let mut v = json!({"id":m.id,"role":m.role,"content":m.content,"createdAt":m.created_at});
-    if m.details.get("interruption").is_some_and(|i| !i.is_null()) {
-        v["interrupted"] = true.into();
-    }
-    v
-}
-fn completed_envelope(detail: &RequestDetail, task: &str, reply: &str) -> Value {
+fn completed_envelope(detail: &RequestDetail, task: &str, reply: &str) -> Option<ResultEnvelope> {
     let outcome = match detail.record.state.as_deref() {
         Some("done") => "succeeded",
         Some("partial") => "partial",
         Some("failed" | "stopped" | "expired") => "failed",
-        _ => return Value::Null,
+        _ => return None,
     };
-    let mut envelope = detail
+    let mut envelope = if let Some(result) = detail
         .results
         .iter()
         .rev()
         .find(|r| r.task_id.as_deref() == Some(task))
-        .map(|r| json!(r.envelope))
-        .unwrap_or_else(|| {
-            let summary = if reply.is_empty() {
-                "The request ended without a reported result."
-            } else {
-                reply
-            };
-            const MAX: usize = 4 * 1024 * 1024;
-            if summary.len() <= MAX {
-                return json!({"summary":summary});
-            }
+    {
+        result.envelope.as_ref().cloned().unwrap_or_default()
+    } else {
+        let summary = if reply.is_empty() {
+            "The request ended without a reported result."
+        } else {
+            reply
+        };
+        const MAX: usize = 4 * 1024 * 1024;
+        let summary = if summary.len() <= MAX {
+            summary.to_owned()
+        } else {
             let mut end = MAX - "…".len();
             while !summary.is_char_boundary(end) {
                 end -= 1;
             }
-            json!({"summary":format!("{}…", &summary[..end])})
-        });
-    envelope["outcome"] = outcome.into();
-    envelope
-}
-fn request_ref(r: &RequestRecord, scope: Option<&str>) -> Value {
-    let root = if let Some(folder) = scope
-        && r.root_id.as_deref() != r.request_id.as_deref()
-    {
-        json!(format!(
-            "parent-{:x}",
-            Sha256::digest(serde_json::to_vec(&(folder, &r.root_id)).unwrap_or_default())
-        ))
-    } else {
-        json!(r.root_id)
+            format!("{}…", &summary[..end])
+        };
+        ResultEnvelope {
+            summary: summary.into(),
+            ..Default::default()
+        }
     };
-    json!({
-        "id": r.request_id,
-        "rootId": root,
-        "kind": r.kind,
-        "state": r.state,
-        "depth": r.depth,
-        "connectedFolderId": r.owner().connected_folder_id,
-        "connectedFolderName": r.owner().connected_folder_name,
-        "conversationId": r.owner().conversation_id,
-        "deadline": r.deadline,
-        "openQuestions": 0,
-        "children": r.child_request_ids.iter().len(),
-        "results": r.results.iter().len()
-    })
+    envelope.outcome = outcome.into();
+    Some(envelope)
 }
-fn question_ref(q: &Question) -> Value {
-    let mut answer = json!({
-        "questionId": q.question_id,
-        "requestId": q.request_id,
-        "taskId": q.task_id,
-        "respondent": q.respondent,
-        "text": q.text,
-        "state": q.state,
-        "askedAt": q.asked_at,
-        "expiresAt": q.expires_at,
-        "answer": q.answer,
-        "answeredAt": q.answered_at,
-        "continuationTaskId": q.continuation_task_id
-    });
-    if q.asynchronous.as_ref() == Some(&true) {
-        answer["asynchronous"] = true.into();
-    }
-    if q.options
-        .as_deref()
-        .is_some_and(|choices| !choices.is_empty())
-    {
-        answer["options"] = json!(q.options);
-    }
-    answer
-}
-fn waiting_ref(questions: &[&Question]) -> Option<Value> {
-    let q = questions.iter().min_by_key(|q| q.asked_at.as_deref())?;
-    Some(json!({
-        "questionId": q.question_id,
-        "requestId": q.request_id,
-        "respondent": q.respondent,
-        "question": q.text,
-        "askedAt": q.asked_at,
-        "expiresAt": q.expires_at
-    }))
-}
+
 fn question_pending(q: &Question) -> bool {
     (q.state.as_deref() == Some("open")
         || (q.state.as_deref() == Some("answered") && q.continuation_task_id.is_null()))
@@ -300,9 +235,6 @@ fn question_pending(q: &Question) -> bool {
             DateTime::parse_from_rfc3339(at)
                 .is_ok_and(|v| v.timestamp_millis() > chrono::Utc::now().timestamp_millis())
         })
-}
-fn sent(r: &TurnRecord) -> Value {
-    json!({"taskId":r.request.id,"conversationId":r.request.chat_id,"messageId":r.user_message_id()})
 }
 fn owner(r: &TurnRecord, folder: Option<&str>) -> bool {
     match folder {
@@ -367,7 +299,7 @@ impl Server {
             .rev()
             .find(|r| owner(r, folder)))
     }
-    fn task_status(&self, r: &TurnRecord, scope: Option<&str>) -> crate::HostResult<Value> {
+    fn task_status(&self, r: &TurnRecord, scope: Option<&str>) -> crate::HostResult<TaskStatus> {
         let detail = self.engine.request_detail(&r.request.id.to_string())?;
         let record = &detail.record;
         let questions: Vec<_> = detail
@@ -377,38 +309,36 @@ impl Server {
             .collect();
         let waiting = waiting_ref(&questions);
         let mut request = request_ref(record, scope);
-        request["openQuestions"] = json!(questions.len());
+        request.open_questions = questions.len();
         let runtime_question = !r.status.is_terminal()
             && r.interaction.is_some()
             && record.stop_requested_at.as_ref().is_none();
-        let wait = match record.state.as_deref() {
-            _ if runtime_question || !questions.is_empty() => "waiting",
-            Some("waiting") => "waiting",
-            Some("working" | "handed_off") => "running",
-            _ if !r.status.is_terminal() => "running",
-            _ => "settled",
+        let wait_state = match record.state.as_deref() {
+            _ if runtime_question || !questions.is_empty() => WaitState::Waiting,
+            Some("waiting") => WaitState::Waiting,
+            Some("working" | "handed_off") => WaitState::Running,
+            _ if !r.status.is_terminal() => WaitState::Running,
+            _ => WaitState::Settled,
         };
-        let mut value = json!({"task":{"taskId":r.request.id,"state":state(r),"conversationId":r.request.chat_id,"messageId":r.status.is_terminal().then(||r.assistant_message_id()),"error":r.error,"endedAt":r.ended_at_ms.and_then(timestamp)},
-            "waitState":wait,"waiting":waiting,"request":request});
-        if r.is_agent {
-            let attachments = if record.attachments.is_missing() {
-                json!([])
-            } else {
-                json!(record.attachments)
-            };
-            let actions = if record.actions.is_missing() {
-                json!([])
-            } else {
-                json!(record.actions)
-            };
-            value["dispositions"] = attachment_dispositions(&attachments, &actions);
-            value["attachments"] = attachments;
-            value["actions"] = actions;
-        }
-        if runtime_question {
-            value["waitingForRuntimeAnswer"] = true.into();
-        }
-        Ok(value)
+        Ok(TaskStatus {
+            task: TaskView {
+                task_id: r.request.id.to_string(),
+                state: r.status.task_state().into(),
+                conversation_id: r.request.chat_id.clone().into(),
+                message_id: r
+                    .status
+                    .is_terminal()
+                    .then(|| r.assistant_message_id())
+                    .into(),
+                error: r.error.clone().into(),
+                ended_at: r.ended_at_ms.and_then(timestamp).into(),
+            },
+            request: Some(request),
+            waiting,
+            wait_state,
+            agent: r.is_agent.then(|| AgentPlacements::from_record(record)),
+            waiting_for_runtime_answer: runtime_question,
+        })
     }
     pub(crate) fn chat_work(
         &self,
@@ -422,8 +352,7 @@ impl Server {
             let detail = self.engine.request_detail(&work.task_id.to_string())?;
             let record = &detail.record;
             if !matches!(record.state.as_deref(), Some("working" | "handed_off")) {
-                work.placements =
-                    placement_rows(&json!(record.attachments), &json!(record.actions));
+                work.placements = placement_rows(record);
             }
         }
         Ok(work)
@@ -435,28 +364,16 @@ impl Server {
         scope: Option<&str>,
         result: bool,
     ) -> crate::HostResult<Value> {
-        let row = match self.engine.recorded_turn(task, scope) {
+        let row = match self.engine.recorded_turn_view(task, scope) {
             Ok(row) => row,
             Err(e) if e.kind() == io::ErrorKind::NotFound && !result => {
-                return Ok(json!({
-                    "task": {
-                        "taskId": task,
-                        "state": "unknown",
-                        "conversationId": null,
-                        "messageId": null,
-                        "error": null,
-                        "endedAt": null
-                    },
-                    "request": null,
-                    "waiting": null,
-                    "waitState": "settled"
-                }));
+                return Ok(serde_json::to_value(TaskStatus::unknown(task))?);
             }
             Err(e) => return Err(e.into()),
         };
         let detail = self.engine.request_detail(task).ok().filter(|d| {
             d.record.owner().connected_folder_id.as_deref() == scope
-                && d.record.owner().conversation_id.as_deref() == row["conversationId"].as_str()
+                && d.record.owner().conversation_id.as_deref() == row.conversation_id.as_str()
         });
 
         let questions = detail
@@ -466,7 +383,7 @@ impl Server {
             .collect::<Vec<_>>();
         let request = detail.as_ref().map(|d| {
             let mut view = request_ref(&d.record, scope);
-            view["openQuestions"] = questions.len().into();
+            view.open_questions = questions.len();
             view
         });
         let waiting = waiting_ref(&questions);
@@ -474,34 +391,46 @@ impl Server {
             if waiting.is_some() {
                 return Err(HostProblem::WaitingForAnswer.into());
             }
-            if row["state"] != "succeeded" {
-                return Err(crate::HostError::failure(
-                    row["error"]
-                        .as_str()
-                        .unwrap_or("The recorded turn did not succeed."),
+            if row.state != "succeeded" {
+                return Err(row.error.as_str().map_or_else(
+                    || HostProblem::RecordedTurnFailed.into(),
+                    crate::HostError::failure,
                 ));
             }
-            let reply: ChatMessage = serde_json::from_value(row["message"].clone())
-                .map_err(|_| absent("Turn response"))?;
+            let reply = row.message.ok_or_else(|| absent("Turn response"))?;
             let envelope = detail
                 .as_ref()
                 .map(|d| completed_envelope(d, task, &reply.content));
             return Ok(json!({
-                "conversationId": row["conversationId"],
+                "conversationId": row.conversation_id,
                 "task": {
                     "taskId": task,
-                    "state": row["state"],
-                    "endedAt": row["endedAt"]
+                    "state": row.state,
+                    "endedAt": row.ended_at
                 },
                 "message": message(&reply),
                 "request": request,
                 "result": envelope
             }));
         }
-        Ok(
-            json!({"task":{"taskId":task,"state":row["state"],"conversationId":row["conversationId"],"messageId":row["messageId"],"error":row["error"],"endedAt":row["endedAt"]},
-            "request":request,"waiting":waiting,"waitState":if waiting.is_some(){"waiting"}else{"settled"}}),
-        )
+        Ok(serde_json::to_value(TaskStatus {
+            task: TaskView {
+                task_id: task.into(),
+                state: row.state,
+                conversation_id: row.conversation_id,
+                message_id: row.message_id,
+                error: row.error,
+                ended_at: row.ended_at,
+            },
+            request,
+            wait_state: if waiting.is_some() {
+                WaitState::Waiting
+            } else {
+                WaitState::Settled
+            },
+            waiting,
+            ..TaskStatus::unknown(task)
+        })?)
     }
     pub(crate) fn conversation(
         &self,
@@ -676,9 +605,8 @@ impl Server {
                 serde_json::to_value(self.engine.direct_children(task, scope)?)?
             }
             _ => {
-                return Err(crate::HostError::with_kind(
-                    io::ErrorKind::InvalidInput,
-                    "This action needs a Worker Chat.",
+                return Err(crate::HostError::from(
+                    crate::error::HostProblem::WorkerChatRequired,
                 ));
             }
         };
@@ -707,24 +635,27 @@ impl Server {
             .is_some_and(|p| p.trim().is_empty() || p.len() > 1024 * 1024)
             || (caller.is_some() && prompt.is_none())
         {
-            return Err(crate::HostError::with_kind(
-                io::ErrorKind::InvalidInput,
-                "A Worker assignment needs a message of up to 1 MiB.",
+            return Err(crate::HostError::from(
+                crate::error::HostProblem::WorkerAssignmentMessage,
             ));
         }
         let _guard = self
             .work_fence
             .read()
-            .map_err(|_| io::Error::other("Connected Folder admission unavailable."))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::FolderAdmissionUnavailable))?;
         self.engine
             .authorize_copy(&folder.id, &chat, caller, agent_parent)?;
-        let mut result = self
+        let copied = self
             .engine
             .copy_chat(id, &folder.id, &chat, title.as_deref())?;
-        result["copiedFromConversationId"] = json!(chat);
+        let mut result: CopyReply = serde_json::from_value(copied)?;
+        result.fields.remove("copiedFromConversationId");
+        result.copied_from_conversation_id = chat;
         if let Some(prompt) = prompt {
-            let target = result["conversation"]["id"]
-                .as_str()
+            let target = result
+                .conversation
+                .as_ref()
+                .and_then(|c| c.id.as_ref().and_then(Value::as_str))
                 .ok_or_else(|| absent("Copied Chat"))?;
             let choice = self.engine.resolve_model(Some(&folder.id), Some(target))?;
             let turn = self.engine.start_worker_from(
@@ -740,13 +671,15 @@ impl Server {
                 surface.label(),
                 caller.or(agent_parent),
             )?;
-            result["taskId"] = json!(turn.request.id);
-            result["request"] = request_ref(
+            result.fields.remove("taskId");
+            result.fields.remove("request");
+            result.task_id = Some(turn.request.id);
+            result.request = Some(request_ref(
                 &self.engine.request_detail(&id.to_string())?.record,
                 Some(&folder.id),
-            );
+            ));
         }
-        Ok(result)
+        Ok(serde_json::to_value(result)?)
     }
 
     fn send_conversation(
@@ -814,7 +747,7 @@ impl Server {
                 },
             )?
         };
-        Ok(sent(&r))
+        Ok(serde_json::to_value(sent(&r))?)
     }
 
     fn abort_conversation(
@@ -832,7 +765,7 @@ impl Server {
         let mut stopped = false;
         if let Some(r) = self.latest(scope, &chat)? {
             let status = self.task_status(&r, scope)?;
-            if status["waitState"] != "settled" {
+            if status.wait_state != WaitState::Settled {
                 self.engine.stop(r.request.id)?;
                 stopped = true;
             }
@@ -845,27 +778,12 @@ impl Server {
         scope: Option<&str>,
         task: String,
     ) -> crate::HostResult<Value> {
-        Ok(
-            match self.by_task(scope, task.parse().map_err(|_| absent("Task"))?) {
-                Ok(r) => self.task_status(&r, scope)?,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    json!({
-                        "task": {
-                            "taskId": task,
-                            "state": "unknown",
-                            "conversationId": null,
-                            "messageId": null,
-                            "error": null,
-                            "endedAt": null
-                        },
-                        "request": null,
-                        "waiting": null,
-                        "waitState": "settled"
-                    })
-                }
-                Err(e) => return Err(e),
-            },
-        )
+        let status = match self.by_task(scope, task.parse().map_err(|_| absent("Task"))?) {
+            Ok(r) => self.task_status(&r, scope)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => TaskStatus::unknown(&task),
+            Err(e) => return Err(e),
+        };
+        Ok(serde_json::to_value(status)?)
     }
 
     fn conversation_chat_status(
@@ -900,15 +818,16 @@ impl Server {
             r = self.by_task(scope, latest)?;
         }
         let status = self.task_status(&r, scope)?;
-        if status["waitState"] != "settled" {
+        if status.wait_state != WaitState::Settled {
             return Err(HostProblem::RequestOutstanding.into());
         }
         match r.status {
             TurnStatus::Stopped => return Err(HostProblem::TurnStopped.into()),
             TurnStatus::Failed | TurnStatus::Interrupted => {
-                return Err(crate::HostError::failure(
-                    r.error.as_deref().unwrap_or("The turn failed."),
-                ));
+                return Err(r
+                    .error
+                    .as_deref()
+                    .map_or_else(|| HostProblem::TurnFailed.into(), crate::HostError::failure));
             }
             TurnStatus::Running => return Err(HostProblem::TurnRunning.into()),
             TurnStatus::Succeeded => {}
@@ -927,7 +846,7 @@ impl Server {
                 "endedAt": r.ended_at_ms.and_then(timestamp)
             },
             "message": message(reply),
-            "request": status["request"],
+            "request": status.request,
             "result": envelope
         }))
     }
@@ -989,16 +908,13 @@ impl Server {
         )?;
         let detail = self.engine.request_detail(&task.to_string())?;
         let mut request = request_ref(&detail.record, scope);
-        request["openQuestions"] = self
-            .engine
-            .open_questions(
-                detail
-                    .record
-                    .request_id
-                    .as_deref()
-                    .ok_or_else(|| absent("Request"))?,
-            )
-            .into();
+        request.open_questions = self.engine.open_questions(
+            detail
+                .record
+                .request_id
+                .as_deref()
+                .ok_or_else(|| absent("Request"))?,
+        );
         Ok(json!({
             "taskId": task,
             "redirectedToPerson": respondent=="parent" && asked.respondent.as_deref() == Some("person"),
@@ -1017,30 +933,33 @@ impl Server {
         let _fence = self
             .work_fence
             .read()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         let turn = self
             .engine
             .answer_or_queue(id, scope, question, answer.inline()?)?;
         let (asked, detail) = self.engine.answer_record(scope, question)?;
         let mut request = request_ref(&detail, scope);
-        request["openQuestions"] = self
-            .engine
-            .open_questions(
-                detail
-                    .request_id
-                    .as_deref()
-                    .ok_or_else(|| absent("Request"))?,
-            )
-            .into();
-        let mut result = json!({
-            "question": question_ref(&asked),
-            "continuation": turn.as_ref().map(sent),
-            "request": request
-        });
-        if turn.is_none() {
-            result["queued"] = true.into();
+        request.open_questions = self.engine.open_questions(
+            detail
+                .request_id
+                .as_deref()
+                .ok_or_else(|| absent("Request"))?,
+        );
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Answer<'a> {
+            question: QuestionRef<'a>,
+            continuation: Option<SentTurn<'a>>,
+            request: RequestRef,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            queued: bool,
         }
-        Ok(result)
+        Ok(serde_json::to_value(Answer {
+            question: question_ref(&asked),
+            continuation: turn.as_ref().map(sent),
+            request,
+            queued: turn.is_none(),
+        })?)
     }
 
     fn report_in_conversation(
@@ -1083,27 +1002,36 @@ impl Server {
             return Err(HostProblem::TurnSettling.into());
         }
 
-        let mut envelope = json!({"summary":summary.inline()?,"outcome":outcome});
-        if !files.is_empty() {
-            envelope["files"] = json!(files);
+        #[derive(Serialize)]
+        struct Report<'a> {
+            summary: &'a str,
+            outcome: String,
+            #[serde(skip_serializing_if = "<[String]>::is_empty")]
+            files: &'a [String],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            data: Option<Value>,
         }
-        if let Some(data) = data_file
-            .as_ref()
-            .map(cli_input::result_data)
-            .transpose()?
-            .or(data)
-        {
-            envelope["data"] = data;
-        }
-        let result = self.engine.report(id, scope, task, envelope)?;
+        let input = Report {
+            summary: summary.inline()?,
+            outcome,
+            files: &files,
+            data: data_file
+                .as_ref()
+                .map(cli_input::result_data)
+                .transpose()?
+                .or(data),
+        };
+        let result = self
+            .engine
+            .report_record(id, scope, task, serde_json::to_value(input)?)?;
         let detail = self.engine.request_detail(&task_id)?;
         let mut request = request_ref(&detail.record, scope);
-        request["openQuestions"] = open_questions(&detail).into();
+        request.open_questions = open_questions(&detail);
         Ok(json!({
             "connectedFolder": f.map(folder_ref),
             "taskId": task,
-            "resultId": result["resultId"],
-            "result": result["envelope"],
+            "resultId": result.result_id,
+            "result": result.envelope,
             "request": request,
         }))
     }
@@ -1124,7 +1052,7 @@ impl Server {
         let _fence = self
             .work_fence
             .read()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         let (turn, copied, checkpoint) = self.engine.handoff_files(
             id,
             scope,
@@ -1136,21 +1064,32 @@ impl Server {
         )?;
         let reg = Registry::load(&self.root)?;
         let target = reg.select(&destination)?;
-        let mut result = sent(&turn);
-        result["toConnectedFolder"] = folder_ref(target);
-        result["copied"] = json!(copied);
-        result["checkpointId"] = json!(checkpoint);
-        result["request"] = request_ref(
-            &self
-                .engine
-                .request_detail(&turn.request.id.to_string())?
-                .record,
-            scope,
-        );
-        if chat.is_some() {
-            result["followUp"] = true.into();
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Handoff<'a> {
+            #[serde(flatten)]
+            turn: SentTurn<'a>,
+            to_connected_folder: Value,
+            copied: Vec<String>,
+            checkpoint_id: Option<String>,
+            request: RequestRef,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            follow_up: bool,
         }
-        Ok(result)
+        Ok(serde_json::to_value(Handoff {
+            turn: sent(&turn),
+            to_connected_folder: folder_ref(target),
+            copied,
+            checkpoint_id: checkpoint,
+            request: request_ref(
+                &self
+                    .engine
+                    .request_detail(&turn.request.id.to_string())?
+                    .record,
+                scope,
+            ),
+            follow_up: chat.is_some(),
+        })?)
     }
 
     pub(crate) fn request_read(&self, cwd: &Path, id: Option<&str>) -> crate::HostResult<Value> {
@@ -1170,10 +1109,9 @@ impl Server {
             .filter(|r| r.root_id.as_deref() == r.request_id.as_deref())
             .map(|r| {
                 let mut view = summary(r, None);
-                view["openQuestions"] = self
+                view.request.open_questions = self
                     .engine
-                    .open_questions(r.request_id.as_deref().ok_or_else(|| absent("Request"))?)
-                    .into();
+                    .open_questions(r.request_id.as_deref().ok_or_else(|| absent("Request"))?);
                 Ok(view)
             })
             .collect::<crate::HostResult<Vec<_>>>()?;
@@ -1183,8 +1121,8 @@ impl Server {
         &self,
         detail: RequestDetail,
         seen: &mut std::collections::HashSet<String>,
-    ) -> crate::HostResult<Value> {
-        let record = &detail.record;
+    ) -> crate::HostResult<RequestTree> {
+        let record = detail.record;
         let id = record
             .request_id
             .as_deref()
@@ -1192,141 +1130,48 @@ impl Server {
         if !seen.insert(id.to_owned()) {
             return Err(HostProblem::CyclicRequest.into());
         }
-        let mut v = summary(record, None);
-        v["parentRequestId"] = json!(record.parent_request_id);
-        v["parentTaskId"] = json!(record.parent_task_id);
-        v["content"] = json!(record.content);
-        v["usage"] = json!(record.usage);
-        v["stopRequestedAt"] = json!(record.stop_requested_at);
-        v["reconciledAt"] = json!(record.reconciled_at);
-        v["openQuestions"] = open_questions(&detail).into();
-        v["turns"] = Value::Array(
-            record
-                .turns
-                .iter()
-                .map(|turn| {
-                    json!({
-                        "taskId": turn.task_id,
-                        "role": turn.role,
-                        "state": turn.state,
-                        "acceptedAt": turn.accepted_at,
-                        "settledAt": turn.settled_at,
-                        "error": turn.error
-                    })
-                })
-                .collect(),
-        );
-        v["jobs"] = if record.jobs.is_missing() {
-            json!([])
-        } else {
-            json!(record.jobs)
-        };
-        v["questions"] = json!(detail.questions);
-        v["resultRecords"] = json!(detail.results);
+        let mut summary = summary(&record, None);
+        summary.request.open_questions = detail
+            .questions
+            .iter()
+            .filter(|q| q.state.as_deref() == Some("open"))
+            .count();
         let mut children = Vec::new();
         for child in record.child_request_ids.iter() {
             children.push(self.request_tree(self.engine.request_detail(child)?, seen)?);
         }
-        v["childRequests"] = children.into();
-        Ok(v)
-    }
-}
-fn attachment_dispositions(attachments: &Value, actions: &Value) -> Value {
-    let actions = actions.as_array().map(Vec::as_slice).unwrap_or_default();
-    let matches_source = |action: &Value, target: &Value| {
-        action["command"] == "files.add"
-            && action["sources"]
-                .as_array()
-                .is_some_and(|sources| sources.contains(target))
-    };
-    let matches_folder = |action: &Value, target: &Value| {
-        action["command"] == "connected-folders.register"
-            && &action["connectedFolderRoot"] == target
-    };
-    attachments
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|attachment| {
-            if attachment["kind"] != "url"
-                && let Some(target) = attachment.get("target")
-            {
-                if let Some(placed) = actions.iter().find(|action| matches_source(action, target)) {
-                    return json!({
-                        "attachment": attachment,
-                        "status": "placed",
-                        "connectedFolderId": placed["connectedFolderId"],
-                        "connectedFolderName": placed["connectedFolderName"],
-                        "copied": placed.get("copied").cloned().unwrap_or_else(|| json!([])),
-                        "checkpointId": placed["checkpointId"]
-                    });
-                }
-                if let Some(registered) =
-                    actions.iter().find(|action| matches_folder(action, target))
-                {
-                    return json!({
-                        "attachment": attachment,
-                        "status": "registered",
-                        "connectedFolderId": registered["connectedFolderId"],
-                        "connectedFolderName": registered["connectedFolderName"]
-                    });
-                }
-            }
-            json!({"attachment":attachment,"status":"unrecorded"})
-        })
-        .collect::<Vec<_>>()
-        .into()
-}
-fn placement_rows(attachments: &Value, actions: &Value) -> Vec<amplefile_engine::WorkPlacement> {
-    use amplefile_engine::WorkPlacement;
-    let dispositions = attachment_dispositions(attachments, actions);
-    let placements = dispositions
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    placements
-        .iter()
-        .filter_map(|item| {
-            let name = item["attachment"]["name"].as_str()?.to_owned();
-            let destination = || item["connectedFolderName"].as_str().map(str::to_owned);
-            Some(match item["status"].as_str()? {
-                "placed" => WorkPlacement::Copied {
-                    name,
-                    destination: destination()?,
-                },
-                "registered" => WorkPlacement::Connected {
-                    name: Some(name),
-                    destination: destination()?,
-                },
-                "unrecorded" => WorkPlacement::Unrecorded(name),
-                _ => return None,
+        let turns = record
+            .turns
+            .as_ref()
+            .into_iter()
+            .flatten()
+            .map(|turn| RequestTurnView {
+                task_id: turn.task_id.clone(),
+                role: turn.role.clone(),
+                state: turn.state.clone(),
+                accepted_at: turn.accepted_at.clone(),
+                settled_at: turn.settled_at.clone(),
+                error: turn.error.clone(),
             })
+            .collect();
+        Ok(RequestTree {
+            summary,
+            parent_request_id: record.parent_request_id,
+            parent_task_id: record.parent_task_id,
+            content: record.content,
+            usage: record.usage,
+            stop_requested_at: record.stop_requested_at,
+            reconciled_at: record.reconciled_at,
+            turns,
+            jobs: match record.jobs {
+                Field::Missing => Vec::new().into(),
+                jobs => jobs,
+            },
+            questions: detail.questions,
+            result_records: detail.results,
+            child_requests: children,
         })
-        .chain(
-            actions
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|action| {
-                    let destination = action["connectedFolderName"].as_str()?.to_owned();
-                    match action["command"].as_str()? {
-                        "connected-folders.create" => Some(WorkPlacement::Created(destination)),
-                        "connected-folders.register"
-                            if !placements.iter().any(|item| {
-                                item["status"] == "registered"
-                                    && item["attachment"]["target"] == action["connectedFolderRoot"]
-                            }) =>
-                        {
-                            Some(WorkPlacement::Connected {
-                                name: None,
-                                destination,
-                            })
-                        }
-                        _ => None,
-                    }
-                }),
-        )
-        .collect()
+    }
 }
 fn open_questions(detail: &RequestDetail) -> usize {
     detail
@@ -1335,26 +1180,6 @@ fn open_questions(detail: &RequestDetail) -> usize {
         .filter(|q| q.state.as_deref() == Some("open"))
         .count()
 }
-fn summary(r: &RequestRecord, scope: Option<&str>) -> Value {
-    let mut v = request_ref(r, scope);
-    v["surface"] = json!(r.surface);
-    v["createdAt"] = json!(r.created_at);
-    v["updatedAt"] = json!(r.updated_at);
-    v["settledAt"] = json!(r.settled_at);
-    v["continuationCount"] = json!(r.continuation_count);
-    v["limitHit"] = json!(r.limit_hit);
-    if let Some(child) = r.engine_child.as_ref() {
-        v["engineChild"] = json!(child);
-    }
-    v["taskId"] = json!(
-        r.turns
-            .iter()
-            .last()
-            .and_then(|turn| turn.task_id.as_deref())
-    );
-    v
-}
-
 #[cfg(test)]
 mod agent_placement_tests {
     use super::*;
@@ -1376,7 +1201,12 @@ mod agent_placement_tests {
             {"command": "chat.send", "connectedFolderName": "Reports"}
         ]);
         assert_eq!(
-            placement_rows(&attachments, &actions),
+            placement_rows(
+                &serde_json::from_value::<amplefile_engine::RequestRecord>(json!({
+                    "attachments": attachments, "actions": actions
+                }))
+                .unwrap()
+            ),
             [
                 WorkPlacement::Copied {
                     name: "report".into(),

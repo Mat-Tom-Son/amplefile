@@ -34,7 +34,10 @@ impl From<tempfile::PersistError> for HostError {
 #[derive(Debug)]
 pub(crate) enum HostProblem {
     AmbiguousFolder(String),
-    MissingFolder { label: String, absolute: bool },
+    MissingFolder {
+        label: String,
+        absolute: bool,
+    },
     MissingFromChat(&'static str),
     MissingAgent,
     WaitingForAnswer,
@@ -48,6 +51,25 @@ pub(crate) enum HostProblem {
     ChatMessageLimit,
     RequestReadFromConnectedFolder,
     CyclicRequest,
+    WorkerChatRequired,
+    WorkerAssignmentMessage,
+    FolderAdmissionUnavailable,
+    WorkReservationUnavailable,
+    RecordedTurnFailed,
+    TurnFailed,
+    PrivateEngineState(std::path::PathBuf),
+    SkillOccupied(std::path::PathBuf),
+    DuplicateAct {
+        id: uuid::Uuid,
+        attempt: Option<PreviousAttempt>,
+    },
+}
+
+#[derive(Debug)]
+pub(crate) struct PreviousAttempt {
+    pub(crate) command: String,
+    pub(crate) timestamp: String,
+    pub(crate) outcome: Option<String>,
 }
 
 impl std::fmt::Display for HostProblem {
@@ -94,6 +116,37 @@ impl std::fmt::Display for HostProblem {
                 f.write_str("Use chat status to follow work inside a Connected Folder.")
             }
             CyclicRequest => f.write_str("Cyclic request graph."),
+            WorkerChatRequired => f.write_str("This action needs a Worker Chat."),
+            WorkerAssignmentMessage => {
+                f.write_str("A Worker assignment needs a message of up to 1 MiB.")
+            }
+            FolderAdmissionUnavailable => f.write_str("Connected Folder admission unavailable."),
+            WorkReservationUnavailable => f.write_str("Active work reservation unavailable"),
+            RecordedTurnFailed => f.write_str("The recorded turn did not succeed."),
+            TurnFailed => f.write_str("The turn failed."),
+            PrivateEngineState(path) => write!(
+                f,
+                "Engine state needs a private directory owned by this user: {}",
+                path.display()
+            ),
+            SkillOccupied(path) => write!(f, "A different Skill occupies {}.", path.display()),
+            DuplicateAct { id, attempt } => {
+                f.write_str("This act request id was already executed")?;
+                if let Some(attempt) = attempt {
+                    write!(
+                        f,
+                        " ({}, {} at {})",
+                        attempt.command.replace('.', " "),
+                        attempt.outcome.as_deref().unwrap_or("started"),
+                        attempt.timestamp
+                    )?;
+                }
+                write!(
+                    f,
+                    ", so it was not run again. '{} receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again.",
+                    amplefile_core::identity::CLI_COMMAND
+                )
+            }
         }
     }
 }
@@ -104,7 +157,9 @@ impl From<HostProblem> for HostError {
     fn from(problem: HostProblem) -> Self {
         use HostProblem::*;
         match problem {
-            AmbiguousFolder(_) => Self::Conflict(Box::new(problem)),
+            AmbiguousFolder(_) | SkillOccupied(_) | DuplicateAct { .. } => {
+                Self::Conflict(Box::new(problem))
+            }
             MissingFolder { .. } | MissingAgent | MissingFromChat(_) => {
                 Self::Missing(Box::new(problem))
             }
@@ -112,8 +167,16 @@ impl From<HostProblem> for HostError {
             | TaskWithoutRequest | TaskInAnotherFolder | SupersededTask | TurnSettling => {
                 Self::Busy(Box::new(problem))
             }
-            ChatMessageLimit => Self::Refused(Box::new(problem)),
-            RequestReadFromConnectedFolder => Self::Denied(Box::new(problem)),
+            ChatMessageLimit | WorkerChatRequired | WorkerAssignmentMessage => {
+                Self::Refused(Box::new(problem))
+            }
+            FolderAdmissionUnavailable
+            | WorkReservationUnavailable
+            | RecordedTurnFailed
+            | TurnFailed => Self::Failure(Box::new(problem)),
+            RequestReadFromConnectedFolder | PrivateEngineState(_) => {
+                Self::Denied(Box::new(problem))
+            }
             CyclicRequest => Self::InvalidData(Box::new(problem)),
         }
     }

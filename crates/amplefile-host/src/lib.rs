@@ -585,10 +585,9 @@ impl Server {
                 chat,
                 instructions,
             } => self.perform(id, "chat.compact", Surface::MainWindow, || {
-                let _read = self
-                    .work_fence
-                    .read()
-                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+                let _read = self.work_fence.read().map_err(|_| {
+                    io::Error::other(crate::error::HostProblem::WorkReservationUnavailable)
+                })?;
                 self.engine
                     .compact(id, scope.as_deref(), &chat, instructions.as_deref())
                     .map_err(Into::into)
@@ -701,10 +700,9 @@ impl Server {
                 admission(surface),
                 parent.as_deref(),
                 |_| {
-                    let _fence = self
-                        .work_fence
-                        .write()
-                        .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+                    let _fence = self.work_fence.write().map_err(|_| {
+                        io::Error::other(crate::error::HostProblem::WorkReservationUnavailable)
+                    })?;
                     let (folder, new_identity) = if let Some(container) = container {
                         amplefile_core::Registry::connect_nested_with_identity(
                             &self.root, &container, &folder,
@@ -817,7 +815,7 @@ impl Server {
         let _admission = self
             .work_fence
             .read()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         let path = request.cwd.canonicalize()?;
         let reg = amplefile_core::Registry::load(&self.root)?;
         let folder = reg.root_at(&path).ok_or_else(|| {

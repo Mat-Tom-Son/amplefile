@@ -34,13 +34,7 @@ fn private_owner(
     if metadata.is_dir() && metadata.uid() == expected && metadata.mode() & 0o077 == 0 {
         Ok(())
     } else {
-        Err(crate::HostError::with_kind(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "Engine state needs a private directory owned by this user: {}",
-                path.display()
-            ),
-        ))
+        Err(crate::error::HostProblem::PrivateEngineState(path.into()).into())
     }
 }
 

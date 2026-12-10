@@ -1,5 +1,6 @@
 use super::*;
 #[cfg(target_os = "linux")]
+use crate::error::TransferProblem;
 use std::os::fd::AsRawFd;
 use std::{
     collections::BTreeMap,
@@ -611,12 +612,12 @@ pub fn move_path(
     let source = Endpoint::new(state, &registry, source, true)?;
     let target = Endpoint::new(state, &registry, target, false)?;
     if target.path.starts_with(&source.path) {
-        return Err(invalid("Choose a destination outside the source.").into());
+        return Err(TransferProblem::DestinationInsideSource.into());
     }
     let source_name = source
         .path
         .file_name()
-        .ok_or_else(|| invalid("Invalid transfer source filename."))?;
+        .ok_or(TransferProblem::InvalidSourceName)?;
     let check = || -> io::Result<()> {
         source.check()?;
         target.check()?;

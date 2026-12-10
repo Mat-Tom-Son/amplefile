@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::EntryProblem;
 use crate::{CheckpointHandoff, EntryKind};
 use rustix::fs::{Mode, OFlags, RenameFlags};
 use std::{
@@ -39,16 +40,14 @@ pub fn safe_name(name: &str) -> crate::CoreResult<()> {
         || matches!(name, "." | "..")
         || name.chars().any(|c| c < ' ' || "\\/:*?\"<>|".contains(c))
     {
-        return Err(invalid("File name is not allowed.").into());
+        return Err(EntryProblem::NameNotAllowed.into());
     }
     if name.ends_with('.') || windows_device {
-        return Err(invalid("File name is reserved by Windows.").into());
+        return Err(EntryProblem::NameReservedByWindows.into());
     }
     let length = name.encode_utf16().count();
     if length > 240 {
-        return Err(invalid(&format!(
-            "A name can be at most 240 characters long, and this one has {length}. Choose a shorter name."
-        )).into());
+        return Err(EntryProblem::NameLength(length).into());
     }
     if path_reserved(Path::new(name)) {
         return Err(
@@ -903,9 +902,7 @@ fn copy_batch<T>(
         Err(error) => {
             for (name, stamp) in plans[..published].iter().rev() {
                 if fingerprint(parent, name)? != *stamp {
-                    return Err(crate::CoreError::failure(format!(
-                        "{error}. A copied item changed before rollback and was preserved."
-                    )));
+                    return Err(EntryProblem::RolledBackCopyChanged(error).into());
                 }
                 fs::renameat_with(
                     parent,
@@ -927,9 +924,7 @@ fn copy_batch<T>(
                     if restore.is_err() {
                         stage.preserve = true;
                     }
-                    return Err(crate::CoreError::failure(format!(
-                        "{error}. A concurrent edit was preserved during rollback."
-                    )));
+                    return Err(EntryProblem::RolledBackEditPreserved(error).into());
                 }
             }
             fs::fsync(parent)?;
@@ -1059,15 +1054,11 @@ fn relocate(
     match action {
         Ok(t) if t.original_removed => {}
         Ok(t) => {
-            return Err(crate::CoreError::failure(format!(
-                "The destination copy was preserved. The original {}. {}",
-                if t.partly_removed {
-                    "was partly removed"
-                } else {
-                    "was retained"
-                },
-                t.note.unwrap_or_default()
-            )));
+            return Err(EntryProblem::OriginalPreserved {
+                partly_removed: t.partly_removed,
+                note: t.note,
+            }
+            .into());
         }
         Err(e) => {
             if !exists(&destination, &new_name)? {

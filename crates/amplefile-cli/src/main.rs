@@ -1,7 +1,7 @@
 //! Installed shell entry point for AmpleFile's read and act lanes.
 mod arguments;
 mod error;
-use error::{CliError, CliResult, CommandFailure};
+use error::{ArgumentProblem, CliError, CliResult, CommandFailure};
 mod conversation;
 mod engine_operations;
 mod help;
@@ -495,10 +495,7 @@ fn perform(root: &Path, scope: Scoped, act: FolderAct) -> CliResult<Output> {
                 | "search"
         )
     {
-        return Err(invalid(&format!(
-            "--parent-task cannot be used with '{}'.",
-            name.replace('.', " ")
-        )));
+        return Err(ArgumentProblem::ParentTaskUnavailable(name).into());
     }
     let data = client(root)?.with_parent(scope.parent_task).act(
         id,
@@ -658,9 +655,7 @@ fn execute_role(root: &Path, role: Role) -> CliResult<Output> {
                 .as_ref()
                 .is_some_and(|text| text.encode_utf16().count() > 280 || multiline(text))
             {
-                return Err(invalid(
-                    "--purpose must be at most 280 characters and one line.",
-                ));
+                return Err(ArgumentProblem::RolePurpose.into());
             }
             for (flag, entries) in [
                 ("--ask-for", &ask_for),
@@ -671,21 +666,17 @@ fn execute_role(root: &Path, role: Role) -> CliResult<Output> {
                     continue;
                 };
                 if entries.len() > 8 {
-                    return Err(invalid(&format!("{flag} can be given at most 8 times.")));
+                    return Err(ArgumentProblem::RoleEntryCount(flag).into());
                 }
                 if entries
                     .iter()
                     .any(|entry| entry.encode_utf16().count() > 140 || multiline(entry))
                 {
-                    return Err(invalid(&format!(
-                        "{flag} entries must each be at most 140 characters and one line."
-                    )));
+                    return Err(ArgumentProblem::RoleEntryText(flag).into());
                 }
             }
             if purpose.is_none() && ask_for.is_none() && produces.is_none() && accepts.is_none() {
-                return Err(invalid(
-                    "Provide at least one of --purpose <text>, --ask-for <text>, --produces <text>, --accepts <text>. Use 'connected-folders role clear' to remove the Role.",
-                ));
+                return Err(ArgumentProblem::RoleMissing.into());
             }
             (
                 scope,
@@ -793,7 +784,7 @@ fn execute(cli: Action, root: PathBuf) -> CliResult<Output> {
                 let scope = Scoped {
                     parent_task: None,
                     connected_folder: connected_folder
-                        .ok_or_else(|| invalid("Provide --connected-folder."))?,
+                        .ok_or(ArgumentProblem::MissingConnectedFolder)?,
                     receipt,
                 };
                 perform(
@@ -849,7 +840,7 @@ fn execute(cli: Action, root: PathBuf) -> CliResult<Output> {
             parent_task,
         }) => {
             if !path.is_absolute() {
-                return Err(invalid("Provide an absolute folder path."));
+                return Err(ArgumentProblem::AbsoluteFolder.into());
             }
             let id = receipt.get();
             let f =
@@ -874,7 +865,7 @@ fn execute(cli: Action, root: PathBuf) -> CliResult<Output> {
                 .request_id
                 .is_some_and(|id| id.to_string() == target)
             {
-                return Err(arguments::usage("--id must differ from --request-id."));
+                return Err(ArgumentProblem::ConflictingRequestIds.into());
             }
             let id = receipt.get();
             Ok(Output::act(
