@@ -16,6 +16,7 @@ ICONS = {
     "arrow-up": "ArrowUp16Regular",
     "automations": "Flash20Regular",
     "back": "ChevronLeft20Regular",
+    "caret-right": "CaretRight12Filled",
     "chat": "Chat16Regular",
     "chat-archive": "Archive16Regular",
     "check": "Checkmark16Regular",

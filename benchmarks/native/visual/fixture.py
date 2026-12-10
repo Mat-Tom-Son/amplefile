@@ -44,7 +44,7 @@ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
             workbook.writestr(name, content)
 
 
-def prepare(profile, theme, seeded):
+def prepare(profile, theme, seeded, text_size="standard"):
     for directory in ("home", "config", "data", "cache", "state", "runtime", "bin"):
         (profile / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
     fonts = profile / "config/fontconfig"
@@ -77,7 +77,7 @@ def prepare(profile, theme, seeded):
     page.save(standard / "Field Brief.pdf")
     spreadsheet(standard / "Field Budget.xlsx")
     write_json(profile / "state/native-window/appearance.json", {
-        "version": 1, "mode": theme, "motion": "reduce",
+        "version": 1, "mode": theme, "motion": "reduce", "textSize": text_size,
     })
     if not seeded:
         return
