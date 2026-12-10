@@ -1144,7 +1144,9 @@ fn scenario(evidence: &Path) -> Result<()> {
     {
         accessibility.activate(atspi::Role::Button, "Clear search")?;
         let file = accessibility.find(atspi::Role::TableRow, "DESIGN.md")?;
-        accessibility.activate(atspi::Role::Button, "Search")?;
+        accessibility
+            .find(atspi::Role::Entry, "Search ThinkPad-Desktop")?
+            .grab_focus(&accessibility.bus)?;
         file.activate(&accessibility.bus)?;
         wait_until(
             || file.is_selected(&accessibility.bus).unwrap_or(false),
