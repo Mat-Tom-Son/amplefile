@@ -424,3 +424,55 @@ pub fn render(
         .child(crate::settings::note(intro).my(SPACE_12))
         .child(SettingsRow::section(ui, "Other Apps", card))
 }
+pub(super) fn observe(version: u64, cx: &mut Context<crate::settings::Settings>) {
+    let Ok(manager) = service(cx) else { return };
+    cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(10))
+                .await;
+            if !this
+                .read_with(cx, |s, _| {
+                    s.version == version && s.page == crate::settings::Page::FileManager
+                })
+                .unwrap_or(false)
+            {
+                break;
+            }
+            let worker = manager.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    worker
+                        .status()
+                        .and_then(|s| serde_json::to_value(s).map_err(std::io::Error::other))
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if s.version != version || s.busy {
+                    return;
+                }
+                match result {
+                    Ok(fresh) if s.read_failed || s.data != fresh => {
+                        if s.read_failed {
+                            s.error = None;
+                            s.read_failed = false;
+                        }
+                        s.data = fresh;
+                        cx.notify()
+                    }
+                    Err(error) => {
+                        let error = error.to_string();
+                        if !s.read_failed || s.error.as_deref() != Some(&error) {
+                            s.read_failed = true;
+                            s.error = Some(error);
+                            cx.notify();
+                        }
+                    }
+                    Ok(_) => {}
+                }
+            });
+        }
+    })
+    .detach();
+}
