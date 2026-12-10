@@ -2021,7 +2021,8 @@ def dialogs(exe, folder, scratch):
             note_path.write_bytes(changed)
 
             def updated_row_is_unique():
-                matches = [row for row in tree(listing) if row.name == note_path.name]
+                matches = [row for row in tree(listing)
+                           if row.getRoleName() == "table row" and row.name == note_path.name]
                 assert len(matches) == 1, (
                     f"Expected one row for {note_path.name}, got {len(matches)}"
                 )

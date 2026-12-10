@@ -498,7 +498,11 @@ class Journey:
         self.stage("new-connected-folder", self.new_connected_folder, "Create Folder")
         self.key("Escape")
         self.stage("delete", self.delete, r".*Delete.*Archives.*")
-        self.key("Escape")
+        if "delete" in self.only or not self.only:
+            confirmation = r".*Delete.*Archives.*"
+            if get(self.rows(), confirmation, "dialog"):
+                self.click("Cancel", "button")
+                wait("Delete confirmation closed", lambda: not get(self.rows(), confirmation, "dialog"))
         self.stage("go-to-folder", lambda: self.key("ctrl+shift+g"), "Go to Folder")
         self.key("Escape")
         for state, move in (("copy-conflict", False), ("move-conflict", True)):
