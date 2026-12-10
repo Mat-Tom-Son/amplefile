@@ -535,7 +535,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "the new-folder dialog closed",
     )?;
-    open_menu(atspi::Role::Button, "Documents")?;
+    click_at(sidebar_center("Documents")?, "3")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     registered(&docs)?;
     accessibility.find(atspi::Role::Button, "Customize")?;
