@@ -523,6 +523,15 @@ impl Gallery {
                 FileTile::caption_position()
                     .child(FileTile::caption(ui, true, false).child("Project Notes")),
             );
+        let long_tile =
+            FileTile::layout(FILE_TILE_COLUMN + SPACE_6)
+                .child(FileTile::artwork(ui, false).child(icon("documents", FILE_TILE_ICON)))
+                .child(FileTile::caption_position().child(
+                    FileTile::caption(ui, false, false).child(FileTile::label(
+                        "Summary of observations from the field expedition.txt",
+                        false,
+                    )),
+                ));
         let path = PathBar::layout(ui, border)
             .child(PathBar::go_to(ui, "gallery-go-to"))
             .child(
@@ -603,7 +612,14 @@ impl Gallery {
             .overflow_hidden()
             .child(tabs)
             .child(list)
-            .child(div().px(SPACE_16).child(tile))
+            .child(
+                div()
+                    .flex()
+                    .gap(SPACE_6)
+                    .px(SPACE_16)
+                    .child(tile)
+                    .child(long_tile),
+            )
             .child(path)
             .child(search)
             .child(trash)
