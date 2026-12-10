@@ -380,7 +380,7 @@ fn wait_for_first_paint(window: &str) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn open_file_list_background(accessibility: &atspi::Session, name: &str) -> Result<()> {
-    let files = accessibility.find_when(atspi::Role::ListBox, name, atspi::in_active_window)?;
+    let files = accessibility.find_when(atspi::Role::Table, name, atspi::in_active_window)?;
     let (x, y, width, height) = files.screen_bounds(&accessibility.bus)?;
     xd(&[
         "mousemove",
