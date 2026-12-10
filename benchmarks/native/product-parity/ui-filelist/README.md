@@ -188,6 +188,21 @@ shapes and clips. Five focused release pairs had a +0.06 ms median paired
 change against an 8 ms pixel polling interval. Load readings were between
 5.25 and 7.02. [Clipped-renderer release pairs](performance-icons-native.json)
 
+The confirmation interleaved five pairs on the same 100,000-file fixture,
+with eight detents in each mode and 30 seconds of stationary List per
+build. It used the same optimized baseline and clipped-renderer binary as
+the focused run. All five Icons changes fell between −0.821 ms and +0.820 ms.
+Wheel-trial load ranged from 2.25 to 5.63, and stationary CPU is a percentage
+of one logical CPU. [Confirmation readings and binary hashes](performance-native-confirm.json)
+
+| Workload | Baseline median | Candidate median | Median paired change |
+| --- | ---: | ---: | ---: |
+| Icons before the renderer fix | 31.489 ms | 47.653 ms | +14.230 ms |
+| Icons with the final renderer | 24.932 ms | 24.965 ms | −0.030 ms |
+| List with the final renderer | 25.184 ms | 25.260 ms | +0.076 ms |
+| Stationary desktop CPU | 0.300% | 0.300% | 0.000 pp |
+| Stationary Engine CPU | 0.033% | 0.033% | −0.033 pp |
+
 The earlier `99b237ce` run at load 2.51 to 4.92 had median paired changes
 of +0.72 ms for List and +0.09 ms for Icons. The first List pair was
 16.56 ms slower. Desktop idle increased by one tick and Engine idle stayed
@@ -208,7 +223,7 @@ of 1,048 candidate samples. The final pairs were run under lighter load.
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/design-verified-window/amplefile-desktop target/release/amplefile-desktop \
-  target/ui-filelist-integrated-perf --pairs 3 --seconds 30 --mode list --mode icons
+  target/ui-filelist-native-final-perf --pairs 5 --seconds 30 --mode list --mode icons
 ```
 
 ## Verification
