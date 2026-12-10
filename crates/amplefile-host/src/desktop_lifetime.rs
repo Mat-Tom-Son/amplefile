@@ -15,7 +15,7 @@ use std::{
 
 static DESKTOP: OnceLock<(PathBuf, File)> = OnceLock::new();
 
-fn open_lock(root: &Path, create: bool) -> io::Result<File> {
+fn open_lock(root: &Path, create: bool) -> crate::HostResult<File> {
     let state = state_directory(root)?;
     if create {
         private_directory(&state)?;
@@ -27,24 +27,26 @@ fn open_lock(root: &Path, create: bool) -> io::Result<File> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(state.join("desktop.lock"))
+        .map_err(Into::into)
 }
 
 /// Acquired once by the primary interactive process, before its first window.
 /// CLI and directly launched standalone Engines have independent lifetimes.
-pub fn own_desktop_session(root: &Path) -> io::Result<()> {
+pub fn own_desktop_session(root: &Path) -> crate::HostResult<()> {
     let root = root.canonicalize()?;
     let file = open_lock(&root, true)?;
     file.lock_shared()?;
     DESKTOP
         .set((root, file))
         .map_err(|_| io::Error::other("The desktop session is already open."))
+        .map_err(Into::into)
 }
 
 pub(super) fn owns(root: &Path) -> bool {
     DESKTOP.get().is_some_and(|(profile, _)| profile == root)
 }
 
-pub(super) fn monitor_lock(root: &Path) -> io::Result<Arc<File>> {
+pub(super) fn monitor_lock(root: &Path) -> crate::HostResult<Arc<File>> {
     open_lock(root, false).map(Arc::new)
 }
 
@@ -64,7 +66,7 @@ impl Background {
     }
 }
 
-pub(super) fn watch(owner: Weak<Server>, lease: &File) -> io::Result<()> {
+pub(super) fn watch(owner: Weak<Server>, lease: &File) -> crate::HostResult<()> {
     loop {
         match lease.try_lock() {
             Ok(()) => {}
@@ -77,7 +79,7 @@ pub(super) fn watch(owner: Weak<Server>, lease: &File) -> io::Result<()> {
                 // No polling or wakeups while any interactive owner is alive.
                 lease.lock()?;
             }
-            Err(TryLockError::Error(error)) => return Err(error),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
         }
         let Some(server) = owner.upgrade() else {
             return Ok(());

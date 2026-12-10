@@ -81,16 +81,14 @@ impl Operation {
             oauth_state: Default::default(),
         }
     }
-    pub(super) fn verify_version(&self, version: &str) -> io::Result<()> {
+    pub(super) fn verify_version(&self, version: &str) -> crate::EngineResult<()> {
         self.check()?;
         if self
             .offer
             .as_ref()
             .is_some_and(|offer| offer.version.to_string() != version)
         {
-            return Err(invalid(
-                "The available version changed. Check for updates again.",
-            ));
+            return Err(invalid("The available version changed. Check for updates again.").into());
         }
         Ok(())
     }
@@ -100,9 +98,9 @@ impl Operation {
     pub fn progress(&self, percent: u8) {
         lock(&self.state).percent = Some(percent.min(100));
     }
-    pub fn check(&self) -> io::Result<()> {
+    pub fn check(&self) -> crate::EngineResult<()> {
         if self.cancelled() {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::Interrupted,
                 "Setup was cancelled.",
             ));
@@ -127,11 +125,15 @@ impl Engine {
             .get(&h)
             .map(|op| lock(&op.state).clone())
     }
-    pub fn setup(&self, h: Harness, request: SetupRequest) -> io::Result<Option<SetupState>> {
+    pub fn setup(
+        &self,
+        h: Harness,
+        request: SetupRequest,
+    ) -> crate::EngineResult<Option<SetupState>> {
         let _writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         if state.shutting_down {
-            return Err(invalid("The Engine is shutting down."));
+            return Err(invalid("The Engine is shutting down.").into());
         }
         let mut offer = None;
         let action = match request {
@@ -159,7 +161,7 @@ impl Engine {
                     || row.phase != SetupPhase::Code
                     || op.cancelled()
                 {
-                    return Err(invalid("This sign-in is no longer accepting a code."));
+                    return Err(invalid("This sign-in is no longer accepting a code.").into());
                 }
                 let pending = lock(&op.oauth_state);
                 let accepted = auth::login_response(pending.as_deref().unwrap_or(""), &code)
@@ -201,7 +203,7 @@ impl Engine {
         Ok(Some(first))
     }
     fn run_setup(&self, h: Harness, op: Arc<Operation>) {
-        let outcome = (|| {
+        let outcome = (|| -> crate::EngineResult<()> {
             let mut state = lock(&self.inner.state);
             while state.active.values().any(|a| a.record.request.harness == h) && !op.cancelled() {
                 state = self.inner.drained.wait(state).recover_poison();
@@ -218,7 +220,7 @@ impl Engine {
             match op.action {
                 SetupAction::Install if self.executable(h).is_some() => Ok(()),
                 SetupAction::SignIn if self.executable(h).is_none() => {
-                    Err(invalid("Install this AI agent app first."))
+                    Err(invalid("Install this AI agent app first.").into())
                 }
                 SetupAction::SignIn => match h {
                     Harness::Codex => auth::codex(self, &op),
@@ -231,7 +233,9 @@ impl Engine {
                             return terminal::launch(self, h, op.action);
                         }
                         Harness::ClaudeCode => {
-                            return Err(invalid("Use the original installer to update this app."));
+                            return Err(
+                                invalid("Use the original installer to update this app.").into()
+                            );
                         }
                         Harness::Codex => codex_install::install(self, &op)?,
                         Harness::Antigravity => install::antigravity(self, &op)?,
@@ -262,31 +266,31 @@ impl Engine {
     }
 }
 
-fn private_dir(path: &Path) -> io::Result<()> {
+fn private_dir(path: &Path) -> crate::EngineResult<()> {
     use std::os::unix::fs::DirBuilderExt;
     if !path.is_absolute() {
-        return Err(invalid("An absolute setup directory is required."));
+        return Err(invalid("An absolute setup directory is required.").into());
     }
     let mut current = std::path::PathBuf::new();
     for component in path.components() {
         current.push(component);
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.is_dir() => continue,
-            Ok(_) => return Err(invalid("The setup directory changed.")),
+            Ok(_) => return Err(invalid("The setup directory changed.").into()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         }
         match fs::DirBuilder::new().mode(0o700).create(&current) {
             Ok(_) => {}
             Err(e)
                 if e.kind() == io::ErrorKind::AlreadyExists
                     && fs::symlink_metadata(&current)?.is_dir() => {}
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         }
     }
     Ok(())
 }
-fn save_settings(engine: &Engine, h: Harness) -> io::Result<()> {
+fn save_settings(engine: &Engine, h: Harness) -> crate::EngineResult<()> {
     let _guard = lock(&engine.inner.choice_writer);
     let root = engine.inner.store.base.join("engine");
     let dir = root.join("userdata");
@@ -295,14 +299,12 @@ fn save_settings(engine: &Engine, h: Harness) -> io::Result<()> {
     let mut settings: Value = match fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     if !settings.is_object()
         || !(settings["providerInstances"].is_null() || settings["providerInstances"].is_object())
     {
-        return Err(invalid(
-            "The existing harness settings could not be updated.",
-        ));
+        return Err(invalid("The existing harness settings could not be updated.").into());
     }
     let (driver, config) = match h {
         Harness::Codex => (
@@ -351,19 +353,19 @@ fn save_settings(engine: &Engine, h: Harness) -> io::Result<()> {
     if h == Harness::Copilot {
         row["displayName"] = "GitHub Copilot".into();
     }
-    crate::store::atomic(&path, &serde_json::to_vec_pretty(&settings)?)
+    crate::store::atomic(&path, &serde_json::to_vec_pretty(&settings)?).map_err(Into::into)
 }
 
 fn await_child(
     child: &mut std::process::Child,
     op: &Operation,
     timeout: Duration,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     let status = await_status(child, op, timeout)?;
     if status.success() {
         Ok(())
     } else {
-        Err(io::Error::other(
+        Err(crate::EngineError::failure(
             "The vendor setup program did not complete.",
         ))
     }
@@ -372,7 +374,7 @@ fn await_status(
     child: &mut std::process::Child,
     op: &Operation,
     timeout: Duration,
-) -> io::Result<std::process::ExitStatus> {
+) -> crate::EngineResult<std::process::ExitStatus> {
     let until = std::time::Instant::now() + timeout;
     loop {
         if op.cancelled() || std::time::Instant::now() >= until {
@@ -382,7 +384,7 @@ fn await_status(
             }
             let _ = child.wait();
             op.check()?;
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::TimedOut,
                 "The setup process did not finish in time.",
             ));

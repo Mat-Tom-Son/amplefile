@@ -60,18 +60,22 @@ pub fn requirement() -> io::Result<CFType> {
     }
     let expected = CFString::new(&format!("cdhash H\"{hash}\""));
     let mut result = ptr::null();
+    // SAFETY: The CFString stays alive and result is writable pointer storage.
     if unsafe { SecRequirementCreateWithString(expected.as_concrete_TypeRef(), 0, &mut result) }
         != 0
         || result.is_null()
     {
         return Err(io::Error::other("Invalid Engine code requirement."));
     }
+    // SAFETY: A successful Create call returned a non-null owned requirement.
     Ok(unsafe { CFType::wrap_under_create_rule(result) })
 }
 pub fn matches(pid: i32, requirement: &CFType) -> bool {
+    // SAFETY: Security.framework provides this live constant for the system guest PID key.
     let key = unsafe { CFString::wrap_under_get_rule(kSecGuestAttributePid) };
     let attrs = CFDictionary::from_CFType_pairs(&[(key, CFNumber::from(pid))]);
     let mut code = ptr::null();
+    // SAFETY: The guest dictionary is live and code is writable pointer storage.
     if unsafe {
         SecCodeCopyGuestWithAttributes(ptr::null(), attrs.as_concrete_TypeRef(), 0, &mut code)
     } != 0
@@ -79,6 +83,8 @@ pub fn matches(pid: i32, requirement: &CFType) -> bool {
     {
         return false;
     }
+    // SAFETY: A successful Copy call returned a non-null owned code reference.
     let code = unsafe { CFType::wrap_under_create_rule(code) };
+    // SAFETY: Both owned Security references remain live during validation.
     unsafe { SecCodeCheckValidity(code.as_CFTypeRef(), 0, requirement.as_CFTypeRef()) == 0 }
 }

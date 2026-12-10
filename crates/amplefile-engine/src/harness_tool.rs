@@ -29,14 +29,17 @@ pub(super) fn wrong_turn() -> io::Error {
     )
 }
 
-pub(super) fn call_id(task: Uuid, input: &str) -> io::Result<Uuid> {
+pub(super) fn call_id(task: Uuid, input: &str) -> crate::EngineResult<Uuid> {
     if input
         .strip_prefix(&call_prefix(task))
         .is_none_or(|tail| tail.len() != 6 || !tail.bytes().all(|byte| byte.is_ascii_digit()))
     {
-        return Err(wrong_turn());
+        return Err(wrong_turn().into());
     }
-    input.parse().map_err(|_| wrong_turn())
+    input
+        .parse()
+        .map_err(|_| wrong_turn())
+        .map_err(crate::EngineError::from)
 }
 
 type CallResult = Result<Value, (io::ErrorKind, String)>;
@@ -49,7 +52,7 @@ struct Invocation {
 }
 
 impl Invocation {
-    fn complete(&self, arguments: &Value, result: CallResult) -> io::Result<Value> {
+    fn complete(&self, arguments: &Value, result: CallResult) -> crate::EngineResult<Value> {
         let cached = if result
             .as_ref()
             .is_ok_and(|value| self.release_read_result(arguments, value))
@@ -65,7 +68,9 @@ impl Invocation {
         };
         *lock(&self.result) = Some(cached);
         self.settled.notify_all();
-        result.map_err(|(kind, message)| io::Error::new(kind, message))
+        result
+            .map_err(|(kind, message)| io::Error::new(kind, message))
+            .map_err(Into::into)
     }
 
     fn release_read_result(&self, arguments: &Value, result: &Value) -> bool {
@@ -143,7 +148,7 @@ impl Engine {
                 && session_token_matches(&t.harness_token, token)
         })
     }
-    pub(super) fn tool_owner(&self, task: Uuid) -> io::Result<TurnRecord> {
+    pub(super) fn tool_owner(&self, task: Uuid) -> crate::EngineResult<TurnRecord> {
         let record = {
             let state = lock(&self.inner.state);
             state
@@ -154,21 +159,25 @@ impl Engine {
                 .ok_or_else(missing)?
         };
         if record.picture_child {
-            return Err(invalid("This picture task uses its own image tool."));
+            return Err(invalid("This picture task uses its own image tool.").into());
         }
         if let Some(id) = &record.connected_folder_id {
             if self.inner.store.folder_id(&record.request.cwd)?.as_deref() != Some(id) {
-                return Err(io::Error::new(
+                return Err(crate::EngineError::with_kind(
                     io::ErrorKind::PermissionDenied,
                     "The Connected Folder identity changed.",
                 ));
             }
         } else if !record.is_agent {
-            return Err(missing());
+            return Err(missing().into());
         }
         Ok(record)
     }
-    pub fn direct_children(&self, task: Uuid, scope: Option<&str>) -> io::Result<Value> {
+    pub fn direct_children(
+        &self,
+        task: Uuid,
+        scope: Option<&str>,
+    ) -> crate::EngineResult<crate::ChildRequests> {
         lock(&self.inner.graph).direct_children(task, scope)
     }
     /// Hold a call's result for its turn, independent of the MCP connection.
@@ -180,11 +189,11 @@ impl Engine {
         name: &str,
         mut arguments: Value,
         resident: impl FnOnce(&str, &Value) -> io::Result<Value>,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         call_id(task, &id.to_string())?;
         let owner = self.tool_owner(task).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
-                wrong_turn()
+                wrong_turn().into()
             } else {
                 e
             }
@@ -206,7 +215,7 @@ impl Engine {
                     if previous.name != name || previous.argument_digest != argument_digest {
                         return Err(invalid(
                             "That call identifier belongs to a different tool or arguments. Use a new call number.",
-                        ));
+                        ).into());
                     }
                     (previous.clone(), false)
                 }
@@ -226,7 +235,11 @@ impl Engine {
                 let context = crate::tool_server::ToolServer::for_owner(self, &owner)?;
                 context.execute(name, &arguments, id, resident)
             }))
-            .unwrap_or_else(|_| Err(io::Error::other("The AmpleFile tool did not complete.")));
+            .unwrap_or_else(|_| {
+                Err(crate::EngineError::failure(
+                    "The AmpleFile tool did not complete.",
+                ))
+            });
             return invocation.complete(
                 &arguments,
                 outcome.map_err(|err| (err.kind(), err.to_string())),
@@ -238,8 +251,12 @@ impl Engine {
             .recover_poison();
         match result.as_ref() {
             Some(Ok(value)) => Ok(value.clone()),
-            Some(Err((kind, message))) => Err(io::Error::new(*kind, message.clone())),
-            None => Err(io::Error::other("The AmpleFile tool did not complete.")),
+            Some(Err((kind, message))) => {
+                Err(crate::EngineError::with_kind(*kind, message.clone()))
+            }
+            None => Err(crate::EngineError::failure(
+                "The AmpleFile tool did not complete.",
+            )),
         }
     }
     pub fn harness_tool(
@@ -248,7 +265,7 @@ impl Engine {
         id: Uuid,
         name: String,
         arguments: Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let owner = self.tool_owner(task)?;
         let spec = crate::tool_server::ToolServer::resident_spec(!owner.is_agent, &name)
             .ok_or_else(|| invalid("Unknown product tool."))?;
@@ -268,11 +285,14 @@ impl Engine {
                     .get(&task)
                     .is_none_or(|t| t.cancelled.load(Ordering::Acquire))
                 {
-                    return Err(missing());
+                    return Err(missing().into());
                 }
                 self.computer_controls().begin(&key)?;
             }
-            return self.computer_controls().call(&key, &name, arguments);
+            return self
+                .computer_controls()
+                .call(&key, &name, arguments)
+                .map_err(Into::into);
         }
         if name == "job_start" {
             use crate::{
@@ -341,9 +361,9 @@ impl Engine {
                 .tool_list(owner.connected_folder_id.as_deref(), &owner.request.chat_id),
             "recall" => crate::recall::run(self, &owner, &arguments)?,
             crate::background_wait::NAME => self.background_wait(&owner, &arguments)?,
-            "chat_children" if data.is_empty() => {
-                self.direct_children(task, owner.connected_folder_id.as_deref())?
-            }
+            "chat_children" if data.is_empty() => serde_json::to_value(
+                self.direct_children(task, owner.connected_folder_id.as_deref())?,
+            )?,
             "checklist" if data.len() == 1 && data.contains_key("items") => self.set_checklist(
                 task,
                 owner.connected_folder_id.as_deref(),
@@ -353,7 +373,7 @@ impl Engine {
                 self.thread_tool(&owner, id, tool, &arguments)?
             }
             tool if tool.starts_with("chat_") => self.chat_tool(&owner, id, tool, &arguments)?,
-            _ => return Err(invalid("Unknown tool or invalid arguments for this task.")),
+            _ => return Err(invalid("Unknown tool or invalid arguments for this task.").into()),
         };
         let text = match name.as_str() {
             "checklist" => {

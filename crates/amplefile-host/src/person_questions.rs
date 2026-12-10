@@ -1,7 +1,6 @@
 //! Window projection for the visible Chat. Shell callers use the shared request reads.
 use crate::{HostClient, wire::Command};
 use serde::{Deserialize, Serialize};
-use std::io;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,7 +18,7 @@ impl HostClient {
         &self,
         folder: Option<&str>,
         chat: &str,
-    ) -> io::Result<Vec<PersonQuestion>> {
+    ) -> crate::HostResult<Vec<PersonQuestion>> {
         self.call(Command::PersonQuestions {
             folder: folder.map(str::to_owned),
             chat: chat.to_owned(),

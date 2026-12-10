@@ -71,7 +71,7 @@ impl SleepInhibitor {
     }
 }
 
-fn inhibit_sleep() -> io::Result<OwnedFd> {
+fn inhibit_sleep() -> crate::PlatformResult<OwnedFd> {
     let connection = Builder::system()
         .map_err(io::Error::other)?
         .method_timeout(Duration::from_secs(2))
@@ -90,10 +90,10 @@ fn inhibit_sleep() -> io::Result<OwnedFd> {
                 "block",
             ),
         )
-        .map_err(io::Error::other)
+        .map_err(crate::PlatformError::failure)
 }
 
-pub fn watch_shutdown(notify: impl FnOnce() + Send + 'static) -> io::Result<()> {
+pub fn watch_shutdown(notify: impl FnOnce() + Send + 'static) -> crate::PlatformResult<()> {
     std::thread::Builder::new()
         .name("AmpleFile System Shutdown".into())
         .spawn(move || {
@@ -134,7 +134,7 @@ impl LogoutWatch {
 /// Keep the registered connection alive until the desktop has saved its session.
 pub fn watch_logout(
     notify: impl FnOnce(LogoutAcknowledgment) + Send + 'static,
-) -> io::Result<LogoutWatch> {
+) -> crate::PlatformResult<LogoutWatch> {
     let (quit, quitting) = async_channel::bounded(1);
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()

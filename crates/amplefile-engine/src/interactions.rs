@@ -126,7 +126,7 @@ pub(crate) struct InteractionAnswer {
 }
 
 impl Interaction {
-    fn validate(&self, answers: &Value) -> io::Result<()> {
+    fn validate(&self, answers: &Value) -> crate::EngineResult<()> {
         let fields = answers
             .as_object()
             .filter(|m| m.len() == self.questions.len())
@@ -141,7 +141,7 @@ impl Interaction {
                     .iter()
                     .map(|v| v.as_str().ok_or_else(|| invalid("Invalid answer.")))
                     .collect::<io::Result<Vec<_>>>()?,
-                _ => return Err(invalid("Invalid interaction answer.")),
+                _ => return Err(invalid("Invalid interaction answer.").into()),
             };
             let distinct = selected.iter().copied().collect::<HashSet<_>>().len();
             if distinct < question.min_selections.unwrap_or(1)
@@ -152,9 +152,9 @@ impl Interaction {
                         || (!question.allow_text && !question.options.iter().any(|o| &o.id == s))
                 })
             {
-                return Err(invalid(
-                    "Choose an offered response or enter an allowed answer.",
-                ));
+                return Err(
+                    invalid("Choose an offered response or enter an allowed answer.").into(),
+                );
             }
         }
         Ok(())
@@ -166,7 +166,7 @@ impl Engine {
         turn: Uuid,
         interaction: &str,
         answers: Value,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let mut state = lock(&self.inner.state);
         let active = state.active.get_mut(&turn).ok_or_else(missing)?;
         let current = active
@@ -177,7 +177,7 @@ impl Engine {
             .ok_or_else(|| invalid("This interaction is no longer waiting."))?;
         current.validate(&answers)?;
         if active.answer.is_some() {
-            return Err(invalid("This interaction was already answered."));
+            return Err(invalid("This interaction was already answered.").into());
         }
         active.record.interaction_answers.push(InteractionAnswer {
             interaction_id: interaction.to_owned(),

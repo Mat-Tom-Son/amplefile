@@ -31,7 +31,7 @@ struct Removal<'a> {
 }
 
 impl Client {
-    pub(super) fn open() -> io::Result<Option<Self>> {
+    pub(super) fn open() -> crate::PlatformResult<Option<Self>> {
         let connection = match Builder::system()
             .and_then(|builder| builder.method_timeout(Duration::from_secs(20)).build())
         {
@@ -39,7 +39,7 @@ impl Client {
             Err(zbus::Error::InputOutput(error)) if error.kind() == io::ErrorKind::NotFound => {
                 return Ok(None);
             }
-            Err(error) => return Err(bus_error(error)),
+            Err(error) => return Err(bus_error(error).into()),
         };
         let reply = match connection.call_method(
             Some(SERVICE),
@@ -61,7 +61,7 @@ impl Client {
             {
                 return Ok(None);
             }
-            Err(error) => return Err(bus_error(error)),
+            Err(error) => return Err(bus_error(error).into()),
         };
         let owner = reply.header().sender().ok_or_else(changed)?.to_string();
         let objects = reply.body().deserialize().map_err(bus_error)?;
@@ -72,7 +72,7 @@ impl Client {
         }))
     }
 
-    pub(super) fn eject(&self, disk: &Disk, selected: &str) -> io::Result<()> {
+    pub(super) fn eject(&self, disk: &Disk, selected: &str) -> crate::PlatformResult<()> {
         let removal = removal(&self.objects, disk)?;
         let mut mounts: Vec<_> = disk.mounts.iter().collect();
         // Children of a mount leave first. In the usual sibling case, keep
@@ -118,7 +118,9 @@ impl Client {
                 let deadline = Instant::now() + Duration::from_secs(2);
                 while backing_file(&sysfs).as_ref() == Some(file) {
                     if Instant::now() >= deadline {
-                        return Err(io::Error::other("The disk image is still attached."));
+                        return Err(crate::PlatformError::failure(
+                            "The disk image is still attached.",
+                        ));
                     }
                     std::thread::sleep(Duration::from_millis(25));
                 }
@@ -127,7 +129,12 @@ impl Client {
         Ok(())
     }
 
-    fn call(&self, path: &OwnedObjectPath, interface: &str, method: &str) -> io::Result<()> {
+    fn call(
+        &self,
+        path: &OwnedObjectPath,
+        interface: &str,
+        method: &str,
+    ) -> crate::PlatformResult<()> {
         let options = HashMap::from([("auth.no_user_interaction", Value::from(true))]);
         self.connection
             .call_method(
@@ -142,16 +149,19 @@ impl Client {
     }
 }
 
-fn removal<'a>(objects: &'a ManagedObjects, disk: &Disk) -> io::Result<Option<Removal<'a>>> {
+fn removal<'a>(
+    objects: &'a ManagedObjects,
+    disk: &Disk,
+) -> crate::PlatformResult<Option<Removal<'a>>> {
     let (path, properties) = block(objects, &disk.device).ok_or_else(changed)?;
     if let Some(backing_file) = &disk.backing_file {
         let props = objects[path].get(LOOP).ok_or_else(changed)?;
         let recorded = bytes(props, "BackingFile").ok_or_else(changed)?;
         if recorded != backing_file.as_os_str().as_bytes() {
-            return Err(changed());
+            return Err(changed().into());
         }
         if property::<u32>(props, "SetupByUID") != Some(rustix::process::getuid().as_raw()) {
-            return Err(io::Error::new(
+            return Err(crate::PlatformError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 "The disk image was attached by another user.",
             ));
@@ -182,7 +192,7 @@ fn removal<'a>(objects: &'a ManagedObjects, disk: &Disk) -> io::Result<Option<Re
                         .is_some_and(|props| property::<&str>(props, "SiblingId") == Some(sibling))
             })
         {
-            return Err(io::Error::other(
+            return Err(crate::PlatformError::failure(
                 "Powering off this disk would also remove another drive.",
             ));
         }

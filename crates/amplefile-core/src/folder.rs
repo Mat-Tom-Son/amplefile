@@ -89,12 +89,12 @@ pub fn path_reserved(path: &Path) -> bool {
         .any(reserved)
 }
 
-pub fn validate_picture_git_path(path: &Path) -> io::Result<()> {
+pub fn validate_picture_git_path(path: &Path) -> crate::CoreResult<()> {
     if path
         .components()
         .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
     {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::InvalidInput,
             "Choose an image path outside hidden Git folders.",
         ));
@@ -129,10 +129,10 @@ fn natural(mut left: &[u8], mut right: &[u8]) -> Ordering {
     left.len().cmp(&right.len())
 }
 
-fn content_root(path: &Path) -> io::Result<PathBuf> {
+fn content_root(path: &Path) -> crate::CoreResult<PathBuf> {
     let root = fs::canonicalize(path)?;
     if path_reserved(path) || path_reserved(&root) {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::PermissionDenied,
             "This folder holds AmpleFile metadata.",
         ));
@@ -165,11 +165,11 @@ fn file_entry(
     path: PathBuf,
     name: String,
     metadata: io::Result<fs::Metadata>,
-) -> io::Result<Option<FileEntry>> {
+) -> crate::CoreResult<Option<FileEntry>> {
     let data = match metadata {
         Ok(v) => v,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err),
+        Err(err) => return Err(err.into()),
     };
     let kind = if data.is_file() {
         EntryKind::File
@@ -189,7 +189,7 @@ fn file_entry(
     }))
 }
 /// Reads one immediate child with the same visibility and lstat semantics as a listing.
-pub fn read_folder_entry(path: &Path, show_hidden: bool) -> io::Result<Option<FileEntry>> {
+pub fn read_folder_entry(path: &Path, show_hidden: bool) -> crate::CoreResult<Option<FileEntry>> {
     let Some(leaf) = path.file_name() else {
         return Ok(None);
     };
@@ -211,7 +211,7 @@ pub fn read_folder_entry(path: &Path, show_hidden: bool) -> io::Result<Option<Fi
     let info = fs::symlink_metadata(&actual);
     file_entry(actual, name.into_owned(), info)
 }
-pub fn list_folder(path: &Path, show_hidden: bool) -> io::Result<Vec<FileEntry>> {
+pub fn list_folder(path: &Path, show_hidden: bool) -> crate::CoreResult<Vec<FileEntry>> {
     let root = content_root(path)?;
     let visibility = Visibility::new(&root, show_hidden);
     let mut entries = Vec::new();

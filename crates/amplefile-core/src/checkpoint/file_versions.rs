@@ -2,7 +2,7 @@
 use super::*;
 use std::io::SeekFrom;
 
-fn versions(history: &OwnedFd, path: &str) -> io::Result<Vec<FileVersion>> {
+fn versions(history: &OwnedFd, path: &str) -> crate::CoreResult<Vec<FileVersion>> {
     let mut seen = HashSet::new();
     let mut versions = Vec::new();
     for cp in checkpoints(history)? {
@@ -31,7 +31,7 @@ pub fn current_version_hash(
     state: &Path,
     folder: &ConnectedFolder,
     path: &Path,
-) -> io::Result<Option<String>> {
+) -> crate::CoreResult<Option<String>> {
     let scope = Scope::new(state, folder, false)?;
     relative(path)?;
     scope.check_read_path(path)?;
@@ -74,11 +74,11 @@ pub fn list_file_versions(
     let path = relative(path)?;
     scope.check_read_path(Path::new(path))?;
     match scope.history(false)? {
-        Some(history) => versions(&history, path),
+        Some(history) => versions(&history, path).map_err(std::io::Error::from),
         None => Ok(Vec::new()),
     }
 }
-fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<(File, bool)> {
+fn verified(history: &OwnedFd, path: &str, hash: &str) -> crate::CoreResult<(File, bool)> {
     let checkpoints = checkpoints(history)?;
     let mut versions = checkpoints.iter().filter_map(|checkpoint| {
         checkpoint
@@ -95,9 +95,7 @@ fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<(File, bool
     })?;
     let mut file = object(history, hash)?;
     if file.metadata()?.len() != version.size_bytes || sha(&mut file)? != hash {
-        return Err(invalid(
-            "The stored file does not match its History digest.",
-        ));
+        return Err(invalid("The stored file does not match its History digest.").into());
     }
     file.rewind()?;
     Ok((file, from_deletion || versions.any(|(_, deleted)| deleted)))
@@ -107,7 +105,7 @@ pub fn read_file_version(
     folder: &ConnectedFolder,
     path: &Path,
     hash: &str,
-) -> io::Result<File> {
+) -> crate::CoreResult<File> {
     let scope = Scope::new(state, folder, false)?;
     let path = relative(path)?;
     scope.check_read_path(Path::new(path))?;
@@ -122,7 +120,7 @@ pub fn restore_file_version(
     folder: &ConnectedFolder,
     path: &Path,
     hash: &str,
-) -> io::Result<RestoredFile> {
+) -> crate::CoreResult<RestoredFile> {
     let unavailable = || {
         io::Error::new(
             io::ErrorKind::NotFound,
@@ -136,7 +134,7 @@ pub fn restore_file_version(
     let (parent, name) = scope.parent(path)?;
     let (mut source, from_deletion) = verified(&history, text, hash).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
-            unavailable()
+            unavailable().into()
         } else {
             error
         }
@@ -144,7 +142,7 @@ pub fn restore_file_version(
     if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
         .is_ok_and(|stat| DiskType::from_raw_mode(stat.st_mode) == DiskType::Directory)
     {
-        return Err(invalid(&format!("Cannot restore file over folder: {text}")));
+        return Err(invalid(&format!("Cannot restore file over folder: {text}")).into());
     }
     let current = optional(file_at(&parent, &name))?;
     let mut capture = Capture::default();

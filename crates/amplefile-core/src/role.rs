@@ -65,7 +65,11 @@ fn truncate(value: String, max: usize) -> String {
     }
 }
 
-fn clean_list(values: Vec<String>, label: &str, strict: bool) -> io::Result<Option<Vec<String>>> {
+fn clean_list(
+    values: Vec<String>,
+    label: &str,
+    strict: bool,
+) -> crate::CoreResult<Option<Vec<String>>> {
     let mut out = Vec::new();
     for value in values {
         let mut value = line(&value);
@@ -73,7 +77,8 @@ fn clean_list(values: Vec<String>, label: &str, strict: bool) -> io::Result<Opti
             return Err(invalid_role_input(format!(
                 "Each {} entry must be {ENTRY_LIMIT} characters or fewer.",
                 label.to_lowercase()
-            )));
+            ))
+            .into());
         }
         if !strict {
             value = truncate(value, ENTRY_LIMIT);
@@ -83,22 +88,23 @@ fn clean_list(values: Vec<String>, label: &str, strict: bool) -> io::Result<Opti
         }
     }
     if strict && out.len() > LIST_LIMIT {
-        return Err(invalid_role_input(format!(
-            "{label} can hold at most {LIST_LIMIT} entries."
-        )));
+        return Err(
+            invalid_role_input(format!("{label} can hold at most {LIST_LIMIT} entries.")).into(),
+        );
     }
     out.truncate(LIST_LIMIT);
     Ok((!out.is_empty()).then_some(out))
 }
 
 impl RoleFields {
-    fn apply(&mut self, input: RoleFields, strict: bool) -> io::Result<()> {
+    fn apply(&mut self, input: RoleFields, strict: bool) -> crate::CoreResult<()> {
         if let Some(value) = input.purpose {
             let mut value = line(&value);
             if strict && value.encode_utf16().count() > PURPOSE_LIMIT {
                 return Err(invalid_role_input(format!(
                     "The purpose must be {PURPOSE_LIMIT} characters or fewer."
-                )));
+                ))
+                .into());
             }
             if !strict {
                 value = truncate(value, PURPOSE_LIMIT);
@@ -118,7 +124,7 @@ impl RoleFields {
     }
 }
 
-fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
+fn stored(dir: &OwnedFd) -> crate::CoreResult<(bool, Option<Role>)> {
     let conflict = |message| io::Error::new(io::ErrorKind::AlreadyExists, message);
     let unreadable = || {
         conflict(
@@ -138,7 +144,7 @@ fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
         .read_to_end(&mut bytes)
         .map_err(|_| unreadable())?;
     if bytes.len() > FILE_LIMIT {
-        return Err(unreadable());
+        return Err(unreadable().into());
     }
     let v: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
     let version = v["version"]
@@ -148,13 +154,13 @@ fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
     if version > 1.0 {
         return Err(conflict(
             "This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it.",
-        ));
+        ).into());
     }
     if ["purpose", "askFor", "produces", "accepts"]
         .iter()
         .any(|k| v.get(*k).is_some_and(Value::is_null))
     {
-        return Err(malformed());
+        return Err(malformed().into());
     }
     let mut fields = RoleFields::default();
     fields.apply(
@@ -178,11 +184,11 @@ fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
 pub fn read_role(root: &Path) -> Option<Role> {
     read_role_checked(root).ok().flatten()
 }
-pub fn read_role_checked(root: &Path) -> io::Result<Option<Role>> {
+pub fn read_role_checked(root: &Path) -> crate::CoreResult<Option<Role>> {
     let dir = child_dir(&root_dir_no_link(root)?, ".amplefile")?;
     Ok(stored(&dir)?.1)
 }
-pub fn change_role(folder: &ConnectedFolder, edit: Option<RoleFields>) -> io::Result<Value> {
+pub fn change_role(folder: &ConnectedFolder, edit: Option<RoleFields>) -> crate::CoreResult<Value> {
     let clear = edit.is_none();
     update_role(folder, clear, |mut fields| {
         if let Some(edit) = edit {
@@ -199,7 +205,7 @@ pub fn edit_role(
     folder: &ConnectedFolder,
     original: RoleFields,
     edit: RoleFields,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let mut edited = RoleFields::default();
     edited.apply(edit, true)?;
     update_role(folder, false, |mut current| {
@@ -240,10 +246,10 @@ fn merge_role_field<T: PartialEq>(
     original: Option<T>,
     edited: Option<T>,
     label: &str,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     if edited != original {
         if *current != original {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::AlreadyExists,
                 format!(
                     "{label} changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value."
@@ -259,11 +265,11 @@ fn update_role(
     folder: &ConnectedFolder,
     clear: bool,
     update: impl FnOnce(RoleFields) -> io::Result<RoleFields>,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let dir = child_dir(&root_dir_no_link(&folder.root)?, ".amplefile")?;
     fs::flock(&dir, FlockOperation::LockExclusive)?;
     if identity_from(json_at(&dir, MANIFEST, 1024 * 1024)?)?.id != folder.id {
-        return Err(invalid("The Connected Folder identity changed."));
+        return Err(invalid("The Connected Folder identity changed.").into());
     }
     let (exists, previous) = stored(&dir)?;
     let old_fields = previous

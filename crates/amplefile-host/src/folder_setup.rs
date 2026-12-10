@@ -18,7 +18,7 @@ fn path(state: &Path, folder: &str) -> PathBuf {
         .join(format!("{:x}", Sha256::digest(folder.as_bytes())))
 }
 
-pub(crate) fn offer(state: &Path, folder: &str) -> io::Result<()> {
+pub(crate) fn offer(state: &Path, folder: &str) -> crate::HostResult<()> {
     let dest = path(state, folder);
     let dir = dest
         .parent()
@@ -31,14 +31,14 @@ pub(crate) fn offer(state: &Path, folder: &str) -> io::Result<()> {
     writeln!(prepared, "{}", Uuid::new_v4())?;
     prepared.as_file().sync_all()?;
     match prepared.persist_noclobber(&dest) {
-        Ok(_) => fs::File::open(dir)?.sync_all(),
+        Ok(_) => fs::File::open(dir)?.sync_all().map_err(Into::into),
         Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        Err(e) => Err(e.error),
+        Err(e) => Err(e.error.into()),
     }
 }
 
-pub fn offered(state: &Path, folder: &str) -> io::Result<bool> {
-    path(state, folder).try_exists()
+pub fn offered(state: &Path, folder: &str) -> crate::HostResult<bool> {
+    path(state, folder).try_exists().map_err(Into::into)
 }
 
 #[allow(
@@ -56,7 +56,11 @@ pub enum Choice {
     Dismiss,
     Organize,
 }
-pub fn choose(state: &Path, folder: &ConnectedFolder, choice: Choice) -> io::Result<Outcome> {
+pub fn choose(
+    state: &Path,
+    folder: &ConnectedFolder,
+    choice: Choice,
+) -> crate::HostResult<Outcome> {
     if matches!(choice, Choice::Organize) {
         return start(state, folder, Uuid::new_v4(), "Organize this folder.");
     }
@@ -68,13 +72,13 @@ pub fn choose(state: &Path, folder: &ConnectedFolder, choice: Choice) -> io::Res
     {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Outcome::AlreadyAnswered),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     lock.lock()?;
     let data = match fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Outcome::AlreadyAnswered),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     let id = Uuid::parse_str(data.trim()).map_err(io::Error::other)?;
     let result = if matches!(choice, Choice::Dismiss) {
@@ -93,7 +97,12 @@ pub fn choose(state: &Path, folder: &ConnectedFolder, choice: Choice) -> io::Res
     Ok(result)
 }
 
-fn start(state: &Path, folder: &ConnectedFolder, id: Uuid, prompt: &str) -> io::Result<Outcome> {
+fn start(
+    state: &Path,
+    folder: &ConnectedFolder,
+    id: Uuid,
+    prompt: &str,
+) -> crate::HostResult<Outcome> {
     let client = HostClient::launch(state)?;
     // A crash after the Engine accepted this offer and before its file was
     // removed reopens that same Chat. A new user request never re-runs it.
@@ -103,7 +112,9 @@ fn start(state: &Path, folder: &ConnectedFolder, id: Uuid, prompt: &str) -> io::
         {
             return Ok(Outcome::Started(record));
         }
-        return Err(io::Error::other("The setup turn belongs to another Chat."));
+        return Err(crate::HostError::failure(
+            "The setup turn belongs to another Chat.",
+        ));
     }
     let chat_id = format!("conversation-{id}");
     let model = match client.resolve_model(Some(&folder.id), Some(&chat_id)) {
@@ -112,7 +123,7 @@ fn start(state: &Path, folder: &ConnectedFolder, id: Uuid, prompt: &str) -> io::
             if !client.model_catalog(false)?.iter().any(|h| h.ready()) {
                 return Ok(Outcome::NeedsModel);
             }
-            return Err(error);
+            return Err(error.into());
         }
     };
     let request = TurnRequest {
@@ -159,7 +170,7 @@ mod tests {
             handles
                 .into_iter()
                 .map(|h| h.join().unwrap())
-                .collect::<io::Result<Vec<_>>>()
+                .collect::<crate::HostResult<Vec<_>>>()
         })?;
         assert_eq!(
             outcomes

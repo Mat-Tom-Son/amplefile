@@ -25,7 +25,9 @@ fn never(_: &Path, _: u64, _: u64) -> io::Result<String> {
 fn extract(s: &Path, p: &Path, policy: ConflictPolicy) -> io::Result<Value> {
     let r = review_extract(s, p)?;
     let prepared = prepare_extract(s, p, &r.token, policy, FileOperation::default())?;
-    prepared.publish(s, "archive-test", never)
+    prepared
+        .publish(s, "archive-test", never)
+        .map_err(Into::into)
 }
 fn zip(p: &Path, entries: &[(&str, &str)], links: &[(&str, &str)]) -> io::Result<()> {
     let mut w = ZipWriter::new(fs::File::create(p)?);

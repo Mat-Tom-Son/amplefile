@@ -6,12 +6,12 @@ impl Automations {
     fn busy_folder(state: &State, folder: &str) -> bool {
         state.removing.contains(folder) || state.active.values().any(|a| a.folders.contains(folder))
     }
-    pub(super) fn check_removing(state: &State, declaration: &Value) -> io::Result<()> {
+    pub(super) fn check_removing(state: &State, declaration: &Value) -> crate::EngineResult<()> {
         if referenced(declaration)
             .into_iter()
             .any(|id| state.removing.contains(id))
         {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "A referenced Connected Folder is being removed.",
             ));
@@ -27,7 +27,7 @@ impl Automations {
         &self,
         folder: &str,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::EngineResult<T> {
         self.while_folders_idle(&[folder.to_owned()], effect)
     }
     /// Reserve the registration through drain, removal, and suspension.
@@ -36,12 +36,12 @@ impl Automations {
         &self,
         id: &str,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::EngineResult<T> {
         let _reservation;
         {
             let mut state = lock(&self.inner.state);
             if !state.removing.insert(id.to_owned()) {
-                return Err(io::Error::new(
+                return Err(crate::EngineError::with_kind(
                     io::ErrorKind::WouldBlock,
                     "This Connected Folder is already being removed.",
                 ));
@@ -120,7 +120,7 @@ impl Automations {
         }
     }
 
-    pub fn note_folder_registered(&self, folder: &str) -> io::Result<()> {
+    pub fn note_folder_registered(&self, folder: &str) -> crate::EngineResult<()> {
         self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let mut next = state.file.clone();
@@ -165,17 +165,20 @@ impl Automations {
         &self,
         folder_ids: &[String],
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::EngineResult<T> {
         let state = lock(&self.inner.state);
         if let Some(message) = folder_ids
             .iter()
             .find_map(|folder| files_hop_blocker(&state, folder))
         {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, message));
+            return Err(crate::EngineError::with_kind(
+                io::ErrorKind::WouldBlock,
+                message,
+            ));
         }
         let result = effect();
         drop(state);
-        result
+        result.map_err(Into::into)
     }
 
     /// Supply a refusal for the first folder reserved for removal or an Automation.
@@ -184,7 +187,7 @@ impl Automations {
         folder_ids: &[String],
         refusal: impl FnOnce(&str, bool) -> io::Error,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::EngineResult<T> {
         self.with_idle_check(
             folder_ids,
             |state, folder| refusal(folder, state.removing.contains(folder)),
@@ -197,17 +200,17 @@ impl Automations {
         folder_ids: &[String],
         refusal: impl FnOnce(&State, &str) -> io::Error,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::EngineResult<T> {
         let state = lock(&self.inner.state);
         if let Some(folder) = folder_ids
             .iter()
             .find(|folder| Self::busy_folder(&state, folder))
         {
-            return Err(refusal(&state, folder));
+            return Err(refusal(&state, folder).into());
         }
         let result = effect();
         drop(state);
-        result
+        result.map_err(Into::into)
     }
 }
 

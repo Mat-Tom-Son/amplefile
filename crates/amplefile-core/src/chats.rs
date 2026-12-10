@@ -40,12 +40,12 @@ fn valid_id(id: &str) -> bool {
             .all(|v| v.is_ascii_alphanumeric() || b"_.-".contains(v))
 }
 
-fn conversations_dir(root: &Path) -> io::Result<OwnedFd> {
+fn conversations_dir(root: &Path) -> crate::CoreResult<OwnedFd> {
     let dir = child_dir(&root_dir(root)?, ".amplefile")?;
     child_dir(&dir, "conversations")
 }
 
-fn parse_messages(file: File, mut consume: impl FnMut(ChatMessage)) -> io::Result<()> {
+fn parse_messages(file: File, mut consume: impl FnMut(ChatMessage)) -> crate::CoreResult<()> {
     let mut reader = BufReader::new(file);
     let mut line = Vec::new();
     loop {
@@ -83,9 +83,9 @@ pub(crate) fn parse_line(line: &[u8]) -> Option<ChatMessage> {
     Some(message)
 }
 
-pub fn read_chat(root: &Path, chat_id: &str) -> io::Result<Vec<ChatMessage>> {
+pub fn read_chat(root: &Path, chat_id: &str) -> crate::CoreResult<Vec<ChatMessage>> {
     if !valid_id(chat_id) {
-        return Err(invalid("Invalid Chat id."));
+        return Err(invalid("Invalid Chat id.").into());
     }
     let dir = conversations_dir(root)?;
     let file = file_at(&dir, &format!("{chat_id}.jsonl"))?;
@@ -180,20 +180,20 @@ impl SummaryBuilder {
         Some(self.summary)
     }
 }
-fn summarize(file: File, id: &str) -> io::Result<Option<ChatSummary>> {
+fn summarize(file: File, id: &str) -> crate::CoreResult<Option<ChatSummary>> {
     let mut builder = SummaryBuilder::new(id);
     parse_messages(file, |m| builder.observe(m))?;
     Ok(builder.finish())
 }
 
 /// An explicitly opened Chat can still have just its placeholder title.
-pub fn chat_summary(root: &Path, id: &str) -> io::Result<ChatSummary> {
+pub fn chat_summary(root: &Path, id: &str) -> crate::CoreResult<ChatSummary> {
     chat_summary_at(&conversations_dir(root)?, id)
 }
 
-pub(crate) fn chat_summary_at(dir: &OwnedFd, id: &str) -> io::Result<ChatSummary> {
+pub(crate) fn chat_summary_at(dir: &OwnedFd, id: &str) -> crate::CoreResult<ChatSummary> {
     if !valid_id(id) {
-        return Err(invalid("Invalid Chat id."));
+        return Err(invalid("Invalid Chat id.").into());
     }
     let file = file_at(dir, &format!("{id}.jsonl"))?;
     let mut builder = SummaryBuilder::new(id);
@@ -201,10 +201,11 @@ pub(crate) fn chat_summary_at(dir: &OwnedFd, id: &str) -> io::Result<ChatSummary
     builder
         .finish_existing()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Chat not found."))
+        .map_err(Into::into)
 }
 /// A read only folds title and lifecycle records. A damaged line does not hide
 /// the surrounding messages; viewing a folder never deletes an abandoned Chat.
-pub fn list_chats(root: &Path) -> io::Result<Vec<ChatSummary>> {
+pub fn list_chats(root: &Path) -> crate::CoreResult<Vec<ChatSummary>> {
     let Some(dir) = optional(conversations_dir(root))? else {
         return Ok(Vec::new());
     };
@@ -265,7 +266,7 @@ pub fn append_chat_message_pinned(
     connected_folder_id: &str,
     chat_id: &str,
     message: &ChatMessage,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     append_at(
         &pinned_metadata(root, connected_folder_id)?,
         chat_id,
@@ -275,7 +276,10 @@ pub fn append_chat_message_pinned(
     .map(|_| ())
 }
 
-pub(crate) fn pinned_metadata(root: &Path, connected_folder_id: &str) -> io::Result<OwnedFd> {
+pub(crate) fn pinned_metadata(
+    root: &Path,
+    connected_folder_id: &str,
+) -> crate::CoreResult<OwnedFd> {
     use crate::{
         portable::json_at,
         registry::{MANIFEST, identity_from},
@@ -285,7 +289,8 @@ pub(crate) fn pinned_metadata(root: &Path, connected_folder_id: &str) -> io::Res
     if identity.id != connected_folder_id {
         return Err(invalid(
             "Connected Folder identity changed before the message could be saved.",
-        ));
+        )
+        .into());
     }
     Ok(metadata)
 }
@@ -298,7 +303,7 @@ pub fn append_automatic_title(
     chat_id: &str,
     source_message: &str,
     message: &ChatMessage,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     if message.kind.as_deref() != Some("conversation_title")
         || message.role != "system"
         || !matches!(
@@ -306,7 +311,7 @@ pub fn append_automatic_title(
             Some("attempted" | "generated")
         )
     {
-        return Err(invalid("Expected an automatic Chat title event."));
+        return Err(invalid("Expected an automatic Chat title event.").into());
     }
     append_at(
         &pinned_metadata(root, folder_id)?,
@@ -320,7 +325,7 @@ pub fn append_agent_chat_message(
     state: &Path,
     chat_id: &str,
     message: &ChatMessage,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     use crate::portable::ensure_dir_at;
     let management = ensure_dir_at(&root_dir(state)?, "management")?;
     let metadata = ensure_dir_at(&management, ".amplefile")?;
@@ -332,7 +337,7 @@ fn append_at(
     chat_id: &str,
     message: &ChatMessage,
     title_source: Option<&str>,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     use crate::portable::ensure_dir_at;
     use rustix::fs::{self, FlockOperation, Mode, OFlags};
     use std::{
@@ -346,7 +351,7 @@ fn append_at(
             .iter()
             .any(|key| message.details.contains_key(*key))
     {
-        return Err(invalid("Invalid Chat message."));
+        return Err(invalid("Invalid Chat message.").into());
     }
     let logs = if title_source.is_some() {
         child_dir(metadata, "conversations")?
@@ -373,9 +378,9 @@ fn append_at(
     fs::flock(&log, FlockOperation::LockExclusive)?;
     let info = log.metadata()?;
     if !info.is_file() || info.nlink() != 1 {
-        return Err(invalid(
-            "Chat messages can only be saved to a regular, unlinked transcript.",
-        ));
+        return Err(
+            invalid("Chat messages can only be saved to a regular, unlinked transcript.").into(),
+        );
     }
     let mut existing = None;
     let mut summary = title_source.map(|_| SummaryBuilder::new(chat_id));
@@ -404,7 +409,7 @@ fn append_at(
     }
     if let Some(prior) = existing {
         if serde_json::to_value(&prior)? != serde_json::to_value(message)? {
-            return Err(invalid("A different Chat message already uses this id."));
+            return Err(invalid("A different Chat message already uses this id.").into());
         }
         // A prior delivery may have returned after a failed sync.
         log.sync_all()?;

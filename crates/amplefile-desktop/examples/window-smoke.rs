@@ -1293,8 +1293,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(350));
     capture(&id, evidence, "chat.png")?;
     #[cfg(target_os = "linux")]
-    let select_file = |name: &str| -> Result<()> {
-        let row = accessibility.find(atspi::Role::TableRow, name)?;
+    let select_row = |role, name: &str| -> Result<()> {
+        let row = accessibility.find(role, name)?;
         row.activate(&accessibility.bus)?;
         wait_until(
             || row.is_selected(&accessibility.bus).unwrap_or(false),
@@ -1345,7 +1345,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         .activate(&accessibility.bus)?;
     at("Desktop")?;
     #[cfg(target_os = "linux")]
-    select_file("a-source.txt")?;
+    select_row(atspi::Role::TableRow, "a-source.txt")?;
     capture(&id, evidence, "desktop-selection.png")?;
     xd(&["key", "ctrl+c", "Down", "ctrl+Down"])?;
     at("b-target")?;
@@ -1358,7 +1358,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(160));
     #[cfg(target_os = "linux")]
     {
-        select_file("a-source.txt")?;
+        select_row(atspi::Role::TableRow, "a-source.txt")?;
         accessibility
             .find(atspi::Role::TableRow, "a-source.txt")?
             .grab_focus(&accessibility.bus)?;
@@ -1373,7 +1373,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::Button, "Trash")?;
     at("Trash")?;
     #[cfg(target_os = "linux")]
-    accessibility.activate(atspi::Role::ListItem, "a-source.txt")?;
+    select_row(atspi::Role::ListItem, "a-source.txt")?;
     capture(&id, evidence, "trash.png")?;
     #[cfg(target_os = "linux")]
     accessibility.activate(atspi::Role::Button, "Put Back")?;
@@ -1385,7 +1385,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::Button, "Show")?;
     at("b-target")?;
     #[cfg(target_os = "linux")]
-    select_file("a-source.txt")?;
+    select_row(atspi::Role::TableRow, "a-source.txt")?;
     xd(&["key", "ctrl+x", "ctrl+bracketleft"])?;
     at("Trash")?;
     xd(&["key", "ctrl+bracketright"])?;
@@ -1393,7 +1393,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+Up"])?;
     at("Desktop")?;
     #[cfg(target_os = "linux")]
-    select_file("c-target")?;
+    select_row(atspi::Role::TableRow, "c-target")?;
     xd(&["key", "ctrl+Down"])?;
     at("c-target")?;
     xd(&["key", "ctrl+v"])?;

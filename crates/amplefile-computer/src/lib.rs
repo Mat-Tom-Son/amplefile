@@ -1,5 +1,6 @@
 //! Host-owned, turn-scoped Computer Control. The native Linux backend is derived
 //! from the shipped MIT-licensed linux-bridge. See LICENSE-linux-bridge.
+use amplefile_sync::RecoverPoison;
 use serde_json::{json, Value};
 use std::{io, sync::Mutex};
 
@@ -120,11 +121,7 @@ impl ComputerControl {
 
     /// Reading Settings never requests permissions, enumerates windows or starts native I/O.
     pub fn status(&self) -> Value {
-        let stored = self
-            .last_check
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone();
+        let stored = self.last_check.lock().recover_poison().clone();
         #[cfg(target_os = "linux")]
         {
             let mut v = stored;
@@ -187,7 +184,7 @@ impl ComputerControl {
                 }
                 Err(e) => json!({"state":"unavailable","detail":e.to_string(),"checkedAt":checked}),
             };
-            *self.last_check.lock().unwrap_or_else(|p| p.into_inner()) = value;
+            *self.last_check.lock().recover_poison() = value;
         }
         self.status()
     }
@@ -197,7 +194,7 @@ impl ComputerControl {
         let status = self.service.mac.setup(action).unwrap_or_else(
             |e| json!({"state":"unavailable","detail":e.to_string(),"checkedAt":checked}),
         );
-        *self.last_check.lock().unwrap_or_else(|p| p.into_inner()) = status;
+        *self.last_check.lock().recover_poison() = status;
     }
     pub fn request_permissions(&self) -> io::Result<Value> {
         #[cfg(target_os = "macos")]

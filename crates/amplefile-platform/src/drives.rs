@@ -36,10 +36,10 @@ pub struct EjectPlan {
 }
 
 impl EjectPlan {
-    pub fn prepare(id: &str) -> io::Result<Self> {
+    pub fn prepare(id: &str) -> crate::PlatformResult<Self> {
         let volume = resolve(id)?;
         if !volume.drive.ejectable {
-            return Err(io::Error::new(
+            return Err(crate::PlatformError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 format!("“{}” can’t be ejected.", volume.drive.name),
             ));
@@ -59,17 +59,21 @@ impl EjectPlan {
         &self.volume.disk_mounts
     }
 
-    pub fn eject(&self) -> io::Result<()> {
+    pub fn eject(&self) -> crate::PlatformResult<()> {
         let current = Self::prepare(&self.volume.drive.id)?;
         if current.volume.device != self.volume.device
             || current.volume.disk_mounts != self.volume.disk_mounts
         {
-            return Err(io::Error::other("The drive changed. Try Eject again."));
+            return Err(crate::PlatformError::failure(
+                "The drive changed. Try Eject again.",
+            ));
         }
         #[cfg(target_os = "linux")]
         {
             if current.volume.disk != self.volume.disk {
-                return Err(io::Error::other("The drive changed. Try Eject again."));
+                return Err(crate::PlatformError::failure(
+                    "The drive changed. Try Eject again.",
+                ));
             }
             linux::eject(&current.volume)
         }
@@ -106,7 +110,7 @@ fn no_drive() -> io::Error {
         "The selected drive is no longer available.",
     )
 }
-fn run(program: &str, args: &[&str]) -> io::Result<Vec<u8>> {
+fn run(program: &str, args: &[&str]) -> crate::PlatformResult<Vec<u8>> {
     use std::{
         io::Read,
         thread,
@@ -143,7 +147,7 @@ fn run(program: &str, args: &[&str]) -> io::Result<Vec<u8>> {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(io::Error::new(
+            return Err(crate::PlatformError::with_kind(
                 io::ErrorKind::TimedOut,
                 "Drive operation timed out.",
             ));
@@ -157,34 +161,35 @@ fn run(program: &str, args: &[&str]) -> io::Result<Vec<u8>> {
         .join()
         .map_err(|_| io::Error::other("Drive output unavailable."))??;
     if !status.success() {
-        return Err(io::Error::other(
+        return Err(crate::PlatformError::failure(
             String::from_utf8_lossy(&error).trim().to_owned(),
         ));
     }
     if output.len() > 4 * 1024 * 1024 {
-        return Err(io::Error::new(
+        return Err(crate::PlatformError::with_kind(
             io::ErrorKind::InvalidData,
             "Drive list is too large.",
         ));
     }
     Ok(output)
 }
-pub fn drives() -> io::Result<Vec<Drive>> {
+pub fn drives() -> crate::PlatformResult<Vec<Drive>> {
     Ok(volumes()?.into_iter().map(|v| v.drive).collect())
 }
-fn resolve(id: &str) -> io::Result<Volume> {
+fn resolve(id: &str) -> crate::PlatformResult<Volume> {
     volumes()?
         .into_iter()
         .find(|v| v.drive.id == id)
         .ok_or_else(no_drive)
+        .map_err(Into::into)
 }
-pub fn mount_drive(id: &str) -> io::Result<PathBuf> {
+pub fn mount_drive(id: &str) -> crate::PlatformResult<PathBuf> {
     let selected = resolve(id)?;
     if let Some(path) = selected.drive.mount_point {
         return Ok(path);
     }
     if !selected.drive.mountable {
-        return Err(io::Error::new(
+        return Err(crate::PlatformError::with_kind(
             io::ErrorKind::PermissionDenied,
             "This drive cannot be mounted.",
         ));
@@ -205,9 +210,10 @@ pub fn mount_drive(id: &str) -> io::Result<PathBuf> {
         .drive
         .mount_point
         .ok_or_else(|| io::Error::other("The drive did not report a mount point."))
+        .map_err(Into::into)
 }
 #[cfg(target_os = "macos")]
-fn unmount(selected: Volume) -> io::Result<()> {
+fn unmount(selected: Volume) -> crate::PlatformResult<()> {
     run("/usr/sbin/diskutil", &["unmount", &selected.device])?;
     if volumes()?
         .iter()
@@ -220,11 +226,11 @@ fn unmount(selected: Volume) -> io::Result<()> {
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-fn volumes() -> io::Result<Vec<Volume>> {
+fn volumes() -> crate::PlatformResult<Vec<Volume>> {
     linux::read()
 }
 #[cfg(target_os = "macos")]
-fn volumes() -> io::Result<Vec<Volume>> {
+fn volumes() -> crate::PlatformResult<Vec<Volume>> {
     use std::fs;
     let mut rows = vec![root()];
     for entry in fs::read_dir("/Volumes")? {

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn wait_for_run(service: &Automations, run: &str) -> io::Result<()> {
+pub(super) fn wait_for_run(service: &Automations, run: &str) -> crate::EngineResult<()> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while service.run_status(run)?["outcome"] == "accepted" {
         assert!(std::time::Instant::now() < deadline);
@@ -409,7 +409,7 @@ fn removing_either_connected_folder_waits_for_a_files_hop_to_publish() -> io::Re
                         fs::read(destination.join("Inbox/item.txt"))?,
                         b"original source"
                     );
-                    amplefile_core::unregister_folder(profile, folder)
+                    amplefile_core::unregister_folder(profile, folder).map_err(Into::into)
                 })
             });
             let deadline = std::time::Instant::now() + Duration::from_secs(2);
@@ -542,7 +542,8 @@ fn snapshot_cleanup_failure_does_not_fail_folder_removal_or_suspension() -> io::
         fs::create_dir(&snapshot)?;
         let marker = snapshot.with_extension("running");
         fs::write(&marker, [])?;
-        let remove = || amplefile_core::unregister_folder(&profile, &folder);
+        let remove =
+            || amplefile_core::unregister_folder(&profile, &folder).map_err(io::Error::from);
         if via_tick {
             remove()?;
             service.tick()?;

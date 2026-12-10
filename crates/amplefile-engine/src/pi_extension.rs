@@ -2,7 +2,7 @@
 use crate::lock;
 use std::{
     fs::OpenOptions,
-    io::{self, Read, Write},
+    io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -14,7 +14,7 @@ const EXTENSION: &[u8] = include_bytes!("../resources/pi/amplefile-tools.ts");
 pub(crate) struct Cache(Mutex<Option<tempfile::NamedTempFile>>);
 
 impl Cache {
-    pub fn path(&self, root: &Path) -> io::Result<PathBuf> {
+    pub fn path(&self, root: &Path) -> crate::EngineResult<PathBuf> {
         let mut cached = lock(&self.0);
         if let Some(extension) = cached
             .as_ref()
@@ -34,7 +34,8 @@ impl Cache {
     }
 
     pub fn clear(&self) {
-        lock(&self.0).take();
+        let extension = lock(&self.0).take();
+        drop(extension);
     }
 }
 
@@ -65,7 +66,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn pi_extension_reuses_the_file_replaces_changed_bytes_and_cleans_up() -> io::Result<()> {
+    fn pi_extension_reuses_the_file_replaces_changed_bytes_and_cleans_up() -> std::io::Result<()> {
         let profile = tempfile::tempdir()?;
         let cache = Cache::default();
         let first = cache.path(profile.path())?;

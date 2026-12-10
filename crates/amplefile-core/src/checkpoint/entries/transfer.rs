@@ -46,7 +46,7 @@ impl Transfer {
         }
     }
 }
-fn names(dir: &OwnedFd) -> io::Result<Vec<CString>> {
+fn names(dir: &OwnedFd) -> crate::CoreResult<Vec<CString>> {
     let mut result = Vec::new();
     for entry in fs::Dir::read_from(dir)? {
         let e = entry?;
@@ -58,7 +58,7 @@ fn names(dir: &OwnedFd) -> io::Result<Vec<CString>> {
     result.sort();
     Ok(result)
 }
-fn attrs(dir: &OwnedFd, n: &CStr) -> io::Result<BTreeMap<OsString, Vec<u8>>> {
+fn attrs(dir: &OwnedFd, n: &CStr) -> crate::CoreResult<BTreeMap<OsString, Vec<u8>>> {
     #[cfg(target_os = "linux")]
     let base = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
     #[cfg(target_os = "macos")]
@@ -70,12 +70,12 @@ fn attrs(dir: &OwnedFd, n: &CStr) -> io::Result<BTreeMap<OsString, Vec<u8>>> {
             .is_ok_and(|m| m.dev() == crate::portable::device(&held) && m.ino() == held.st_ino)
     };
     if !path_matches() {
-        return Err(invalid("The metadata path changed during verification."));
+        return Err(invalid("The metadata path changed during verification.").into());
     }
     let mut result = BTreeMap::new();
     match xattr::list(&path) {
         Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
         Ok(names) => {
             for n in names {
                 let val = xattr::get(&path, &n)?
@@ -85,11 +85,11 @@ fn attrs(dir: &OwnedFd, n: &CStr) -> io::Result<BTreeMap<OsString, Vec<u8>>> {
         }
     }
     if !path_matches() {
-        return Err(invalid("The metadata path changed during verification."));
+        return Err(invalid("The metadata path changed during verification.").into());
     }
     Ok(result)
 }
-fn flags(dir: &OwnedFd, n: &CStr, s: &fs::Stat) -> io::Result<u64> {
+fn flags(dir: &OwnedFd, n: &CStr, s: &fs::Stat) -> crate::CoreResult<u64> {
     #[cfg(target_os = "macos")]
     {
         let _ = (dir, n);
@@ -113,7 +113,7 @@ fn flags(dir: &OwnedFd, n: &CStr, s: &fs::Stat) -> io::Result<u64> {
         }
     }
 }
-fn file_hash(dir: &OwnedFd, name: &CStr, expected: &EntryStamp) -> io::Result<String> {
+fn file_hash(dir: &OwnedFd, name: &CStr, expected: &EntryStamp) -> crate::CoreResult<String> {
     let mut f = File::from(fs::openat(
         dir,
         name,
@@ -122,11 +122,11 @@ fn file_hash(dir: &OwnedFd, name: &CStr, expected: &EntryStamp) -> io::Result<St
     )?);
     let m = f.metadata()?;
     if !m.is_file() || *expected != EntryStamp::from(&fs::fstat(&f)?) {
-        return Err(invalid("The transfer source changed."));
+        return Err(invalid("The transfer source changed.").into());
     }
     let hash = sha(&mut f)?;
     if !same(&m, &f.metadata()?) {
-        return Err(invalid("File changed during transfer."));
+        return Err(invalid("File changed during transfer.").into());
     }
     Ok(hash)
 }
@@ -193,11 +193,9 @@ impl EntryStamp {
 }
 
 impl Pair<'_> {
-    fn verify(&self, depth: usize, require_attributes: bool) -> io::Result<VerifiedPair> {
+    fn verify(&self, depth: usize, require_attributes: bool) -> crate::CoreResult<VerifiedPair> {
         if depth > 256 {
-            return Err(invalid(
-                "This tree is too deep to verify a cross-disk move.",
-            ));
+            return Err(invalid("This tree is too deep to verify a cross-disk move.").into());
         }
         let a = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
         let b = fs::statat(self.dst, self.d, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -212,7 +210,7 @@ impl Pair<'_> {
         {
             return Err(invalid(
                 "The copy does not preserve the source's ownership, permissions, modification time, or link identity.",
-            ));
+            ).into());
         }
         if require_attributes {
             let source_attrs = attrs(self.src, self.s)?;
@@ -224,7 +222,8 @@ impl Pair<'_> {
             {
                 return Err(invalid(
                     "The copy does not preserve every original attribute and flag.",
-                ));
+                )
+                .into());
             }
         }
         let mut verified = VerifiedPair {
@@ -237,16 +236,16 @@ impl Pair<'_> {
                 if file_hash(self.src, self.s, &verified.source)?
                     != file_hash(self.dst, self.d, &verified.destination)?
                 {
-                    return Err(invalid(
-                        "The original and the copy contain different bytes.",
-                    ));
+                    return Err(
+                        invalid("The original and the copy contain different bytes.").into(),
+                    );
                 }
             }
             DiskType::Symlink => {
                 if fs::readlinkat(self.src, self.s, Vec::new())?
                     != fs::readlinkat(self.dst, self.d, Vec::new())?
                 {
-                    return Err(invalid("A symbolic link target changed."));
+                    return Err(invalid("A symbolic link target changed.").into());
                 }
             }
             DiskType::Directory => {
@@ -255,20 +254,21 @@ impl Pair<'_> {
                 if verified.source != EntryStamp::from(&fs::fstat(&left)?)
                     || verified.destination != EntryStamp::from(&fs::fstat(&right)?)
                 {
-                    return Err(invalid("A folder changed during verification."));
+                    return Err(invalid("A folder changed during verification.").into());
                 }
                 if !crate::portable::same_mount(self.src, &left)?
                     || !crate::portable::same_mount(self.dst, &right)?
                 {
                     return Err(invalid(
                         "A nested mount prevents a complete cross-volume transfer.",
-                    ));
+                    )
+                    .into());
                 }
                 let children = names(&left)?;
                 if children != names(&right)? {
-                    return Err(invalid(
-                        "The source and destination have different children.",
-                    ));
+                    return Err(
+                        invalid("The source and destination have different children.").into(),
+                    );
                 }
                 for name in children {
                     let child = Pair {
@@ -282,24 +282,22 @@ impl Pair<'_> {
                 }
             }
             _ => {
-                return Err(invalid(
-                    "The source contains an unsupported filesystem object.",
-                ));
+                return Err(
+                    invalid("The source contains an unsupported filesystem object.").into(),
+                );
             }
         }
         self.check_stamps(&verified)?;
         Ok(verified)
     }
 
-    fn check_stamps(&self, verified: &VerifiedPair) -> io::Result<()> {
+    fn check_stamps(&self, verified: &VerifiedPair) -> crate::CoreResult<()> {
         let destination = fs::statat(self.dst, self.d, AtFlags::SYMLINK_NOFOLLOW)?;
         let source = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
         if verified.destination != EntryStamp::from(&destination)
             || verified.source != EntryStamp::from(&source)
         {
-            return Err(invalid(
-                "The source or destination changed after verification.",
-            ));
+            return Err(invalid("The source or destination changed after verification.").into());
         }
         Ok(())
     }
@@ -309,7 +307,7 @@ impl Pair<'_> {
         verified: &VerifiedPair,
         removed: &mut usize,
         after_unlink: &impl Fn(usize) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         self.check_stamps(verified)?;
         let folder = DiskType::from_raw_mode(verified.source.mode) == DiskType::Directory;
         if folder {
@@ -320,7 +318,7 @@ impl Pair<'_> {
                 || !crate::portable::same_mount(self.src, &dir)?
                 || !crate::portable::same_mount(self.dst, &right)?
             {
-                return Err(invalid("A new mount prevented source removal."));
+                return Err(invalid("A new mount prevented source removal.").into());
             }
             for (name, child) in &verified.children {
                 Pair {
@@ -338,9 +336,9 @@ impl Pair<'_> {
             if !verified.source.same_inode(&source)
                 || verified.destination != EntryStamp::from(&destination)
             {
-                return Err(invalid(
-                    "The source or destination folder changed during removal.",
-                ));
+                return Err(
+                    invalid("The source or destination folder changed during removal.").into(),
+                );
             }
         }
         fs::unlinkat(
@@ -353,7 +351,7 @@ impl Pair<'_> {
             },
         )?;
         *removed += 1;
-        after_unlink(*removed)
+        after_unlink(*removed).map_err(Into::into)
     }
 }
 pub(crate) fn prepare_verified_copy(
@@ -361,7 +359,7 @@ pub(crate) fn prepare_verified_copy(
     s: &CStr,
     dst: &OwnedFd,
     d: &CStr,
-) -> io::Result<(Vec<u8>, Vec<u8>)> {
+) -> crate::CoreResult<(Vec<u8>, Vec<u8>)> {
     prepare_verified_copy_with_progress(src, s, dst, d, None, true)
 }
 
@@ -372,7 +370,7 @@ pub(super) fn prepare_verified_copy_with_progress(
     d: &CStr,
     progress: Option<&FileOperation>,
     preserve_attributes: bool,
-) -> io::Result<(Vec<u8>, Vec<u8>)> {
+) -> crate::CoreResult<(Vec<u8>, Vec<u8>)> {
     let original = fingerprint(src, s)?;
     let outroot = fs::fstat(dst)?;
     let policy = CopyPolicy {
@@ -386,7 +384,7 @@ pub(super) fn prepare_verified_copy_with_progress(
     copy_tree(&policy, src, s, dst, d, 0)?;
     Pair { src, s, dst, d }.verify(0, preserve_attributes)?;
     if fingerprint(src, s)? != original {
-        return Err(invalid("The source changed before publication."));
+        return Err(invalid("The source changed before publication.").into());
     }
     let destination_stamp = fingerprint(dst, d)?;
     Ok((original, destination_stamp))
@@ -395,7 +393,7 @@ pub(super) fn prepare_verified_copy_with_progress(
 pub(super) fn verify_complete_copy(
     (src, s): (&OwnedFd, &CStr),
     (dst, d): (&OwnedFd, &CStr),
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     Pair { src, s, dst, d }.verify(0, true)?;
     Ok(())
 }
@@ -409,7 +407,7 @@ pub(in super::super) fn move_checked(
     d: &CStr,
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
-) -> io::Result<Transfer> {
+) -> crate::CoreResult<Transfer> {
     move_witnessed(
         state,
         (src, s),
@@ -430,7 +428,7 @@ pub(super) fn move_witnessed(
         bool,
         impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
     ),
-) -> io::Result<Transfer> {
+) -> crate::CoreResult<Transfer> {
     check()?;
     if let Some(progress) = progress {
         progress.update(|_| {})?;
@@ -533,12 +531,12 @@ impl<'a> Endpoint<'a> {
         registry: &Registry,
         written: &'a Path,
         whole: bool,
-    ) -> io::Result<Self> {
+    ) -> crate::CoreResult<Self> {
         if !written.is_absolute()
             || path_reserved(written)
             || written.components().any(|p| p == Component::ParentDir)
         {
-            return Err(invalid("Choose an absolute content path."));
+            return Err(invalid("Choose an absolute content path.").into());
         }
         let parent = written
             .parent()
@@ -558,12 +556,13 @@ impl<'a> Endpoint<'a> {
         {
             return Err(invalid(
                 "The item has different written and resolved Connected Folder ownership.",
-            ));
+            )
+            .into());
         }
         if registry.folders().iter().any(|f| f.occupies(&path, whole)) {
-            return Err(invalid(
-                "Disconnect the contained Connected Folder before moving it.",
-            ));
+            return Err(
+                invalid("Disconnect the contained Connected Folder before moving it.").into(),
+            );
         }
         let scope = owner.map(|f| Scope::new(state, f, false)).transpose()?;
         let dir = crate::portable::root_dir_no_link(&dir_path)?;
@@ -579,7 +578,7 @@ impl<'a> Endpoint<'a> {
             whole,
         })
     }
-    pub(super) fn check(&self) -> io::Result<()> {
+    pub(super) fn check(&self) -> crate::CoreResult<()> {
         let named = self
             .written
             .parent()
@@ -588,7 +587,7 @@ impl<'a> Endpoint<'a> {
         let live = fs::fstat(crate::portable::root_dir_no_link(&named)?)?;
         let held = fs::fstat(&self.dir)?;
         if named != self.dir_path || held.st_dev != live.st_dev || held.st_ino != live.st_ino {
-            return Err(invalid("A transfer's parent folder changed."));
+            return Err(invalid("A transfer's parent folder changed.").into());
         }
         if let Some(scope) = &self.scope {
             let rel = scope.physical_relative(&self.path)?;
@@ -605,14 +604,14 @@ pub fn move_path(
     target: &Path,
     expected_device: u64,
     expected_inode: u64,
-) -> io::Result<MovedPath> {
+) -> crate::CoreResult<MovedPath> {
     let lease = root_dir(state)?;
     fs::flock(&lease, FlockOperation::LockShared)?;
     let registry = Registry::load(state)?;
     let source = Endpoint::new(state, &registry, source, true)?;
     let target = Endpoint::new(state, &registry, target, false)?;
     if target.path.starts_with(&source.path) {
-        return Err(invalid("Choose a destination outside the source."));
+        return Err(invalid("Choose a destination outside the source.").into());
     }
     let source_name = source
         .path
@@ -640,7 +639,7 @@ pub fn move_path(
         check,
         || {
             source.check()?;
-            target.check()
+            target.check().map_err(Into::into)
         },
         (None, false, |_, _| Ok(())),
     )?;
@@ -666,7 +665,7 @@ pub(crate) fn discard_duplicate(
     original_name: &CStr,
     check: impl Fn() -> io::Result<()>,
     after_unlink: impl Fn(usize) -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     discard_duplicate_with_verification(
         copy,
         name,
@@ -686,14 +685,14 @@ pub(crate) fn discard_duplicate_with_verification(
     verify_tree: impl FnOnce(&dyn Fn() -> io::Result<VerifiedPair>) -> io::Result<VerifiedPair>,
     check: impl Fn() -> io::Result<()>,
     after_unlink: impl Fn(usize) -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let pair = Pair {
         src: copy,
         s: name,
         dst: original,
         d: original_name,
     };
-    let verified = verify_tree(&|| pair.verify(0, true))?;
+    let verified = verify_tree(&|| pair.verify(0, true).map_err(Into::into))?;
     check()?;
     pair.remove_checked(&verified, &mut 0, &after_unlink)?;
     fs::fsync(copy)?;

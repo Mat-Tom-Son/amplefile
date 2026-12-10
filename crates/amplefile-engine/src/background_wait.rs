@@ -174,7 +174,7 @@ pub(super) struct Completion {
 }
 
 impl Completion {
-    pub(super) fn record(self, sink: &mut Sink<'_>, title: &str) -> io::Result<()> {
+    pub(super) fn record(self, sink: &mut Sink<'_>, title: &str) -> crate::EngineResult<()> {
         let (id, label) = match self.tool_id {
             Some(id) => (id, title),
             None => (format!("background-{}", self.task_id), "Background Work"),
@@ -251,12 +251,14 @@ fn task_name(value: &Value) -> Option<&str> {
 }
 
 impl Engine {
-    pub(super) fn background_wait(&self, owner: &TurnRecord, input: &Value) -> io::Result<Value> {
+    pub(super) fn background_wait(
+        &self,
+        owner: &TurnRecord,
+        input: &Value,
+    ) -> crate::EngineResult<Value> {
         let harness = owner.request.harness;
         if !supported(harness) {
-            return Err(invalid(
-                "This provider cannot mark background work as awaited.",
-            ));
+            return Err(invalid("This provider cannot mark background work as awaited.").into());
         }
         let waiting = input["waiting"].as_bool().unwrap_or(true);
         let ids = input["taskIds"]
@@ -295,7 +297,7 @@ impl Engine {
         if waiting && matched.is_empty() {
             return Err(invalid(
                 "None of these IDs is running background work on this thread, so this request registers no wait for them. If the task already finished, read its output now. Otherwise pass the task ID of a background command or Monitor you started. Subagent, Agent tool, and Workflow runs already keep the thread working until they finish, and delegate_task IDs don't go here either.",
-            ));
+            ).into());
         }
         Ok(json!({
             "matched": matched,
@@ -334,13 +336,16 @@ fn waiting(wire: &Wire) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn wait_for_pinned_processes(wire: &Wire, until: Instant) -> io::Result<Option<Vec<Completion>>> {
+fn wait_for_pinned_processes(
+    wire: &Wire,
+    until: Instant,
+) -> crate::EngineResult<Option<Vec<Completion>>> {
     let Some((engine, id)) = &wire.turn else {
         return Ok(None);
     };
     loop {
         if wire.stopped() {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::Interrupted,
                 "The turn was stopped.",
             ));
@@ -371,7 +376,7 @@ fn wait_for_pinned_processes(wire: &Wire, until: Instant) -> io::Result<Option<V
         }
         let remaining = until.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::TimedOut,
                 "The harness did not report that its background work ended.",
             ));
@@ -400,7 +405,7 @@ impl Drain {
         wire: &mut Wire,
         sink: &mut Sink<'_>,
         other: Option<Instant>,
-    ) -> io::Result<Option<Value>> {
+    ) -> crate::EngineResult<Option<Value>> {
         #[cfg(not(target_os = "linux"))]
         let _ = sink;
         let Some(until) = self.0 else {
@@ -413,7 +418,7 @@ impl Drain {
                 Err(error) if error.kind() == io::ErrorKind::TimedOut && Instant::now() < until => {
                 }
                 Err(error) if error.kind() == io::ErrorKind::TimedOut => {
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         io::ErrorKind::TimedOut,
                         "The harness did not report that its background work ended.",
                     ));
@@ -431,7 +436,7 @@ impl Drain {
                         }
                         return Ok(None);
                     }
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         error.kind(),
                         "The harness disconnected before confirming that its background work ended.",
                     ));

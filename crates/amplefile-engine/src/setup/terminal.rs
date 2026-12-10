@@ -2,7 +2,7 @@ use super::SetupAction;
 use crate::{Engine, Harness, invalid};
 use std::{
     env, fs,
-    io::{self, Write},
+    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -15,7 +15,7 @@ fn command(
     h: Harness,
     action: SetupAction,
     installed: impl FnOnce() -> Option<PathBuf>,
-) -> io::Result<String> {
+) -> crate::EngineResult<String> {
     if (h, action) == (Harness::ClaudeCode, SetupAction::Install) {
         return Ok("curl -fsSL https://claude.ai/install.sh | bash".into());
     }
@@ -29,12 +29,16 @@ fn command(
         (Harness::ClaudeCode, SetupAction::Update) => Ok(format!("{cmd} update")),
         (Harness::Copilot, SetupAction::SignIn) => Ok(format!("{cmd} login")),
         (Harness::ClaudeCode | Harness::Pi, SetupAction::SignIn) => Ok(cmd),
-        _ => Err(invalid("Unsupported terminal setup action.")),
+        _ => Err(invalid("Unsupported terminal setup action.").into()),
     }
 }
 
 impl Engine {
-    pub fn terminal_setup_command(&self, h: Harness, action: SetupAction) -> io::Result<String> {
+    pub fn terminal_setup_command(
+        &self,
+        h: Harness,
+        action: SetupAction,
+    ) -> crate::EngineResult<String> {
         let program = self.executable(h);
         let run = command(h, action, || program.clone())?;
         let path = match program {
@@ -54,7 +58,7 @@ impl Engine {
     }
 }
 
-fn write_script(script: &Path, invocation: &str) -> io::Result<()> {
+fn write_script(script: &Path, invocation: &str) -> crate::EngineResult<()> {
     let mut file = fs::File::create_new(script)?;
     writeln!(
         file,
@@ -62,10 +66,10 @@ fn write_script(script: &Path, invocation: &str) -> io::Result<()> {
     )?;
     writeln!(file, "{invocation}")?;
     file.sync_all()?;
-    fs::set_permissions(script, fs::Permissions::from_mode(0o700))
+    fs::set_permissions(script, fs::Permissions::from_mode(0o700)).map_err(Into::into)
 }
 
-pub(super) fn launch(engine: &Engine, h: Harness, action: SetupAction) -> io::Result<()> {
+pub(super) fn launch(engine: &Engine, h: Harness, action: SetupAction) -> crate::EngineResult<()> {
     let invocation = engine.terminal_setup_command(h, action)?;
     let stage = tempfile::Builder::new()
         .prefix("amplefile-setup-")
@@ -92,7 +96,7 @@ pub(super) fn launch(engine: &Engine, h: Harness, action: SetupAction) -> io::Re
     });
     Ok(())
 }
-fn linux_command(script: &Path) -> io::Result<Command> {
+fn linux_command(script: &Path) -> crate::EngineResult<Command> {
     let candidates = [
         "xdg-terminal-exec",
         "ghostty",
@@ -130,9 +134,7 @@ fn linux_command(script: &Path) -> io::Result<Command> {
             return Ok(c);
         }
     }
-    Err(invalid(
-        "Install a terminal to open the vendor's setup program.",
-    ))
+    Err(invalid("Install a terminal to open the vendor's setup program.").into())
 }
 
 #[cfg(test)]
@@ -141,7 +143,8 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn the_copied_and_launched_commands_use_the_engine_executable_and_path() -> io::Result<()> {
+    fn the_copied_and_launched_commands_use_the_engine_executable_and_path() -> std::io::Result<()>
+    {
         let home = tempfile::tempdir()?;
         let program = home.path().join("copilot's fixture");
         fs::write(
@@ -186,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn setup_terminal_keeps_inherited_path_and_can_find_local_tools() -> io::Result<()> {
+    fn setup_terminal_keeps_inherited_path_and_can_find_local_tools() -> std::io::Result<()> {
         let scratch = tempfile::tempdir()?;
         let terminal_home = scratch.path().join("home");
         let local = terminal_home.join(".local/bin");

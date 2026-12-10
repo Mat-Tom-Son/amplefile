@@ -55,7 +55,7 @@ impl Engine {
         &self,
         program: &Path,
         status: &Value,
-    ) -> io::Result<HarnessReadiness> {
+    ) -> crate::EngineResult<HarnessReadiness> {
         let login = fingerprint(program, status);
         let mut observed = lock(&self.inner.claude_login);
         *observed = login.clone();
@@ -69,7 +69,7 @@ impl Engine {
         let rejected = match fs::read_to_string(self.claude_rejection_file()) {
             Ok(value) => value == login,
             Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         };
         Ok(if rejected || grant_expired {
             HarnessReadiness::SignInNeeded
@@ -89,8 +89,8 @@ impl Engine {
     pub(super) fn observe_claude_result(
         &self,
         login: Option<&str>,
-        result: &io::Result<()>,
-    ) -> io::Result<()> {
+        result: &crate::EngineResult<()>,
+    ) -> crate::EngineResult<()> {
         let Some(login) = login else { return Ok(()) };
         let observed = lock(&self.inner.claude_login);
         if observed.as_deref() != Some(login) {
@@ -100,7 +100,7 @@ impl Engine {
         let rejected = result
             .as_ref()
             .err()
-            .and_then(io::Error::get_ref)
+            .and_then(crate::EngineError::get_ref)
             .is_some_and(|e| e.is::<Expired>());
         if rejected {
             crate::store::atomic(&path, login.as_bytes())?;

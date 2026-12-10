@@ -8,7 +8,7 @@ use std::{
 
 /// Matches the window's 30-day modification-time view. Each Connected Folder
 /// has its own tree budget. Standard Folders contribute their top level.
-pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> io::Result<Vec<FileEntry>> {
+pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> crate::CoreResult<Vec<FileEntry>> {
     let registry = Registry::load(state)?;
     let now = SystemTime::now();
     let cutoff = now
@@ -153,7 +153,7 @@ impl RecentList {
         rel: &Path,
         depth: usize,
         left: &mut usize,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         for (folder, name) in self.candidates(dir, Some(scope), rel, rules)? {
             if *left == 0 {
                 break;
@@ -179,7 +179,7 @@ impl RecentList {
         scope: Option<&Scope>,
         rel: &Path,
         rules: &IgnoreRules,
-    ) -> io::Result<Vec<(bool, String)>> {
+    ) -> crate::CoreResult<Vec<(bool, String)>> {
         let mut entries = vec![];
         for e in fs::Dir::read_from(dir)? {
             let e = e?;

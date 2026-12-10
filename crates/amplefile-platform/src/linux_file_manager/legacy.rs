@@ -53,7 +53,7 @@ fn points_to_preview(body: &str, name: &str, flag: &str, launcher: &Path) -> boo
     }
 }
 
-pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
+pub(super) fn file_manager(data: &Path, launcher: &Path) -> crate::PlatformResult<bool> {
     let path = data.join(format!("dbus-1/services/{FILE_MANAGER_BUS}.service"));
     let Some(body) = config::regular_text(&path)? else {
         return Ok(false);
@@ -74,7 +74,7 @@ pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-pub(super) fn private_file_reveal(data: &Path) -> io::Result<bool> {
+pub(super) fn private_file_reveal(data: &Path) -> crate::PlatformResult<bool> {
     use crate::identity::{LEGACY_FILE_REVEAL_BUS as NAME, LEGACY_FILE_REVEAL_MARK as MARK};
     let path = data.join(format!("dbus-1/services/{NAME}.service"));
     let Some(body) = config::regular_text(&path)? else {
@@ -87,7 +87,7 @@ pub(super) fn private_file_reveal(data: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-pub(super) fn picker(paths: &config::Paths, launcher: &Path) -> io::Result<bool> {
+pub(super) fn picker(paths: &config::Paths, launcher: &Path) -> crate::PlatformResult<bool> {
     let service = paths
         .data
         .join(format!("dbus-1/services/{PICKER_BUS}.service"));

@@ -47,7 +47,7 @@ pub(super) fn codex(error: &Value, model: Option<&str>, fallback: &str) -> io::E
     .unwrap_or_else(|| harness(&error["message"], fallback))
 }
 
-pub(super) fn acp_prompt(reply: &Value, model: Option<&str>) -> io::Result<Value> {
+pub(super) fn acp_prompt(reply: &Value, model: Option<&str>) -> crate::EngineResult<Value> {
     let failure = &reply["error"]["data"]["providerFailure"];
     if let Some(
         class @ ("provider_error" | "permission_error" | "usage_limit" | "validation_error"
@@ -60,7 +60,7 @@ pub(super) fn acp_prompt(reply: &Value, model: Option<&str>) -> io::Result<Value
             failure["code"].as_str(),
         )
     {
-        return Err(error);
+        return Err(error.into());
     }
     crate::process::result(reply)
 }

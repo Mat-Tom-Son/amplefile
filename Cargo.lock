@@ -171,6 +171,7 @@ dependencies = [
 name = "amplefile-clipboard"
 version = "0.1.0"
 dependencies = [
+ "amplefile-sync",
  "rustix 1.1.6",
  "url",
  "x11rb",
@@ -180,6 +181,7 @@ dependencies = [
 name = "amplefile-computer"
 version = "0.1.0"
 dependencies = [
+ "amplefile-sync",
  "base64 0.22.1",
  "chrono",
  "core-foundation 0.10.0",
@@ -203,6 +205,7 @@ dependencies = [
 name = "amplefile-core"
 version = "0.1.0"
 dependencies = [
+ "amplefile-sync",
  "avif-parse",
  "base64 0.22.1",
  "calamine",
@@ -387,6 +390,10 @@ checksum = "204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "amplefile-sync"
+version = "0.1.0"
 
 [[package]]
 name = "anstream"

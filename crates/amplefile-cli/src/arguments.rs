@@ -1,18 +1,19 @@
 //! Translate parser diagnostics into messages from the installed CLI contract.
+use crate::error::{CliError, CliResult};
 use crate::{Action, Cli, invalid, wait};
 use clap::{
     CommandFactory, Parser,
     error::{ContextKind, ContextValue, ErrorKind},
 };
-use std::{error::Error, ffi::OsString, fmt, io};
+use std::{error::Error, ffi::OsString, fmt};
 
 pub(super) use amplefile_core::identity::USAGE_HINT;
 
-pub fn usage(message: impl std::fmt::Display) -> io::Error {
-    invalid(&format!("{message}{USAGE_HINT}"))
+pub fn usage(message: impl std::fmt::Display) -> CliError {
+    CliError::UsageWithHint(message.to_string())
 }
 
-pub fn parse(args: &[OsString]) -> io::Result<Action> {
+pub fn parse(args: &[OsString]) -> CliResult<Action> {
     let words = args[1..]
         .iter()
         .filter(|arg| *arg != "--json")
@@ -74,7 +75,7 @@ pub fn parse(args: &[OsString]) -> io::Result<Action> {
     }
 }
 
-fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> io::Error {
+fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> CliError {
     if let Some(bound) = error
         .source()
         .and_then(|source| source.downcast_ref::<NumberBound>())
@@ -278,7 +279,7 @@ pub(super) fn page_limit(value: &str) -> Result<usize, NumberBound> {
     bounded(value, "--limit", 1, 1_000).map(|limit| limit as usize)
 }
 
-pub(super) fn search_limit(value: &str, everywhere: bool) -> io::Result<usize> {
+pub(super) fn search_limit(value: &str, everywhere: bool) -> CliResult<usize> {
     let maximum = if everywhere { 50 } else { 1_000 };
     bounded(value, "--limit", 1, maximum)
         .map(|limit| limit as usize)

@@ -54,12 +54,13 @@ fn valid_id(id: &str) -> bool {
             .is_some_and(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         && parts.next().is_none()
 }
-fn value_text<'a>(v: &'a Value, key: &str) -> io::Result<&'a str> {
+fn value_text<'a>(v: &'a Value, key: &str) -> crate::CoreResult<&'a str> {
     v[key]
         .as_str()
         .ok_or_else(|| invalid("Damaged Recently Deleted record."))
+        .map_err(Into::into)
 }
-fn retention(store: &OwnedFd) -> io::Result<u64> {
+fn retention(store: &OwnedFd) -> crate::CoreResult<u64> {
     let Some(settings): Option<Value> = optional(json_at(store, "settings.json", 1024 * 1024))?
     else {
         return Ok(30);
@@ -68,10 +69,11 @@ fn retention(store: &OwnedFd) -> io::Result<u64> {
         .as_u64()
         .filter(|days| (1..=365).contains(days))
         .ok_or_else(|| invalid("Invalid Recently Deleted retention."))
+        .map_err(Into::into)
 }
-fn entry_manifest(dir: &OwnedFd, id: &str) -> io::Result<Value> {
+fn entry_manifest(dir: &OwnedFd, id: &str) -> crate::CoreResult<Value> {
     if !valid_id(id) {
-        return Err(invalid("Invalid Recently Deleted entry id."));
+        return Err(invalid("Invalid Recently Deleted entry id.").into());
     }
     let manifest: Value = json_at(dir, "manifest.json", 1024 * 1024)?;
     let payload = value_text(&manifest["payload"], "name")?;
@@ -88,7 +90,7 @@ fn entry_manifest(dir: &OwnedFd, id: &str) -> io::Result<Value> {
         || manifest["sizeBytes"].as_u64().is_none()
         || manifest["complete"].as_bool().is_none()
     {
-        return Err(invalid("Damaged Recently Deleted record."));
+        return Err(invalid("Damaged Recently Deleted record.").into());
     }
     for key in [
         "connectedFolderId",
@@ -102,16 +104,16 @@ fn entry_manifest(dir: &OwnedFd, id: &str) -> io::Result<Value> {
     Ok(manifest)
 }
 // A crash may land the atomic payload move before the completed manifest.
-fn read_entry(dir: &OwnedFd, id: &str, repair: bool) -> io::Result<Value> {
+fn read_entry(dir: &OwnedFd, id: &str, repair: bool) -> crate::CoreResult<Value> {
     read_entry_payload(dir, entry_manifest(dir, id)?, repair)
 }
 
-fn read_entry_payload(dir: &OwnedFd, mut m: Value, repair: bool) -> io::Result<Value> {
+fn read_entry_payload(dir: &OwnedFd, mut m: Value, repair: bool) -> crate::CoreResult<Value> {
     let payload = child_dir(dir, "payload")?;
     let name = value_text(&m["payload"], "name")?;
     fs::statat(&payload, name, AtFlags::SYMLINK_NOFOLLOW)?;
     if !crate::portable::same_mount(dir, &payload)? {
-        return Err(invalid("The recovery payload is on a different mount."));
+        return Err(invalid("The recovery payload is on a different mount.").into());
     }
     let state = optional(child_dir(dir, "state"))?;
     if (state.is_some() && m["kind"] != "connected-folder")
@@ -119,7 +121,8 @@ fn read_entry_payload(dir: &OwnedFd, mut m: Value, repair: bool) -> io::Result<V
     {
         return Err(invalid(
             "The carried Connected Folder state does not match its recovery record.",
-        ));
+        )
+        .into());
     }
     let mut changed = false;
     if m["complete"] == false {
@@ -192,7 +195,7 @@ fn file_entry(manifest: &Value) -> bool {
         Some("files.delete" | "history.restore.interrupted")
     )
 }
-pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing> {
+pub fn list_recently_deleted(state: &Path) -> crate::CoreResult<RecentlyDeletedListing> {
     use crate::managed_recovery::{ACTIVE_HOLD, RECOVERY_HOLD, pending_entries};
     use std::collections::HashMap;
 
@@ -270,7 +273,7 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
         count: usize,
         partial: bool,
     }
-    fn walk(measure: &mut Measure, dir: &OwnedFd, name: &std::ffi::CStr) -> io::Result<()> {
+    fn walk(measure: &mut Measure, dir: &OwnedFd, name: &std::ffi::CStr) -> crate::CoreResult<()> {
         if measure.count >= RECOVERY_WALK_LIMIT {
             measure.partial = true;
             return Ok(());
@@ -313,7 +316,7 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
     };
     if std::ffi::CString::new(name)
         .map_err(io::Error::from)
-        .and_then(|name| walk(&mut measure, dir, &name))
+        .and_then(|name| walk(&mut measure, dir, &name).map_err(Into::into))
         .is_err()
     {
         measure.partial = true
@@ -337,7 +340,7 @@ enum DeleteReason<'a> {
     InterruptedRestore,
 }
 impl DeleteSource<'_> {
-    fn pin(&self) -> io::Result<()> {
+    fn pin(&self) -> crate::CoreResult<()> {
         (self.check_parent)()?;
         let now = fs::statat(self.parent, self.name, AtFlags::SYMLINK_NOFOLLOW)?;
         if now.st_dev != self.original.st_dev
@@ -345,7 +348,7 @@ impl DeleteSource<'_> {
             || now.st_ctime != self.original.st_ctime
             || now.st_ctime_nsec != self.original.st_ctime_nsec
         {
-            return Err(invalid("The selected item changed before deletion."));
+            return Err(invalid("The selected item changed before deletion.").into());
         }
         Ok(())
     }
@@ -374,7 +377,7 @@ fn keep_in_recently_deleted(
     src: &DeleteSource,
     receipt: &str,
     uncovered: &[Value],
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let store = ensure_dir_at(&root_dir(state)?, "recently-deleted")?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
     let entries = ensure_dir_at(&store, "entries")?;
@@ -436,7 +439,7 @@ fn keep_in_recently_deleted(
             &name,
             &payload,
             &name,
-            || src.pin(),
+            || src.pin().map_err(Into::into),
             src.check_parent,
         )
     })();
@@ -495,7 +498,7 @@ pub(crate) fn archive_restore_stage(
     folder: &ConnectedFolder,
     parent: &OwnedFd,
     name: &str,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let original = fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
     let label = format!("Interrupted History Restore ({})", &name[name.len() - 8..]);
     keep_in_recently_deleted(
@@ -521,7 +524,7 @@ pub fn delete_entry(
     folder: &ConnectedFolder,
     path: &Path,
     receipt_id: &str,
-) -> io::Result<DeletedEntry> {
+) -> crate::CoreResult<DeletedEntry> {
     delete_pinned(
         state,
         folder,
@@ -558,7 +561,7 @@ impl<'a> PreparedDeletion<'a> {
         expected: Option<DeletePin>,
         expected_tree: Option<&[u8]>,
         capture: &mut Capture,
-    ) -> io::Result<Self> {
+    ) -> crate::CoreResult<Self> {
         let text = relative(path)?;
         scope.check_nested(path, true)?;
         let (parent, name) = scope.parent(path)?;
@@ -571,7 +574,7 @@ impl<'a> PreparedDeletion<'a> {
                 stat.st_ctime_nsec as i64,
             )
         }) {
-            return Err(invalid("The selected item changed before deletion."));
+            return Err(invalid("The selected item changed before deletion.").into());
         }
         let disk_type = DiskType::from_raw_mode(stat.st_mode);
         let kind = match disk_type {
@@ -580,7 +583,7 @@ impl<'a> PreparedDeletion<'a> {
                 "folder"
             }
             DiskType::RegularFile | DiskType::Symlink => "file",
-            _ => return Err(invalid("Choose a regular file, folder or symbolic link.")),
+            _ => return Err(invalid("Choose a regular file, folder or symbolic link.").into()),
         };
         let leaf = CString::new(name.as_str())?;
         let check_tree = || -> io::Result<()> {
@@ -640,7 +643,7 @@ struct DeleteSession<'a> {
 }
 
 impl<'a> DeleteSession<'a> {
-    fn open(state: &'a Path, folder: &'a ConnectedFolder) -> io::Result<Self> {
+    fn open(state: &'a Path, folder: &'a ConnectedFolder) -> crate::CoreResult<Self> {
         let scope = Scope::new(state, folder, true)?;
         let history = scope.write_history()?;
         fs::flock(&history, FlockOperation::LockExclusive)?;
@@ -652,7 +655,11 @@ impl<'a> DeleteSession<'a> {
         })
     }
 
-    fn checkpoint(&self, rows: &[PreparedDeletion<'_>], capture: Capture) -> io::Result<String> {
+    fn checkpoint(
+        &self,
+        rows: &[PreparedDeletion<'_>],
+        capture: Capture,
+    ) -> crate::CoreResult<String> {
         let label = if let [row] = rows {
             format!("Before deleting {}", row.text)
         } else {
@@ -680,7 +687,7 @@ impl<'a> DeleteSession<'a> {
         id: &str,
         receipt_id: &str,
         recheck: impl Fn() -> io::Result<()>,
-    ) -> io::Result<DeletedEntry> {
+    ) -> crate::CoreResult<DeletedEntry> {
         let Self {
             state,
             folder,
@@ -716,7 +723,9 @@ impl<'a> DeleteSession<'a> {
         } else {
             let mut stage = Stage::new(&parent)?;
             src.pin()?;
-            rename_exclusive(state, &parent, &leaf, &stage.dir, &leaf, || src.pin())?;
+            rename_exclusive(state, &parent, &leaf, &stage.dir, &leaf, || {
+                src.pin().map_err(Into::into)
+            })?;
             // A changed original is never erased. On a recovery collision the
             // retained staging directory is left intact for human recovery.
             stage.preserve = true;
@@ -751,7 +760,7 @@ impl<'a> DeleteSession<'a> {
                     (src.check_parent)()
                 })?;
                 stage.preserve = false;
-                return Err(error);
+                return Err(error.into());
             }
             fs::fsync(&parent)?;
             clear_stage(&stage.dir)?;
@@ -768,7 +777,12 @@ impl<'a> DeleteSession<'a> {
         })
     }
 
-    fn finish(&self, id: &str, first: &PreparedDeletion<'_>, touched: bool) -> io::Result<()> {
+    fn finish(
+        &self,
+        id: &str,
+        first: &PreparedDeletion<'_>,
+        touched: bool,
+    ) -> crate::CoreResult<()> {
         if !touched && first.original_is_here(&self.scope) {
             discard_checkpoint(&self.history, id)?;
         } else {
@@ -785,7 +799,7 @@ pub(super) fn delete_pinned(
     receipt_id: &str,
     verification: DeletionVerification<'_>,
     recheck: impl Fn() -> io::Result<()>,
-) -> io::Result<DeletedEntry> {
+) -> crate::CoreResult<DeletedEntry> {
     let session = DeleteSession::open(state, folder)?;
     let mut capture = Capture::default();
     let row = PreparedDeletion::prepare(
@@ -826,16 +840,14 @@ pub fn delete_selection<T>(
     folder: &ConnectedFolder,
     paths: &[PathBuf],
     mut receipt: impl FnMut(&Path, &mut dyn FnMut(&str) -> io::Result<DeletedEntry>) -> io::Result<T>,
-) -> io::Result<DeletedSelection<T>> {
+) -> crate::CoreResult<DeletedSelection<T>> {
     if paths.is_empty() {
-        return Err(invalid("Select files or folders to delete."));
+        return Err(invalid("Select files or folders to delete.").into());
     }
     let mut sorted: Vec<_> = paths.iter().collect();
     sorted.sort_unstable();
     if sorted.windows(2).any(|pair| pair[1].starts_with(pair[0])) {
-        return Err(invalid(
-            "Select each item once, or select its containing folder.",
-        ));
+        return Err(invalid("Select each item once, or select its containing folder.").into());
     }
     let session = DeleteSession::open(state, folder)?;
     let mut capture = Capture::default();
@@ -851,7 +863,7 @@ pub fn delete_selection<T>(
                 &mut capture,
             )
         })
-        .collect::<io::Result<Vec<_>>>()?;
+        .collect::<crate::CoreResult<Vec<_>>>()?;
     let id = session.checkpoint(&prepared, capture)?;
     let mut result = DeletedSelection {
         rows: Vec::new(),
@@ -862,7 +874,7 @@ pub fn delete_selection<T>(
         let attempt = receipt(row.path, &mut |receipt_id| {
             let result = session.apply(row, &id, receipt_id, || Ok(()));
             touched |= result.is_ok() || !row.original_is_here(&session.scope);
-            result
+            result.map_err(Into::into)
         });
         match attempt {
             Ok(value) => result.rows.push(value),
@@ -880,7 +892,7 @@ pub fn restore_deleted_file_checkpoint(
     state: &Path,
     folder: &ConnectedFolder,
     id: &str,
-) -> io::Result<RestoredFile> {
+) -> crate::CoreResult<RestoredFile> {
     let (path, hash) = {
         let scope = Scope::new(state, folder, false)?;
         let history = scope
@@ -899,7 +911,7 @@ pub fn restore_deleted_file_checkpoint(
             || !cp.directories.is_empty()
             || cp.capture_roots != [cp.files[0].path.as_str()]
         {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::Unsupported,
                 "This checkpoint needs a different recovery operation.",
             ));
@@ -936,7 +948,7 @@ impl RestoredParents {
         scope: &Scope,
         path: &Path,
         folder_id: &str,
-    ) -> io::Result<(OwnedFd, String)> {
+    ) -> crate::CoreResult<(OwnedFd, String)> {
         relative(path)?;
         scope.contains(path)?;
         let mut parent = rustix::io::dup(&scope.root)?;
@@ -947,7 +959,7 @@ impl RestoredParents {
             .components()
         {
             let Component::Normal(part) = segment else {
-                return Err(invalid("Invalid recovery parent."));
+                return Err(invalid("Invalid recovery parent.").into());
             };
             let name = part
                 .to_str()
@@ -998,16 +1010,16 @@ impl RestoredParents {
     }
 }
 
-pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEntry> {
+pub fn restore_recently_deleted(state: &Path, id: &str) -> crate::CoreResult<RestoredEntry> {
     if !valid_id(id) {
-        return Err(invalid("Invalid Recently Deleted entry id."));
+        return Err(invalid("Invalid Recently Deleted entry id.").into());
     }
     let store = child_dir(&root_dir(state)?, "recently-deleted")?;
     let entries = child_dir(&store, "entries")?;
     let initial = entry_manifest(&child_dir(&entries, id)?, id)?;
     let restoring_chat = deleted_chat_id(&initial).is_some();
     if !file_entry(&initial) && !restoring_chat {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::Unsupported,
             "This recovery record needs its original scope.",
         ));
@@ -1016,7 +1028,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     if restoring_chat && agent_chat_entry(&initial) {
         fs::flock(&store, FlockOperation::LockExclusive)?;
         let retained = restore_chat_payload(state, &entries, id, &initial, || {
-            agent_chat_directory(state, true)
+            agent_chat_directory(state, true).map_err(Into::into)
         })?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
@@ -1031,8 +1043,9 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     fs::flock(&history, FlockOperation::LockExclusive)?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
     if restoring_chat {
-        let retained =
-            restore_chat_payload(state, &entries, id, &initial, || chat_directory(&scope))?;
+        let retained = restore_chat_payload(state, &entries, id, &initial, || {
+            chat_directory(&scope).map_err(Into::into)
+        })?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
             restored: json!({
@@ -1049,7 +1062,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let dir = child_dir(&entries, id)?;
     let m = entry_manifest(&dir, id)?;
     if m != initial {
-        return Err(invalid("The recovery record changed."));
+        return Err(invalid("The recovery record changed.").into());
     }
     // Validate and repair a landed record before recreating any ancestors.
     let m = read_entry(&dir, id, true)?;
@@ -1064,7 +1077,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let mut n = 2;
     while fs::statat(&parent, chosen.as_str(), AtFlags::SYMLINK_NOFOLLOW).is_ok() {
         if n > 10000 {
-            return Err(invalid("Too many recovered copies."));
+            return Err(invalid("Too many recovered copies.").into());
         }
         let stem = Path::new(&name)
             .file_stem()
@@ -1186,7 +1199,7 @@ pub fn with_put_back_checkpoint<T>(
     first_written: &Path,
     destination: &Path,
     effect: impl FnOnce() -> io::Result<T>,
-) -> io::Result<(T, String)> {
+) -> crate::CoreResult<(T, String)> {
     let scope = Scope::new(state, folder, true)?;
     let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
@@ -1201,7 +1214,7 @@ pub fn with_put_back_checkpoint<T>(
     scope.contains(first)?;
     scope.contains(final_path)?;
     if !final_path.starts_with(first) {
-        return Err(invalid("The recovery target changed."));
+        return Err(invalid("The recovery target changed.").into());
     }
     let (parent, name) = scope.parent(first)?;
     check_parent(&scope, &parent, first, &folder.id)?;
@@ -1209,7 +1222,7 @@ pub fn with_put_back_checkpoint<T>(
         fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW),
         Err(rustix::io::Errno::NOENT)
     ) {
-        return Err(invalid("The recovery target is occupied."));
+        return Err(invalid("The recovery target is occupied.").into());
     }
     let label = format!(
         "Before putting back {}",
@@ -1244,7 +1257,7 @@ pub fn with_put_back_checkpoint<T>(
             ) {
                 discard_checkpoint(&history, &cp)?;
             }
-            Err(err)
+            Err(err.into())
         }
     }
 }
@@ -1262,7 +1275,7 @@ pub fn move_recovery_payload(
     target: &std::ffi::CStr,
     check: &dyn Fn() -> io::Result<()>,
     locations: &dyn Fn() -> io::Result<()>,
-) -> io::Result<RecoveryMove> {
+) -> crate::CoreResult<RecoveryMove> {
     let moved = move_checked(state, src, name, dst, target, check, locations)?;
     Ok(RecoveryMove {
         original_removed: moved.original_removed,
@@ -1288,13 +1301,13 @@ pub fn recreate_move_parents(
     pin: (u64, u64),
     target_parent: &Path,
     check: impl Fn(&Path) -> io::Result<()>,
-) -> io::Result<MoveParents> {
+) -> crate::CoreResult<MoveParents> {
     let rel = target_parent
         .strip_prefix(anchor)
         .map_err(io::Error::other)?;
     if rel.components().count() > 16 || rel.components().any(|c| !matches!(c, Component::Normal(_)))
     {
-        return Err(invalid("The original folder has too many missing parents."));
+        return Err(invalid("The original folder has too many missing parents.").into());
     }
     let mut guard = MoveParents {
         rollback: RestoredParents::default(),
@@ -1307,7 +1320,7 @@ pub fn recreate_move_parents(
         Ok((crate::portable::device(&st), st.st_ino))
     };
     if identity(&parent)? != pin {
-        return Err(invalid("The original folder changed."));
+        return Err(invalid("The original folder changed.").into());
     }
     for part in rel.iter() {
         let verify = || -> io::Result<()> {

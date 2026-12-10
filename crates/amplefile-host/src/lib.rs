@@ -7,8 +7,10 @@ mod chat_edit;
 mod chat_queue;
 mod cli_input;
 mod client;
+mod error;
 pub use chat_queue::{ChatQueue, QueueEdit, QueueVersion, QueuedMessage, queue_event};
 pub use client::{CliTransportTimeout, HostClient};
+pub use error::{HostError, HostResult};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
 mod conversation;
@@ -109,25 +111,26 @@ pub fn normalize_receipt_target(value: &str) -> Result<String, &'static str> {
 pub fn select_cli_folder<'a>(
     registry: &'a amplefile_core::Registry,
     selector: &str,
-) -> io::Result<&'a amplefile_core::ConnectedFolder> {
+) -> crate::HostResult<&'a amplefile_core::ConnectedFolder> {
+    use crate::error::HostProblem;
     use amplefile_core::FolderSelectionError;
+
     let selector = selector.trim();
     registry.select_folder(selector).map_err(|error| {
-        let label = if selector.is_empty() { "(empty)" } else { selector };
-        match error {
-            FolderSelectionError::AmbiguousName => io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!("Connected Folder name is ambiguous: {label}. Use an exact Connected Folder id."),
-            ),
-            FolderSelectionError::Missing if Path::new(selector).is_absolute() => io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("No Connected Folder is connected at {label}. Name one by its id, its exact name, or its own folder's path."),
-            ),
-            FolderSelectionError::Missing => io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Connected Folder not found: {label}. Use '{} connected-folders list' to find its name or id.", amplefile_core::identity::CLI_COMMAND),
-            ),
+        let label = if selector.is_empty() {
+            "(empty)"
+        } else {
+            selector
         }
+        .to_owned();
+        match error {
+            FolderSelectionError::AmbiguousName => HostProblem::AmbiguousFolder(label),
+            FolderSelectionError::Missing => HostProblem::MissingFolder {
+                label,
+                absolute: Path::new(selector).is_absolute(),
+            },
+        }
+        .into()
     })
 }
 
@@ -200,7 +203,7 @@ impl Server {
                 || cli_session
                 || harness_session)
         {
-            return Response::from_result::<()>(Err(io::Error::new(
+            return Response::from_result::<()>(Err(crate::HostError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 "Invalid Engine session",
             )));
@@ -215,20 +218,21 @@ impl Server {
         };
         let admission = |surface| Admission { surface, expires };
         if self.quitting.load(Ordering::Acquire) {
-            return Response::from_result::<()>(Err(io::Error::other(
+            return Response::from_result::<()>(Err(crate::HostError::failure(
                 "AmpleFile Engine is quitting",
             )));
         }
         let _work = match self.engine.begin_work() {
             Ok(work) => work,
-            Err(error) => return Response::from_result::<()>(Err(error)),
+            Err(error) => return Response::from_result::<()>(Err(error.into())),
         };
         match request.command {
             Command::FileOperationStatus { operation } => Response::from_result(
                 self.file_operations
                     .lock()
                     .map(|ops| ops.get(&operation).map(|op| op.status()))
-                    .map_err(|_| io::Error::other("File operations unavailable")),
+                    .map_err(|_| io::Error::other("File operations unavailable"))
+                    .map_err(crate::HostError::from),
             ),
             Command::WindowAction { id, action } => {
                 Response::from_result(self.dispatch_window_action(id, action))
@@ -244,26 +248,33 @@ impl Server {
                     .work_fence
                     .read()
                     .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
-                self.engine.start_agent_message(
-                    request,
-                    surface.label(),
-                    None,
-                    &attachments,
-                    &addressed_connected_folder_ids,
-                )
+                self.engine
+                    .start_agent_message(
+                        request,
+                        surface.label(),
+                        None,
+                        &attachments,
+                        &addressed_connected_folder_ids,
+                    )
+                    .map_err(Into::into)
             }),
             Command::AnswerInteraction {
                 turn,
                 interaction,
                 answers,
-            } => Response::from_result(self.engine.answer_interaction(turn, &interaction, answers)),
+            } => Response::from_result(
+                self.engine
+                    .answer_interaction(turn, &interaction, answers)
+                    .map_err(Into::into),
+            ),
             Command::ChildChats { folders } => {
-                Response::from_result(self.engine.child_chats(&folders))
+                Response::from_result(self.engine.child_chats(&folders).map_err(Into::into))
             }
             Command::ListAgent => Response::from_result(
                 self.engine
                     .list(None)
-                    .map(|all| all.into_iter().filter(|r| r.is_agent).collect::<Vec<_>>()),
+                    .map(|all| all.into_iter().filter(|r| r.is_agent).collect::<Vec<_>>())
+                    .map_err(Into::into),
             ),
             Command::Conversation {
                 id,
@@ -277,7 +288,7 @@ impl Server {
                 if act.has_text_file()
                     && let Err(response) =
                         ledger::preflight(&self.ledger, id, name, surface, || {
-                            act.resolve_text_files()
+                            act.resolve_text_files().map_err(Into::into)
                         })
                 {
                     return response;
@@ -302,7 +313,7 @@ impl Server {
                             .as_deref()
                             .map(|s| match surface {
                                 Surface::Cli => select_cli_folder(&reg, s),
-                                _ => reg.select(s),
+                                _ => reg.select(s).map_err(Into::into),
                             })
                             .transpose()?;
                         if let Some(folder) = folder {
@@ -339,7 +350,7 @@ impl Server {
                         .bytes()
                         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
                 {
-                    return Response::from_result::<()>(Err(io::Error::new(
+                    return Response::from_result::<()>(Err(crate::HostError::with_kind(
                         io::ErrorKind::InvalidInput,
                         "Unknown harness tool.",
                     )));
@@ -353,17 +364,20 @@ impl Server {
                         || {
                             self.engine
                                 .harness_tool(task, id, tool.to_owned(), args.clone())
+                                .map_err(Into::into)
                         },
                     )
                 };
                 if harness_session {
-                    Response::from_result(self.engine.execute_harness_tool(
-                        task,
-                        id,
-                        &name,
-                        arguments,
-                        |tool, args| execute(tool, args).into_result(),
-                    ))
+                    Response::from_result(
+                        self.engine
+                            .execute_harness_tool(task, id, &name, arguments, |tool, args| {
+                                execute(tool, args)
+                                    .into_result()
+                                    .map_err(std::io::Error::from)
+                            })
+                            .map_err(Into::into),
+                    )
                 } else {
                     execute(&name, &arguments)
                 }
@@ -378,7 +392,7 @@ impl Server {
                 act.name(),
                 admission(surface),
                 parent.as_deref(),
-                |_| self.management(id, surface, act),
+                |_| self.management(id, surface, act).map_err(Into::into),
             ),
             Command::Requests { id, cwd, target } => self.perform(
                 id,
@@ -388,14 +402,19 @@ impl Server {
                     "requests.list"
                 },
                 admission(Surface::Cli),
-                || self.request_read(&cwd, target.as_deref()),
+                || {
+                    self.request_read(&cwd, target.as_deref())
+                        .map_err(Into::into)
+                },
             ),
             Command::HarnessUpdates { refresh } => {
                 Response::from_result(Ok(self.engine.harness_updates(refresh)))
             }
-            Command::TerminalSetupCommand { harness, action } => {
-                Response::from_result(self.engine.terminal_setup_command(harness, action))
-            }
+            Command::TerminalSetupCommand { harness, action } => Response::from_result(
+                self.engine
+                    .terminal_setup_command(harness, action)
+                    .map_err(Into::into),
+            ),
             Command::HarnessSetupStates => {
                 Response::from_result(Ok(amplefile_engine::Harness::ALL
                     .into_iter()
@@ -403,7 +422,7 @@ impl Server {
                     .collect::<Vec<_>>()))
             }
             Command::HarnessSetup { harness, request } => {
-                Response::from_result(self.engine.setup(harness, request))
+                Response::from_result(self.engine.setup(harness, request).map_err(Into::into))
             }
             Command::Catalog { refresh } => {
                 Response::from_result(Ok(self.engine.model_catalog(refresh)))
@@ -413,26 +432,26 @@ impl Server {
                     id,
                     "computer-control.request-permissions",
                     Surface::MainWindow,
-                    || self.computer_control(action),
+                    || self.computer_control(action).map_err(Into::into),
                 ),
                 ComputerControlAction::StartSharing => self.perform(
                     id,
                     "computer-control.start-sharing",
                     Surface::MainWindow,
-                    || self.computer_control(action),
+                    || self.computer_control(action).map_err(Into::into),
                 ),
                 ComputerControlAction::StopSharing => self.perform(
                     id,
                     "computer-control.stop-sharing",
                     Surface::MainWindow,
-                    || self.computer_control(action),
+                    || self.computer_control(action).map_err(Into::into),
                 ),
                 ComputerControlAction::TakeOver { task } => self.perform_for(
                     id,
                     "computer-control.take-over",
                     Surface::MainWindow,
                     Some(task),
-                    || self.computer_control(action),
+                    || self.computer_control(action).map_err(Into::into),
                 ),
                 _ => Response::from_result(self.computer_control(action)),
             },
@@ -449,24 +468,27 @@ impl Server {
                 Response::from_result(Ok(self.index.activity(folders)))
             }
             Command::ContinuationSettings => {
-                Response::from_result(self.engine.continuation_settings())
+                Response::from_result(self.engine.continuation_settings().map_err(Into::into))
             }
-            Command::ImageSettings => Response::from_result(self.engine.image_settings()),
+            Command::ImageSettings => {
+                Response::from_result(self.engine.image_settings().map_err(Into::into))
+            }
             Command::SetImageProviderKey { provider, key } => Response::from_result(
                 self.engine
-                    .set_image_provider_key(&provider, key.as_deref()),
+                    .set_image_provider_key(&provider, key.as_deref())
+                    .map_err(Into::into),
             ),
             Command::ChangeImageProviderKey {
                 provider,
                 key,
                 revision,
-            } => Response::from_result(self.engine.change_image_provider_key(
-                &provider,
-                key.as_deref(),
-                Some(&revision),
-            )),
+            } => Response::from_result(
+                self.engine
+                    .change_image_provider_key(&provider, key.as_deref(), Some(&revision))
+                    .map_err(Into::into),
+            ),
             Command::SetImageModel { model } => {
-                Response::from_result(self.engine.set_image_model(model))
+                Response::from_result(self.engine.set_image_model(model).map_err(Into::into))
             }
             Command::AddGeneratedImage {
                 id,
@@ -485,15 +507,17 @@ impl Server {
                 )?;
                 Ok(serde_json::json!({"receiptId":id,"result":placed}))
             }),
-            Command::GeneratedImagePlacement { folder, picture } => Response::from_result((|| {
-                let registry = amplefile_core::Registry::load(&self.root)?;
-                amplefile_engine::generated_image_placement(
-                    &self.root,
-                    registry.select(&folder)?,
-                    &picture,
-                )
-            })(
-            )),
+            Command::GeneratedImagePlacement { folder, picture } => Response::from_result(
+                (|| {
+                    let registry = amplefile_core::Registry::load(&self.root)?;
+                    amplefile_engine::generated_image_placement(
+                        &self.root,
+                        registry.select(&folder)?,
+                        &picture,
+                    )
+                })()
+                .map_err(Into::into),
+            ),
             Command::WorkerChatActivity => {
                 Response::from_result(Ok(self.engine.worker_chat_activity()))
             }
@@ -516,7 +540,9 @@ impl Server {
                         .work_fence
                         .read()
                         .map_err(|_| io::Error::other("Active work reservation unavailable."))?;
-                    self.engine.continue_chat_work(id, &folder, &chat, &request)
+                    self.engine
+                        .continue_chat_work(id, &folder, &chat, &request)
+                        .map_err(Into::into)
                 })
             }
             Command::ReadChatQueue { folder, chat } => self.read_queue(folder, chat),
@@ -529,13 +555,19 @@ impl Server {
             Command::PersonQuestions { folder, chat } => Response::from_result(Ok(self
                 .engine
                 .open_person_questions(folder.as_deref(), &chat))),
-            Command::ModelPreferences => Response::from_result(self.engine.saved_models()),
-            Command::SavedModel { scope, chat } => {
-                Response::from_result(self.engine.saved_model(scope.as_deref(), chat.as_deref()))
+            Command::ModelPreferences => {
+                Response::from_result(self.engine.saved_models().map_err(Into::into))
             }
-            Command::ResolveModel { scope, chat } => {
-                Response::from_result(self.engine.resolve_model(scope.as_deref(), chat.as_deref()))
-            }
+            Command::SavedModel { scope, chat } => Response::from_result(
+                self.engine
+                    .saved_model(scope.as_deref(), chat.as_deref())
+                    .map_err(Into::into),
+            ),
+            Command::ResolveModel { scope, chat } => Response::from_result(
+                self.engine
+                    .resolve_model(scope.as_deref(), chat.as_deref())
+                    .map_err(Into::into),
+            ),
             Command::ChooseModel {
                 id,
                 surface,
@@ -545,6 +577,7 @@ impl Server {
             } => self.perform(id, "connected-folders.worker.model", surface, || {
                 self.engine
                     .choose_model(scope.as_deref(), chat.as_deref(), choice)
+                    .map_err(Into::into)
             }),
             Command::CompactChat {
                 id,
@@ -558,6 +591,7 @@ impl Server {
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
                 self.engine
                     .compact(id, scope.as_deref(), &chat, instructions.as_deref())
+                    .map_err(Into::into)
             }),
             Command::SetModelReasoning {
                 id,
@@ -573,6 +607,7 @@ impl Server {
                     self.engine
                         .set_reasoning(&scope, chat.as_deref(), Some(&expected), &level)
                         .map(|_| ())
+                        .map_err(Into::into)
                 },
             ),
             Command::ActiveTasks { folder_id } => {
@@ -589,7 +624,10 @@ impl Server {
                 act.name(),
                 admission(surface),
                 parent.as_deref(),
-                |task| self.folder_act(id, selector, act, task, surface),
+                |task| {
+                    self.folder_act(id, selector, act, task, surface)
+                        .map_err(Into::into)
+                },
             ),
             Command::EngineOperation {
                 id,
@@ -601,7 +639,10 @@ impl Server {
                 op.name(),
                 admission(Surface::Cli),
                 parent.as_deref(),
-                |_| self.engine_operation(id, selector.as_deref(), op),
+                |_| {
+                    self.engine_operation(id, selector.as_deref(), op)
+                        .map_err(Into::into)
+                },
             ),
             Command::FolderSuggestions { folder, path } => {
                 Response::from_result(self.begin_suggestions(folder, path))
@@ -617,15 +658,17 @@ impl Server {
                 self.desktop_background.set(backgrounded);
                 Response::from_result(Ok(()))
             }
-            Command::Get { id } => Response::from_result(self.engine.get(id)),
+            Command::Get { id } => Response::from_result(self.engine.get(id).map_err(Into::into)),
             Command::List { chat_id } => {
-                Response::from_result(self.engine.list(chat_id.as_deref()))
+                Response::from_result(self.engine.list(chat_id.as_deref()).map_err(Into::into))
             }
             Command::Stop {
                 id,
                 receipt_id,
                 surface,
-            } => self.perform(receipt_id, "chat.abort", surface, || self.engine.stop(id)),
+            } => self.perform(receipt_id, "chat.abort", surface, || {
+                self.engine.stop(id).map_err(Into::into)
+            }),
             Command::Start {
                 request,
                 surface,
@@ -644,6 +687,7 @@ impl Server {
                         admission: ChatAdmission::Send,
                     },
                 )
+                .map_err(Into::into)
             }),
             Command::Register {
                 id,
@@ -692,7 +736,7 @@ impl Server {
             }
         }
     }
-    fn active_tasks(&self, selector: &str) -> io::Result<Vec<serde_json::Value>> {
+    fn active_tasks(&self, selector: &str) -> crate::HostResult<Vec<serde_json::Value>> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let folder = registry.select(selector)?;
         let mut tasks = Vec::new();
@@ -715,17 +759,19 @@ impl Server {
         id: Uuid,
         selector: Option<&str>,
         op: amplefile_engine::EngineOperation,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let owner = selector
             .map(|s| select_cli_folder(&registry, s))
             .transpose()?
             .map(|f| f.id.as_str());
         let Some(removed) = self.engine.removed_folder(owner, &op)? else {
-            return self.engine.operate(id, owner, op);
+            return self.engine.operate(id, owner, op).map_err(Into::into);
         };
         let folder = registry.select(&removed)?;
-        self.remove_connected_folder_when_settled(folder, || self.engine.operate(id, owner, op))
+        self.remove_connected_folder_when_settled(folder, || {
+            self.engine.operate(id, owner, op).map_err(Into::into)
+        })
     }
 
     fn perform<T: serde::Serialize>(
@@ -755,7 +801,11 @@ impl Server {
             |_| effect(),
         )
     }
-    fn start(&self, mut request: TurnRequest, start: ChatStart<'_>) -> io::Result<TurnRecord> {
+    fn start(
+        &self,
+        mut request: TurnRequest,
+        start: ChatStart<'_>,
+    ) -> crate::HostResult<TurnRecord> {
         let ChatStart {
             expected_folder,
             surface,
@@ -777,7 +827,7 @@ impl Server {
             )
         })?;
         if expected_folder.is_some_and(|id| id != folder.id) {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 "The selected Connected Folder has changed.",
             ));
@@ -785,7 +835,7 @@ impl Server {
         amplefile_core::Registry::repair_identity(&self.root, folder)?;
         let identity = amplefile_core::read_identity(&path)?;
         if identity.map(|manifest| manifest.id) != Some(folder.id.clone()) {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::InvalidData,
                 "The Connected Folder identity has changed",
             ));
@@ -796,21 +846,23 @@ impl Server {
             amplefile_core::chat_summary(&path, &request.chat_id)?;
         }
         request.cwd = path;
-        self.engine.start_worker_message(
-            request,
-            &folder.id,
-            surface.label(),
-            parent,
-            attachments,
-            addressed_connected_folder_ids,
-        )
+        self.engine
+            .start_worker_message(
+                request,
+                &folder.id,
+                surface.label(),
+                parent,
+                attachments,
+                addressed_connected_folder_ids,
+            )
+            .map_err(Into::into)
     }
     fn handle(
         self: &Arc<Self>,
         stream: UnixStream,
         deadline: Instant,
         window_only: bool,
-    ) -> io::Result<()> {
+    ) -> crate::HostResult<()> {
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let lane = if window_only {
             &self.window
@@ -834,7 +886,11 @@ impl Server {
         }
     }
 
-    fn accept_peers(self: &Arc<Self>, listener: UnixListener, window_only: bool) -> io::Result<()> {
+    fn accept_peers(
+        self: &Arc<Self>,
+        listener: UnixListener,
+        window_only: bool,
+    ) -> crate::HostResult<()> {
         let (lane, capacity) = if window_only {
             (&self.window, 4)
         } else {
@@ -855,25 +911,25 @@ impl Server {
                     })?;
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+                Err(error) => return Err(error.into()),
             }
         }
         Ok(())
     }
 }
 
-fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
+fn publish_token(directory: &Path, name: &str) -> crate::HostResult<String> {
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     amplefile_core::write_atomic(&directory.join(name), token.as_bytes())?;
     Ok(token)
 }
-pub fn serve(root: &Path) -> io::Result<()> {
+pub fn serve(root: &Path) -> crate::HostResult<()> {
     serve_with_owner(root, None, false)
 }
 
 /// Entry point for the separate Engine process. Library-owned test hosts
 /// retain the caller's signal disposition.
-pub fn serve_process(root: &Path, desktop: bool) -> io::Result<()> {
+pub fn serve_process(root: &Path, desktop: bool) -> crate::HostResult<()> {
     let lease = desktop
         .then(|| desktop_lifetime::monitor_lock(root))
         .transpose()?;
@@ -884,7 +940,7 @@ fn serve_with_owner(
     root: &Path,
     desktop_lease: Option<Arc<fs::File>>,
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] watch_signals: bool,
-) -> io::Result<()> {
+) -> crate::HostResult<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -902,7 +958,7 @@ fn serve_with_owner(
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => return Ok(()),
-        Err(fs::TryLockError::Error(e)) => return Err(e),
+        Err(fs::TryLockError::Error(e)) => return Err(e.into()),
     }
     #[cfg(target_os = "linux")]
     let release_lock = amplefile_core::identity::RELEASED_LINUX
@@ -1022,7 +1078,7 @@ fn serve_with_owner(
     let accepted = server.accept_peers(listener, false);
     server.request_quit();
     let window = window.join().unwrap_or_else(|_| {
-        Err(io::Error::other(
+        Err(crate::HostError::failure(
             "The Engine window listener stopped unexpectedly.",
         ))
     });

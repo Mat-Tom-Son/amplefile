@@ -10,11 +10,12 @@ use std::{
 
 const JOURNAL_COMPACT_BYTES: u64 = 8 * 1024 * 1024;
 
-fn private_dir(dir: &Path) -> io::Result<()> {
+fn private_dir(dir: &Path) -> crate::EngineResult<()> {
     fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
         .create(dir)
+        .map_err(Into::into)
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -30,7 +31,7 @@ pub(super) struct Changes {
 }
 
 impl Graph {
-    pub fn open(store: &Store, provider_budget_usd: Option<f64>) -> io::Result<Self> {
+    pub fn open(store: &Store, provider_budget_usd: Option<f64>) -> crate::EngineResult<Self> {
         let mut g = Self {
             provider_budget_usd,
             base: store.base.join("requests"),
@@ -71,14 +72,14 @@ impl Graph {
         g.recover(store)?;
         Ok(g)
     }
-    pub(crate) fn recover_pending(&mut self) -> io::Result<()> {
+    pub(crate) fn recover_pending(&mut self) -> crate::EngineResult<()> {
         if self.pending.try_exists()? {
             let change: Changes = serde_json::from_reader(File::open(&self.pending)?)?;
             self.apply(change)?;
         }
         Ok(())
     }
-    fn index(&mut self, v: RequestRecord) -> io::Result<()> {
+    fn index(&mut self, v: RequestRecord) -> crate::EngineResult<()> {
         let id = required(&v.request_id, "requestId")?.to_owned();
         for turn in v.turns.iter() {
             if let Some(task) = turn.task_id.as_deref() {
@@ -88,14 +89,14 @@ impl Graph {
         self.records.insert(id, v);
         Ok(())
     }
-    fn apply(&mut self, change: Changes) -> io::Result<()> {
+    fn apply(&mut self, change: Changes) -> crate::EngineResult<()> {
         if let Some(id) = change.native_owner.as_deref() {
             if !change
                 .records
                 .iter()
                 .any(|record| record.request_id.as_deref() == Some(id))
             {
-                return Err(invalid("Invalid native request owner."));
+                return Err(invalid("Invalid native request owner.").into());
             }
             self.mark_native_owner(id)?;
         }
@@ -103,7 +104,7 @@ impl Graph {
             let request = required(&result.request_id, "requestId")?;
             let id = required(&result.result_id, "resultId")?;
             if !safe_id(request, "req") || !safe_id(id, "res") {
-                return Err(invalid("Invalid result identity."));
+                return Err(invalid("Invalid result identity.").into());
             }
             let dir = self.base.join("results").join(request);
             private_dir(&dir)?;
@@ -145,9 +146,9 @@ impl Graph {
         }
         Ok(())
     }
-    pub(super) fn commit(&mut self, c: Changes) -> io::Result<()> {
+    pub(super) fn commit(&mut self, c: Changes) -> crate::EngineResult<()> {
         if self.pending.exists() {
-            return Err(io::Error::other(
+            return Err(crate::EngineError::failure(
                 "Restart the Engine to recover the interrupted request update.",
             ));
         }
@@ -155,7 +156,7 @@ impl Graph {
         self.apply(c)
     }
 
-    fn recover(&mut self, store: &Store) -> io::Result<()> {
+    fn recover(&mut self, store: &Store) -> crate::EngineResult<()> {
         self.repair_native_owners(store)?;
         let mut tasks = vec![];
         for r in self.records.values().filter(|v| {
@@ -218,9 +219,9 @@ impl Graph {
         self.recover_released(store)
     }
 
-    pub(super) fn mark_native_owner(&self, id: &str) -> io::Result<()> {
+    pub(super) fn mark_native_owner(&self, id: &str) -> crate::EngineResult<()> {
         if !safe_id(id, "req") {
-            return Err(invalid("Invalid native request owner."));
+            return Err(invalid("Invalid native request owner.").into());
         }
         let path = self.owners.join(id);
         if !path.is_file() {
@@ -229,7 +230,7 @@ impl Graph {
         Ok(())
     }
 
-    fn repair_native_owners(&self, store: &Store) -> io::Result<()> {
+    fn repair_native_owners(&self, store: &Store) -> crate::EngineResult<()> {
         // An earlier preview could continue an imported request without
         // claiming it. A matching saved native turn proves the continuation.
         for row in self.records.values().filter(|row| {
@@ -263,7 +264,7 @@ impl Graph {
         Ok(())
     }
 
-    fn recover_released(&mut self, store: &Store) -> io::Result<()> {
+    fn recover_released(&mut self, store: &Store) -> crate::EngineResult<()> {
         let mut requests: Vec<_> = self
             .records
             .values()
@@ -326,7 +327,7 @@ fn reconcile_released_request(
     row: &mut RequestRecord,
     journal: &HashMap<String, crate::turn_journal::ReleasedTurn>,
     at: &str,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     const INTERRUPTED: &str = "AmpleFile closed before this turn finished.";
     let scope = row
         .owner()
@@ -402,16 +403,8 @@ fn reconcile_released_request(
     Ok(())
 }
 
-/// Keep the native record encoding, even when another crate enables
-/// serde_json's insertion-order support through Cargo feature unification.
-fn canonical_row(record: &impl Serialize) -> serde_json::Result<Value> {
-    let mut row = serde_json::to_value(record)?;
-    row.sort_all_objects();
-    Ok(row)
-}
-
 fn canonical_bytes(record: &impl Serialize) -> serde_json::Result<Vec<u8>> {
-    serde_json::to_vec(&canonical_row(record)?)
+    serde_json::to_vec(&crate::journal::canonical_json(record)?)
 }
 
 // The pending transaction has a fixed outer field order and canonical rows.
@@ -421,13 +414,13 @@ fn serialize_rows<T: Serialize, S: serde::Serializer>(
 ) -> Result<S::Ok, S::Error> {
     let rows = rows
         .iter()
-        .map(canonical_row)
+        .map(crate::journal::canonical_json)
         .collect::<serde_json::Result<Vec<_>>>()
         .map_err(serde::ser::Error::custom)?;
     rows.serialize(serializer)
 }
 
-fn append_journal(path: &Path, rows: &[impl Serialize]) -> io::Result<u64> {
+fn append_journal(path: &Path, rows: &[impl Serialize]) -> crate::EngineResult<u64> {
     if rows.is_empty() {
         return Ok(0);
     }
@@ -475,7 +468,7 @@ fn compact_journal<T: Serialize>(
     path: &Path,
     records: &BTreeMap<String, T>,
     updated_at: impl Fn(&T) -> Option<&str>,
-) -> io::Result<u64> {
+) -> crate::EngineResult<u64> {
     // Only readable, validated records enter the maps. Compaction drops
     // unparseable lines from the active generation.
     let mut rows: Vec<_> = records.iter().collect();
@@ -487,15 +480,16 @@ fn compact_journal<T: Serialize>(
         }
         Ok(snapshot.metadata()?.len())
     })
+    .map_err(Into::into)
 }
 
 impl Graph {
-    fn resume_purge(&mut self, path: &Path) -> io::Result<usize> {
+    fn resume_purge(&mut self, path: &Path) -> crate::EngineResult<usize> {
         use crate::retention::{discard, remove};
         use std::collections::BTreeSet;
         let ids: BTreeSet<String> = serde_json::from_reader(File::open(path)?)?;
         if ids.iter().any(|id| !safe_id(id, "req")) {
-            return Err(invalid("Invalid retained request identity."));
+            return Err(invalid("Invalid retained request identity.").into());
         }
         for suffix in [".1.jsonl", ".jsonl"] {
             discard(
@@ -525,14 +519,14 @@ impl Graph {
         .sync_all()?;
         Ok(ids.len())
     }
-    pub fn purge(&mut self, cutoff: u64) -> io::Result<usize> {
+    pub fn purge(&mut self, cutoff: u64) -> crate::EngineResult<usize> {
         use crate::retention::time;
         let path = self.pending.with_file_name("request-purge.json");
         if path.try_exists()? {
             return self.resume_purge(&path);
         }
         if self.pending.try_exists()? {
-            return Err(invalid("A request transaction needs recovery."));
+            return Err(invalid("A request transaction needs recovery.").into());
         }
         let mut families = BTreeMap::<&str, Vec<&RequestRecord>>::new();
         for r in self.records.values() {

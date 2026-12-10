@@ -13,7 +13,7 @@ pub(crate) fn invalid(message: &str) -> io::Error {
 
 /// Anchor metadata reads at open directories. Neither a swapped metadata directory
 /// nor a linked transcript can redirect a Chat read across a folder boundary.
-pub(crate) fn root_dir(root: &Path) -> io::Result<OwnedFd> {
+pub(crate) fn root_dir(root: &Path) -> crate::CoreResult<OwnedFd> {
     Ok(fs::open(
         root,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
@@ -21,7 +21,7 @@ pub(crate) fn root_dir(root: &Path) -> io::Result<OwnedFd> {
     )?)
 }
 
-pub(crate) fn root_dir_no_link(root: &Path) -> io::Result<OwnedFd> {
+pub(crate) fn root_dir_no_link(root: &Path) -> crate::CoreResult<OwnedFd> {
     Ok(fs::open(
         root,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
@@ -29,7 +29,7 @@ pub(crate) fn root_dir_no_link(root: &Path) -> io::Result<OwnedFd> {
     )?)
 }
 
-pub(crate) fn child_dir(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+pub(crate) fn child_dir(parent: &OwnedFd, name: &str) -> crate::CoreResult<OwnedFd> {
     Ok(fs::openat(
         parent,
         name,
@@ -38,7 +38,7 @@ pub(crate) fn child_dir(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
     )?)
 }
 
-pub(crate) fn file_at(parent: &OwnedFd, name: &str) -> io::Result<File> {
+pub(crate) fn file_at(parent: &OwnedFd, name: &str) -> crate::CoreResult<File> {
     let fd = fs::openat(
         parent,
         name,
@@ -47,7 +47,7 @@ pub(crate) fn file_at(parent: &OwnedFd, name: &str) -> io::Result<File> {
     )?;
     let file = File::from(fd);
     if !file.metadata()?.is_file() {
-        return Err(invalid("AmpleFile expected a regular file."));
+        return Err(invalid("AmpleFile expected a regular file.").into());
     }
     Ok(file)
 }
@@ -56,25 +56,27 @@ pub(crate) fn json_at<T: serde::de::DeserializeOwned>(
     parent: &OwnedFd,
     name: &str,
     limit: usize,
-) -> io::Result<T> {
+) -> crate::CoreResult<T> {
     let file = file_at(parent, name)?;
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > limit {
-        return Err(invalid("AmpleFile metadata exceeds its size limit."));
+        return Err(invalid("AmpleFile metadata exceeds its size limit.").into());
     }
-    serde_json::from_slice(&bytes).map_err(io::Error::from)
+    serde_json::from_slice(&bytes).map_err(crate::CoreError::from)
 }
 
-pub(crate) fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
-    match result {
+pub(crate) fn optional<T, E: Into<crate::CoreError>>(
+    result: Result<T, E>,
+) -> crate::CoreResult<Option<T>> {
+    match result.map_err(Into::into) {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
 }
 
-pub(crate) fn filenames(dir: &OwnedFd) -> io::Result<Vec<String>> {
+pub(crate) fn filenames(dir: &OwnedFd) -> crate::CoreResult<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::Dir::read_from(dir)? {
         let entry = entry?;
@@ -86,7 +88,7 @@ pub(crate) fn filenames(dir: &OwnedFd) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-pub(crate) fn ensure_dir_at(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+pub(crate) fn ensure_dir_at(parent: &OwnedFd, name: &str) -> crate::CoreResult<OwnedFd> {
     match child_dir(parent, name) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             match fs::mkdirat(parent, name, Mode::from_raw_mode(0o700)) {
@@ -105,7 +107,7 @@ pub(crate) fn atomic_json<T: serde::Serialize>(
     name: &str,
     value: &T,
     replace: bool,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     use std::io::Write;
     atomic_file(dir, name, replace, |file| {
         serde_json::to_writer_pretty(&mut *file, value)?;
@@ -114,7 +116,7 @@ pub(crate) fn atomic_json<T: serde::Serialize>(
 }
 
 /// Publish a private file atomically and sync its containing directory.
-pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+pub fn write_atomic(path: &Path, data: &[u8]) -> crate::CoreResult<()> {
     use std::io::Write;
     write_atomic_with(path, |file| file.write_all(data))
 }
@@ -123,7 +125,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 pub fn write_atomic_with<T>(
     path: &Path,
     fill: impl FnOnce(&mut File) -> io::Result<T>,
-) -> io::Result<T> {
+) -> crate::CoreResult<T> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing store folder."))?;
@@ -138,7 +140,7 @@ pub(crate) fn atomic_file<T, N: AsRef<OsStr> + ?Sized>(
     name: &N,
     replace: bool,
     fill: impl FnOnce(&mut File) -> io::Result<T>,
-) -> io::Result<T> {
+) -> crate::CoreResult<T> {
     let name = name.as_ref();
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -187,7 +189,7 @@ pub(crate) fn atomic_file<T, N: AsRef<OsStr> + ?Sized>(
     if result.is_err() {
         let _ = fs::unlinkat(dir, tmp.as_str(), fs::AtFlags::empty());
     }
-    result
+    result.map_err(Into::into)
 }
 
 /// macOS device numbers are signed 32-bit values, Linux uses u64.
@@ -201,12 +203,12 @@ pub(crate) fn device(st: &rustix::fs::Stat) -> u64 {
         st.st_dev
     }
 }
-pub(crate) fn directory_identity(dir: &OwnedFd) -> io::Result<(u64, u64)> {
+pub(crate) fn directory_identity(dir: &OwnedFd) -> crate::CoreResult<(u64, u64)> {
     let stat = fs::fstat(dir)?;
     Ok((device(&stat), stat.st_ino))
 }
 
-pub(crate) fn same_mount(parent: impl AsFd, child: impl AsFd) -> io::Result<bool> {
+pub(crate) fn same_mount(parent: impl AsFd, child: impl AsFd) -> crate::CoreResult<bool> {
     #[cfg(target_os = "linux")]
     {
         use rustix::fs::{AtFlags, StatxFlags, statx};

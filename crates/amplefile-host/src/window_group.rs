@@ -7,7 +7,7 @@ impl Server {
         receipt: uuid::Uuid,
         reg: &Registry,
         paths: &[PathBuf],
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let entries = selection(paths)?;
         let parent = entries[0]
             .path
@@ -18,23 +18,28 @@ impl Server {
         let owner = self.window_scope(reg, &path, false)?;
         for (written, entry) in paths.iter().zip(&entries) {
             if entry.path.parent() != Some(parent) {
-                return Err(invalid("Select items from the same folder."));
+                return Err(invalid("Select items from the same folder.").into());
             }
             self.check_written_path(reg, written, &entry.path, true)?;
             if reg.context(&entry.path).map(|f| &f.id) != owner.map(|f| &f.id) {
                 return Err(denied(
                     "Select siblings in the same Connected Folder or ordinary folder.",
-                ));
+                )
+                .into());
             }
         }
 
         // window_action holds the work fence. Keep the Automation reservation
         // through both creation and placement, so a refusal leaves no effect.
         if let Some(folder) = owner {
-            return self.automations.while_folder_idle(&folder.id, || {
-                self.assert_settled(folder)?;
-                self.place_group(receipt, paths, &entries, &path, Some(folder))
-            });
+            return self
+                .automations
+                .while_folder_idle(&folder.id, || {
+                    self.assert_settled(folder)?;
+                    self.place_group(receipt, paths, &entries, &path, Some(folder))
+                        .map_err(Into::into)
+                })
+                .map_err(crate::HostError::from);
         }
         self.place_group(receipt, paths, &entries, &path, None)
     }
@@ -46,7 +51,7 @@ impl Server {
         entries: &[Entry],
         path: &Path,
         owner: Option<&ConnectedFolder>,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         // The release creates this name exclusively before moving any row.
         let checkpoint = if let Some(folder) = owner {
             let result = amplefile_core::create_entry(
@@ -79,6 +84,7 @@ impl Server {
                 entry.check()?;
             }
             self.execute_reviewed_transfer(receipt, &review, &Default::default(), None)
+                .map_err(Into::into)
         })();
         // A failed transfer still leaves a created folder and can leave moved
         // items. Keep those effects together in the receipt and the inverse.

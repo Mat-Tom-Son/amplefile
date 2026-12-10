@@ -2,7 +2,7 @@
 //! reading a transcript. Cross-folder handoffs expose selected results via Chat.
 use crate::{Engine, TurnRecord, TurnStatus, Uuid, child_tools::field, invalid, requests::missing};
 use serde_json::{Value, json};
-use std::{io, time::Duration};
+use std::time::Duration;
 fn millis(ms: u64) -> String {
     chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms as i64)
         .unwrap_or(chrono::DateTime::UNIX_EPOCH)
@@ -18,13 +18,13 @@ fn label(status: TurnStatus) -> &'static str {
     }
 }
 impl Engine {
-    fn thread_turn(&self, parent: &TurnRecord, chat: &str) -> io::Result<TurnRecord> {
+    fn thread_turn(&self, parent: &TurnRecord, chat: &str) -> crate::EngineResult<TurnRecord> {
         if parent.request.chat_id == chat {
             return Ok(parent.clone());
         }
         let child = self.child_for(parent, "conversationId", chat)?;
         if child["connectedFolderId"].as_str() != parent.connected_folder_id.as_deref() {
-            return Err(missing());
+            return Err(missing().into());
         }
         self.get(
             child["taskId"]
@@ -40,7 +40,7 @@ impl Engine {
         id: Uuid,
         name: &str,
         a: &Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let chat = a["threadId"].as_str().unwrap_or(&parent.request.chat_id);
         let target = self.thread_turn(parent, chat)?;
         let own = parent.request.chat_id == chat;
@@ -48,13 +48,13 @@ impl Engine {
             "amplefile_engine_thread_read" => self.read_thread(parent, &target, a),
             "amplefile_engine_thread_wait" => {
                 if own {
-                    return Err(invalid("Choose a child to wait on."));
+                    return Err(invalid("Choose a child to wait on.").into());
                 }
                 if a["runId"]
                     .as_str()
                     .is_some_and(|run| run != target.request.id.to_string())
                 {
-                    return Err(missing());
+                    return Err(missing().into());
                 }
                 let state = self.child_status(
                     parent,
@@ -76,12 +76,12 @@ impl Engine {
             }
             "amplefile_engine_thread_send" => {
                 if own {
-                    return Err(invalid("Choose a child to message."));
+                    return Err(invalid("Choose a child to message.").into());
                 }
                 let msg = field(a, "message")?;
                 let output = if target.status.is_terminal() {
                     if a["mode"] == "steer" {
-                        return Err(invalid("This child has no live turn to steer."));
+                        return Err(invalid("This child has no live turn to steer.").into());
                     }
                     let t = self.start_child(
                         parent,
@@ -147,10 +147,10 @@ impl Engine {
                         )?;
                         Ok(json!({"requestId":interaction.id,"accepted":true}))
                     }
-                    _ => Err(invalid("Choose a direct child's pending question.")),
+                    _ => Err(invalid("Choose a direct child's pending question.").into()),
                 }
             }
-            _ => Err(missing()),
+            _ => Err(missing().into()),
         }
     }
     fn read_thread(
@@ -158,7 +158,7 @@ impl Engine {
         parent: &TurnRecord,
         target: &TurnRecord,
         a: &Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let chat = &target.request.chat_id;
         let root = &target.request.cwd;
         let mut turns = self

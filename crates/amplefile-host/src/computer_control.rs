@@ -2,7 +2,6 @@
 use crate::{HostClient, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io;
 use uuid::Uuid;
 #[derive(Clone, Copy, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,15 +14,19 @@ pub enum ComputerControlAction {
     TakeOver { task: Uuid },
 }
 impl HostClient {
-    pub fn computer_control(&self, action: ComputerControlAction) -> io::Result<Value> {
+    pub fn computer_control(&self, action: ComputerControlAction) -> std::io::Result<Value> {
         self.call(crate::wire::Command::ComputerControl {
             id: Uuid::new_v4(),
             action,
         })
+        .map_err(std::io::Error::from)
     }
 }
 impl Server {
-    pub(super) fn computer_control(&self, action: ComputerControlAction) -> io::Result<Value> {
+    pub(super) fn computer_control(
+        &self,
+        action: ComputerControlAction,
+    ) -> crate::HostResult<Value> {
         let service = self.engine.computer_controls();
         let mut status = match action {
             ComputerControlAction::Status => service.status(),
@@ -42,7 +45,7 @@ impl Server {
                             })
                         });
                 if !is_using || owner.status.is_terminal() {
-                    return Err(io::Error::other("This turn has finished."));
+                    return Err(crate::HostError::failure("This turn has finished."));
                 }
                 service.take_over(&task.to_string());
                 self.engine.stop(task)?;
