@@ -32,7 +32,7 @@ def environment(profile, tmp, settings):
                GPUI_X11_SCALE_FACTOR="1", LIBGL_ALWAYS_SOFTWARE="1", NO_PROXY="127.0.0.1,localhost")
     software_vulkan = Path("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
     if software_vulkan.is_file():
-        env["VK_DRIVER_FILES"] = str(software_vulkan)
+        env.update(VK_DRIVER_FILES=str(software_vulkan), LP_NUM_THREADS="2")
     return env
 
 
@@ -125,7 +125,7 @@ def session(profile, source, theme, text_size, build, phase, output, settings, o
     with tempfile.TemporaryDirectory(prefix="afvis.", dir="/tmp") as tmp:
         env = environment(profile, tmp, settings)
         if only == {"sidebar"} and build == "rust":
-            env.update(AMPLEFILE_VISUAL_SIDEBAR="1", LP_NUM_THREADS="2")
+            env["AMPLEFILE_VISUAL_SIDEBAR"] = "1"
         command = ["/usr/bin/python3", HERE.parent / "journey-process.py", "dbus-run-session",
                    f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-s", SCREEN,
                    "/usr/bin/python3", __file__, "--inner", theme, text_size, build, phase, profile, source, output,

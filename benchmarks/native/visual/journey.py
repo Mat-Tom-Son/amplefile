@@ -6,6 +6,7 @@ import re
 import subprocess
 import time
 
+from gi.repository import GLib
 from PIL import Image
 
 from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
@@ -98,7 +99,7 @@ class Journey:
         if self.only and state not in self.only:
             return
         for pattern in expected:
-            self.find(pattern)
+            self.find(pattern, seconds=12)
         if focus:
             self.xdo("mousemove", 0, HEIGHT - 1)
         time.sleep(0.35)
@@ -135,7 +136,7 @@ class Journey:
             write_json(self.output / f"{state}.diagnostic.json", [row.record() for row in self.rows()])
             subprocess.run(["import", "-window", "root", self.output / f"{state}.diagnostic.png"],
                            check=True, timeout=10)
-        except (RuntimeError, OSError, subprocess.SubprocessError):
+        except (RuntimeError, OSError, subprocess.SubprocessError, GLib.Error):
             pass
 
     def stage(self, state, navigation, *expected, focus=True):
@@ -144,7 +145,7 @@ class Journey:
         try:
             navigation()
             self.capture(state, *expected, focus=focus)
-        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        except (RuntimeError, OSError, subprocess.SubprocessError, GLib.Error) as error:
             self.failure(state, error)
 
     def place(self, name):
@@ -152,12 +153,12 @@ class Journey:
 
     def standard(self):
         self.place("Project Notes")
-        self.find(r"Field Brief\.pdf", x=(220, 1120))
+        self.find(r"Field Brief\.pdf", x=(220, 1120), seconds=18)
 
     def connected(self):
         if not get(self.rows(), r"Field notes\.txt", x=(220, 1120)):
             self.place("Research Atlas(?: Working)?")
-        self.find(r"Field notes\.txt", x=(220, 1120))
+        self.find(r"Field notes\.txt", x=(220, 1120), seconds=18)
 
     def view(self, label):
         self.click(label, "button|toggle button", (220, 1400))
@@ -473,6 +474,11 @@ class Journey:
         self.stage("info-standard", standard_info, "Connect This Folder", "Calculate Size")
         self.stage("sidebar", self.sidebar)
 
+        self.stage("context-menu", self.context_menu, "Rename.*")
+        self.key("Escape")
+        self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
+        self.key("Escape")
+
         def connected_info():
             self.connected()
             self.key("Escape")
@@ -502,10 +508,6 @@ class Journey:
         self.stage("go-to-folder", lambda: self.key("ctrl+shift+g"), "Go to Folder")
         self.key("Escape")
         self.stage("path-completions", self.path_completions, "Go to Folder")
-        self.key("Escape")
-        self.stage("context-menu", self.context_menu, "Rename.*")
-        self.key("Escape")
-        self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
         self.key("Escape")
         self.stage("tooltip", self.action_tooltip, "Action", focus=False)
         self.stage("folder-menu", lambda: (self.standard(), self.click(
