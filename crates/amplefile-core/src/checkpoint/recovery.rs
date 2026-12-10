@@ -6,9 +6,7 @@ use rustix::fs::{Mode, RenameFlags};
 use serde_json::{Value, json};
 use std::ffi::CString;
 
-#[path = "recovery/chats.rs"]
 mod chats;
-#[path = "recovery/purge.rs"]
 mod purge;
 use chats::{
     AGENT_SCOPE, agent_chat_directory, agent_chat_entry, chat_directory, deleted_chat_id,

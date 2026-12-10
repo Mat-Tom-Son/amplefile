@@ -15,7 +15,7 @@ pub struct ToolActivity {
     pub image: Option<crate::ChatToolImage>,
     pub id: String,
     pub name: String,
-    pub status: String,
+    pub status: ToolActivityStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -23,6 +23,69 @@ pub struct ToolActivity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
 }
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum ToolActivityStatus {
+    Running,
+    Succeeded,
+    Failed,
+    Interrupted,
+    Other(String),
+}
+
+impl ToolActivityStatus {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Interrupted => "interrupted",
+            Self::Other(value) => value,
+        }
+    }
+}
+
+impl From<&str> for ToolActivityStatus {
+    fn from(status: &str) -> Self {
+        Self::from(status.to_owned())
+    }
+}
+
+impl From<String> for ToolActivityStatus {
+    fn from(status: String) -> Self {
+        match status.as_str() {
+            "running" => Self::Running,
+            "succeeded" => Self::Succeeded,
+            "failed" => Self::Failed,
+            "interrupted" => Self::Interrupted,
+            _ => Self::Other(status),
+        }
+    }
+}
+
+impl From<ToolActivityStatus> for String {
+    fn from(status: ToolActivityStatus) -> Self {
+        match status {
+            ToolActivityStatus::Other(value) => value,
+            known => known.as_str().into(),
+        }
+    }
+}
+
+impl PartialEq<&str> for ToolActivityStatus {
+    fn eq(&self, status: &&str) -> bool {
+        self.as_str() == *status
+    }
+}
+
+impl std::ops::Deref for ToolActivityStatus {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InteractionOption {
     pub id: String,

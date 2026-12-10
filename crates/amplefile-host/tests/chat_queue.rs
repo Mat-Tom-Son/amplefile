@@ -591,6 +591,7 @@ fn sigterm_during_an_active_turn_preserves_the_turn_and_refuses_replay_after_res
         .id()
         .try_into()
         .expect("Engine PID fits pid_t");
+    // SAFETY: pid belongs to the disposable Engine started by this test.
     if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
         return Err(io::Error::last_os_error());
     }

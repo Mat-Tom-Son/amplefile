@@ -16,7 +16,7 @@ extern "C" fn term(_: libc::c_int) {
     let fd = SEND_FD.load(Ordering::Relaxed);
     if fd >= 0 {
         let byte = 1u8;
-        // send is async-signal-safe. The process owns the sender for its
+        // SAFETY: send is async-signal-safe. The process owns the sender for its
         // lifetime, and the signal handler never waits or raises SIGPIPE.
         unsafe {
             libc::send(
@@ -36,12 +36,13 @@ pub fn watch_termination(notify: impl FnOnce() + Send + 'static) -> io::Result<(
         .set(sender)
         .map_err(|_| io::Error::other("SIGTERM is already watched."))?;
     SEND_FD.store(fd, Ordering::Relaxed);
-    // sigaction is the only process-wide state changed by this bridge.
+    // SAFETY: zero is a valid initial representation for sigaction, including an empty mask.
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
     action.sa_sigaction = term as *const () as usize;
     // The kernel restores the default disposition before invoking the
     // handler, so a second SIGTERM can end a stalled shutdown immediately.
     action.sa_flags = libc::SA_RESTART | libc::SA_RESETHAND;
+    // SAFETY: the initialized action lives through the call and term is a C signal handler.
     unsafe {
         libc::sigemptyset(&mut action.sa_mask);
         if libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) != 0 {
@@ -76,12 +77,14 @@ mod tests {
             watch_termination(move || {
                 let _ = send.send(());
             })?;
+            // SAFETY: this subprocess intentionally exercises its installed SIGTERM handler.
             assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
             receive
                 .recv_timeout(Duration::from_secs(3))
                 .expect("First signal notifies shutdown");
             io::stdout().write_all(b"shutdown notified\n")?;
             io::stdout().flush()?;
+            // SAFETY: the isolated subprocess deliberately tests the restored SIGTERM disposition.
             unsafe { libc::raise(libc::SIGTERM) };
             panic!("The second SIGTERM must terminate this process");
         }

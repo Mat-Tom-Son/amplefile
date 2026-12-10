@@ -7,6 +7,7 @@ use crate::{
     stamp,
     store::{self, Store},
 };
+use amplefile_core::RecoverPoison;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -323,7 +324,7 @@ impl Jobs {
                     .wait_timeout_while(lock(&self.state), interval, |state| {
                         state.revision == revision
                     })
-                    .unwrap_or_else(|p| p.into_inner()),
+                    .recover_poison(),
             );
         }
     }
@@ -397,8 +398,8 @@ impl Jobs {
             EngineOperation::JobStop { job, parent } => {
                 if let Some(task) = parent {
                     let turn = lock(&e.inner.graph).own(task, owner)?;
-                    if self.record(&job, owner)?["conversationId"]
-                        != turn["owner"]["conversationId"]
+                    if self.record(&job, owner)?["conversationId"].as_str()
+                        != turn.owner().conversation_id.as_deref()
                     {
                         return Err(invalid("The job belongs to another Chat."));
                     }
@@ -412,7 +413,7 @@ impl Jobs {
                 let st = self
                     .changed
                     .wait_while(st, |s| s.live.contains_key(&job))
-                    .unwrap_or_else(|p| p.into_inner());
+                    .recover_poison();
                 Ok(json!({"job":self.scoped(&st,&job,owner)?}))
             }
             EngineOperation::JobInput {
@@ -426,8 +427,8 @@ impl Jobs {
                 }
                 let own = lock(&e.inner.graph).own(task, owner)?;
                 let mut st = lock(&self.state);
-                if self.scoped(&st, &job, owner)?["conversationId"]
-                    != own["owner"]["conversationId"]
+                if self.scoped(&st, &job, owner)?["conversationId"].as_str()
+                    != own.owner().conversation_id.as_deref()
                 {
                     return Err(invalid("Only this job's Chat can send terminal input."));
                 }
@@ -465,7 +466,25 @@ impl Jobs {
         else {
             unreachable!()
         };
-        let actor = lock(&e.inner.state);
+        let writer = lock(&e.inner.turn_writer);
+        let (source, shutting_down) = {
+            let actor = lock(&e.inner.state);
+            let source = actor
+                .active
+                .get(task)
+                .filter(|active| {
+                    !active.cancelled.load(std::sync::atomic::Ordering::Acquire)
+                        && active.record.connected_folder_id.as_deref() == owner
+                })
+                .map(|active| {
+                    (
+                        active.record.request_id.clone(),
+                        active.record.request.cwd.clone(),
+                        active.record.request.chat_id.clone(),
+                    )
+                });
+            (source, actor.shutting_down)
+        };
         let mut st = lock(&self.state);
         let identity = self.acts.join(receipt.to_string());
         let (claim, timeout) = match surface {
@@ -481,16 +500,10 @@ impl Jobs {
             }
             return Ok(json!({"job":self.scoped(&st,pin["jobId"].as_str().unwrap_or(""),owner)?}));
         }
-        let source = actor
-            .active
-            .get(task)
-            .filter(|active| {
-                !active.cancelled.load(std::sync::atomic::Ordering::Acquire)
-                    && active.record.connected_folder_id.as_deref() == owner
-            })
-            .ok_or_else(|| invalid("A job needs its owner's active task."))?;
+        let (request_id, root, chat) =
+            source.ok_or_else(|| invalid("A job needs its owner's active task."))?;
         use crate::limits::{COMMAND_BYTES, RUNNING_JOBS, refusal};
-        if source.record.request_id.is_none() || actor.shutting_down || st.closing {
+        if request_id.is_none() || shutting_down || st.closing {
             return Err(invalid("A background job cannot be started now."));
         }
         if st.live.len() >= RUNNING_JOBS {
@@ -529,7 +542,6 @@ impl Jobs {
         if name.trim().is_empty() || name.len() > 512 || name.chars().any(char::is_control) {
             return Err(invalid("Invalid background job name."));
         }
-        let root = &source.record.request.cwd;
         let cwd = root
             .join(cwd.as_deref().unwrap_or(Path::new(".")))
             .canonicalize()?;
@@ -537,7 +549,7 @@ impl Jobs {
             return Err(invalid("The job working folder does not exist."));
         }
         if let Some(pin) = owner
-            && (e.inner.store.folder_id(root)?.as_deref() != Some(pin)
+            && (e.inner.store.folder_id(&root)?.as_deref() != Some(pin)
                 || amplefile_core::Registry::load(&e.inner.store.base)?
                     .context(&cwd)
                     .is_none_or(|c| c.id != pin))
@@ -560,8 +572,8 @@ impl Jobs {
             "schema": "amplefile.job.v1",
             "jobId": id,
             "taskId": task,
-            "requestId": source.record.request_id,
-            "conversationId": source.record.request.chat_id,
+            "requestId": request_id,
+            "conversationId": chat,
             "name": name,
             "command": command,
             "cwd": cwd,
@@ -614,7 +626,7 @@ impl Jobs {
             },
         );
         drop(st);
-        drop(actor);
+        drop(writer);
         let engine = e.clone();
         let accepted = r.clone();
         let running_id = id.clone();
@@ -674,7 +686,7 @@ impl Jobs {
         drop(
             self.changed
                 .wait_while(st, |s| !s.live.is_empty())
-                .unwrap_or_else(|p| p.into_inner()),
+                .recover_poison(),
         );
     }
     fn finish(&self, e: &Engine, id: &str, outcome: io::Result<(std::process::ExitStatus, Value)>) {
@@ -793,7 +805,10 @@ impl Jobs {
                             r["state"].as_str(),
                             Some("exited" | "failed" | "interrupted" | "stopped" | "timed_out")
                         )
-                        && time(&r["settledAt"]).is_some_and(|t| t <= cutoff)
+                        && r["settledAt"]
+                            .as_str()
+                            .and_then(time)
+                            .is_some_and(|t| t <= cutoff)
                 })
                 .map(|(id, _)| id.clone())
                 .collect::<BTreeSet<_>>();

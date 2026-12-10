@@ -173,7 +173,6 @@ impl Witness {
         self.pin.same_entry(&ep.dir, &ep.name)
     }
 }
-#[path = "archive_work.rs"]
 mod work;
 pub(super) use work::archive_stage;
 pub use work::recover_archive_work;
@@ -586,7 +585,6 @@ pub fn prepare_compress(
         op,
     })
 }
-#[path = "extract.rs"]
 mod extract;
 pub(super) use extract::package;
 use extract::safe_link;

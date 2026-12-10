@@ -1,6 +1,6 @@
 use rustix::fs::{self, Mode, OFlags};
 use std::{
-    ffi::CStr,
+    ffi::{CStr, OsStr},
     fs::File,
     io::{self, Read},
     os::fd::{AsFd, OwnedFd},
@@ -113,12 +113,33 @@ pub(crate) fn atomic_json<T: serde::Serialize>(
     })
 }
 
-pub(crate) fn atomic_file(
+/// Publish a private file atomically and sync its containing directory.
+pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    write_atomic_with(path, |file| file.write_all(data))
+}
+
+/// Stream a replacement into the same directory before publishing it.
+pub fn write_atomic_with<T>(
+    path: &Path,
+    fill: impl FnOnce(&mut File) -> io::Result<T>,
+) -> io::Result<T> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing store folder."))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing store file name."))?;
+    atomic_file(&root_dir(parent)?, name, true, fill)
+}
+
+pub(crate) fn atomic_file<T, N: AsRef<OsStr> + ?Sized>(
     dir: &OwnedFd,
-    name: &str,
+    name: &N,
     replace: bool,
-    mut fill: impl FnMut(&mut File) -> io::Result<()>,
-) -> io::Result<()> {
+    fill: impl FnOnce(&mut File) -> io::Result<T>,
+) -> io::Result<T> {
+    let name = name.as_ref();
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
     let (tmp, mut file) = loop {
@@ -138,8 +159,8 @@ pub(crate) fn atomic_file(
             Err(error) => return Err(error.into()),
         }
     };
-    let mut write = || -> io::Result<()> {
-        fill(&mut file)?;
+    let write = || -> io::Result<T> {
+        let value = fill(&mut file)?;
         file.sync_all()?;
         if replace {
             fs::renameat(dir, tmp.as_str(), dir, name)?
@@ -160,7 +181,7 @@ pub(crate) fn atomic_file(
             }
         }
         fs::fsync(dir)?;
-        Ok(())
+        Ok(value)
     };
     let result = write();
     if result.is_err() {
@@ -201,5 +222,31 @@ pub(crate) fn same_mount(parent: impl AsFd, child: impl AsFd) -> io::Result<bool
     #[cfg(not(target_os = "linux"))]
     {
         Ok(rustix::fs::fstat(parent)?.st_dev == rustix::fs::fstat(child)?.st_dev)
+    }
+}
+
+#[cfg(test)]
+mod atomic_write_tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn an_incomplete_write_leaves_the_published_file_intact() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let target = directory.path().join("record");
+        write_atomic(&target, b"previous")?;
+
+        let error = write_atomic_with(&target, |file| -> io::Result<()> {
+            file.write_all(b"incomplete")?;
+            Err(io::Error::other("fixture interrupted"))
+        })
+        .expect_err("an interrupted update must fail");
+        assert_eq!(error.to_string(), "fixture interrupted");
+        assert_eq!(std::fs::read(&target)?, b"previous");
+        assert_eq!(std::fs::read_dir(directory.path())?.count(), 1);
+
+        write_atomic(&target, b"finished")?;
+        assert_eq!(std::fs::read(&target)?, b"finished");
+        Ok(())
     }
 }

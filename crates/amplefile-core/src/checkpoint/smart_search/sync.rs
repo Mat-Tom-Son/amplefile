@@ -1538,7 +1538,7 @@ mod tests {
                     process = Some(threads.spawn(move || {
                         let mut command = Command::new("/bin/sh");
                         command.args(["-c", ":"]);
-                        // Only async-signal-safe I/O between fork and exec.
+                        // SAFETY: only async-signal-safe I/O runs between fork and exec.
                         unsafe {
                             command.pre_exec(move || {
                                 rustix::io::retry_on_intr(|| rustix::io::write(&child, &[1]))?;

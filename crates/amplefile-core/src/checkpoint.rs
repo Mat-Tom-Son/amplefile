@@ -182,62 +182,23 @@ pub use file_versions::{
     current_version_hash, list_file_versions, read_file_version, restore_file_version,
 };
 
-#[path = "chat_file_links.rs"]
-mod chat_file_links;
-pub use chat_file_links::{exact_chat_files, resolve_chat_file_links};
+pub(crate) mod chat_file_links;
 
-#[path = "history_retention.rs"]
 mod retention;
 
-#[path = "history_handoff.rs"]
-mod handoff;
-pub use handoff::{CheckpointHandoff, checkpoint_handoff};
+pub(crate) mod handoff;
 
-#[path = "search.rs"]
-mod search;
-pub use search::{
-    ChatMatch, EncounteredFolder, NameMatch, SearchCoverage, SearchOptions, SearchPage, TextMatch,
-    search_connected_folder, search_files, search_standard_folder,
-};
+pub(crate) mod search;
 
-#[path = "restore.rs"]
-mod restore;
-#[path = "restore_recovery.rs"]
+pub(crate) mod restore;
 pub(crate) mod restore_recovery;
-pub use restore::{
-    CheckpointGuard, RestorePreview, RestoredCheckpoint, checkpoint_guard,
-    checkpoint_guard_except_recovery, preview_checkpoint_restore, restore_checkpoint,
-    restore_guarded_checkpoint, undo_worker_changes, worker_changes,
-};
 
-#[path = "recovery.rs"]
-mod recovery;
-pub use recovery::{
-    DeletedEntry, DeletedSelection, MoveParents, RecentlyDeletedListing, RecoveryMove,
-    RestoredEntry, RetentionPurge, delete_agent_chat, delete_chat, delete_entry,
-    delete_recently_deleted, delete_selection, list_recently_deleted, move_recovery_payload,
-    purge_expired_recently_deleted, recreate_move_parents, restore_deleted_file_checkpoint,
-    restore_recently_deleted, set_recently_deleted_retention, with_put_back_checkpoint,
-};
+pub(crate) mod recovery;
 
 #[cfg(target_os = "linux")]
-#[path = "image_publication.rs"]
-mod image_publication;
+pub(crate) mod entries;
 #[cfg(target_os = "linux")]
-pub use image_publication::ImagePublication;
-
-#[path = "entries.rs"]
-mod entries;
-pub(crate) use entries::clear_stage;
-pub use entries::safe_name as check_entry_name;
-pub use entries::{
-    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_checkpoint,
-    copy_from_connected_folder, copy_to_plain, create_entry, move_entry, move_path, rename_entry,
-};
-pub(crate) use entries::{
-    Stage, VerifiedPair, discard_duplicate_with_verification, fingerprint, prepare_verified_copy,
-};
-pub use entries::{entry_tree_stamp, move_back};
+pub(crate) mod image_publication;
 
 struct Scope {
     _state_lease: Option<OwnedFd>,
@@ -1120,7 +1081,6 @@ fn full_checkpoint(
     Ok(result)
 }
 
-#[path = "history_capture_cache.rs"]
 mod capture_cache;
 
 /// Callers hold the application's active-work reservation until this returns.
@@ -1226,41 +1186,8 @@ fn checkpoint_file_delta(
     Ok(changed)
 }
 
-#[path = "smart_search.rs"]
-mod smart_search;
-pub use smart_search::{
-    AcrossRecallResult, ChatExclusion, INDEX_ATTENTION_PAGE_SIZE, IndexActivity, IndexAttention,
-    IndexPhase, IndexProgress, IndexWork, RecallGroup, RecallHit, RecallOptions, RecallResult,
-    SmartSearchService, SmartSearchStatus, folder_suggestion_context, order_across_hits,
-    refresh_smart_search, related_files, set_smart_search_enabled, smart_search,
-    smart_search_agent_chats, smart_search_attention, smart_search_everywhere, smart_search_scoped,
-    smart_search_status,
-};
+pub(crate) mod smart_search;
 
-#[path = "recents.rs"]
-mod recents;
-pub use recents::list_recents;
+pub(crate) mod recents;
 
-#[path = "review.rs"]
-mod review;
-pub use review::{
-    HistoryRange, checkpoint_skipped_reasons, compare_history_file, read_history_file,
-};
-
-pub use entries::{
-    ConflictChoice, ConflictItemSummary, ConflictPolicy, DepartureJournal, InsideChoice,
-    InterruptedTransfer, TransferAnswer, TransferConflict, TransferReview,
-    execute_receipted_transfer, execute_transfer, execute_transfer_with_progress,
-    recover_pending_transfers, review_transfer, transfer_settled_folders,
-};
-
-pub use entries::{
-    ArchiveReview, FileOperation, FileOperationStatus, PreparedArchive, prepare_compress,
-    prepare_extract, review_extract,
-};
-
-pub use entries::recover_archive_work;
-
-pub use smart_search::{
-    SmartSearchMode, configure_smart_search, set_smart_search_master, smart_search_master_enabled,
-};
+pub(crate) mod review;

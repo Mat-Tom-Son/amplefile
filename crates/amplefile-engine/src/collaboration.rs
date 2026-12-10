@@ -2,6 +2,7 @@ use crate::{
     Engine, TurnRecord, TurnRequest, Uuid, invalid, lock,
     requests::{Admission, missing},
 };
+use amplefile_core::RecoverPoison;
 use serde_json::Value;
 use std::{io, sync::atomic::Ordering};
 
@@ -47,7 +48,7 @@ impl Engine {
     }
 
     pub fn record_parent_action(&self, task: Uuid, action: Value) -> io::Result<()> {
-        lock(&self.inner.graph).record_action(task, action)
+        lock(&self.inner.graph).record_action(task, serde_json::from_value(action)?)
     }
 
     pub fn start_worker_from(
@@ -88,7 +89,7 @@ impl Engine {
         )
     }
     pub fn stop_agent(&self, task: &str) -> io::Result<Value> {
-        let mut state = lock(&self.inner.state);
+        let writer = lock(&self.inner.turn_writer);
         let mut graph = lock(&self.inner.graph);
         let r = graph.show(task)?;
         if r["record"]["owner"].get("connectedFolderId").is_some()
@@ -101,28 +102,41 @@ impl Engine {
             Some("working" | "waiting" | "handed_off")
         );
         let tasks = graph.stop_key(task)?;
-        let mut children = Vec::new();
-        let mut agent_aborted = false;
-        for task in &tasks {
-            if let Some(active) = state.active.get(task) {
-                if active.record.is_agent {
-                    agent_aborted = true;
-                } else {
+        drop(graph);
+        let (agent_aborted, workers) = {
+            let state = lock(&self.inner.state);
+            let mut agent_aborted = false;
+            let mut workers = Vec::new();
+            for task in &tasks {
+                if let Some(active) = state.active.get(task) {
+                    if active.record.is_agent {
+                        agent_aborted = true;
+                    } else {
+                        workers.push(task);
+                    }
+                }
+            }
+            (agent_aborted, workers)
+        };
+        let children: Vec<_> = {
+            let graph = lock(&self.inner.graph);
+            workers
+                .into_iter()
+                .map(|task| {
                     let name = graph.show(&task.to_string()).ok().and_then(|child| {
                         child["record"]["owner"]["connectedFolderName"]
                             .as_str()
                             .map(str::to_owned)
                     });
-                    children.push(serde_json::json!({
+                    serde_json::json!({
                         "taskId": task, "connectedFolderName": name, "aborted": true
-                    }));
-                }
-            }
-        }
-        drop(graph);
+                    })
+                })
+                .collect()
+        };
         self.inner.jobs.cancel_tasks(&tasks, "request");
-        let shutdown = self.revoke_turns(&mut state, &tasks);
-        drop(state);
+        let shutdown = self.revoke_turns(&mut lock(&self.inner.state), &tasks);
+        drop(writer);
         for stop_helper in shutdown {
             stop_helper();
         }
@@ -139,15 +153,16 @@ impl Engine {
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<SettledChatChange<T>> {
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
-        if state.active.values().any(|a| {
+        let busy = state.active.values().any(|a| {
             a.record.connected_folder_id.as_deref() == Some(folder)
                 && a.record.request.chat_id == chat
         }) || state
             .pending_handoffs
-            .contains_key(&(folder.to_owned(), chat.to_owned()))
-            || lock(&self.inner.graph).unsettled_chat(Some(folder), Some(chat))
-        {
+            .contains_key(&(folder.to_owned(), chat.to_owned()));
+        drop(state);
+        if busy || lock(&self.inner.graph).unsettled_chat(Some(folder), Some(chat)) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "Finish or stop this Chat’s outstanding work before deleting it.",
@@ -155,7 +170,6 @@ impl Engine {
         }
         let stop = self.revoke_computer_sharing(Some(folder), Some(chat));
         let result = action();
-        drop(state);
         Ok(SettledChatChange {
             result,
             stop: Box::new(stop),
@@ -166,13 +180,14 @@ impl Engine {
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<SettledChatChange<T>> {
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
-        if state
+        let busy = state
             .active
             .values()
-            .any(|turn| turn.record.is_agent && turn.record.request.chat_id == chat)
-            || lock(&self.inner.graph).unsettled_chat(None, Some(chat))
-        {
+            .any(|turn| turn.record.is_agent && turn.record.request.chat_id == chat);
+        drop(state);
+        if busy || lock(&self.inner.graph).unsettled_chat(None, Some(chat)) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "Finish or stop this Chat's outstanding work before deleting it.",
@@ -180,7 +195,6 @@ impl Engine {
         }
         let stop = self.revoke_computer_sharing(None, Some(chat));
         let result = action();
-        drop(state);
         Ok(SettledChatChange {
             result,
             stop: Box::new(stop),
@@ -216,27 +230,27 @@ impl Engine {
     }
 
     pub fn has_unsettled_work(&self, folder_id: &str) -> bool {
-        self.unsettled_locked(&lock(&self.inner.state), folder_id)
-    }
-    pub(crate) fn unsettled_locked(&self, state: &crate::State, folder_id: &str) -> bool {
-        self.requests_unsettled_locked(state, folder_id) || self.inner.jobs.busy_folder(folder_id)
+        self.has_unsettled_requests(folder_id) || self.inner.jobs.busy_folder(folder_id)
     }
     pub fn has_unsettled_requests(&self, folder_id: &str) -> bool {
-        self.requests_unsettled_locked(&lock(&self.inner.state), folder_id)
-    }
-    pub fn background_job_blocker(&self, folder_id: &str) -> Option<String> {
-        self.inner.jobs.writing_blocker(folder_id)
-    }
-    fn requests_unsettled_locked(&self, state: &crate::State, folder_id: &str) -> bool {
-        state
-            .active
-            .values()
-            .any(|a| a.record.connected_folder_id.as_deref() == Some(folder_id))
+        let state = lock(&self.inner.state);
+        let active = state
+            .admitting
+            .as_ref()
+            .is_some_and(|a| a.connected_folder_id.as_deref() == Some(folder_id))
+            || state
+                .active
+                .values()
+                .any(|a| a.record.connected_folder_id.as_deref() == Some(folder_id))
             || state
                 .pending_handoffs
                 .keys()
-                .any(|(folder, _)| folder == folder_id)
-            || lock(&self.inner.graph).unsettled(folder_id)
+                .any(|(folder, _)| folder == folder_id);
+        drop(state);
+        active || lock(&self.inner.graph).unsettled(folder_id)
+    }
+    pub fn background_job_blocker(&self, folder_id: &str) -> Option<String> {
+        self.inner.jobs.writing_blocker(folder_id)
     }
     pub(crate) fn set_checklist(
         &self,
@@ -244,6 +258,7 @@ impl Engine {
         owner: Option<&str>,
         items: Value,
     ) -> io::Result<Value> {
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         if state
             .active
@@ -252,6 +267,7 @@ impl Engine {
         {
             return Err(invalid("The task is no longer running."));
         }
+        drop(state);
         lock(&self.inner.graph).checklist(task, owner, items)
     }
     pub(crate) fn job_delivery(
@@ -261,6 +277,7 @@ impl Engine {
         task: Uuid,
         owner: Option<&str>,
     ) -> io::Result<()> {
+        let _writer = lock(&self.inner.turn_writer);
         let st = lock(&self.inner.state);
         let t = st.active.get(&task).ok_or_else(missing)?;
         if t.record.connected_folder_id.as_deref() != owner
@@ -268,12 +285,17 @@ impl Engine {
         {
             return Err(invalid("The job belongs to another Chat."));
         }
+        drop(st);
         let request = r["requestId"].as_str().ok_or_else(missing)?;
         lock(&self.inner.graph).mark_read(request, id)?;
         self.inner.jobs.delivered(id, task, "read")
     }
     pub fn requests(&self, folder_id: Option<&str>) -> io::Result<Vec<Value>> {
-        Ok(lock(&self.inner.graph).list(folder_id))
+        lock(&self.inner.graph)
+            .list(folder_id)
+            .into_iter()
+            .map(|record| Ok(serde_json::to_value(record)?))
+            .collect()
     }
     pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<Value> {
         lock(&self.inner.graph).open_person_questions(folder, chat)
@@ -318,13 +340,18 @@ impl Engine {
         task: Uuid,
         input: QuestionInput<'_>,
     ) -> io::Result<Value> {
-        let mut state = lock(&self.inner.state);
-        let active = state.active.get_mut(&task).ok_or_else(missing)?;
-        if active.cancelled.load(Ordering::Acquire) {
-            return Err(invalid("This task is already draining."));
+        let _writer = lock(&self.inner.turn_writer);
+        {
+            let state = lock(&self.inner.state);
+            let active = state.active.get(&task).ok_or_else(missing)?;
+            if active.cancelled.load(Ordering::Acquire) {
+                return Err(invalid("This task is already draining."));
+            }
         }
         let q = lock(&self.inner.graph).ask(receipt, task, owner, input)?;
         if !input.asynchronous {
+            let mut state = lock(&self.inner.state);
+            let active = state.active.get_mut(&task).ok_or_else(missing)?;
             active.asking = true;
             active.cancelled.store(true, Ordering::Release);
         }
@@ -373,11 +400,13 @@ impl Engine {
                 .collect::<io::Result<Vec<_>>>()?;
             *files = Value::Array(checked);
         }
+        let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         let active = state.active.get(&task).ok_or_else(missing)?;
         if active.cancelled.load(Ordering::Acquire) {
             return Err(invalid("This task is already draining."));
         }
+        drop(state);
         lock(&self.inner.graph).report(receipt, task, owner, envelope)
     }
     /// Return immediately when an asynchronous answer belongs behind an active
@@ -387,7 +416,11 @@ impl Engine {
         owner: Option<&str>,
         question: &str,
     ) -> io::Result<(Value, Value)> {
-        lock(&self.inner.graph).answering(owner, question)
+        let (question, record) = lock(&self.inner.graph).answering(owner, question)?;
+        Ok((
+            serde_json::to_value(question)?,
+            serde_json::to_value(record)?,
+        ))
     }
     pub fn answer_or_queue(
         &self,
@@ -403,28 +436,32 @@ impl Engine {
             ));
         }
         {
-            let mut state = lock(&self.inner.state);
-            if state.shutting_down {
+            let _writer = lock(&self.inner.turn_writer);
+            if lock(&self.inner.state).shutting_down {
                 return Err(io::Error::other("The Engine is shutting down."));
             }
-            let mut graph = lock(&self.inner.graph);
-            let (q, r) = graph.answering(owner, question)?;
-            let chat = r["owner"]["conversationId"].as_str().ok_or_else(missing)?;
-            let folder = r["owner"]["connectedFolderId"].as_str();
-            let busy = state.active.values().find(|a| {
-                a.record.connected_folder_id.as_deref() == folder
-                    && a.record.request.chat_id == chat
-            });
+            let (q, r) = lock(&self.inner.graph).answering(owner, question)?;
+            let chat = r.owner().conversation_id.as_deref().ok_or_else(missing)?;
+            let folder = r.owner().connected_folder_id.as_deref();
+            let busy = lock(&self.inner.state)
+                .active
+                .values()
+                .find(|a| {
+                    a.record.connected_folder_id.as_deref() == folder
+                        && a.record.request.chat_id == chat
+                })
+                .map(|active| active.record.request.id);
             if let Some(active) = busy {
-                if q["asynchronous"] != true && q["taskId"] != active.record.request.id.to_string()
+                if q.asynchronous.as_ref() != Some(&true)
+                    && q.task_id.as_deref() != Some(active.to_string().as_str())
                 {
                     return Err(io::Error::new(
                         io::ErrorKind::WouldBlock,
                         "This Chat is busy.",
                     ));
                 }
-                graph.queue_answer(owner, question, text)?;
-                state
+                lock(&self.inner.graph).queue_answer(owner, question, text)?;
+                lock(&self.inner.state)
                     .queued_answers
                     .entry(question.to_owned())
                     .or_insert_with(|| QueuedAnswer {
@@ -473,17 +510,20 @@ impl Engine {
             ));
         }
         let (q, r) = lock(&self.inner.graph).answering(owner, question)?;
-        if q["continuationTaskId"] == receipt.to_string() && q["answer"] == text {
+        if q.continuation_task_id.as_deref() == Some(receipt.to_string().as_str())
+            && q.answer.as_deref() == Some(text)
+        {
             return self.get(receipt);
         }
-        let pending = q["state"] == "answered"
-            && q.get("continuationTaskId") == Some(&Value::Null)
-            && q["answer"] == text;
-        if q["state"] != "open" && !pending {
+        let pending = q.state.as_deref() == Some("answered")
+            && q.continuation_task_id.is_null()
+            && q.answer.as_deref() == Some(text);
+        if q.state.as_deref() != Some("open") && !pending {
             return Err(invalid("This question already closed."));
         }
-        let task = q["taskId"]
-            .as_str()
+        let task = q
+            .task_id
+            .as_deref()
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| invalid("This older task does not have a native continuation."))?;
         let original = self.get(task)?;
@@ -496,9 +536,9 @@ impl Engine {
             .wait_timeout_while(guard, std::time::Duration::from_secs(2), |s| {
                 s.active.get(&task).is_some_and(|a| a.asking)
             })
-            .unwrap_or_else(|e| e.into_inner());
+            .recover_poison();
         drop(guard);
-        let original_id = r["owner"]["connectedFolderId"].as_str();
+        let original_id = r.owner().connected_folder_id.as_deref();
         let request = TurnRequest {
             id: receipt,
             prompt: text.to_owned(),
@@ -579,7 +619,7 @@ impl Engine {
             .join(format!("handoff-{receipt}.json"));
         let claim = json!([owner, task, dest.id, chat, prompt, files]);
         {
-            let mut st = lock(&self.inner.state);
+            let _writer = lock(&self.inner.turn_writer);
             if path.try_exists()? {
                 let prior: Value = serde_json::from_reader(File::open(&path)?)?;
                 if prior["claim"] != claim {
@@ -594,6 +634,7 @@ impl Engine {
                     "This handoff was accepted. Check its receipt before starting another.",
                 ));
             }
+            let st = lock(&self.inner.state);
             let actor = st
                 .active
                 .get(&task)
@@ -602,12 +643,15 @@ impl Engine {
             if actor.record.connected_folder_id.as_deref() != owner {
                 return Err(missing());
             }
+            drop(st);
             let graph = lock(&self.inner.graph);
             let r = graph.own(task, owner)?;
             if chat.is_some() {
                 amplefile_core::chat_summary(&dest.root, &chat_id)?;
                 graph.handed_to(&r, &dest.id, &chat_id)?;
             }
+            drop(graph);
+            let mut st = lock(&self.inner.state);
             if st.pending_handoffs.contains_key(&slot)
                 || st.active.values().any(|t| {
                     t.record.connected_folder_id.as_deref() == Some(&dest.id)
@@ -616,7 +660,6 @@ impl Engine {
             {
                 return Err(invalid("The destination Chat is already working."));
             }
-            drop(graph);
             st.pending_handoffs.insert(slot.clone(), receipt);
         }
         let effect = (|| {

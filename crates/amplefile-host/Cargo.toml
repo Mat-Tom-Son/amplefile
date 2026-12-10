@@ -20,7 +20,7 @@ amplefile-engine = { path = "../amplefile-engine" }
 hmac = "0.12"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4", "serde"] }
 
@@ -33,3 +33,6 @@ features = ["clock","std"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version="=0.3.8", default-features=false, features=["async-io","blocking"] }
+
+[lints]
+workspace = true

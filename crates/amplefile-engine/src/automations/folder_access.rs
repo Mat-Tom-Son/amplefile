@@ -1,5 +1,6 @@
 //! Reserve folder removals and update the Automations that reference those folders.
 use super::*;
+use amplefile_core::RecoverPoison;
 
 impl Automations {
     fn busy_folder(state: &State, folder: &str) -> bool {
@@ -57,7 +58,7 @@ impl Automations {
                     .wait_while(state, |state| {
                         state.active.values().any(|run| run.folders.contains(id))
                     })
-                    .unwrap_or_else(|error| error.into_inner()),
+                    .recover_poison(),
             );
         }
         let name = Registry::load(&self.inner.root)

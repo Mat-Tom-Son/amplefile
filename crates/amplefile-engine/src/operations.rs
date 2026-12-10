@@ -1,5 +1,6 @@
 //! Additional task-scoped operations shared by the installed CLI and harness tools.
 use crate::{Engine, Uuid};
+use amplefile_core::RecoverPoison;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{io, path::PathBuf};
@@ -170,7 +171,7 @@ impl Engine {
                     .inner
                     .drained
                     .wait_while(state, |s| s.active.contains_key(&r.request.id))
-                    .unwrap_or_else(|p| p.into_inner());
+                    .recover_poison();
                 drop(state);
                 let r = self.get(r.request.id)?;
                 if r.status != crate::TurnStatus::Succeeded {
