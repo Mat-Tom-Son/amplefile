@@ -47,7 +47,7 @@ def run_window(profile, source, output, kind, theme, text_size):
             journey.maximize()
             if kind == "rust":
                 journey.click("Skip", "button")
-            journey.click("Settings", "button|list item", (0, 228))
+            journey.key("ctrl+comma")
             journey.click("About", "page tab")
 
             if kind == "release":
