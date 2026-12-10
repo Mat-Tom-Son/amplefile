@@ -94,7 +94,7 @@ In the Large captures, both context-menu surfaces measure 255 × 272 px at the s
 
 In the supplemental AI Agent Apps capture, the 0.4.1 card is 431 × 404 px and the Rust card is 430 × 392 px. The cards follow model controls in different Connected Folders after the preceding tour step. The Agent's own model picker also inherits position differences from the Agent window. The warm Folder Suggestions check timed out waiting for Weekly Tidy-Up in the refresh.
 
-The merged dark tooltip capture in `run-c08kc_3i` measures a 10 × 15 px offset from the pointer in both builds, with 55 × 26 px bounds in 0.4.1 and 54 × 26 px in Rust. The targeted light Worker model capture missed the Rust popup, while both builds captured their tooltip.
+The merged dark tooltip capture in `run-c08kc_3i` measures a 10 × 15 px offset from the pointer in both builds, with 55 × 26 px bounds in 0.4.1 and 54 × 26 px in Rust. The light Worker model pair in `run-e1h4xn8_` uses AT-SPI activation of the visible model control.
 
 ## Screenshot pairs
 
@@ -116,7 +116,7 @@ Each link opens a pair with 0.4.1 on the left and Rust on the right. The label i
 | drive-menu | 1.0 | [72.7%](evidence/standard/dark/drive-menu-pair.png) | [84.9%](evidence/standard/light/drive-menu-pair.png) |
 | folder-menu | 1.0 | [74.0%](evidence/standard/dark/folder-menu-pair.png) | [84.9%](evidence/standard/light/folder-menu-pair.png) |
 | message-suggestions | 1.0 | [75.1%](evidence/standard/dark/message-suggestions-pair.png) | [90.5%](evidence/standard/light/message-suggestions-pair.png) |
-| model-picker | 1.0 | [67.0%](evidence/standard/dark/model-picker-pair.png) | — |
+| model-picker | 1.0 | [67.0%](evidence/standard/dark/model-picker-pair.png) | [81.7%](evidence/standard/light/model-picker-pair.png) |
 | notice | 1.0 | [71.3%](evidence/standard/dark/notice-pair.png) | [81.2%](evidence/standard/light/notice-pair.png) |
 | path-completions | 1.0 | [72.2%](evidence/standard/dark/path-completions-pair.png) | [84.9%](evidence/standard/light/path-completions-pair.png) |
 | tooltip | 1.0 | [75.2%](evidence/standard/dark/tooltip-pair.png) | [90.5%](evidence/standard/light/tooltip-pair.png) |
@@ -156,20 +156,23 @@ The complete workspace suite exited zero. It includes 135 passing Desktop tests 
 
 ## Release performance
 
-The baseline is `a0012dfc` and the candidate contains the overlay changes through `7d689b38`. Both used Cargo's optimized release profile, the same 100,000-file fixture, and lavapipe with two renderer threads. Each List run sampled idle CPU for 30 seconds before the wheel readings. The order alternated in three pairs. [Raw readings](release-performance.json)
+The baseline is `a0012dfc` and the candidate contains the overlay changes through `7d689b38`. Both used Cargo's optimized release profile, the same 100,000-file fixture, and lavapipe with two renderer threads. Each List run sampled idle CPU for 30 seconds before the wheel readings. The order alternated across an initial three pairs and a two-pair follow-up with the binary arguments reversed. [Raw readings](release-performance.json)
 
 | Metric | Baseline median | Candidate median | Median paired change |
 | --- | ---: | ---: | ---: |
-| List wheel to changed pixels | 56.835 ms | 73.572 ms | +1.398 ms |
-| Icons wheel to changed pixels | 58.796 ms | 66.392 ms | +7.597 ms |
-| Idle desktop CPU | 0.600% | 0.733% | +0.133 pp |
+| List wheel to changed pixels | 55.983 ms | 58.233 ms | −0.577 ms |
+| Icons wheel to changed pixels | 52.841 ms | 56.212 ms | +7.597 ms |
+| Idle desktop CPU | 0.600% | 0.567% | 0.000 pp |
 | Idle Engine CPU | 0.033% | 0.033% | 0.000 pp |
 
-List paired changes ranged from −5.853 to +53.954 ms. Icons ranged from −8.558 to +17.676 ms. Idle desktop CPU moved by −0.200 to +0.200 percentage points. The three pairs alone do not establish the requested non-regression.
+List paired changes ranged from −16.967 to +53.954 ms. The two follow-up List pairs improved by 16.967 and 0.577 ms. Icons moved in both directions, from −16.354 to +17.676 ms. Its two follow-up pairs changed by +16.748 and −16.354 ms. The host load was 14.3–19.1 in the first batch and 3.9–5.3 in the second. List and idle CPU showed no sustained increase in these runs. Icons remains inconclusive.
 
 ```sh
 cargo build --release --locked --offline -j 4 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins
 LP_NUM_THREADS=2 /usr/bin/python3 -B benchmarks/native/product-parity/motion/qualify.py \
   target/ui-menus-perf-base-bin/amplefile-desktop target/release/amplefile-desktop \
   target/ui-menus-release-perf --mode list --mode icons --seconds 30 --pairs 3
+LP_NUM_THREADS=2 /usr/bin/python3 -B benchmarks/native/product-parity/motion/qualify.py \
+  target/release/amplefile-desktop target/ui-menus-perf-base-bin/amplefile-desktop \
+  target/ui-menus-release-perf-repeat --mode list --mode icons --seconds 30 --pairs 2
 ```
