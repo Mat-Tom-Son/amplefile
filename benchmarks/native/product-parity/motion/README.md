@@ -196,9 +196,36 @@ Review verification repeated the workspace, desktop, benchmark and vendor checks
 
 After the pointer-cancellation fix, the workspace check, 133 desktop tests and both vendor checks passed again. All 27 AT-SPI walks passed across the sweep and a fresh Chooser rerun after its original AT-SPI session disappeared. The full review sweep passed 44 window journeys on its first run. Window Smoke passed its fresh session after a Settings focus timeout, and Pointer Feedback passed after the cancellation fix. Targeted rechecks on the final code also passed Dialog Motion, Panel Motion, Mutter and Niri. File Navigation missed its keyboard selection checkpoint in two debug runs and passed the same journey on both frozen release builds.
 
+## Motion parity register
+
+The context menu opened on a real file both in the center of the file list and
+at a clamped window edge. The presented menu grew from its anchor and faded
+back to a clean file list with Escape. App and system Reduce Motion both showed
+the endpoints. The Cancel button painted 84 of its 88 resting pixels while
+held. Pointer release in its original hitbox still closed the dialog. The
+New Folder hover captured six intermediate fills and fit 110 ms Ease Out.
+[Frame readings](lane-frames.json)
+
+The Info captures used a disposable Connected Folder and enabled its first
+Automation through the real switch. The track and the 14 px knob slide fit
+200 ms CSS Ease. Collapsing Automations removed its switches from AT-SPI
+and replayed the narrowing layout and its fade. The panel captures also
+qualified the heading hover, caret, inactive History tab hover and
+Customize tile press. [Info and sidebar readings](lane-frames.json)
+
+```sh
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --menu --warm
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --menu --clamped-menu --warm
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --press --dialog-size 900 600
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --dialog-components --dialog-group panels
+```
+
+Repeat the menu and panel captures with `--reduced` and `--system-reduced`
+for the two independent preferences.
+
 ## Remaining parity
 
-The inventory records 21 matched, 39 partial, 57 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
+The inventory records 67 matched, 48 partial, 2 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
 
 - Folder tabs and nested sidebar folders now shrink their layout slots while their captured paint leaves. Several other row and card departures still remove their layout slots immediately. [File-window qualification](window-qualification.md)
 - Chat swaps and transcript entry still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent on those surfaces.

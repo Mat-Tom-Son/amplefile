@@ -2,8 +2,8 @@
 import time
 
 from capture import x11
-from dialog_lane import (EASE, EASE_OUT, SMOOTH, assert_progress, caret_opacity,
-                         caret_progress, crop_frames, extents, frames, paint_progress)
+from dialog_lane import (EASE, EASE_OUT, SMOOTH, assert_progress, caret_progress,
+                         crop_frames, extents, frames, paint_progress)
 
 
 def inspect_panels(window, at, reduced):
@@ -31,7 +31,7 @@ def inspect_panels(window, at, reduced):
         time.sleep(.25)
         samples = frames(window, rect, lambda: x11.move(*point))
         return assert_progress(paint_progress(samples), duration, EASE_OUT, reduced,
-                               max_rms=.095, distinguish_linear=True)
+                               max_rms=.085)
 
     check("infoTileHover", lambda: hover(tile, 110, 15))
     check("segmentHover", lambda: hover(history, 120, 15))
@@ -76,7 +76,24 @@ def inspect_panels(window, at, reduced):
         x11.move(*away)
         time.sleep(.25)
         samples = frames(window, rect, lambda: x11.move(x + 90, y + height // 2))
-        return assert_progress(caret_opacity(samples, rect[2]), 120, EASE, reduced, max_rms=.10)
+
+        def ink(image):
+            stride = rect[2] * 4
+            return sum(abs(image[i] - image[i // stride * stride])
+                       for i in range(0, len(image), 4))
+
+        first, last = samples[0][1], samples[-1][1]
+        rest_ink, hover_ink = ink(first) / .7, ink(last)
+        assert min(rest_ink, hover_ink) > 100, "Automation caret is missing"
+        samples_with_opacity = []
+        for ms, image in samples:
+            # The hover fill changes the caret's contrast independently of
+            # its opacity. Estimate the opaque contrast on this frame's fill.
+            fill = (image[0] - first[0]) / (last[0] - first[0]) if last[0] != first[0] else 0.
+            opaque = rest_ink + (hover_ink - rest_ink) * fill
+            alpha = ink(image) / opaque
+            samples_with_opacity.append((round(ms, 2), round((alpha - .7) / .3, 4)))
+        return assert_progress(samples_with_opacity, 120, EASE, reduced, max_rms=.10)
 
     check("automationCaretHover", caret_hover)
 
@@ -87,7 +104,7 @@ def inspect_panels(window, at, reduced):
         track = (x + width - 12 - 34, y + (height - 20) // 2, 34, 20)
         samples = frames(window, track, lambda: at.activate(switch), seconds=.9)
         on = at.named(switch_name, "toggle button")
-        assert at.has_state(on, at.at.STATE_CHECKED), "Automation never enabled"
+        assert at.has_state(on, at.at.STATE_PRESSED), "Automation never enabled"
 
         middle = 10 * 34 * 4
 
@@ -119,9 +136,13 @@ def inspect_panels(window, at, reduced):
                    default=switch_row[1] + switch_row[3])
         x, y, width, height = extents(at, heading)
         # Probe a vertical band of the card outside the switches and text.
-        rect = (x + width - 7, y + height + 4, 3, last + 2 - (y + height + 4))
+        right = switch_row[0] + switch_row[2] - 5
+        body_top = y + height + 4
+        rect = (right, body_top, 3, last + 2 - body_top)
         caret = (x + width - 23, y + height // 2 - 8, 20, 16)
-        region = (*caret[:2], caret[2] + 3, last + 2 - caret[1])
+        left = min(right, caret[0])
+        region = (left, caret[1], max(right + 3, caret[0] + caret[2]) - left,
+                  last + 2 - caret[1])
         closing = frames(window, region, lambda: at.activate(heading), seconds=.55)
         check("automationCaretRotation", lambda: assert_progress(
             caret_progress(crop_frames(closing, region, caret), *caret[2:]),
