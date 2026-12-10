@@ -1,7 +1,7 @@
 //! Layout for the released file window's reusable file-content components.
 
 use super::{ListRow, Ui, row, tokens::*};
-use gpui::{Div, ElementId, Pixels, Rgba, Stateful, div, prelude::*};
+use gpui::{Div, ElementId, Pixels, Rgba, SharedString, Stateful, div, prelude::*};
 
 /// .fm-list-head and .fm-col, shared by file and result tables.
 pub struct ColumnHeader;
@@ -151,7 +151,6 @@ impl FileTile {
             .py(SPACE_1)
             .rounded(SPACE_4)
             .whitespace_normal()
-            .when(!selected, |name| name.line_clamp(2).text_ellipsis())
             .when(selected, |name| {
                 if focused {
                     name.bg(ui.palette.accent).text_color(ui.palette.on_accent)
@@ -159,6 +158,15 @@ impl FileTile {
                     name.bg(ui.palette.selected)
                 }
             })
+    }
+
+    pub fn label(label: impl Into<SharedString>, selected: bool) -> gpui::AnyElement {
+        let label = label.into();
+        if selected {
+            label.into_any_element()
+        } else {
+            super::ellipsis::TileLabel(label).into_any_element()
+        }
     }
 }
 

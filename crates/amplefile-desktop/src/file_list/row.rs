@@ -188,7 +188,7 @@ impl FileManager {
                 .when(changed, |name| {
                     name.child(worker_change_dot(&file.path, selected && focused))
                 })
-                .child(name_text);
+                .child(FileTile::label(name_text, selected));
             let caption = FileTile::caption_position().child(name);
             let caption = if selected {
                 icon_caption::deferred(caption)
@@ -209,10 +209,8 @@ impl FileManager {
                         .flex_1()
                         .child(FileRow::icon().child(icon))
                         .child(
-                            div()
-                                .truncate()
-                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                                .child(name_text.clone()),
+                            ui.ellipsis(name_text.clone(), tokens::Text::Body)
+                                .when_some(name_opacity, |name, opacity| name.opacity(opacity)),
                         ),
                 ))
                 .child(table_cell(
@@ -243,11 +241,8 @@ impl FileManager {
                 )
                 .child(FileRow::icon().child(glyph(ui.metrics.file_icon(), is_link)))
                 .child(
-                    div()
-                        .min_w_0()
-                        .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                        .truncate()
-                        .child(name_text.clone()),
+                    ui.ellipsis(name_text.clone(), tokens::Text::Body)
+                        .when_some(name_opacity, |name, opacity| name.opacity(opacity)),
                 )
                 .when(changed, |r| {
                     r.child(worker_change_dot(&file.path, selected && focused))
