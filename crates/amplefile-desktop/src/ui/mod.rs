@@ -17,10 +17,10 @@ pub use file_artwork::FileArtwork;
 pub use file_panels::{ItemInfo, PreviewFrame, TrashBar};
 pub use files::{ColumnHeader, EmptyFiles, FileRow, FileTile, PathBar, ResultColumns};
 pub use rows::{
-    InfoRow, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
+    InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
 };
-pub use search::{BestMatch, SearchAsk, SearchField, SearchScope};
+pub use search::{BestMatch, SearchAsk, SearchScope};
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};
 pub use tabs::FolderTabs;
 

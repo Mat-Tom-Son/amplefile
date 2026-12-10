@@ -733,16 +733,10 @@ impl Render for FileManager {
             .on_action(cx.listener(|s, _: &OpenFolder, w, cx| s.pick(false, w, cx)))
             .on_action(cx.listener(|s, _: &ConnectExistingFolder, w, cx| s.pick(true, w, cx)))
             .on_action(cx.listener(|this, _: &super::search::FindFiles, w, cx| {
-                if this.search.open {
-                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
-                } else {
-                    this.toggle_search(w, cx);
-                }
+                this.focus_search(w, cx);
             }))
             .on_action(cx.listener(|this, _: &super::search::CloseSearch, w, cx| {
-                if this.search.open {
-                    this.toggle_search(w, cx)
-                }
+                this.end_search(w, cx);
             }))
             .on_action(cx.listener(|v, _: &crate::file_actions::OpenTrash, w, cx| {
                 v.go_special(SpecialPlace::Trash, w, cx)
@@ -808,7 +802,7 @@ impl Render for FileManager {
                 this.hidden = !this.hidden;
                 cx.emit(tabs::TabEvent::HiddenFiles(this.hidden));
                 this.load(w, cx);
-                if this.search.open {
+                if this.search.has_query {
                     this.search_files(false, cx);
                 }
             }))

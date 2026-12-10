@@ -7,11 +7,10 @@ use crate::semantics::{self, Description};
 use crate::views::{BLUE, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
 use amplefile_desktop::ui::{
-    BestMatch, ColumnHeader, FileRow, ResultColumns, SearchAsk, SearchField, SearchScope, Ui,
-    tokens,
+    BestMatch, ColumnHeader, FileRow, ResultColumns, SearchAsk, SearchScope, Ui, tokens,
 };
 use gpui::{Div, Pixels, div};
-use gpui_component::input::{Enter, Escape, Input, MoveDown, MoveUp};
+use gpui_component::input::{Enter, Escape, MoveDown, MoveUp};
 
 fn search_header(
     ui: Ui,
@@ -40,37 +39,6 @@ fn search_header(
 }
 
 impl FileManager {
-    pub(crate) fn toolbar_search_field(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let focus = gpui::Focusable::focus_handle(self.search.input.read(cx), cx);
-        let fraction = self
-            .search
-            .focus_motion
-            .focus(focus.is_focused(window), window);
-        let ui = crate::appearance::ui();
-        let soft = if crate::appearance::is_light() {
-            0.14
-        } else {
-            0.30
-        };
-        SearchField::layout(ui, fraction, soft)
-            .child(semantics::input(
-                "file-search",
-                if self.is_trash() {
-                    "Search Trash".into()
-                } else {
-                    format!("Search {}", self.place_name())
-                },
-                &self.search.input,
-                cx,
-                Input::new(&self.search.input)
-                    .flex_1()
-                    .min_w_0()
-                    .h(tokens::SEARCH_FIELD_HEIGHT)
-                    .appearance(false),
-            ))
-            .children(self.clear_search_control(cx))
-    }
-
     pub(crate) fn search_key_context(&self, shell: Div, cx: &Context<Self>) -> Div {
         shell
             .key_context("SearchFiles")
@@ -93,7 +61,7 @@ impl FileManager {
                 }
             }))
             .capture_action(cx.listener(|s, _: &Escape, w, cx| {
-                s.toggle_search(w, cx);
+                s.end_search(w, cx);
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|s, _: &NextMatch, w, cx| {
@@ -111,7 +79,7 @@ impl FileManager {
     }
 
     pub(crate) fn search_contents(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let shell = column().flex_1().min_h_0();
+        let shell = self.search_key_context(column().flex_1().min_h_0(), cx);
         let shell = shell.when(self.special != Some(SpecialPlace::Recents), |body| {
             use gpui::AnimationExt;
             let scope = self.search_scope_bar(cx);
@@ -396,7 +364,7 @@ impl FileManager {
             .when(i < this.search.work.ranked.len(), |row| row.w_full())
             .key_context("SearchResult")
             .on_action(cx.listener(move |this, _: &OpenMatch, w, cx| {
-                if this.search.open && this.search.work.generation == generation {
+                if this.search.has_query && this.search.work.generation == generation {
                     this.open_search_result(open_target.clone(), w, cx);
                 }
                 cx.stop_propagation();
@@ -414,7 +382,7 @@ impl FileManager {
         .press(
             row,
             cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
-                if this.search.work.generation != generation || !this.search.open {
+                if this.search.work.generation != generation || !this.search.has_query {
                     return;
                 }
                 if event.click_count() > 1 || chat {

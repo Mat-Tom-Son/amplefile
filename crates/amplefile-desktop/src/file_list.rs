@@ -433,11 +433,6 @@ impl FileManager {
             .h_full()
             .child(self.toolbar(window, cx))
             .children(self.folder_tabs.clone());
-        let frame = if self.search.open {
-            self.search_key_context(frame, cx)
-        } else {
-            frame
-        };
         if self.is_trash() {
             return self.trash_files(frame, window, cx);
         }

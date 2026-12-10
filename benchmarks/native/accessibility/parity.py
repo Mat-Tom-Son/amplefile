@@ -750,7 +750,7 @@ def search_worker(exe, folder, scratch):
     home = scratch / "home"
 
     def set_query(place, query, scope_all):
-        activate(named("Search", "button"))
+        key("f", "Control_L")
         search = named(f"Search {place}", "entry")
         assert search.queryEditableText().setTextContents(query)
         activate(named(f"“{place}”", "toggle button"))
@@ -1664,12 +1664,14 @@ def file_window(exe, folder, scratch):
             activate(named("Back", "button"))
             window = named(folder.name, "frame")
             named(f"{folder.name} contents", "table", window)
-            toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Show or hide the panel", "Refresh"}
-            toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button"}
+            search_label = f"Search {folder.name}"
+            toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", search_label, "Show or hide the panel", "Refresh"}
+            toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button", "entry"}
                              and n.name in toolbar_labels]
             assert toolbar_order == [
-                "Back", "Forward", "Icons", "List", "Action", "Search", "Show or hide the panel",
+                "Back", "Forward", "Icons", "List", "Action", search_label, "Show or hide the panel",
             ], toolbar_order
+            named(search_label, "entry", window)
 
             action = named("Action", "button")
             assert has_state(action, at.STATE_HAS_POPUP)
@@ -1706,7 +1708,7 @@ def file_window(exe, folder, scratch):
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
 
             focus_window("AmpleFile", (1280, 800))
-            activate(named("Search", "button"))
+            key("f", "Control_L")
             search = named(f"Search {folder.name}", "entry")
             named("Icons", "toggle button")
             assert not any(node.name == "All Connected Folders" for node in tree())
@@ -1926,7 +1928,7 @@ def file_window(exe, folder, scratch):
             recoverable.write_text("Disposable search recovery.\n")
             activate(named("home", "button", named("Sidebar", "landmark")))
             named("home contents", "table")
-            activate(named("Search", "button"))
+            key("f", "Control_L")
             query = named("Search home", "entry")
             registry = scratch / "state/connected-folder-registry.json"
             saved = registry.read_bytes()
@@ -2511,7 +2513,7 @@ def settings_controls(exe, folder, scratch):
             activate(named(f"Planning — {folder.name}", "button", chats))
             named("Plan the project", "paragraph")
             attachments = named("Attached files", "list")
-            item = named("Parity note.txt", "list item", attachments)
+            item = named("Parity note.txt", "table row", attachments)
             activate(named("Remove Parity note.txt", "button", item))
             eventually("removing an attachment clears the draft", lambda: not draft.exists())
             eventually("the empty attachment list is gone", lambda:
@@ -3454,7 +3456,7 @@ def caret_idle(exe, folder, scratch, chooser_only=False):
         with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as app:
             try:
                 focus_window("AmpleFile", (1100, 740))
-                activate(named("Search", "button"))
+                key("f", "Control_L")
                 search = named(f"Search {folder.name}", "entry")
                 sample("File window Search", app, search, named(folder.name, "frame"), tag)
             finally:

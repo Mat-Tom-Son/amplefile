@@ -474,11 +474,11 @@ impl OrdinaryResults {
 
 pub struct FileSearch {
     pub input: Entity<InputState>,
-    pub open: bool,
     pub running: bool,
     pub stopped: bool,
     pub(super) has_query: bool,
-    focus_motion: crate::motion::Track,
+    pub(super) toolbar_focus: FocusHandle,
+    pub(super) focus_motion: crate::motion::Track,
     ordinary: OrdinaryResults,
     pub(super) scope: Scope,
     pages: Pages,
@@ -579,23 +579,24 @@ impl FileSearch {
     }
 
     pub fn new(w: &mut Window, cx: &mut Context<FileManager>) -> Self {
-        let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Names and File Text"));
-        let focus = gpui::Focusable::focus_handle(input.read(cx), cx);
-        cx.on_focus_in(&focus, w, |_, _, cx| cx.notify()).detach();
-        cx.on_focus_out(&focus, w, |_, _, _, cx| cx.notify())
+        let input = cx.new(|cx| InputState::new(w, cx));
+        let toolbar_focus = cx.focus_handle();
+        cx.on_focus_in(&toolbar_focus, w, |_, _, cx| cx.notify())
+            .detach();
+        cx.on_focus_out(&toolbar_focus, w, |_, _, _, cx| cx.notify())
             .detach();
         cx.subscribe_in(&input, w, |this, _, e, _, cx| {
-            if matches!(e, InputEvent::Change) && this.search.open {
+            if matches!(e, InputEvent::Change) {
                 this.search_files(false, cx)
             }
         })
         .detach();
         Self {
             input,
-            open: false,
             running: false,
             stopped: false,
             has_query: false,
+            toolbar_focus,
             focus_motion: crate::motion::Track::settled(false),
             ordinary: OrdinaryResults::default(),
             scope: Scope::default(),
@@ -615,7 +616,6 @@ impl FileSearch {
     }
     pub fn close(&mut self, w: &mut Window, cx: &mut Context<FileManager>) {
         self.work.clear();
-        self.open = false;
         self.has_query = false;
         self.focus_motion = crate::motion::Track::settled(false);
         self.running = false;
@@ -682,9 +682,6 @@ impl FileSearch {
     }
 
     pub(super) fn inspected_path(&self) -> Option<(&Path, amplefile_core::EntryKind)> {
-        if !self.open {
-            return None;
-        }
         match &self.chosen.as_ref()?.target {
             HitTarget::File(path) => Some((path, amplefile_core::EntryKind::File)),
             HitTarget::Folder(path) => Some((path, amplefile_core::EntryKind::Folder)),
@@ -768,7 +765,7 @@ impl FileManager {
         cx.notify();
     }
 
-    fn open_chosen_hit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_chosen_hit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = self.search.chosen.as_ref().map(|hit| hit.target.clone()) {
             self.open_search_result(target, w, cx);
         } else {
@@ -828,7 +825,7 @@ impl FileManager {
         if self.search.scope == Scope::AllConnectedFolders {
             prompt.push_str(" If it might be in another Connected Folder, say which.");
         }
-        self.toggle_search(w, cx);
+        self.end_search(w, cx);
         if self
             .folder
             .as_ref()
@@ -894,71 +891,52 @@ impl FileManager {
         }
     }
 
-    fn clear_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.search.input.update(cx, |input, cx| {
             input.set_value("", w, cx);
             input.focus(w, cx);
         });
     }
 
-    pub(super) fn clear_search_control(
-        &self,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        (!self.search.input.read(cx).value().is_empty()).then(|| {
-            crate::semantics::Description::new(
-                "clear-search-control",
-                accesskit::Role::Button,
-                "Clear search",
-            )
-            .press(
-                amplefile_desktop::ui::SearchField::clear(crate::appearance::ui(), "clear-search"),
-                cx.listener(|view, _, w, cx| view.clear_search(w, cx)),
-            )
-        })
+    pub(super) fn focus_search(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.search.input.read(cx).focus_handle(cx);
+        focus.focus(w);
+        focus.dispatch_action(&gpui_component::input::SelectAll, w, cx);
     }
 
-    pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.search.open {
-            let was_inspecting = self.search.chosen.is_some();
-            if self.search.has_query {
-                self.settle_file_contents();
-            }
-            self.search.close(w, cx);
-            if was_inspecting {
-                self.refresh_search_inspector(cx);
-            }
-            if self.is_trash() {
-                self.trash.filter("");
-            }
-            self.focus.focus(w)
+    pub(super) fn enter_search_results(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.search.chosen.is_some() {
+            self.search.results_focus.focus(w);
         } else {
-            self.search.open = true;
-            let hint = if self.is_trash() {
-                "Search Trash"
-            } else if self.special == Some(SpecialPlace::Recents) {
-                "Search Recents"
-            } else if self.folder.is_some() {
-                "Search Files"
-            } else {
-                "Search Names and File Text"
-            };
-            self.search.input.update(cx, |s, cx| {
-                s.set_placeholder(hint, w, cx);
-                s.focus(w, cx)
-            });
+            self.choose_search_result(true, w, cx);
         }
-        cx.notify()
     }
-    pub fn search_files(&mut self, resume: bool, cx: &mut Context<Self>) {
+
+    pub(super) fn end_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let was_inspecting = self.search.chosen.is_some();
+        if self.search.has_query {
+            self.settle_file_contents();
+        }
+        self.search.close(w, cx);
+        if was_inspecting {
+            self.refresh_search_inspector(cx);
+        }
         if self.is_trash() {
-            self.trash
-                .filter(self.search.input.read(cx).value().as_ref());
+            self.trash.filter("");
+        }
+        self.focus.focus(w);
+        cx.notify();
+    }
+
+    pub fn search_files(&mut self, resume: bool, cx: &mut Context<Self>) {
+        let query = self.search.input.read(cx).value().trim().to_owned();
+        let has_query = !query.is_empty();
+        if self.is_trash() {
+            self.search.has_query = has_query;
+            self.trash.filter(&query);
             cx.notify();
             return;
         }
-        let query = self.search.input.read(cx).value().trim().to_owned();
-        let has_query = !query.is_empty();
         if self.search.has_query != has_query {
             self.search.has_query = has_query;
             self.settle_file_contents();

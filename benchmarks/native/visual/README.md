@@ -18,7 +18,7 @@ are unavailable on PATH. No system installation is needed for that setup.
 Use the checkout's existing linker environment when building on Fedora.
 The baseline uses the debug desktop with the Rust development identity.
 
-- A full run exercises 40 states in dark and light at 1440 × 900, 96 DPI
+- A full run exercises 48 states in dark and light at 1440 × 900, 96 DPI
   and 100% app scale. The file window is maximized by the same EWMH
   request. Settings, dialogs and the Agent retain the bounds picked by the
   app. Each uses Inter for interface text and the Original palette with a
@@ -58,6 +58,10 @@ Build the Rust candidate in the default debug profile to collect the GPUI
 bounds. Pass `--text-size large` for the 1.2 scale. The driver also checks that
 Chat Actions appears on hover, opens by click and right-click, and that the
 Connected Folder caret closes and reopens the nested rows.
+
+The Search, file table, Custom Color and saved Chat states also assert
+keyboard behavior and actions through AT-SPI.
+[Focused command and paired screenshots](missing-features-2.md)
 
 ## Read the results
 

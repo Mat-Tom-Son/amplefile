@@ -22,7 +22,7 @@
   "controls/disclosure.rs": 5,
   "controls/scrollbar.rs": 3,
   "customize.rs": 6,
-  "customize_appearance.rs": 9,
+  "customize_appearance.rs": 3,
   "customize_icons.rs": 5,
   "customize_role.rs": 5,
   "customize_search.rs": 5,

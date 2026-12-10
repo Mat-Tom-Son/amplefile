@@ -313,7 +313,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     expect_bytes(&selected_path, b"Original accessible note\n")?;
     accessibility.activate(atspi::Role::Button, "Undo")?;
     expect_bytes(&selected_path, &latest)?;
-    activate(&bus, "Search")?;
     focus_input(&bus, "Search Accessibility folder")?;
     if !Command::new("xdotool")
         .args(["type", "--clearmodifiers", "Other note"])

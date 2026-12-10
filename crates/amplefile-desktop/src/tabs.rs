@@ -177,7 +177,7 @@ impl SavedTab {
                 }),
             query: view
                 .search
-                .open
+                .has_query
                 .then(|| view.search.input.read(cx).value().to_string()),
             search_scope: view.search.scope,
             history: view.chat.tab == chat::PanelTab::History || view.chat.return_to_history,
@@ -1405,7 +1405,6 @@ impl FileManager {
         if let Some(q) = saved.query
             && self.special != Some(SpecialPlace::Recents)
         {
-            self.search.open = true;
             self.search.input.update(cx, |s, cx| s.set_value(q, w, cx));
             self.search_files(false, cx);
         }
