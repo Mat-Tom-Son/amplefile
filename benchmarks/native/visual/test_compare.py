@@ -1,8 +1,11 @@
 """Focused checks for failures the real paired pixel runs cannot isolate."""
 import itertools
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from compare import USER, assignment, compare_elements, privacy_boxes
+from compare import USER, assignment, compare_elements, privacy_boxes, underlay_boxes
 
 
 def node(name, box, font=None, mapped=True):
@@ -24,6 +27,16 @@ class ComparisonTest(unittest.TestCase):
         for role in ("list", "panel"):
             drives = dict(node("Drives", (10, 410, 207, 56)), role=role, path=[0, 1])
             self.assertEqual(privacy_boxes([drives, system, mounted]), [(10, 438, 207, 28)])
+
+    def test_modal_masks_account_fields_at_the_underlying_items_positions(self):
+        owner = dict(node(f"Owner, {USER}", (1201, 351, 210, 18)), path=[0, 1])
+        where = dict(node("Where, Project Notes", (1201, 144, 210, 18)), path=[0, 2])
+        fallback = [(1201, 144, 210, 260)]
+        with tempfile.TemporaryDirectory() as work:
+            capture = Path(work) / "preview"
+            self.assertEqual(underlay_boxes(capture, fallback), fallback)
+            capture.with_name("preview-underlay.json").write_text(json.dumps([owner, where]))
+            self.assertEqual(underlay_boxes(capture, fallback), [(1201, 351, 210, 18)])
 
     def test_duplicate_assignment_has_the_minimum_total_delta(self):
         matrices = (

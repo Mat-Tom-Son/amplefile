@@ -488,6 +488,9 @@ class Journey:
             self.standard()
             self.view("List")
             self.select(r"Meeting Notes\.txt")
+            self.find(r"(Group,.*|Group)", x=(1100, 1440))
+            write_json(self.output / "preview-underlay.json",
+                       [row.record() for row in self.rows(detailed=True)])
             self.key("space")
             self.find("Close Preview", "button")
 

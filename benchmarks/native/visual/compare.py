@@ -277,6 +277,11 @@ def geometry_table(path, rows, public=False):
             ])
 
 
+def underlay_boxes(capture, fallback):
+    path = capture.with_name(f"{capture.name}-underlay.json")
+    return privacy_boxes(json.loads(path.read_text())) if path.is_file() else fallback
+
+
 def inspector_fields(work, theme, build):
     boxes = set()
     for state in ("info-standard", "info-folder", "info-file"):
@@ -349,7 +354,8 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
         published = evidence / theme if evidence else None
         if published:
             published.mkdir(parents=True, exist_ok=True)
-        underlays = [inspector_fields(work, theme, build) for build in ("release", "rust")]
+        reference_fields, rust_fields = [inspector_fields(work, theme, build)
+                                         for build in ("release", "rust")]
         for state in STATES:
             if only and state not in only:
                 continue
@@ -384,6 +390,7 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
             geometry_table(geometry, rows)
             if published:
                 geometry_table(published / geometry.name, rows, public=True)
+            underlays = [underlay_boxes(a, reference_fields), underlay_boxes(b, rust_fields)]
             same = images(a.with_suffix(".png"), b.with_suffix(".png"), destination / state, published,
                           reference_nodes, rust_nodes, underlays)
             outliers = [row for row in rows if row["status"] == "outside"]
