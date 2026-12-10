@@ -309,8 +309,14 @@ class Journey:
         write_json(self.output / "step-retention.json", {"retention_days": 31})
 
     def customize(self):
-        self.open_action()
-        self.click(r"Customize Connected Folder.*", "menu item|button")
+        self.connected()
+        panel_action = r"Customize(?: Connected Folder)?"
+        panel = (1000, 1440)
+        if get(self.rows(), panel_action, "button", panel):
+            self.click(panel_action, "button", panel)
+        else:
+            self.open_action()
+            self.click(r"Customize Connected Folder.*", "menu item|button")
 
     def suggestions(self):
         self.connected()
