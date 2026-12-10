@@ -155,13 +155,14 @@ journeys completed on the merged build.
 [Standalone startup probe](../worker-chat/run.py#L161)
 [Earlier Chat qualification](../ui-chat/README.md)
 
-All **27 of 27 AT-SPI walks** passed on the merged desktop and Engine.
-The merged aggregate was interrupted after 11 walks passed. The 16
-remaining walks passed in fresh sessions through the same runner. The
-earlier aggregate caught the obsolete Settings card lookup and an
-Engine startup timeout in Trash Show. Both walks passed on the merged
-build, and **Listing Details** passed in the aggregate and focused
-sessions.
+The final aggregate exited 0 with **27 of 27 AT-SPI walks passing** on
+the merged desktop and Engine. This includes **Listing Details**, Settings
+Controls, Trash Show, and both caret walks. The pre-merge sweep caught the
+obsolete Settings card lookup and an Engine startup timeout in Trash Show.
+The first merged aggregate was interrupted after 11 passes. The other 16
+walks passed in focused sessions before the final aggregate completed.
+
+The worktree finished clean with zero mounts under the lane path.
 
 The merged desktop executable used for the visual and AT-SPI checks
 has SHA-256
