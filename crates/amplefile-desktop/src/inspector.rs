@@ -60,7 +60,7 @@ fn value(label: &'static str, text: String) -> impl IntoElement {
         format!("{label}, {text}"),
         visible
             .id(label)
-            .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx)),
+            .tooltip(move |_, cx| crate::controls::tooltip(text.clone(), cx)),
     )
 }
 
@@ -311,7 +311,7 @@ impl FileManager {
                                             directory.map(|s| caption(s).w_full().truncate()),
                                         ),
                                 )
-                                .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx)),
+                                .tooltip(move |_, cx| crate::controls::tooltip(title.clone(), cx)),
                             cx.listener(move |v, _, w, cx| {
                                 v.show_related_file(target.clone(), w, cx)
                             }),
@@ -359,7 +359,7 @@ impl FileManager {
                     .wrap(
                         value
                             .id("partial-size")
-                            .tooltip(move |w, cx| Tooltip::new(reason).build(w, cx)),
+                            .tooltip(move |_, cx| crate::controls::tooltip(reason, cx)),
                     )
                     .into_any_element();
             }
@@ -390,7 +390,7 @@ impl FileManager {
                         .text_color(rgb(BLUE))
                         .child(label)
                         .when_some(tip, |v, msg| {
-                            v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
+                            v.tooltip(move |_, cx| crate::controls::tooltip(msg.clone(), cx))
                         }),
                     cx.listener(move |this, _, w, cx| {
                         this.measure(path.clone(), cx);

@@ -9,7 +9,6 @@ use crate::semantics::Description;
 use accesskit::{Action, Role};
 use amplefile_desktop::ui::{PathBar, tokens};
 use gpui::{ClickEvent, ClipboardItem, SharedString, div};
-use gpui_component::tooltip::Tooltip;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -136,7 +135,7 @@ impl FileManager {
         let width = self.path_bar_width(window);
         let ui = crate::appearance::ui();
         let start = PathBar::go_to(ui, "go-to-path")
-            .tooltip(|w, cx| Tooltip::new("Go to Folder…").build(w, cx));
+            .tooltip(|_, cx| crate::controls::tooltip("Go to Folder…", cx));
         let start = Description::new("path-open", Role::Button, "Go to Folder")
             .press(start, cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)));
         let mut trail = PathBar::trail().id("path-segments");
@@ -183,7 +182,7 @@ impl FileManager {
                 tokens::PATH_SEGMENT_WIDE
             };
             let crumb = PathBar::segment(ui, ("crumb", i), segment.label.clone(), limit)
-                .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx))
                 .on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if e.click_count() == 1 {
                         v.copy_path_segment(&copy, cx)

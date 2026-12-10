@@ -1,6 +1,7 @@
 use crate::appearance;
 use crate::motion::{FrameStart, OutgoingOverlay, OverlayExit, ease_out, smooth};
-use gpui::{AnyElement, PaintCapture, Window, point, prelude::*, px};
+use amplefile_desktop::ui::tokens::SPACE_3;
+use gpui::{AnyElement, PaintCapture, Pixels, Window, point, prelude::*};
 use std::time::Duration;
 
 #[derive(Default)]
@@ -80,7 +81,7 @@ impl RenderOnce for OpeningFolder {
             row.opacity(0.25 + 0.75 * progress)
                 .paint_transform(gpui::PaintTransform::new(
                     1.,
-                    point(px(0.), px(3. * (1. - progress))),
+                    point(Pixels::ZERO, SPACE_3 * (1. - progress)),
                     point(0., 0.),
                 ))
         })

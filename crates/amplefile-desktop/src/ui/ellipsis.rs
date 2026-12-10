@@ -6,7 +6,10 @@ use gpui::{
 /// Fit the shaped label to its final width. Measuring the intrinsic width
 /// first lets flexbox allocate space without turning an intrinsic measurement
 /// into a cached, clipped paint result.
-pub(super) struct Ellipsis(pub SharedString);
+pub(super) struct Ellipsis {
+    pub text: SharedString,
+    pub trim_start: bool,
+}
 
 impl IntoElement for Ellipsis {
     type Element = Self;
@@ -36,7 +39,7 @@ impl LabelLayout {
             .shape_line(text, font_size, &[run], None)
     }
 
-    fn fit(&self, width: Pixels, window: &Window) -> Option<ShapedLine> {
+    fn fit(&self, width: Pixels, trim_start: bool, window: &Window) -> Option<ShapedLine> {
         if self.line.width <= width {
             return Some(self.line.clone());
         }
@@ -57,17 +60,27 @@ impl LabelLayout {
             .collect();
         cuts.sort_unstable();
         cuts.dedup();
+        if trim_start {
+            cuts.reverse();
+        }
 
-        // Check the shaped width including the suffix. Kerning, fallback
-        // glyphs and bidirectional text can change the width of a prefix.
+        // Shape the retained text together with its ellipsis. Kerning,
+        // fallback glyphs, and bidirectional text can change the fit.
         let mut fitted = ellipsis;
-        let mut best_cut = 0;
+        let mut best_len = 0;
         let _ = cuts.partition_point(|&cut| {
-            let text = format!("{}…", &self.line.text[..cut]);
+            let (text, len) = if trim_start {
+                (
+                    format!("…{}", &self.line.text[cut..]),
+                    self.line.text.len() - cut,
+                )
+            } else {
+                (format!("{}…", &self.line.text[..cut]), cut)
+            };
             let line = Self::shape(&self.style, self.font_size, text.into(), window);
             if line.width <= width {
-                if cut > best_cut {
-                    best_cut = cut;
+                if len > best_len {
+                    best_len = len;
                     fitted = line;
                 }
                 true
@@ -102,10 +115,10 @@ impl Element for Ellipsis {
         let rem = window.rem_size();
         let font_size = style.font_size.to_pixels(rem);
         let line_height = style.line_height.to_pixels(style.font_size, rem);
-        let text = if self.0.contains(['\r', '\n']) {
-            self.0.replace(['\r', '\n'], " ").into()
+        let text = if self.text.contains(['\r', '\n']) {
+            self.text.replace(['\r', '\n'], " ").into()
         } else {
-            self.0.clone()
+            self.text.clone()
         };
         let line = LabelLayout::shape(&style, font_size, text, window);
         let width = line.width.ceil();
@@ -137,7 +150,7 @@ impl Element for Ellipsis {
         window: &mut Window,
         _: &mut App,
     ) -> Option<ShapedLine> {
-        layout.fit(bounds.size.width, window)
+        layout.fit(bounds.size.width, self.trim_start, window)
     }
 
     fn paint(

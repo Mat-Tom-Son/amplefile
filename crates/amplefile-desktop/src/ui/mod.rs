@@ -7,16 +7,21 @@ mod file_artwork;
 mod file_panels;
 mod files;
 pub mod icons;
+mod menu;
+mod overlays;
 mod rows;
 mod search;
 mod surfaces;
 mod tabs;
 pub mod tokens;
+mod tour;
 
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
 pub use file_artwork::FileArtwork;
 pub use file_panels::{ItemInfo, PreviewFrame, TrashBar};
 pub use files::{ColumnHeader, EmptyFiles, FileRow, FileTile, PathBar, ResultColumns};
+pub use menu::MenuSurface;
+pub use overlays::{CompletionList, ModelCatalog, NoticeCard, PopoverSurface, Tooltip};
 pub use rows::{
     InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
@@ -24,6 +29,7 @@ pub use rows::{
 pub use search::{BestMatch, SearchAsk, SearchScope};
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};
 pub use tabs::FolderTabs;
+pub use tour::{TourCard, TourCardKind, TourPlacement};
 
 use gpui::{Div, Rgba, SharedString, div, prelude::*};
 use tokens::{Metrics, Text};
@@ -43,6 +49,15 @@ pub struct Palette {
     pub link: Rgba,
     pub on_accent: Rgba,
     pub danger: Rgba,
+    pub window: Rgba,
+    pub panel: Rgba,
+    pub line: Rgba,
+    pub menu_shadow: Rgba,
+    pub popover_shadow: Rgba,
+    pub catalog_shadow: Rgba,
+    pub notice_shadow: Rgba,
+    pub tooltip_fill: Rgba,
+    pub tooltip_ink: Rgba,
     pub card: Rgba,
     pub card_border: Rgba,
     pub field: Rgba,
@@ -61,6 +76,10 @@ pub struct Ui {
 impl Ui {
     /// Single-line labels used by the release's text-overflow: ellipsis rules.
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
+        self.ellipsized(value.into(), style, false)
+    }
+
+    fn ellipsized(self, value: SharedString, style: Text, trim_start: bool) -> Div {
         self.metrics
             .text(
                 row()
@@ -69,7 +88,10 @@ impl Ui {
                     .overflow_hidden(),
                 style,
             )
-            .child(ellipsis::Ellipsis(value.into()))
+            .child(ellipsis::Ellipsis {
+                text: value,
+                trim_start,
+            })
     }
 }
 

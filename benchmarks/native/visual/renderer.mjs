@@ -28,7 +28,9 @@ for (let i = 0; i < 80 && !target; i++) {
     const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`, {
       signal: AbortSignal.timeout(1500),
     })).json();
-    target = pages.find(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"));
+    const windows = pages.filter(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"));
+    target = windows.find(page => new URL(page.url).pathname === "/index.html")
+      ?? (windows.length === 1 ? windows[0] : undefined);
   } catch { /* The renderer is still starting. */ }
   if (!target) await delay(125);
 }

@@ -380,7 +380,7 @@ fn wait_for_first_paint(window: &str) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn open_file_list_background(accessibility: &atspi::Session, name: &str) -> Result<()> {
-    let files = accessibility.find(atspi::Role::Table, name)?;
+    let files = accessibility.find_when(atspi::Role::Table, name, atspi::in_active_window)?;
     let (x, y, width, height) = files.screen_bounds(&accessibility.bus)?;
     xd(&[
         "mousemove",
@@ -490,6 +490,7 @@ fn window_words(id: &str, dir: &Path) -> Result<String> {
 }
 /// Find a visible label in a screenshot. A wrapped profile path or a different
 /// interface font can change control positions even at the same window size.
+#[cfg(not(target_os = "linux"))]
 fn click_label(window: &str, evidence: &Path, label: &[&str], row_x: Option<u32>) -> Result<()> {
     click_label_in(window, evidence, label, row_x, None, "1")
 }

@@ -40,7 +40,7 @@ impl Activity {
             .relative()
             .size(px(12.))
             .justify_center()
-            .tooltip(move |w, cx| Tooltip::new(self.label()).build(w, cx))
+            .tooltip(move |_, cx| crate::controls::tooltip(self.label(), cx))
             .children(
                 frame
                     .halo

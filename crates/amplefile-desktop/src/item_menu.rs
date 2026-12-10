@@ -12,6 +12,7 @@ impl FileManager {
         &mut self,
         index: usize,
         position: Point<Pixels>,
+        keyboard: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -109,6 +110,9 @@ impl FileManager {
                     targets,
                     &request,
                 );
+                if keyboard {
+                    menu.update(cx, |menu, _| menu.show_keyboard_focus());
+                }
                 this.item_menu
                     .show(position, menu, window, cx, |view| &mut view.item_menu);
             });
