@@ -38,11 +38,13 @@ def main():
         raise OSError(ctypes.get_errno(), "Could not supervise the journey processes")
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
+    timeout = int(os.environ.get("AMPLEFILE_JOURNEY_TIMEOUT_SECONDS", "900"))
     try:
-        result = subprocess.call(sys.argv[1:], start_new_session=True, timeout=900)
+        result = subprocess.call(sys.argv[1:], start_new_session=True, timeout=timeout)
         return result if result >= 0 else 128 - result
     except subprocess.TimeoutExpired:
-        print("Journey exceeded 15 minutes.", file=sys.stderr)
+        duration = "15 minutes" if timeout == 900 else f"{timeout} seconds"
+        print(f"Journey exceeded {duration}.", file=sys.stderr)
         return 124
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
