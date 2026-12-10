@@ -189,12 +189,15 @@ def privacy_boxes(nodes):
             candidates.append((node["path"], (x, y, width, height)))
     boxes = [box for path, box in candidates if not any(
         other[:len(path)] == path and len(other) > len(path) for other, _ in candidates)]
-    # Go to Folder paints absolute paths in Completions even when the input
-    # contains only a relative path. AT-SPI can expose only the item label.
-    if any(visible(node) and key(node) == ("combo box", "Folder or file path") for node in nodes):
-        boxes.extend(tuple(node["box"]) for node in nodes if visible(node)
-                     and key(node) == ("list box", "Completions"))
     return boxes
+
+
+def completion_wells(nodes):
+    """Protect paths the path sheet paints beyond the accessible item label."""
+    if not any(visible(node) and key(node) == ("combo box", "Folder or file path") for node in nodes):
+        return []
+    return [tuple(node["box"]) for node in nodes if visible(node)
+            and key(node) == ("list box", "Completions")]
 
 
 def sha256(path):
@@ -243,16 +246,30 @@ def images(a, b, output, evidence, reference_nodes, rust_nodes, underlays):
                 key(node) == ("landmark", "Sidebar") for node in shown):
             boxes.extend(fields)
     protected_pair = reference_boxes + [(x + left.width, y, w, h) for x, y, w, h in rust_boxes]
-    for suffix, image, protected in (("pair", pair, protected_pair),
-                                     ("overlay", overlay, reference_boxes + rust_boxes)):
+    reference_wells = completion_wells(reference_nodes)
+    rust_wells = completion_wells(rust_nodes)
+    pair_wells = reference_wells + [(x + left.width, y, w, h) for x, y, w, h in rust_wells]
+    for suffix, image, protected, wells in (
+        ("pair", pair, protected_pair, pair_wells),
+        ("overlay", overlay, reference_boxes + rust_boxes, reference_wells + rust_wells),
+    ):
         path = output.with_name(output.name + f"-{suffix}.png")
         image.save(path, optimize=True)
         if evidence:
             draw = ImageDraw.Draw(image)
+            # Sample the list's own padding before any redaction. Its recessed
+            # fill is different from the window visible just outside the sheet.
+            well_fills = [
+                ((x, y, x + width - 1, y + height - 1), image.getpixel((x + 2, y + 2)))
+                for x, y, width, height in wells
+                if 0 <= x < image.width - 2 and 0 <= y < image.height - 2
+            ]
             for x, y, width, height in protected:
                 if 0 <= x < image.width and 0 <= y < image.height:
                     background = image.getpixel((max(0, x - 2), y))
                     draw.rectangle((x, y, x + width, y + height), fill=background)
+            for box, fill in well_fills:
+                draw.rectangle(box, fill=fill)
             small = image.resize((image.width * 2 // 3, image.height * 2 // 3), Image.Resampling.LANCZOS)
             small.quantize(colors=192, dither=Image.Dither.NONE).save(evidence / path.name, optimize=True)
     return same

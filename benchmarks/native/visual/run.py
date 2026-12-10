@@ -53,8 +53,12 @@ def start_services(log):
     subprocess.run(["dbus-update-activation-environment", "DISPLAY", "XAUTHORITY"], check=True)
     subprocess.Popen([os.environ["VISUAL_OPENBOX"], "--sm-disable", "--config-file",
                       HERE / "openbox.xml"], stdout=log, stderr=log)
-    wait("Openbox", lambda: "window id" in subprocess.check_output(
-        ["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"], text=True))
+    def window_manager_ready():
+        check = subprocess.run(["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"],
+                               capture_output=True, text=True, timeout=2)
+        return check.returncode == 0 and "window id" in check.stdout
+
+    wait("Openbox", window_manager_ready)
     bus = subprocess.Popen(["dbus-daemon", "--session", "--address=unix:tmpdir=/tmp",
                             "--nofork", "--print-address=1"], stdout=subprocess.PIPE, text=True)
     with bus.stdout:
