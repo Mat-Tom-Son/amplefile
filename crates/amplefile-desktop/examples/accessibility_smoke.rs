@@ -342,7 +342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &bus,
         &format!("{} — Accessibility folder", picture_fixture::TITLE),
     )?;
-    wait_for(&bus, "Open Verified fixture.png")?;
+    wait_for(&bus, "Verified fixture.png")?;
     let picture_name = "Verified fixture.png";
     let picture_file = folder.join(picture_name);
     if picture_file.exists() {

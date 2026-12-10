@@ -3,7 +3,10 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
-use amplefile_desktop::ui::{icons, tokens};
+use amplefile_desktop::ui::{
+    icons,
+    tokens::{self, *},
+};
 use amplefile_engine::{HarnessModels, ModelChoice, ModelInfo};
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, SharedString, div};
@@ -67,7 +70,7 @@ pub fn options<V: 'static>(
 ) -> Div {
     let mut list = div()
         .id("model-options")
-        .max_h(px(220.))
+        .max_h(CATALOG_OPTIONS_HEIGHT)
         .min_h_0()
         .overflow_y_scroll();
     let mut any = false;
@@ -86,7 +89,7 @@ pub fn options<V: 'static>(
             div()
                 .py_1()
                 .px_2()
-                .text_size(px(12.))
+                .text_size(crate::appearance::ui().metrics.font(Text::Compact))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(Color::TextMuted))
                 .child(provider.status.harness.label()),
@@ -109,12 +112,12 @@ pub fn options<V: 'static>(
                     .w_full()
                     .justify_start()
                     .small()
-                    .h(px(28.))
+                    .h(TOOL_WIDTH)
                     .child(
                         div()
                             .flex_1()
                             .truncate()
-                            .text_size(px(crate::appearance::text_size()))
+                            .text_size(crate::appearance::ui().metrics.font(Text::Body))
                             .child(model.name.clone()),
                     )
                     .when(current, |b| {
@@ -152,7 +155,7 @@ pub fn options<V: 'static>(
                     .small()
                     .child(
                         div()
-                            .text_size(px(crate::appearance::text_size()))
+                            .text_size(crate::appearance::ui().metrics.font(Text::Body))
                             .child(level_name(level)),
                     )
                     .when(current == Some(level), |b| {
@@ -169,7 +172,7 @@ pub fn options<V: 'static>(
                 .pt_1()
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(crate::appearance::ui().metrics.font(Text::Compact))
                         .text_color(rgb(Color::TextMuted))
                         .child("Reasoning"),
                 )

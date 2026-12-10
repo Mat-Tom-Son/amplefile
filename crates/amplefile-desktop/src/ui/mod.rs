@@ -1,6 +1,7 @@
 //! File-window components based on the released Linux interface.
 
 mod button;
+mod conversation;
 mod ellipsis;
 pub mod icons;
 mod rows;
@@ -8,6 +9,10 @@ mod surfaces;
 pub mod tokens;
 
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
+pub use conversation::{
+    ChatHeader, ChatPicture, ChildChatRow, ComposerMenu, ComposerMeta, Transcript, WorkQuestion,
+    WorkSteps,
+};
 pub use rows::{
     InfoRow, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, SectionKind, Toggle, UpdateRow,
     chat_heading_label,

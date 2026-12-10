@@ -5,9 +5,10 @@ use crate::{
     controls::Button,
     views::{caption, column},
 };
+use amplefile_desktop::ui::{WorkQuestion, tokens::*};
 use amplefile_engine::Interaction;
 use amplefile_host::HostClient;
-use gpui::{Div, FontWeight, div};
+use gpui::{Div, div};
 use gpui_component::{
     Disableable,
     input::{Input, InputState},
@@ -165,27 +166,17 @@ impl FileManager {
                 Some(draft.unwrap_or_else(|| AnswerForm::new(turn, ask.clone(), window, cx)));
         }
         let form = self.chat.form.as_ref()?;
-        let mut block = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .p(px(9.))
-            .border_l_2()
-            .rounded(px(7.))
-            .border_color(rgb(Color::WarningText))
+        let ui = crate::appearance::ui();
+        let mut block = WorkQuestion::layout(ui.palette.accent)
             .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
             block = block
                 .children(q.header.as_ref().map(|header| caption(header.clone())))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(q.prompt.clone()),
-                );
+                .child(WorkQuestion::prompt(ui, q.prompt.clone()));
             if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
                 block = block.child(caption(format!("Choose at least {minimum}.")));
             }
-            let mut chips = div().flex().flex_wrap().gap(px(5.));
+            let mut chips = div().flex().flex_wrap().gap(SPACE_6);
             for (oi, o) in q.options.iter().enumerate() {
                 let option = o.id.clone();
                 let selected = field.selected.contains(&option);
@@ -218,7 +209,9 @@ impl FileManager {
                 })
                 .h(gpui::auto())
                 .max_w_full()
-                .py(px(7.))
+                .py(SPACE_7)
+                .px(CARET_ICON)
+                .min_h(SEARCH_TOOL_WIDTH)
                 .child(
                     column()
                         .w_full()
@@ -296,20 +289,24 @@ impl FileManager {
         let active_id = (turn, form.ask.id.clone());
         Some(
             block.child(
-                Button::new("answer-interaction")
-                    .disabled(!form.can_stash() || form.values(cx).is_err())
-                    .primary()
-                    .accessible()
-                    .label(if form.sent {
-                        "Answer Sent"
-                    } else if form.sending {
-                        "Sending…"
-                    } else {
-                        "Send Answer"
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.submit_interaction(active_id.0, &active_id.1, cx);
-                    })),
+                crate::views::row().child(
+                    Button::new("answer-interaction")
+                        .disabled(!form.can_stash() || form.values(cx).is_err())
+                        .primary()
+                        .min_h(SEARCH_TOOL_WIDTH)
+                        .px(SPACE_12)
+                        .accessible()
+                        .label(if form.sent {
+                            "Answer Sent"
+                        } else if form.sending {
+                            "Sending…"
+                        } else {
+                            "Send Answer"
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.submit_interaction(active_id.0, &active_id.1, cx);
+                        })),
+                ),
             ),
         )
     }

@@ -1,11 +1,15 @@
 //! Controlled model and Context popovers share placement and paint lifetime.
 use super::{MenuEntrance, OutgoingOverlay, OverlayExit, appearance};
 use crate::controls::Button;
+use amplefile_desktop::ui::{
+    ComposerMenu,
+    tokens::{self, *},
+};
 use gpui::{
     AnyElement, App, Bounds, Corner, ElementId, FocusHandle, PaintCapture, Pixels, Window, canvas,
-    deferred, div, point, prelude::*, px,
+    deferred, div, point, prelude::*,
 };
-use gpui_component::{StyledExt, popover::Popover};
+use gpui_component::{Selectable, StyledExt, popover::Popover};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -18,14 +22,34 @@ type OpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 pub(crate) struct MotionPopover {
     id: ElementId,
     open: bool,
-    trigger: Button,
+    trigger: Box<dyn FnOnce(Popover) -> Popover>,
     focus: Option<FocusHandle>,
     change: OpenChange,
     content: Option<AnyElement>,
     panel: Option<Bounds<Pixels>>,
     right: bool,
     gap: Pixels,
+    composer_menu: Option<ComposerMenu>,
     replaced: bool,
+}
+
+#[derive(IntoElement)]
+struct ComposerTrigger(AnyElement);
+
+impl Selectable for ComposerTrigger {
+    fn is_selected(&self) -> bool {
+        false
+    }
+
+    fn selected(self, _: bool) -> Self {
+        self
+    }
+}
+
+impl RenderOnce for ComposerTrigger {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.0
+    }
 }
 
 #[derive(Default)]
@@ -44,24 +68,53 @@ impl MotionPopover {
         trigger: Button,
         change: impl Fn(&bool, &mut Window, &mut App) + 'static,
     ) -> Self {
+        Self::with_trigger(id, open, trigger, change)
+    }
+
+    pub(crate) fn shared(
+        id: impl Into<ElementId>,
+        open: bool,
+        trigger: impl IntoElement,
+        change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self::with_trigger(
+            id,
+            open,
+            ComposerTrigger(trigger.into_any_element()),
+            change,
+        )
+    }
+
+    fn with_trigger(
+        id: impl Into<ElementId>,
+        open: bool,
+        trigger: impl Selectable + IntoElement + 'static,
+        change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
         Self {
             id: id.into(),
             open,
-            trigger,
+            trigger: Box::new(move |popover| popover.trigger(trigger)),
             focus: None,
             change: Rc::new(change),
             content: None,
             panel: None,
             right: false,
-            gap: px(6.),
+            gap: tokens::SPACE_6,
+            composer_menu: None,
             replaced: false,
         }
     }
 
-    pub(crate) fn composer(mut self, panel: Bounds<Pixels>, right: bool, gap: Pixels) -> Self {
+    pub(crate) fn composer(mut self, panel: Bounds<Pixels>, menu: ComposerMenu) -> Self {
         self.panel = Some(panel);
-        self.right = right;
-        self.gap = gap;
+        self.right = matches!(menu, ComposerMenu::Context);
+        self.gap = if matches!(menu, ComposerMenu::Models { agent: true }) {
+            tokens::SPACE_5
+        } else {
+            tokens::SPACE_9
+        };
+        self.composer_menu = Some(menu);
         self
     }
 
@@ -93,9 +146,9 @@ impl RenderOnce for MotionPopover {
         let reduced = appearance::reduce_motion();
         let limits = self
             .panel
-            .filter(|bounds| bounds.size.height > px(0.))
+            .filter(|bounds| bounds.size.height > gpui::Pixels::ZERO)
             .unwrap_or(Bounds {
-                origin: point(px(0.), px(0.)),
+                origin: point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
                 size: window.viewport_size(),
             });
         let (anchor, above, bounds, transform, opacity, capture, exit, trigger) =
@@ -157,10 +210,9 @@ impl RenderOnce for MotionPopover {
         let gap = self.gap;
         let change = self.change;
         let open = self.open;
-        let popover = Popover::new(self.id)
+        let popover = (self.trigger)(Popover::new(self.id))
             .anchor(anchor)
             .open(self.open)
-            .trigger(self.trigger)
             .appearance(false)
             .map(|popover| {
                 // Bottom anchoring places the panel beside the trigger's
@@ -175,13 +227,29 @@ impl RenderOnce for MotionPopover {
             .on_open_change(move |open, w, cx| change(open, w, cx))
             .when_some(self.focus, |popover, focus| popover.track_focus(&focus))
             .when_some(self.content, |popover, content| {
-                popover.child(
+                let max_height = (available - gap - tokens::SPACE_8).max(tokens::TOOL_GROUP_HEIGHT);
+                let surface = if let Some(menu) = self.composer_menu {
+                    let available_width = if self.right {
+                        bounds.right() - limits.left()
+                    } else {
+                        limits.right() - bounds.left()
+                    };
+                    menu.surface(
+                        appearance::ui(),
+                        (available_width - tokens::SPACE_8).max(tokens::TOOL_GROUP_HEIGHT),
+                        max_height,
+                        appearance::rgb(appearance::theme::Color::Panel),
+                    )
+                } else {
                     div()
                         .id("motion-popover-surface")
                         .popover_style(cx)
                         .p_3()
-                        .max_h((available - gap - px(8.)).max(px(36.)))
+                        .max_h(max_height)
                         .overflow_y_scroll()
+                };
+                popover.child(
+                    surface
                         .paint_transform(transform)
                         .opacity(opacity)
                         .when(!reduced, |surface| surface.capture_paint(capture))
@@ -296,7 +364,7 @@ impl ComposerMotion {
             window.request_animation_frame();
         }
         (amount > 0.).then(|| {
-            let spread = px(3. * amount);
+            let spread = SPACE_3 * amount;
             let ink = gpui::Rgba {
                 a: 0.14 * amount,
                 ..accent
@@ -306,7 +374,7 @@ impl ComposerMotion {
                 move |bounds, (), window, _| {
                     window.paint_quad(gpui::quad(
                         bounds.dilate(spread),
-                        px(17.) + spread,
+                        RADIUS_MESSAGE + spread,
                         gpui::transparent_black(),
                         spread,
                         ink,
@@ -365,7 +433,7 @@ impl SendMotion {
         focused: bool,
         window: &Window,
     ) -> AnyElement {
-        use gpui::{BoxShadow, PaintTransform, Point, px};
+        use gpui::{BoxShadow, PaintTransform, Point};
         use std::time::{Duration, Instant};
 
         if !enabled || !window.is_window_active() {
@@ -387,14 +455,14 @@ impl SendMotion {
         }
         let button = div()
             .flex_shrink_0()
-            .rounded_full()
+            .rounded(RADIUS_CAPSULE)
             .opacity(0.45 + 0.55 * shadow)
             .when(
                 !appearance::system_reduce_motion() && (rise != 0. || scale != 0.),
                 |button| {
                     button.paint_transform(PaintTransform::new(
                         1. - 0.02 * scale,
-                        point(px(0.), px(-rise)),
+                        point(gpui::Pixels::ZERO, gpui::Pixels::from(-rise)),
                         point(0.5, 0.5),
                     ))
                 },
@@ -407,11 +475,11 @@ impl SendMotion {
                 .shadow(vec![BoxShadow {
                     color: gpui::black().opacity(0.05 * shadow),
                     offset: Point {
-                        x: px(0.),
-                        y: px(shadow),
+                        x: gpui::Pixels::ZERO,
+                        y: gpui::Pixels::from(shadow),
                     },
-                    blur_radius: px(2. * shadow),
-                    spread_radius: px(0.),
+                    blur_radius: SPACE_2 * shadow,
+                    spread_radius: gpui::Pixels::ZERO,
                 }])
                 .into_any_element()
         }

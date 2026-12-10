@@ -16,6 +16,8 @@ ICONS = {
     "arrow-up": "ArrowUp16Regular",
     "automations": "Flash20Regular",
     "back": "ChevronLeft20Regular",
+    "book-open": "BookOpen16Regular",
+    "branch-fork": "BranchFork16Regular",
     "chat": "Chat16Regular",
     "chat-archive": "Archive16Regular",
     "check": "Checkmark16Regular",

@@ -1,9 +1,10 @@
 //! Paint-only Chat entrances and inert copies for Chat changes and disclosures.
 
 use super::{FrameStart, appearance, ease, ease_out, smooth};
+use amplefile_desktop::ui::tokens::*;
 use gpui::{
     Animation, AnimationExt, AnyElement, Div, ElementId, PaintCapture, PaintSnapshot,
-    PaintTransform, Pixels, Window, canvas, div, point, prelude::*, px,
+    PaintTransform, Pixels, Window, canvas, div, point, prelude::*,
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -19,7 +20,11 @@ fn progress(elapsed: Duration, duration: u64) -> f32 {
 }
 
 fn translate(y: f32) -> PaintTransform {
-    PaintTransform::new(1., point(px(0.), px(y)), point(0., 0.))
+    PaintTransform::new(
+        1.,
+        point(gpui::Pixels::ZERO, gpui::Pixels::from(y)),
+        point(0., 0.),
+    )
 }
 
 #[derive(Default)]
@@ -314,7 +319,7 @@ impl RenderOnce for BlockFold {
                     .child(replay(paint, opacity, true))
             } else if matches!(self.kind, FoldKind::WorkSteps) {
                 // The settled Work Steps margin remains when the CSS grid is at 0fr.
-                slot.h(px(0.))
+                slot.h(gpui::Pixels::ZERO)
             } else {
                 slot.hidden()
             }
@@ -383,10 +388,10 @@ pub fn question_choice_inset() -> impl IntoElement {
         |_, _, _| (),
         move |bounds, (), window, _| {
             window.paint_quad(gpui::quad(
-                bounds.dilate(px(-1.)),
-                px(6.),
+                bounds.dilate(-BORDER),
+                SPACE_6,
                 gpui::transparent_black(),
-                px(1.),
+                BORDER,
                 accent,
                 gpui::BorderStyle::Solid,
             ));
@@ -398,15 +403,9 @@ pub fn question_choice_inset() -> impl IntoElement {
 
 impl RenderOnce for QuestionField {
     fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
-        use crate::appearance::{rgb, theme::Color};
         let accent = gpui::rgb(appearance::accent_roles().focus);
-        let mut field = div()
+        let mut field = amplefile_desktop::ui::WorkQuestion::field(appearance::ui())
             .id(self.id.clone())
-            .w_full()
-            .border_1()
-            .rounded(px(12.))
-            .bg(rgb(Color::Field))
-            .border_color(rgb(Color::FieldBorder))
             .child(self.input);
         let focused = self.focus.is_focused(window);
         if focused {
@@ -434,7 +433,7 @@ impl RenderOnce for QuestionField {
             .w_full()
             .child(field)
             .when(amount > 0., |field| {
-                let spread = px(3. * amount);
+                let spread = SPACE_3 * amount;
                 let ink = gpui::Rgba {
                     a: 0.14 * amount,
                     ..accent
@@ -445,7 +444,7 @@ impl RenderOnce for QuestionField {
                         move |bounds, (), window, _| {
                             window.paint_quad(gpui::quad(
                                 bounds.dilate(spread),
-                                px(12.) + spread,
+                                RADIUS_DIALOG + spread,
                                 gpui::transparent_black(),
                                 spread,
                                 ink,
@@ -541,24 +540,6 @@ impl RowFades {
     }
 }
 
-pub fn child_highlight(mut row: gpui::Stateful<Div>, breadcrumb: bool) -> gpui::Stateful<Div> {
-    use crate::appearance::{rgb, theme::Color};
-    row.interactivity()
-        .set_style_transition(crate::controls::transition(110, None));
-    row.border_1()
-        .border_color(gpui::transparent_black())
-        .hover(|style| {
-            let style = style.bg(rgb(Color::RowHover));
-            if breadcrumb {
-                style.text_color(rgb(Color::Text))
-            } else {
-                style
-            }
-        })
-        .in_focus(|style| style.bg(rgb(Color::RowHover)))
-        .active(|style| style.bg(rgb(Color::CapHover)))
-}
-
 /// Paint with the parent control's resolved ink, including its hover transition.
 pub fn control_icon(path: &'static str, size: f32) -> impl IntoElement {
     canvas(
@@ -573,7 +554,7 @@ pub fn control_icon(path: &'static str, size: f32) -> impl IntoElement {
             );
         },
     )
-    .size(px(size))
+    .size(gpui::Pixels::from(size))
     .flex_shrink_0()
 }
 

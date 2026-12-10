@@ -80,6 +80,8 @@ pub fn asset(path: &str) -> Option<&'static [u8]> {
         "arrow-down" => include_bytes!("../../assets/fluent/arrow-down.svg"),
         "arrow-up" => include_bytes!("../../assets/fluent/arrow-up.svg"),
         "automations" => include_bytes!("../../assets/fluent/automations.svg"),
+        "book-open" => include_bytes!("../../assets/fluent/book-open.svg"),
+        "branch-fork" => include_bytes!("../../assets/fluent/branch-fork.svg"),
         "back" => include_bytes!("../../assets/fluent/back.svg"),
         "chat-archive" => include_bytes!("../../assets/fluent/chat-archive.svg"),
         "chat" => include_bytes!("../../assets/fluent/chat.svg"),

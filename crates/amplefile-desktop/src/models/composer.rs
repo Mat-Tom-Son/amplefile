@@ -1,8 +1,8 @@
 use super::*;
 use crate::appearance::theme::Color;
-use crate::controls::ControlFeedback;
 use crate::semantics::{self, Description};
 use accesskit::Role;
+use amplefile_desktop::ui::{ComposerMenu, ComposerMeta, Field, FieldKind, tokens::*};
 use amplefile_engine::HarnessReadiness;
 use gpui::KeyDownEvent;
 use gpui_component::input::Input;
@@ -114,14 +114,7 @@ impl ModelPicker {
     }
 }
 fn heading(label: impl Into<SharedString>) -> Div {
-    div()
-        .pt(px(4.))
-        .pb(px(2.))
-        .px(px(7.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(crate::appearance::rgb(Color::TextMuted))
-        .child(label.into())
+    ComposerMenu::heading(crate::appearance::ui(), label)
 }
 impl FileManager {
     pub(crate) fn open_composer_settings(
@@ -165,6 +158,7 @@ impl FileManager {
 
     pub(crate) fn model_picker(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
+        let ui = crate::appearance::ui();
         let query = if picker.filterable() {
             picker.filter.read(cx).value().trim().to_lowercase()
         } else {
@@ -174,7 +168,7 @@ impl FileManager {
             .flex()
             .flex_col()
             .min_h_0()
-            .gap(px(4.))
+            .gap(SPACE_4)
             .track_focus(&picker.focus)
             .child(
                 Description::new(
@@ -190,7 +184,12 @@ impl FileManager {
                 "Search Chat Models",
                 &picker.filter,
                 cx,
-                Input::new(&picker.filter).small(),
+                Field::render(
+                    ui,
+                    FieldKind::Dialog,
+                    Input::new(&picker.filter).appearance(false).small().px_0(),
+                    None::<Div>,
+                ),
             ));
         }
         let mut actions = Vec::new();
@@ -199,7 +198,7 @@ impl FileManager {
         let mut list = div()
             .id("composer-model-options")
             .min_h_0()
-            .max_h(px(260.))
+            .max_h(MODEL_OPTIONS_HEIGHT)
             .overflow_y_scroll()
             .track_scroll(&picker.scroll);
         for (group_index, (label, show_heading, items)) in
@@ -248,36 +247,20 @@ impl FileManager {
                 };
                 list = list.child(
                     desc.press(
-                        div()
-                            .id(("composer-model", index))
-                            .w_full()
-                            .min_w_0()
-                            .h(px(27.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .px(px(7.))
-                            .rounded(px(5.))
-                            .map(|d| {
-                                if picker.cursor == Some(index) {
-                                    d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
-                                } else if item.selected {
-                                    d.filled_feedback(crate::appearance::rgb(
-                                        Color::SelectedSurface,
-                                    ))
-                                } else {
-                                    d.control_feedback()
-                                }
-                            })
-                            .child(div().flex_1().min_w_0().truncate().child(item.title))
-                            .when_some(item.status, |d, status| {
-                                d.child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(crate::appearance::rgb(Color::TextMuted))
-                                        .child(status),
-                                )
-                            }),
+                        ComposerMenu::option(
+                            ui,
+                            ("composer-model", index),
+                            item.title,
+                            item.selected,
+                            picker.cursor == Some(index),
+                        )
+                        .w_full()
+                        .when_some(item.status, |row, status| {
+                            row.child(
+                                ui.ellipsis(status, Text::Caption)
+                                    .text_color(ui.palette.muted),
+                            )
+                        }),
                         cx.listener(move |this, _, w, cx| {
                             this.pick_composer_option(action.clone(), w, cx)
                         }),
@@ -304,7 +287,7 @@ impl FileManager {
                 model_info(&picker.catalog, choice).and_then(|m| m.reasoning.as_ref())
         {
             let current = choice.thinking.as_ref().or(reasoning.initial.as_ref());
-            let mut levels = div().flex().flex_wrap().gap(px(3.)).px(px(4.));
+            let mut levels = div().flex().flex_wrap().gap(SPACE_3).px(SPACE_4);
             for level in &reasoning.levels {
                 let index = actions.len();
                 let mut next = choice.clone();
@@ -313,22 +296,24 @@ impl FileManager {
                 let checked = current == Some(level);
                 actions.push(action.clone());
                 levels = levels.child(
-                    Button::new(("composer-reasoning", index))
-                        .accessible_as(Role::RadioButton, level_name(level))
-                        .accessible_properties(move |node| node.set_toggled(checked.into()))
-                        .ghost()
-                        .compact()
-                        .small()
-                        .child(level_name(level))
-                        .when(current == Some(level), |b| {
-                            b.bg(crate::appearance::rgb(Color::SelectedSurface))
-                        })
-                        .when(picker.cursor == Some(index), |b| {
-                            b.bg(crate::appearance::rgb(Color::ButtonHover))
-                        })
-                        .on_click(cx.listener(move |v, _, w, cx| {
+                    Description::new(
+                        ("composer-reasoning", index),
+                        Role::RadioButton,
+                        level_name(level),
+                    )
+                    .properties(move |node| node.set_toggled(checked.into()))
+                    .press(
+                        ComposerMenu::option(
+                            ui,
+                            ("composer-reasoning", index),
+                            level_name(level),
+                            checked,
+                            picker.cursor == Some(index),
+                        ),
+                        cx.listener(move |v, _, w, cx| {
                             v.pick_composer_option(action.clone(), w, cx)
-                        })),
+                        }),
+                    ),
                 );
             }
             let label = if self.chat.tab == crate::chat::PanelTab::Chat {
@@ -347,20 +332,19 @@ impl FileManager {
         actions.push(Pick::Settings);
         panel
             .child(
-                Button::new("model-settings")
-                    .accessible_as(Role::Button, "Model Settings")
-                    .ghost()
-                    .compact()
-                    .small()
-                    .w_full()
-                    .justify_start()
-                    .child("Model Settings")
-                    .when(picker.cursor == Some(settings), |b| {
-                        b.bg(crate::appearance::rgb(Color::ButtonHover))
-                    })
-                    .on_click(
-                        cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
-                    ),
+                Description::new("model-settings", Role::Button, "Model Settings").press(
+                    ComposerMenu::option(
+                        ui,
+                        "model-settings",
+                        "Model Settings",
+                        false,
+                        picker.cursor == Some(settings),
+                    )
+                    .border_t(BORDER)
+                    .border_color(ui.palette.card_border)
+                    .text_color(ui.palette.link),
+                    cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
+                ),
             )
             .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
                 let p = &mut v.chat.models;
@@ -417,47 +401,6 @@ impl FileManager {
                 cx.notify();
             }))
     }
-}
-
-fn context_ring(percent: Option<f32>) -> Div {
-    let color = rgb(if percent.is_some_and(|p| p >= 85.) {
-        Color::WarningText
-    } else {
-        Color::TextMuted
-    });
-    div()
-        .size(px(13.))
-        .rounded_full()
-        .border_1()
-        .border_color(color)
-        .child(
-            gpui::canvas(
-                |_, _, _| (),
-                move |bounds, (), window, _| {
-                    let Some(p) = percent.filter(|p| *p > 0.) else {
-                        return;
-                    };
-                    let radius = f32::from(bounds.size.width) / 2.;
-                    let center = bounds.center();
-                    let steps = ((p / 100.) * 24.).ceil() as usize;
-                    let mut path = gpui::PathBuilder::fill();
-                    path.move_to(center);
-                    for i in 0..=steps {
-                        let angle = std::f32::consts::TAU * (p / 100.) * (i as f32 / steps as f32)
-                            - std::f32::consts::FRAC_PI_2;
-                        path.line_to(
-                            center
-                                + gpui::point(px(angle.cos() * radius), px(angle.sin() * radius)),
-                        );
-                    }
-                    path.close();
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, color);
-                    }
-                },
-            )
-            .size_full(),
-        )
 }
 
 impl FileManager {
@@ -583,7 +526,7 @@ impl FileManager {
         ("Updates after the next reply".into(), None)
     }
     pub(crate) fn context_control(&self, cx: &Context<Self>) -> impl IntoElement {
-        use gpui_component::Disableable;
+        let ui = crate::appearance::ui();
         let (label, percent) = self.context_details();
         let compacting = self
             .chat
@@ -612,99 +555,124 @@ impl FileManager {
             |processed| format!("{usage} · {processed}"),
         );
         let expanded = self.chat.models.context_open;
-        let button = Button::new("conversation-context")
-            .without_press_scale()
-            .feedback_timing(110, crate::motion::ease)
-            .when(expanded, |button| button.bg(rgb(Color::ButtonHover)))
-            .accessible_as(Role::Button, format!("Context. {usage}"))
-            .accessible_properties(move |node| {
-                node.set_expanded(expanded);
-                if expanded {
-                    node.set_controls(vec![crate::accessibility::id("context-details")]);
-                }
-            })
-            .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
+        let ink = if percent.is_some_and(|p| p >= 85.) {
+            rgb(Color::WarningText)
+        } else {
+            ui.palette.muted
+        };
+        let control = ComposerMeta::context(
+            ui,
+            "conversation-context",
+            if compacting {
+                "Compacting…"
+            } else {
+                "Context"
+            },
+            ComposerMeta::meter(ui, percent, ink),
+            expanded,
+        )
+        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(w, cx));
+        let button = Description::new(
+            "conversation-context",
+            Role::Button,
+            format!("Context. {usage}"),
+        )
+        .properties(move |node| {
+            node.set_expanded(expanded);
+            if expanded {
+                node.set_controls(vec![crate::accessibility::id("context-details")]);
+            }
+        })
+        .press(
+            control,
+            cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
                 if matches!(event, gpui::ClickEvent::Keyboard(_)) {
                     v.set_context_open(!v.chat.models.context_open, w, cx);
                 }
-            }))
-            .tooltip(tooltip)
-            .ghost()
-            .compact()
-            .small()
-            .gap(px(4.))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(crate::appearance::rgb(Color::TextMuted))
-                    .child(if compacting {
-                        "Compacting…"
-                    } else {
-                        "Context"
-                    }),
-            )
-            .child(context_ring(percent));
+            }),
+        );
         let title = if compacting {
             "Compacting…".into()
         } else {
             label
         };
         let details = div()
-            .w(px(216.))
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .px(SPACE_8)
+            .pb(SPACE_8)
+            .gap(SPACE_10)
             .child(semantics::text(
                 "context-detail",
                 title.clone(),
-                heading(title),
+                ui.metrics
+                    .text(div(), Text::Body)
+                    .text_color(ui.palette.muted)
+                    .child(title),
             ))
             .when_some(processed, |details, line| {
                 details.child(semantics::text(
                     "context-processed",
                     line.clone(),
-                    crate::views::caption(line),
+                    ui.metrics
+                        .text(div(), Text::Caption)
+                        .text_color(ui.palette.muted)
+                        .child(line),
                 ))
             })
             .when_some(percent, |d, p| {
-                d.child(
-                    div()
-                        .h(px(4.))
-                        .bg(crate::appearance::rgb(Color::Border))
-                        .rounded_full()
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(p / 100.))
-                                .rounded_full()
-                                .bg(crate::appearance::rgb(Color::AccentText)),
-                        ),
-                )
+                d.child(ComposerMenu::usage_bar(ui, p, ui.palette.accent))
             })
-            .child(
-                Button::new("compact-chat")
-                    .accessible_as(Role::Button, "Compact Chat")
-                    .compact()
-                    .small()
-                    .disabled(!self.can_compact_chat())
-                    .tooltip(self.compaction_hint())
-                    .when(compacting, |button| {
-                        button.child(crate::controls::spinner("compact-chat-busy", 13.))
-                    })
-                    .child(if compacting {
-                        "Compacting"
-                    } else {
-                        "Compact Chat"
-                    })
-                    .on_click(cx.listener(|v, _, w, cx| v.compact_current_chat(None, None, w, cx))),
-            );
-        crate::motion::MotionPopover::new(
+            .child({
+                use amplefile_desktop::ui::{Button, ButtonSize};
+                let disabled = !self.can_compact_chat();
+                let label = if compacting {
+                    "Compacting"
+                } else {
+                    "Compact Chat"
+                };
+                let mut button = Button::new(ui, "compact-chat", label)
+                    .size(ButtonSize::Compact)
+                    .disabled(disabled)
+                    .tooltip(self.compaction_hint());
+                if compacting {
+                    button = button.leading(crate::controls::spinner(
+                        "compact-chat-busy",
+                        f32::from(ICON),
+                    ));
+                }
+                let description = Description::new("compact-chat", Role::Button, "Compact Chat");
+                let button = button
+                    .build()
+                    .into_element()
+                    .min_h(TITLE_ROW_HEIGHT)
+                    .border(BORDER)
+                    .border_color(ui.palette.card_border)
+                    .opacity(1.)
+                    .when(disabled, |button| button.text_color(ui.palette.muted));
+                if disabled {
+                    description
+                        .properties(|node| node.set_disabled())
+                        .wrap(button)
+                        .into_any_element()
+                } else {
+                    description
+                        .press(
+                            button,
+                            cx.listener(|v, _, w, cx| {
+                                v.compact_current_chat(None, None, w, cx);
+                            }),
+                        )
+                        .into_any_element()
+                }
+            });
+        crate::motion::MotionPopover::shared(
             "conversation-context-menu",
             expanded,
             button,
             cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)),
         )
-        .composer(self.chat.models.panel_bounds.get(), true, px(9.))
+        .composer(self.chat.models.panel_bounds.get(), ComposerMenu::Context)
         .replaced_by_menu(self.chat.models.open)
         .when(expanded, |popover| {
             popover.child(

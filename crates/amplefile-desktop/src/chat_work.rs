@@ -7,6 +7,7 @@ use crate::{
     views::{caption, column, row},
 };
 use accesskit::Role;
+use amplefile_desktop::ui::tokens::*;
 use amplefile_engine::{WorkFile, WorkPlacement};
 use amplefile_host::HostClient;
 use gpui::{FontWeight, div};
@@ -120,8 +121,8 @@ impl FileManager {
             return None;
         }
         let mut progress = column()
-            .gap(px(8.))
-            .py(px(5.))
+            .gap(SPACE_8)
+            .py(SPACE_5)
             .children(
                 self.agent
                     .then(|| agent_placement_labels(work))
@@ -152,8 +153,10 @@ impl FileManager {
                             };
                             line.child(
                                 row()
-                                    .gap(px(8.))
-                                    .child(div().size(px(6.)).rounded_full().bg(rgb(color)))
+                                    .gap(SPACE_8)
+                                    .child(
+                                        div().size(SPACE_6).rounded(RADIUS_CAPSULE).bg(rgb(color)),
+                                    )
                                     .child(
                                         Description::new(
                                             "work-status",
@@ -217,7 +220,7 @@ impl FileManager {
                         Some(
                             div()
                                 .size(tokens::SPACE_4)
-                                .rounded_full()
+                                .rounded(RADIUS_CAPSULE)
                                 .bg(rgb(Color::AccentText))
                                 .into_any_element(),
                         ),
@@ -226,17 +229,17 @@ impl FileManager {
                 };
                 let line = row()
                     .items_start()
-                    .gap(px(7.))
-                    .text_size(px(13.))
+                    .gap(SPACE_7)
+                    .text_size(crate::appearance::ui().metrics.font(Text::Body))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_center()
                             .flex_shrink_0()
-                            .mt(px(2.))
-                            .size(px(14.))
-                            .rounded(px(4.))
+                            .mt(SPACE_2)
+                            .size(SPACE_14)
+                            .rounded(RADIUS_TIGHT)
                             .border_1()
                             .border_color(rgb(border))
                             .bg(rgb(background))
@@ -309,11 +312,11 @@ impl FileManager {
                     let line = row()
                         .items_start()
                         .justify_between()
-                        .gap(px(12.))
+                        .gap(SPACE_12)
                         .child(
                             div()
                                 .min_w_0()
-                                .text_size(px(12.))
+                                .text_size(crate::appearance::ui().metrics.font(Text::Compact))
                                 .child(child.title.clone()),
                         )
                         .child(caption(child.label.clone()));
@@ -329,7 +332,9 @@ impl FileManager {
             progress = progress.child(semantics::text(
                 "work-summary",
                 summary.clone(),
-                div().text_size(px(13.)).child(summary.clone()),
+                div()
+                    .text_size(crate::appearance::ui().metrics.font(Text::Body))
+                    .child(summary.clone()),
             ));
         }
         Some(description.wrap(
@@ -347,11 +352,11 @@ impl FileManager {
                 description.press(
                     row()
                         .id(("work-result-file", index))
-                        .min_h(px(31.))
-                        .px(px(8.))
+                        .min_h(QUESTION_OPTION_HEIGHT)
+                        .px(SPACE_8)
                         .border_1()
                         .border_color(gpui::transparent_black())
-                        .rounded(px(5.))
+                        .rounded(RADIUS_SMALL)
                         .w_full()
                         .justify_between()
                         .text_color(rgb(Color::Text))
@@ -366,14 +371,14 @@ impl FileManager {
                         })
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(crate::appearance::ui().metrics.font(Text::Body))
                                 .min_w_0()
                                 .truncate()
                                 .child(name.to_owned()),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::appearance::ui().metrics.font(Text::Compact))
                                 .opacity(0.6)
                                 .flex_shrink_0()
                                 .child(format!("{} · Open File", file.connected_folder_name)),

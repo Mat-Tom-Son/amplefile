@@ -19,11 +19,16 @@ pub const SPACE_16: Pixels = px(16.);
 pub const SPACE_18: Pixels = px(18.);
 pub const SPACE_20: Pixels = px(20.);
 
+pub const SPACE_24: Pixels = px(24.);
+pub const RADIUS_TIGHT: Pixels = px(4.);
+pub const RADIUS_SOFT: Pixels = px(8.);
 pub const RADIUS_SMALL: Pixels = px(5.);
 pub const RADIUS_COMPACT: Pixels = px(6.);
 pub const RADIUS_CONTROL: Pixels = px(7.);
 pub const RADIUS_CARD: Pixels = px(10.);
 pub const RADIUS_DIALOG: Pixels = px(12.);
+pub const RADIUS_MENU: Pixels = px(9.);
+pub const RADIUS_BUBBLE: Pixels = px(16.);
 pub const RADIUS_SHEET: Pixels = px(14.);
 pub const RADIUS_MESSAGE: Pixels = px(18.);
 pub const RADIUS_CAPSULE: Pixels = px(999.);
@@ -62,6 +67,26 @@ pub const FILE_WINDOW_LOCKUP_WIDTH: Pixels = px(216.85);
 pub const FILE_WINDOW_LOCKUP_HEIGHT: Pixels = px(40.);
 pub const SEARCH_FIELD_HEIGHT: Pixels = px(32.);
 pub const DROP_TARGET_OUTLINE: Pixels = px(1.5);
+pub const TITLE_ROW_HEIGHT: Pixels = px(30.);
+pub const QUESTION_FIELD_HEIGHT: Pixels = px(64.);
+pub const QUESTION_OPTION_HEIGHT: Pixels = px(31.);
+pub const AGENT_HISTORY_ROW_HEIGHT: Pixels = px(39.);
+pub const AGENT_WINDOW_OFFSET: Pixels = px(46.);
+pub const AGENT_ANCHOR_INSET: Pixels = px(13.);
+pub const CHILD_LINKS_HEIGHT: Pixels = px(130.);
+pub const PICTURE_PLACEHOLDER_HEIGHT: Pixels = px(160.);
+pub const GENERATED_PICTURE_WIDTH: Pixels = px(520.);
+pub const GENERATED_PICTURE_HEIGHT: Pixels = px(480.);
+pub const CATALOG_OPTIONS_HEIGHT: Pixels = px(220.);
+pub const PROSE_IMAGE_HEIGHT: Pixels = px(360.);
+pub const AGENT_WIDTH: Pixels = px(400.);
+pub const AGENT_HEIGHT: Pixels = px(560.);
+pub const AGENT_HEADER_HEIGHT: Pixels = px(44.);
+pub const MESSAGE_COPY_WIDTH: Pixels = px(22.);
+pub const MODEL_MENU_WIDTH: Pixels = px(280.);
+pub const MODEL_OPTIONS_HEIGHT: Pixels = px(260.);
+pub const AGENT_MODEL_MENU_WIDTH: Pixels = px(300.);
+pub const CONTEXT_MENU_WIDTH: Pixels = px(248.);
 pub const MESSAGE_LINES: usize = 4;
 
 const BODY_LEADING: f32 = 1.35;
@@ -117,6 +142,7 @@ pub enum Text {
     Title,
     Heading,
     Settings,
+    Prompt,
 }
 
 impl Text {
@@ -125,6 +151,7 @@ impl Text {
             Self::Caption => 11.,
             Self::Compact => 12.,
             Self::Body | Self::Emphasis | Self::Settings => 13.,
+            Self::Prompt => 14.,
             Self::Title => 15.,
             Self::Heading => 17.,
         }
@@ -134,6 +161,7 @@ impl Text {
         match self {
             Self::Title => TITLE_LEADING,
             Self::Settings => SETTINGS_LEADING,
+            Self::Prompt => 1.55,
             _ => BODY_LEADING,
         }
     }
@@ -239,7 +267,7 @@ impl Metrics {
     }
 
     pub fn message_entry(self) -> Pixels {
-        self.control(26., Text::Body)
+        SEND_SIZE
     }
 
     pub fn message_field(self) -> Pixels {

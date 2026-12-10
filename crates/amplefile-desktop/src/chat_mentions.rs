@@ -1,6 +1,7 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::ControlFeedback};
+use amplefile_desktop::ui::tokens::*;
 use gpui::{Div, EntityInputHandler, div};
 use gpui_component::input::{Escape, IndentInline, MoveDown, MoveUp};
 use std::ops::Range;
@@ -430,8 +431,8 @@ impl FileManager {
             div()
                 .flex()
                 .flex_col()
-                .p(px(4.))
-                .rounded(px(9.))
+                .p(SPACE_4)
+                .rounded(RADIUS_MENU)
                 .bg(rgb(Color::Button))
                 .border_1()
                 .border_color(rgb(Color::ButtonHover))
@@ -446,17 +447,21 @@ impl FileManager {
                         .id(("worker-mention", index))
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .min_h(px(if purpose.is_some() { 44. } else { 30. }))
-                        .pl(px(8. + worker.depth as f32 * 16.))
-                        .pr(px(8.))
-                        .rounded(px(6.))
+                        .gap(SPACE_8)
+                        .min_h(if purpose.is_some() {
+                            AGENT_HEADER_HEIGHT
+                        } else {
+                            TITLE_ROW_HEIGHT
+                        })
+                        .pl(SPACE_8 + NAV_INDENT * worker.depth as f32)
+                        .pr(SPACE_8)
+                        .rounded(RADIUS_COMPACT)
                         .control_feedback()
                         .when(index == selected, |row| row.bg(rgb(Color::ButtonHover)))
                         .child(
                             gpui::svg()
                                 .path("folder")
-                                .size(px(14.))
+                                .size(SPACE_14)
                                 .text_color(rgb(Color::TextMuted))
                                 .flex_shrink_0(),
                         )

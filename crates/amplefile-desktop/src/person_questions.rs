@@ -3,6 +3,7 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use amplefile_desktop::ui::{WorkQuestion, tokens::*};
 use amplefile_host::{ConversationAct, HostClient, PersonQuestion, Surface};
 use gpui::{Div, div};
 use gpui_component::{
@@ -168,19 +169,12 @@ impl FileManager {
         {
             return None;
         }
-        let mut cards = div().flex().flex_col().w_full().gap(px(7.));
+        let mut cards = div().flex().flex_col().w_full().gap(SPACE_7);
         for question in self.chat.questions.rows.clone() {
             let id = question.question_id;
             let scope = gpui::SharedString::from(format!("person-question-{id}"));
-            let mut card = div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .p(px(9.))
-                .rounded(px(7.))
-                .border_l_2()
-                .border_color(rgb(Color::WarningText))
+            let ui = crate::appearance::ui();
+            let mut card = WorkQuestion::layout(ui.palette.accent)
                 .child(crate::views::caption(format!(
                     "{} asks",
                     self.question_origin()
@@ -188,7 +182,7 @@ impl FileManager {
                 .child(crate::semantics::text(
                     (scope.clone(), 0),
                     question.text.clone(),
-                    div().child(question.text.clone()),
+                    WorkQuestion::prompt(ui, question.text.clone()),
                 ));
             let sending = self.chat.questions.sending.contains(&id);
             if let Some(answer) = question.saved_answer {
@@ -202,7 +196,7 @@ impl FileManager {
                         )
                         .wrap(
                             div()
-                                .p(px(6.))
+                                .p(SPACE_6)
                                 .border_l_2()
                                 .border_color(rgb(Color::Border))
                                 .bg(rgb(Color::Button))
@@ -231,7 +225,7 @@ impl FileManager {
                 continue;
             };
             if !question.options.is_empty() {
-                let mut options = div().w_full().flex().flex_wrap().gap(px(5.));
+                let mut options = div().w_full().flex().flex_wrap().gap(SPACE_6);
                 for (i, option) in question.options.into_iter().enumerate() {
                     let id = id.clone();
                     options = options.child(
@@ -262,7 +256,7 @@ impl FileManager {
                     .flex()
                     .flex_col()
                     .items_start()
-                    .gap(px(5.))
+                    .gap(SPACE_6)
                     .child(crate::motion::chat::QuestionField {
                         id: gpui::SharedString::from(format!("question-field-{id}")).into(),
                         focus: input.read(cx).focus_handle(cx),
@@ -308,7 +302,7 @@ impl FileManager {
         if let Some(notice) = &self.chat.questions.notice {
             cards = cards.child(
                 crate::views::row()
-                    .gap(px(5.))
+                    .gap(SPACE_6)
                     .flex_wrap()
                     .child(
                         crate::semantics::Description::new(
@@ -318,7 +312,7 @@ impl FileManager {
                         )
                         .wrap(
                             div()
-                                .text_size(px(12.))
+                                .text_size(SPACE_12)
                                 .text_color(rgb(Color::DangerText))
                                 .child(notice.clone()),
                         ),

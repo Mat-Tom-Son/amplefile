@@ -1,5 +1,6 @@
 use super::*;
 use crate::controls::Button;
+use amplefile_desktop::ui::{ChildChatRow, tokens::*};
 use amplefile_engine::ChildChat;
 use gpui::{Div, SharedString, div};
 use std::collections::HashSet;
@@ -187,7 +188,7 @@ impl FileManager {
                 .accessible_as(accesskit::Role::Button, label.clone())
                 .ghost()
                 .compact()
-                .w(px(20.))
+                .w(SPACE_20)
                 .child(crate::motion::disclosure_chevron(fraction))
                 .tooltip(label)
                 .on_click(cx.listener(move |v, _, _, cx| {
@@ -238,14 +239,14 @@ impl FileManager {
             .child
             .as_ref()
             .map_or(self.chat.id.as_str(), |c| c.chat.as_str());
+        let ui = crate::appearance::ui();
         let mut list = div()
             .id("child-chat-links")
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .max_h(px(130.))
-            .overflow_y_scroll()
-            .px(px(8.));
+            .max_h(CHILD_LINKS_HEIGHT)
+            .overflow_y_scroll();
         let mut found = false;
         for child in self
             .extras
@@ -264,14 +265,16 @@ impl FileManager {
                     label.clone(),
                 )
                 .press(
-                    crate::views::row()
-                        .id(control)
-                        .w_full()
-                        .min_h(px(32.))
-                        .px(px(8.))
-                        .rounded(px(5.))
-                        .map(|row| crate::motion::chat::child_highlight(row, false))
-                        .child(div().truncate().child(label)),
+                    ChildChatRow::render(
+                        ui,
+                        control,
+                        child.title.clone(),
+                        child
+                            .model
+                            .clone()
+                            .unwrap_or_else(|| child.harness.label().into()),
+                        child.status.clone(),
+                    ),
                     cx.listener(move |v, _, w, cx| v.open_chat(id.clone(), w, cx)),
                 ),
             );
@@ -283,23 +286,13 @@ impl FileManager {
         parent: String,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        use crate::appearance::{rgb, theme::Color};
         crate::semantics::Description::new(
             "back-from-child",
             accesskit::Role::Button,
             format!("Back to {parent}"),
         )
         .press(
-            crate::views::row()
-                .id("back-from-child")
-                .map(|row| crate::motion::chat::child_highlight(row, true))
-                .text_color(rgb(Color::TextMuted))
-                .rounded(px(5.))
-                .gap(px(4.))
-                .h(px(24.))
-                .px(px(5.))
-                .child(crate::motion::chat::control_icon("back", 14.))
-                .child(div().truncate().child(parent)),
+            ChildChatRow::breadcrumb(crate::appearance::ui(), "back-from-child", parent),
             cx.listener(|v, _, w, cx| v.chat_back(w, cx)),
         )
     }
@@ -310,9 +303,9 @@ impl FileManager {
         let dot = (child.status == "Working").then(|| {
             let color = gpui::rgb(crate::appearance::theme::SIDEBAR_WORKING_DOT);
             let dot = div()
-                .size(px(if self.agent { 7. } else { 6. }))
+                .size(if self.agent { SPACE_7 } else { SPACE_6 })
                 .flex_shrink_0()
-                .rounded_full()
+                .rounded(RADIUS_CAPSULE)
                 .bg(color);
             if crate::appearance::reduce_motion() {
                 return dot
@@ -336,8 +329,8 @@ impl FileManager {
                             }
                             .into(),
                             offset: gpui::Point::default(),
-                            blur_radius: px(0.),
-                            spread_radius: px(3. * amount),
+                            blur_radius: gpui::Pixels::ZERO,
+                            spread_radius: SPACE_3 * amount,
                         }])
                         .paint_transform(gpui::PaintTransform::new(
                             0.8 + 0.2 * amount,
@@ -352,7 +345,7 @@ impl FileManager {
             "child-chat-status",
             label.clone(),
             crate::views::row()
-                .gap(px(5.))
+                .gap(SPACE_5)
                 .children(dot)
                 .child(crate::views::caption(label)),
         )

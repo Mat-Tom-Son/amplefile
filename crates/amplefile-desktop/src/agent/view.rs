@@ -2,6 +2,7 @@ use super::*;
 use crate::appearance::{rgb, theme::Color};
 use crate::semantics::{self, Description};
 use accesskit::Role;
+use amplefile_desktop::ui::{ChatHeader, IconButton, tokens::*};
 
 impl FileManager {
     pub(crate) fn agent_chat_title(&self) -> String {
@@ -16,7 +17,6 @@ impl FileManager {
     }
 
     fn agent_header(&self, cx: &Context<Self>) -> gpui::Div {
-        use crate::views::{row, with_separator};
         use gpui_component::tooltip::Tooltip;
 
         let history = self
@@ -29,95 +29,72 @@ impl FileManager {
         } else {
             self.agent_chat_title()
         };
-        let cap = |id: &'static str, label: &'static str, glyph: &'static str| {
-            row()
-                .id(id)
-                .justify_center()
-                .size(px(25.))
-                .rounded_full()
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .text_color(rgb(Color::TextMuted))
-                .hover(|style| style.bg(rgb(Color::CapHover)).text_color(rgb(Color::Text)))
-                .child(crate::motion::chat::control_icon(glyph, 14.))
-                .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
-                .map(|mut cap| {
-                    cap.interactivity()
-                        .set_style_transition(crate::controls::transition(110, None));
-                    cap
-                })
-        };
-        let pane = row()
-            .w_full()
-            .h(px(44.))
-            .flex_shrink_0()
-            .px(px(14.))
-            .gap(px(5.))
-            .when(history, |pane| {
-                pane.child(
-                    Description::new("agent-back", Role::Button, "Back to Chat").press(
-                        cap("agent-back", "Back to Chat", "back"),
-                        cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx)),
-                    ),
-                )
-            })
-            .when(!history && child.is_some(), |pane| {
-                pane.child(
-                    Description::new(
-                        "agent-parent",
-                        Role::Button,
-                        child.map_or_else(
-                            || "Back to Parent Chat".to_owned(),
-                            |child| format!("Back to {}", self.parent_chat_title(child)),
-                        ),
-                    )
-                    .press(
-                        cap("agent-parent", "Back to Parent Chat", "back"),
-                        cx.listener(|this, _, w, cx| this.chat_back(w, cx)),
-                    ),
-                )
-            })
-            .child(
-                Description::new("agent-chat-title", Role::Heading, title.clone()).wrap(
-                    gpui::div()
-                        .id("agent-title")
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(title.clone())
-                        .when(!history, |label| {
-                            label.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-                        }),
+        let ui = crate::appearance::ui();
+        let cap = |id, label, glyph| IconButton::new(ui, id, label, glyph).build();
+        ChatHeader::Agent {
+            back: history || child.is_some(),
+        }
+        .layout(ui)
+        .when(history, |pane| {
+            pane.child(
+                Description::new("agent-back", Role::Button, "Back to Chat").press(
+                    cap("agent-back", "Back to Chat", "back"),
+                    cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx)),
                 ),
             )
-            .when(!history, |pane| {
-                pane.child(
-                    Description::new("agent-conversations", Role::Button, "Chats").press(
-                        cap("agent-conversations", "Chats", "history"),
-                        cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx)),
+        })
+        .when(!history && child.is_some(), |pane| {
+            pane.child(
+                Description::new(
+                    "agent-parent",
+                    Role::Button,
+                    child.map_or_else(
+                        || "Back to Parent Chat".to_owned(),
+                        |child| format!("Back to {}", self.parent_chat_title(child)),
                     ),
                 )
-            })
-            .child({
-                let desc = Description::new("agent-new-chat", Role::Button, "New Chat");
-                let button = cap("agent-new-chat", "New Chat", "agent-new-chat");
-                if self.agent_send_pending() {
-                    desc.properties(|node| node.set_disabled())
-                        .wrap(button.opacity(0.45))
-                        .into_any_element()
-                } else {
-                    desc.press(
-                        button,
-                        cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx)),
-                    )
+                .press(
+                    cap("agent-parent", "Back to Parent Chat", "back"),
+                    cx.listener(|this, _, w, cx| this.chat_back(w, cx)),
+                ),
+            )
+        })
+        .child(
+            Description::new("agent-chat-title", Role::Heading, title.clone()).wrap(
+                ChatHeader::title(ui, title.clone())
+                    .id("agent-title")
+                    .flex_1()
+                    .when(!history, |label| {
+                        label.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                    }),
+            ),
+        )
+        .when(!history, |pane| {
+            pane.child(
+                Description::new("agent-conversations", Role::Button, "Chats").press(
+                    cap("agent-conversations", "Chats", "history"),
+                    cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx)),
+                ),
+            )
+        })
+        .child({
+            let desc = Description::new("agent-new-chat", Role::Button, "New Chat");
+            let button = cap("agent-new-chat", "New Chat", "agent-new-chat");
+            if self.agent_send_pending() {
+                desc.properties(|node| node.set_disabled())
+                    .wrap(button.opacity(0.45))
                     .into_any_element()
-                }
-            })
-            .when(!history && child.is_none(), |pane| {
-                pane.children(self.chat_harness_mark())
-            });
-        with_separator(pane, gpui_component::Placement::Bottom)
+            } else {
+                desc.press(
+                    button,
+                    cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx)),
+                )
+                .into_any_element()
+            }
+        })
+        .when(!history && child.is_none(), |pane| {
+            pane.children(self.chat_harness_mark())
+        })
     }
 
     pub(crate) fn render_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -160,13 +137,13 @@ impl FileManager {
             .bg(rgb(Color::Panel))
             .text_color(rgb(Color::Text))
             .font_family(crate::appearance::interface_family())
-            .text_size(px(crate::appearance::text_size()))
+            .text_size(crate::appearance::ui().metrics.font(Text::Body))
             .child(self.agent_header(cx));
         let pane = if let Some(error) = &self.agent_state.load_error {
             pane.child(
                 column()
-                    .p(px(12.))
-                    .gap(px(7.))
+                    .p(SPACE_12)
+                    .gap(SPACE_7)
                     .child(
                         Description::new(
                             "agent-load-error",
@@ -189,7 +166,7 @@ impl FileManager {
             )
         } else if self.agent_state.loading_chat {
             pane.child(
-                column().p(px(12.)).child(
+                column().p(SPACE_12).child(
                     Description::new("agent-loading-chat", Role::Status, "Loading Chat…")
                         .wrap(caption("Loading Chat…")),
                 ),
@@ -199,8 +176,8 @@ impl FileManager {
         } else if self.chat.unavailable {
             pane.child(
                 column()
-                    .p(px(12.))
-                    .gap(px(7.))
+                    .p(SPACE_12)
+                    .gap(SPACE_7)
                     .child(semantics::text(
                         "agent-missing-chat",
                         "This Chat is unavailable.",
@@ -241,8 +218,11 @@ impl FileManager {
                 .child(pane)
                 .when(
                     cx.has_active_drag()
-                        && Bounds::new(gpui::point(px(0.), px(0.)), w.viewport_size())
-                            .contains(&w.mouse_position()),
+                        && Bounds::new(
+                            gpui::point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
+                            w.viewport_size(),
+                        )
+                        .contains(&w.mouse_position()),
                     |pane| {
                         pane.child(
                             Description::new(
@@ -264,7 +244,7 @@ impl FileManager {
                                     .child(
                                         column()
                                             .items_center()
-                                            .gap(px(4.))
+                                            .gap(SPACE_4)
                                             .child(
                                                 gpui::div()
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)

@@ -2,7 +2,7 @@
 use crate::controls::Button;
 use crate::semantics::{Click, Description};
 use accesskit::Role;
-use amplefile_desktop::ui::{IconButton, IconButtonSize, icons, tokens};
+use amplefile_desktop::ui::{ChatHeader, IconButton, IconButtonSize, icons, tokens};
 use gpui::{
     AnyElement, App, Context, Corner, DismissEvent, ElementId, Entity, FocusHandle, Focusable,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
@@ -329,7 +329,7 @@ fn anchor_dropdown(menu: Entity<PopupMenu>, offset: Pixels) -> impl IntoElement 
 
 #[derive(IntoElement)]
 pub(crate) struct Dropdown {
-    button: Button,
+    button: Option<Button>,
     id: ElementId,
     label: SharedString,
     builder: Rc<Builder>,
@@ -343,8 +343,21 @@ impl Dropdown {
         builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
     ) -> Self {
         Self {
-            button,
+            button: Some(button),
             id,
+            label: label.into(),
+            builder: Rc::new(builder),
+        }
+    }
+
+    pub(crate) fn chat_title(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Self {
+        Self {
+            button: None,
+            id: id.into(),
             label: label.into(),
             builder: Rc::new(builder),
         }
@@ -358,16 +371,44 @@ impl RenderOnce for Dropdown {
             cx,
             |_, _| OpenMenu::default(),
         );
-        let focus = Button::dropdown_trigger(self.id, w, cx);
         let popup = state.read(cx).popup.clone();
         let open = popup.is_some();
-        let click = toggle(state, focus, None, self.label.clone(), self.builder, None);
-        self.button
-            .relative()
-            .accessible_as(Role::Button, self.label)
-            .accessible_properties(move |node| popup_properties(node, open))
-            .on_click(move |e, w, cx| click(e, w, cx))
-            .children(popup.map(|menu| anchor_dropdown(menu, px(28.))))
+        if let Some(button) = self.button {
+            let focus = Button::dropdown_trigger(self.id, w, cx);
+            let click = toggle(state, focus, None, self.label.clone(), self.builder, None);
+            return button
+                .relative()
+                .accessible_as(Role::Button, self.label)
+                .accessible_properties(move |node| popup_properties(node, open))
+                .on_click(move |e, w, cx| click(e, w, cx))
+                .children(popup.map(|menu| anchor_dropdown(menu, tokens::TOOL_WIDTH)))
+                .into_any_element();
+        }
+        let focus = w
+            .use_keyed_state("chat-title-focus", cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let click = toggle(
+            state,
+            focus.clone(),
+            None,
+            self.label.clone(),
+            self.builder,
+            None,
+        );
+        let title = ChatHeader::menu_button(
+            crate::appearance::ui(),
+            self.id.clone(),
+            self.label.clone(),
+            open,
+        )
+        .relative()
+        .children(popup.map(|menu| anchor_dropdown(menu, tokens::TOOL_WIDTH)));
+        Description::new(self.id, Role::Button, self.label)
+            .properties(move |node| popup_properties(node, open))
+            .focused_with(focus)
+            .press(title, move |e, w, cx| click(e, w, cx))
+            .into_any_element()
     }
 }
 
