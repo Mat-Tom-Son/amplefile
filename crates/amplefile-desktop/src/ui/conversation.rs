@@ -344,6 +344,7 @@ impl ComposerMeta {
         label: &'static str,
         meter: impl IntoElement,
         open: bool,
+        hover: Rgba,
     ) -> Stateful<Div> {
         let mut trigger = row()
             .id(id)
@@ -356,8 +357,8 @@ impl ComposerMeta {
             .font_weight(FontWeight::MEDIUM)
             .child(ui.ellipsis(label, Text::Caption))
             .child(meter)
-            .when(open, |trigger| trigger.bg(ui.palette.hover))
-            .hover(|style| style.bg(ui.palette.hover));
+            .when(open, |trigger| trigger.bg(hover))
+            .hover(|style| style.bg(hover));
         trigger
             .interactivity()
             .set_style_transition(StyleTransition {

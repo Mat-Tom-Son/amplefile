@@ -569,6 +569,7 @@ impl Gallery {
                                 "Context",
                                 ComposerMeta::meter(ui, Some(38.), ui.palette.muted),
                                 false,
+                                ui.palette.hover,
                             )),
                     )),
             );

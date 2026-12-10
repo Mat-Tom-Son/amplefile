@@ -570,6 +570,7 @@ impl FileManager {
             },
             ComposerMeta::meter(ui, percent, ink),
             expanded,
+            crate::appearance::composer_context_hover(),
         )
         .tooltip(move |_w, cx| crate::controls::tooltip(tooltip.clone(), cx));
         let button = Description::new(
