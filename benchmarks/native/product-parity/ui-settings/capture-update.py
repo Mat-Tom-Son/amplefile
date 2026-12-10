@@ -20,7 +20,7 @@ REPLACEMENT = "0.4.2"
 STATE = "update-restart"
 
 
-def run_window(profile, source, output, kind, theme):
+def run_window(profile, source, output, kind, theme, text_size):
     from atspi import wait
     from journey import Journey
 
@@ -39,7 +39,7 @@ def run_window(profile, source, output, kind, theme):
             if kind == "release":
                 subprocess.run(
                     [os.environ["VISUAL_NODE"], "--experimental-transform-types",
-                     VISUAL / "renderer.mjs", source, profile, theme, "standard", "seed"],
+                     VISUAL / "renderer.mjs", source, profile, theme, text_size, "seed"],
                     check=True, timeout=30,
                 )
                 time.sleep(1.2)
@@ -102,6 +102,8 @@ def main():
     parser.add_argument("binaries", type=Path, help="Rust Linux 0.4.2-1 candidate binaries")
     parser.add_argument("output", type=Path, help="Disposable output directory under target")
     parser.add_argument("--theme", choices=("dark", "light"), action="append")
+    parser.add_argument("--text-size", choices=("standard", "large"), default="standard")
+    parser.add_argument("--build", choices=("release", "rust"), action="append")
     args = parser.parse_args()
     args.output = args.output.resolve()
     if not args.output.is_relative_to(REPO / "target"):
@@ -112,11 +114,13 @@ def main():
     dnf = args.output / "amplefile.repo"
     dnf.write_text("[amplefile]\nenabled=1\n")
     settings = {key: os.environ[key] for key in ("VISUAL_NODE", "VISUAL_OPENBOX", "VISUAL_XDOTOOL")}
-    for theme in args.theme or ("dark", "light"):
-        for kind in ("release", "rust"):
+    themes = args.theme or ("dark", "light")
+    builds = args.build or ("release", "rust")
+    for theme in themes:
+        for kind in builds:
             fixture = args.output / theme / kind
             profile = fixture / "profile"
-            prepare(profile, theme, seeded=False, text_size="standard")
+            prepare(profile, theme, seeded=False, text_size=args.text_size)
             package = fixture / "installed"
             if kind == "release":
                 shutil.copytree(args.reference, package, symlinks=True)
@@ -135,17 +139,17 @@ def main():
                     "--tmpfs", "/etc/yum.repos.d", "--ro-bind", dnf, "/etc/yum.repos.d/amplefile.repo",
                     "--", "dbus-run-session", f"--config-file={VISUAL / 'session-bus.conf'}",
                     "--", "xvfb-run", "-a", "-s", SCREEN, "/usr/bin/python3",
-                    __file__, "--inner", profile, source, raw, kind, theme,
+                    __file__, "--inner", profile, source, raw, kind, theme, args.text_size,
                 ], env=env, cwd=profile, check=False)
                 if result.returncode:
                     print(f"{theme}/{kind} exited {result.returncode}", file=sys.stderr)
     return int(any(not (args.output / "raw" / theme / kind / f"{STATE}.png").is_file()
-                   for theme in args.theme or ("dark", "light") for kind in ("release", "rust")))
+                   for theme in themes for kind in builds))
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--inner"]:
-        profile, source, output, kind, theme = sys.argv[2:]
-        run_window(Path(profile), Path(source), Path(output), kind, theme)
+        profile, source, output, kind, theme, text_size = sys.argv[2:]
+        run_window(Path(profile), Path(source), Path(output), kind, theme, text_size)
     else:
         sys.exit(main())
