@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
@@ -138,7 +139,8 @@ def main():
                     "--tmpfs", "/opt", "--bind", package, INSTALL,
                     "--tmpfs", "/etc/yum.repos.d", "--ro-bind", dnf, "/etc/yum.repos.d/amplefile.repo",
                     "--", "dbus-run-session", f"--config-file={VISUAL / 'session-bus.conf'}",
-                    "--", "xvfb-run", "-a", "-s", SCREEN, "/usr/bin/python3",
+                    "--", "xvfb-run", "-a", "-n", str(1000 + secrets.randbelow(30000)),
+                    "-s", SCREEN, "/usr/bin/python3",
                     __file__, "--inner", profile, source, raw, kind, theme, args.text_size,
                 ], env=env, cwd=profile, check=False)
                 if result.returncode:

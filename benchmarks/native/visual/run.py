@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import signal
 import subprocess
@@ -126,8 +127,9 @@ def session(profile, source, theme, text_size, build, phase, output, settings, o
         env = environment(profile, tmp, settings)
         if only == {"sidebar"} and build == "rust":
             env.update(AMPLEFILE_VISUAL_SIDEBAR="1", LP_NUM_THREADS="2")
+        display = str(1000 + secrets.randbelow(30000))
         command = ["/usr/bin/python3", HERE.parent / "journey-process.py", "dbus-run-session",
-                   f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-s", SCREEN,
+                   f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-n", display, "-s", SCREEN,
                    "/usr/bin/python3", __file__, "--inner", theme, text_size, build, phase, profile, source, output,
                    ",".join(only)]
         output.mkdir(parents=True, exist_ok=True)
