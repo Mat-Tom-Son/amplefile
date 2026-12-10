@@ -766,8 +766,15 @@ def main(activate_work_control=None, select_work_chat=None):
                     select_folder_chat(parent, "Brief Review")
                     visible("folded-steps", ["Read a file, ran a command"])
                     click("Read a file, ran a command")
-                    click("Thought for")
-                    visible("recorded-reasoning", ["Check the outline before revising"])
+                    thought, detail, following = (
+                        "Thought Check", "Check the outline before revising", "Read ideas.md",
+                    )
+                    folded = visible(None, [thought, following])
+                    click(thought)
+                    expanded = visible("recorded-reasoning", [thought, detail, following])
+                    folded_gap = folded[following][1] - folded[thought][1]
+                    expanded_gap = expanded[following][1] - expanded[thought][1]
+                    assert expanded_gap > folded_gap, "Thought details did not expand"
                     visible("expanded-steps", ["Read ideas.md"])
                     click("Read ideas.md")
                     opened = home / "fixture-opened"
