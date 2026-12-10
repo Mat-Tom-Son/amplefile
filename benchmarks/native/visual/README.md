@@ -45,13 +45,16 @@ Use `--theme dark --state folder-tabs` for a focused run. Repeat
 to compare saved captures again. Add `--publish` to write the complete
 matrix into [report.md](report.md) and [evidence/](evidence/).
 
-The focused `--state sidebar` run opens Research Atlas and checks horizontal
-geometry with a 2 px tolerance. It uses Chromium layout bounds, GPUI paint
-bounds for icon and label columns, and AT-SPI bounds for native controls.
+The focused `--state sidebar` run opens Research Atlas and checks sidebar,
+toolbar, and Info positions and widths with a 2 px tolerance. It uses
+Chromium layout bounds, GPUI paint bounds for icon and label columns, and
+AT-SPI bounds for native controls. The sidebar heading checks also compare
+the resolved font weight and color and the bottom of the painted text.
 Build the Rust candidate in the default debug profile to collect the GPUI
 bounds. Pass `--text-size large` for the 1.2 scale. The driver also checks that
 Chat Actions appears on hover, opens by click and right-click, and that the
 Connected Folder caret closes and reopens the nested rows.
+[Paired captures and measurement scope](../product-parity/design-system/glyphs/README.md)
 
 The Search, file table, Custom Color and saved Chat states also assert
 keyboard behavior and actions through AT-SPI.

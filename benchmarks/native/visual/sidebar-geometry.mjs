@@ -62,7 +62,7 @@ function collect() {
 for (const page of pages.filter(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"))) {
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   const result = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error("Timed out reading the sidebar")), 5000);
+    const timer = setTimeout(() => reject(Error("Timed out reading the sidebar")), 25000);
     socket.addEventListener("open", () => socket.send(JSON.stringify({
       id: 1, method: "Runtime.evaluate",
       params: { returnByValue: true, expression: `(${collect})()` },

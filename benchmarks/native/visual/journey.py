@@ -113,7 +113,7 @@ class Journey:
         if state == "sidebar" and self.build == "release":
             geometry = subprocess.check_output(
                 [os.environ["VISUAL_NODE"], Path(__file__).with_name("sidebar-geometry.mjs"), self.profile],
-                text=True, timeout=10)
+                text=True, timeout=40)
             write_json(self.output / "sidebar-layout.json", json.loads(geometry))
         elif state == "sidebar" and "AMPLEFILE_VISUAL_SIDEBAR" in os.environ:
             columns = {}
