@@ -1758,7 +1758,7 @@ def file_window(exe, folder, scratch):
             eventually("AT-SPI moved the file viewport without changing selection", scrolled)
             print("Window menu, title-bar buttons, tabs, New Folder, Search, and selection-preserving scroll passed")
 
-            activate(named(folder.name, "button"))
+            activate(named(folder.name, "button", named("Sidebar", "landmark")))
             source_folder = named("Conflict source", "list item")
             activate(source_folder)
             eventually("source folder selected", lambda: selected(source_folder))
@@ -1784,7 +1784,7 @@ def file_window(exe, folder, scratch):
             eventually("copy source selected", lambda: selected(source))
             activate(named("Edit", "menu item"))
             activate(named("Copy", "menu item", named("Edit", "menu")))
-            activate(named(folder.name, "button"))
+            activate(named(folder.name, "button", named("Sidebar", "landmark")))
             activate(named("Conflict destination", "list item"))
             path_bar = named("Path", "landmark")
             pointer(named("Conflict destination", "button", path_bar), "b1d")
@@ -2751,7 +2751,8 @@ def settings_controls(exe, folder, scratch):
                 pause.unlink()
             trail = named("Turn Steps", "panel")
             assert has_state(trail, at.STATE_BUSY)
-            named("Read Parity note.txt", "button", trail)
+            named("Read", "label", trail)
+            named("Parity note.txt", "button", trail)
             command = eventually("the live command appears in Turn Steps", lambda: next(
                 (node for node in tree(trail) if node.name.startswith("Ran printf ")), None))
             assert has_state(command, at.STATE_COLLAPSED)
