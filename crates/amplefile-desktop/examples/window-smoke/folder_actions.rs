@@ -97,7 +97,19 @@ pub fn scenario(ev: &Path) -> Result<()> {
     let command = |label: &str| accessibility.activate(atspi::Role::MenuItem, label);
     let confirm = |question: &str, answer: &str| -> Result<()> {
         accessibility.find(atspi::Role::Dialog, question)?;
-        accessibility.activate(atspi::Role::Button, answer)
+        accessibility
+            .find_when(atspi::Role::Button, answer, |item| {
+                atspi::inside(item, question)
+            })?
+            .activate(&accessibility.bus)
+    };
+    let unfinished_work = || -> Result<()> {
+        accessibility.bounds_when(
+            atspi::Role::Notification,
+            "This Connected Folder has unfinished work.",
+            atspi::in_active_window,
+        )?;
+        Ok(())
     };
     let has =
         |id: &str| Registry::load(&state).is_ok_and(|r| r.folders().iter().any(|f| f.id == id));
@@ -160,7 +172,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     sidebar_menu("Field Notes")?;
     command("Disconnect…")?;
     confirm("Disconnect Field Notes?", "Disconnect")?;
-    label_position(&id, ev, &["unfinished", "work"], None)?;
+    unfinished_work()?;
     assert!(has(&linked.id));
     host.stop(task)?;
     wait_until(
@@ -222,7 +234,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     actions()?;
     command("Delete Connected Folder…")?;
     confirm("Delete Studio?", "Delete")?;
-    label_position(&id, ev, &["unfinished", "work"], None)?;
+    unfinished_work()?;
     assert!(has(&managed.id) && managed.root.join("score.txt").is_file());
     assert!(list_recently_deleted(&state)?.entries.is_empty());
     host.stop(task)?;
