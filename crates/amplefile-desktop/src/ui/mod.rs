@@ -72,16 +72,16 @@ pub struct Ui {
 impl Ui {
     /// Single-line labels used by the release's text-overflow: ellipsis rules.
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
-        self.single_line(value.into(), style, false)
+        self.ellipsized(value.into(), style, false)
     }
 
     /// .fm-goto-path keeps the name and nearest parents at the end.
     pub fn path_label(self, path: impl Into<SharedString>) -> Div {
-        self.single_line(path.into(), Text::Compact, true)
+        self.ellipsized(path.into(), Text::Compact, true)
             .text_right()
     }
 
-    fn single_line(self, value: SharedString, style: Text, trim_start: bool) -> Div {
+    fn ellipsized(self, value: SharedString, style: Text, trim_start: bool) -> Div {
         self.metrics
             .text(
                 row()
