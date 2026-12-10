@@ -3,7 +3,7 @@ use super::*;
 use crate::appearance::rgb;
 use crate::controls::{ControlFeedback, text_button};
 use crate::menus::ContextMenuExt;
-use crate::semantics::{self, Description};
+use crate::semantics::Description;
 use crate::views::{BLUE, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
 use amplefile_desktop::ui::{
