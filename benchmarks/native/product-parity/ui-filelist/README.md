@@ -257,3 +257,8 @@ It included the 200,000-entry archive round trip and the Unicode Search
 highlight test. The lane then integrated the typed backend and shared AT-SPI
 test roles from `aa1a9a04` in `8e184e20`.
 [Workspace run before the typed backend merge](../../../../target/ui-filelist-checks/final-workspace-tests.log)
+
+The merged workspace passed 612 tests and all 34 Engine harness-protocol
+scenarios, with 21 tests ignored and no failures. Formatting, the all-target
+workspace check, geometry lint and six visual comparison unit tests passed.
+[Merged workspace run](../../../../target/ui-filelist-checks/integrated-workspace-tests.log)
