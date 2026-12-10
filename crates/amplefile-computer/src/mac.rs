@@ -1,5 +1,6 @@
 //! Launch the exact separately signed helper so macOS attributes TCC grants
 //! to AmpleFile Computer. A verified socket peer handles one request per call.
+use amplefile_sync::RecoverPoison;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -50,6 +51,7 @@ fn directory(path: &Path) -> io::Result<()> {
         }
     }
     let m = fs::symlink_metadata(path)?;
+    // SAFETY: geteuid takes no pointers and only reads process credentials.
     if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o022 != 0 {
         return Err(err("The helper profile directory is not private."));
     }
@@ -161,13 +163,13 @@ impl Bridge {
     pub fn begin(&self, key: &str) {
         self.live
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .recover_poison()
             .turns
             .entry(key.into())
             .or_insert_with(|| Uuid::new_v4().to_string());
     }
     pub fn release(&self, key: &str) {
-        let mut l = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        let mut l = self.live.lock().recover_poison();
         if let Some(id) = l.turns.remove(key) {
             if let Some(d) = &l.daemon {
                 let _ = fs::remove_file(marker(d.dir.path(), &id));
@@ -218,7 +220,7 @@ impl Bridge {
     }
     fn call(&self, turn: Option<&str>, cmd: &str, args: &Value) -> io::Result<Value> {
         let (d, id) = {
-            let mut l = self.live.lock().unwrap_or_else(|p| p.into_inner());
+            let mut l = self.live.lock().recover_poison();
             let id = turn
                 .map(|t| {
                     l.turns
@@ -304,6 +306,7 @@ impl Bridge {
 fn peer(s: &UnixStream) -> io::Result<i32> {
     let mut pid = 0i32;
     let mut sz = std::mem::size_of::<i32>() as libc::socklen_t;
+    // SAFETY: The live socket and the writable PID and length buffers remain valid for the call.
     let rc = unsafe {
         libc::getsockopt(
             s.as_raw_fd(),
@@ -321,6 +324,7 @@ fn peer(s: &UnixStream) -> io::Result<i32> {
 fn pid_path(pid: i32) -> io::Result<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     let mut b = [0u8; 4096];
+    // SAFETY: b is initialized writable storage of the size passed to proc_pidpath.
     let n = unsafe { libc::proc_pidpath(pid, b.as_mut_ptr().cast(), b.len() as u32) };
     if n <= 0 {
         return Err(io::Error::last_os_error());
@@ -334,7 +338,7 @@ pub(crate) struct HelperState {
 }
 async fn rpc(s: &Arc<Mutex<HelperState>>, name: &'static str, p: &Value) -> io::Result<Value> {
     let (b, id) = {
-        let m = s.lock().unwrap_or_else(|e| e.into_inner());
+        let m = s.lock().recover_poison();
         (m.bridge.clone(), m.session.clone())
     };
     let p = p.clone();

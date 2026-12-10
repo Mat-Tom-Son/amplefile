@@ -5,6 +5,7 @@
 use crate::linux_helper::{self as platform, HelperState};
 #[cfg(target_os = "macos")]
 use crate::mac::{self as platform, HelperState};
+use amplefile_sync::RecoverPoison;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -109,14 +110,14 @@ impl Service {
         }
     }
     fn end_session(&self, key: &str) {
-        let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        let mut s = self.sessions.lock().recover_poison();
         if let Some(live) = s.live.remove(key) {
             live.stop.send_replace(true);
         }
         s.revoked.remove(key);
     }
     pub fn take_over(&self, key: &str) {
-        let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        let mut s = self.sessions.lock().recover_poison();
         s.revoked.insert(key.to_string());
         if let Some(live) = s.live.remove(key) {
             live.stop.send_replace(true);
@@ -130,7 +131,7 @@ impl Service {
         self.mac.release(key);
     }
     pub fn active_sessions(&self) -> Vec<String> {
-        let sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        let sessions = self.sessions.lock().recover_poison();
         let mut keys = sessions
             .live
             .iter()
@@ -141,15 +142,10 @@ impl Service {
         keys
     }
     fn epoch(&self, pid: u64) -> u64 {
-        *self
-            .epochs
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&pid)
-            .unwrap_or(&0)
+        *self.epochs.lock().recover_poison().get(&pid).unwrap_or(&0)
     }
     fn changed(&self, pid: u64) {
-        let mut m = self.epochs.lock().unwrap_or_else(|p| p.into_inner());
+        let mut m = self.epochs.lock().recover_poison();
         *m.entry(pid).or_default() += 1;
     }
     pub fn begin(&self, key: &str) -> Result<()> {
@@ -219,11 +215,7 @@ impl Service {
             if *live.stop.borrow() {
                 return Err(bad("Computer Control stopped."));
             }
-            return live
-                .outputs
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .read(&args);
+            return live.outputs.lock().recover_poison().read(&args);
         }
         #[cfg(target_os = "linux")]
         if let Some(reply) = self.sharing.route(key, name, &args, &live.stop)? {
@@ -293,7 +285,7 @@ impl Service {
         }
         live.outputs
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .recover_poison()
             .bound(name, &mut result);
         Ok(result)
     }

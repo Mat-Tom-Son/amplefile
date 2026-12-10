@@ -6,6 +6,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+amplefile-sync = { path = "../amplefile-sync" }
 chrono = { version = "0.4", default-features = false, features = ["std","clock"] }
 icu_normalizer = "2"
 icu_collator = "2.4"

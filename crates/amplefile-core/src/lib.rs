@@ -12,8 +12,7 @@ mod portable;
 pub use portable::{write_atomic, write_atomic_with};
 mod registry;
 mod size;
-mod sync;
-pub use sync::RecoverPoison;
+pub use amplefile_sync::RecoverPoison;
 
 pub use chats::{
     ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
