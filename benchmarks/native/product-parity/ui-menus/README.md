@@ -68,7 +68,7 @@ The renderer measurement uses the same extracted binary.
 
 ## Full-window scores
 
-The baseline is the frozen Rust Development binary from `d59fbe5e`. Standard migration captures use the desktop built from `9d0f057e` and earlier captures from `4befde79` for folder, drive, Chat, Worker model, Context and notices. The Large refresh also uses `9d0f057e`. Each score shows the number of named elements within tolerance over the number paired or found on only one side. A dash marks an unavailable capture.
+The baseline is the frozen Rust Development binary from `d59fbe5e`. Standard migration captures use the desktop built from `9d0f057e` and earlier captures from `4befde79` for folder, drive, Chat, Context and notices. The Large refresh also uses `9d0f057e`. The tooltip and dark Worker model pairs use the merged desktop with the cursor-offset fix in `ee8f7c1f`. Each score shows the number of named elements within tolerance over the number paired or found on only one side. A dash marks an unavailable capture.
 
 | State | Text Size | Dark before | Dark after | Light before | Light after |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -94,6 +94,8 @@ In the Large captures, both context-menu surfaces measure 255 × 272 px at the s
 
 In the supplemental AI Agent Apps capture, the 0.4.1 card is 431 × 404 px and the Rust card is 430 × 392 px. The cards follow model controls in different Connected Folders after the preceding tour step. The Agent's own model picker also inherits position differences from the Agent window. The warm Folder Suggestions check timed out waiting for Weekly Tidy-Up in the refresh.
 
+The merged dark tooltip capture in `run-c08kc_3i` measures a 10 × 15 px offset from the pointer in both builds, with 55 × 26 px bounds in 0.4.1 and 54 × 26 px in Rust. The targeted light Worker model capture missed the Rust popup, while both builds captured their tooltip.
+
 ## Screenshot pairs
 
 Each link opens a pair with 0.4.1 on the left and Rust on the right. The label is the exact RGB pixel agreement reported by the harness.
@@ -117,7 +119,7 @@ Each link opens a pair with 0.4.1 on the left and Rust on the right. The label i
 | model-picker | 1.0 | [67.0%](evidence/standard/dark/model-picker-pair.png) | — |
 | notice | 1.0 | [71.3%](evidence/standard/dark/notice-pair.png) | [81.2%](evidence/standard/light/notice-pair.png) |
 | path-completions | 1.0 | [72.2%](evidence/standard/dark/path-completions-pair.png) | [84.9%](evidence/standard/light/path-completions-pair.png) |
-| tooltip | 1.0 | [75.3%](evidence/standard/dark/tooltip-pair.png) | [90.6%](evidence/standard/light/tooltip-pair.png) |
+| tooltip | 1.0 | [75.2%](evidence/standard/dark/tooltip-pair.png) | [90.5%](evidence/standard/light/tooltip-pair.png) |
 | tour-intro | 1.0 | [23.3%](evidence/standard/dark/tour-intro-pair.png) | [45.1%](evidence/standard/light/tour-intro-pair.png) |
 | tour-model | 1.0 | [15.2%](evidence/standard/dark/tour-model-pair.png) | [59.8%](evidence/standard/light/tour-model-pair.png) |
 
@@ -134,6 +136,8 @@ The full AT-SPI sweep reported 16 passes and nine failures. The dialog recheck p
 
 The full window sweep reported 27 passes, 18 failures and one blocked case. The tour, dialog motion, panel motion, pointer feedback and Agent popover journeys passed. The blocked Wayland terminal-drop case requires `foot`. The background and Open With journeys were initially using the old file-list roles, then switched to the merged table roles in `65b69f03`. The [file navigation](../../../../crates/amplefile-desktop/examples/window-smoke/file_navigation.rs#L113) and [setup](../../../../crates/amplefile-desktop/examples/window-smoke/setup.rs#L75) journeys still query the old list roles. [Window journey inventory](../../run-all-journeys.sh)
 
+On the merged build, Open With and Tour passed. Window Smoke failed its `Contains` OCR assertion. The background-menu journey reached the open menu and then failed to locate Ordinary Folder through OCR. Commit `a1e8003e` drives that selection through the actual file-row bounds.
+
 ```sh
 python3 scripts/check-ui-geometry.py
 /usr/bin/python3 -B benchmarks/native/visual/test_compare.py
@@ -147,3 +151,23 @@ benchmarks/native/run-all-journeys.sh 'window-*'
 ```
 
 The visual comparator tests and geometry lint passed. The lint reports 1,002 existing allowances across 76 files, with allowances removed for the migrated views. Formatting, the all-targets workspace check and the desktop build passed after merging `a0012dfc` as `b7ad534a`.
+
+## Release performance
+
+The baseline is `a0012dfc` and the candidate contains the overlay changes through `7d689b38`. Both used Cargo's optimized release profile, the same 100,000-file fixture, and lavapipe with two renderer threads. Each List run sampled idle CPU for 30 seconds before the wheel readings. The order alternated in three pairs. [Raw readings](release-performance.json)
+
+| Metric | Baseline median | Candidate median | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel to changed pixels | 56.835 ms | 73.572 ms | +1.398 ms |
+| Icons wheel to changed pixels | 58.796 ms | 66.392 ms | +7.597 ms |
+| Idle desktop CPU | 0.600% | 0.733% | +0.133 pp |
+| Idle Engine CPU | 0.033% | 0.033% | 0.000 pp |
+
+List paired changes ranged from −5.853 to +53.954 ms. Icons ranged from −8.558 to +17.676 ms. Idle desktop CPU moved by −0.200 to +0.200 percentage points. The three pairs alone do not establish the requested non-regression.
+
+```sh
+cargo build --release --locked --offline -j 4 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins
+LP_NUM_THREADS=2 /usr/bin/python3 -B benchmarks/native/product-parity/motion/qualify.py \
+  target/ui-menus-perf-base-bin/amplefile-desktop target/release/amplefile-desktop \
+  target/ui-menus-release-perf --mode list --mode icons --seconds 30 --pairs 3
+```
