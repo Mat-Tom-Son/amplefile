@@ -318,6 +318,18 @@ Engine protocol checks. Development builds used
 `CARGO_PROFILE_TEST_DEBUG` unset, producing a 95,311,744-byte Engine
 protocol executable. [Build and test commands](final/checks.tsv)
 
+All 25 AT-SPI walks passed. The checks covered Chat rename and creation,
+transcript links, model selection, Context disclosure, Work checklists,
+delegated questions, and saved continuations. [AT-SPI results](final/atspi.tsv)
+
+The Child Chat pairs compare the same surfaces in two fixtures. 0.4.1
+opens **Compare Prices** from its built-in contractor estimates Chat.
+Rust opens **Compare Prices** and its nested **Tax Detail** question from
+a real Engine delegation. The pair crops show the breadcrumb, read-only
+transcript and answer controls. The fixture wording and hierarchy differ.
+In all four Rust journeys one answer resumed the nested turn and Back
+returned one level at a time.
+
 ## Paired screenshots
 
 | State | Standard dark | Standard light | Large dark | Large light |
@@ -333,6 +345,8 @@ protocol executable. [Build and test commands](final/checks.tsv)
 | Agent model picker | [Pair](final/standard/dark/agent-model-picker-pair.png) | [Pair](final/standard/light/agent-model-picker-pair.png) | [Pair](final/large/dark/agent-model-picker-pair.png) | [Pair](final/large/light/agent-model-picker-pair.png) |
 | Historical Chat, folded | [Pair](final/standard/dark/older-chat-pair.png) | [Pair](final/standard/light/older-chat-pair.png) | [Pair](final/large/dark/older-chat-pair.png) | [Pair](final/large/light/older-chat-pair.png) |
 | Historical Chat, expanded | [Pair](final/standard/dark/older-chat-steps-pair.png) | [Pair](final/standard/light/older-chat-steps-pair.png) | [Pair](final/large/dark/older-chat-steps-pair.png) | [Pair](final/large/light/older-chat-steps-pair.png) |
+| Child Chat | [Pair](final/standard/dark/child-chat-pair.png) | [Pair](final/standard/light/child-chat-pair.png) | [Pair](final/large/dark/child-chat-pair.png) | [Pair](final/large/light/child-chat-pair.png) |
+| Child Chat question | [Pair](final/standard/dark/child-chat-question-pair.png) | [Pair](final/standard/light/child-chat-question-pair.png) | [Pair](final/large/dark/child-chat-question-pair.png) | [Pair](final/large/light/child-chat-question-pair.png) |
 
 ## Downloads
 

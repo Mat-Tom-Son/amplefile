@@ -9142,6 +9142,293 @@
             }
           ]
         },
+        "child-chat-question": {
+          ".child-work-row": [],
+          ".child-row-title": [],
+          ".child-row-copy": [],
+          ".child-row-state": [],
+          ".child-row-chevron": [],
+          ".child-chat-location": [
+            {
+              "rect": [
+                1121,
+                96,
+                319,
+                57.219
+              ],
+              "css": {
+                "display": "grid",
+                "width": "319px",
+                "height": "57.2188px",
+                "minWidth": "0px",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "4px",
+                "padding": "0px 16px 8px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(241, 241, 244)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "287px",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-breadcrumb": [
+            {
+              "rect": [
+                1132,
+                96,
+                246.5,
+                24
+              ],
+              "css": {
+                "display": "flex",
+                "width": "246.5px",
+                "height": "24px",
+                "minWidth": "auto",
+                "minHeight": "24px",
+                "maxWidth": "100%",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "2px",
+                "padding": "0px 5px 0px 2px",
+                "margin": "0px 0px 0px -5px",
+                "borderWidth": "0px",
+                "borderRadius": "5px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(173, 173, 180)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-meta": [
+            {
+              "rect": [
+                1137,
+                124,
+                280.297,
+                21.219
+              ],
+              "css": {
+                "display": "flex",
+                "width": "280.297px",
+                "height": "21.2188px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "14.4px",
+                "fontWeight": "400",
+                "lineHeight": "19.44px",
+                "gap": "2px 8px",
+                "padding": "0px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(173, 173, 180)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-chat-scroll": [
+            {
+              "rect": [
+                1121,
+                153.219,
+                319,
+                702.906
+              ],
+              "css": {
+                "display": "flex",
+                "width": "319px",
+                "height": "702.906px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "normal",
+                "padding": "0px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(241, 241, 244)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-chat-footer": [
+            {
+              "rect": [
+                1121,
+                856.125,
+                319,
+                43.875
+              ],
+              "css": {
+                "display": "block",
+                "width": "319px",
+                "height": "43.875px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "14.4px",
+                "fontWeight": "400",
+                "lineHeight": "20.88px",
+                "gap": "normal",
+                "padding": "10px 16px 12px",
+                "margin": "0px",
+                "borderWidth": "1px 0px 0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(173, 173, 180)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-work-view": [
+            {
+              "rect": [
+                1121,
+                96,
+                319,
+                804
+              ],
+              "css": {
+                "display": "grid",
+                "width": "319px",
+                "height": "804px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "0px",
+                "padding": "0px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "8px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(241, 241, 244)",
+                "boxShadow": "none",
+                "overflow": "hidden",
+                "gridTemplateColumns": "319px",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".work-question": [
+            {
+              "rect": [
+                1141,
+                453.125,
+                279,
+                233.469
+              ],
+              "css": {
+                "display": "grid",
+                "width": "279px",
+                "height": "233.469px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "9px",
+                "padding": "0px 0px 0px 14px",
+                "margin": "0px",
+                "borderWidth": "0px 0px 0px 2px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(241, 241, 244)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "263px",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".work-question textarea": [
+            {
+              "rect": [
+                1157,
+                576.547,
+                263,
+                64
+              ],
+              "css": {
+                "display": "block",
+                "width": "263px",
+                "height": "64px",
+                "minWidth": "auto",
+                "minHeight": "64px",
+                "maxWidth": "none",
+                "maxHeight": "240px",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "normal",
+                "padding": "10px 12px",
+                "margin": "0px",
+                "borderWidth": "1px",
+                "borderRadius": "12px",
+                "backgroundColor": "rgb(40, 40, 44)",
+                "color": "rgb(241, 241, 244)",
+                "boxShadow": "none",
+                "overflow": "auto",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "pre-wrap"
+              }
+            }
+          ]
+        },
         "context-control": {
           ".fm-chat .composer": [
             {
@@ -13190,6 +13477,293 @@
                 "opacity": "1",
                 "textOverflow": "clip",
                 "whiteSpace": "normal"
+              }
+            }
+          ]
+        },
+        "child-chat-question": {
+          ".child-work-row": [],
+          ".child-row-title": [],
+          ".child-row-copy": [],
+          ".child-row-state": [],
+          ".child-row-chevron": [],
+          ".child-chat-location": [
+            {
+              "rect": [
+                1121,
+                96,
+                319,
+                57.219
+              ],
+              "css": {
+                "display": "grid",
+                "width": "319px",
+                "height": "57.2188px",
+                "minWidth": "0px",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "4px",
+                "padding": "0px 16px 8px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "287px",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-breadcrumb": [
+            {
+              "rect": [
+                1132,
+                96,
+                246.5,
+                24
+              ],
+              "css": {
+                "display": "flex",
+                "width": "246.5px",
+                "height": "24px",
+                "minWidth": "auto",
+                "minHeight": "24px",
+                "maxWidth": "100%",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "2px",
+                "padding": "0px 5px 0px 2px",
+                "margin": "0px 0px 0px -5px",
+                "borderWidth": "0px",
+                "borderRadius": "5px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(93, 93, 98)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-meta": [
+            {
+              "rect": [
+                1137,
+                124,
+                280.297,
+                21.219
+              ],
+              "css": {
+                "display": "flex",
+                "width": "280.297px",
+                "height": "21.2188px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "14.4px",
+                "fontWeight": "400",
+                "lineHeight": "19.44px",
+                "gap": "2px 8px",
+                "padding": "0px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(93, 93, 98)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-chat-scroll": [
+            {
+              "rect": [
+                1121,
+                153.219,
+                319,
+                702.906
+              ],
+              "css": {
+                "display": "flex",
+                "width": "319px",
+                "height": "702.906px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "normal",
+                "padding": "0px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-chat-footer": [
+            {
+              "rect": [
+                1121,
+                856.125,
+                319,
+                43.875
+              ],
+              "css": {
+                "display": "block",
+                "width": "319px",
+                "height": "43.875px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "14.4px",
+                "fontWeight": "400",
+                "lineHeight": "20.88px",
+                "gap": "normal",
+                "padding": "10px 16px 12px",
+                "margin": "0px",
+                "borderWidth": "1px 0px 0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(93, 93, 98)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".child-work-view": [
+            {
+              "rect": [
+                1121,
+                96,
+                319,
+                804
+              ],
+              "css": {
+                "display": "grid",
+                "width": "319px",
+                "height": "804px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "0px",
+                "padding": "0px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "8px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "hidden",
+                "gridTemplateColumns": "319px",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".work-question": [
+            {
+              "rect": [
+                1141,
+                453.125,
+                279,
+                233.469
+              ],
+              "css": {
+                "display": "grid",
+                "width": "279px",
+                "height": "233.469px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "15.6px",
+                "fontWeight": "400",
+                "lineHeight": "21.06px",
+                "gap": "9px",
+                "padding": "0px 0px 0px 14px",
+                "margin": "0px",
+                "borderWidth": "0px 0px 0px 2px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "263px",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "normal"
+              }
+            }
+          ],
+          ".work-question textarea": [
+            {
+              "rect": [
+                1157,
+                576.547,
+                263,
+                64
+              ],
+              "css": {
+                "display": "block",
+                "width": "263px",
+                "height": "64px",
+                "minWidth": "auto",
+                "minHeight": "64px",
+                "maxWidth": "none",
+                "maxHeight": "240px",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "normal",
+                "padding": "10px 12px",
+                "margin": "0px",
+                "borderWidth": "1px",
+                "borderRadius": "12px",
+                "backgroundColor": "rgb(255, 255, 255)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "auto",
+                "gridTemplateColumns": "none",
+                "opacity": "1",
+                "textOverflow": "clip",
+                "whiteSpace": "pre-wrap"
               }
             }
           ]

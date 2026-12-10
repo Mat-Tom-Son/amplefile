@@ -1,0 +1,26 @@
+AT-SPI journey	Result
+drives	Passed
+window	Passed
+dialogs	Passed
+chooser	Passed
+chooser-keys	Passed
+settings-controls	Passed
+tour-failures	Passed
+chats-filter	Passed
+app-updates	Passed
+nested-folders	Passed
+folder-activity	Passed
+chat-status-order	Passed
+search-worker	Passed
+notice-cards	Passed
+ordinary-notice	Passed
+notice-timeout	Passed
+trash-show	Passed
+trash-coverage	Passed
+drive-menu	Passed
+folder-tabs	Passed
+tab-limit	Passed
+listing-details	Passed
+new-window-position	Passed
+request-work	Passed
+domain-controls	Passed
