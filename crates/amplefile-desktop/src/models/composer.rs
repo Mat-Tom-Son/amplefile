@@ -679,7 +679,7 @@ fn format_tokens(value: u64) -> String {
             let precise = value < whole_at;
             let unit = if precise { scale / 10 } else { scale };
             let rounded = value / unit + u64::from(value % unit >= unit / 2);
-            if precise && rounded % 10 != 0 {
+            if precise && !rounded.is_multiple_of(10) {
                 return format!("{}.{}{suffix}", rounded / 10, rounded % 10);
             }
             let whole = if precise { rounded / 10 } else { rounded };
