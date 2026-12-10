@@ -307,7 +307,8 @@ impl Engine {
         lock(&self.inner.graph).note_child_read(reader, task, result)
     }
     pub fn request(&self, id: &str) -> io::Result<Value> {
-        lock(&self.inner.graph).show(id)
+        let snapshot = lock(&self.inner.graph).snapshot(id)?;
+        Ok(serde_json::to_value(snapshot.load()?)?)
     }
     pub fn request_for(&self, caller: Uuid, request_id: &str) -> io::Result<Value> {
         lock(&self.inner.graph).show_for(caller, request_id)

@@ -323,8 +323,8 @@ record!(JobUpdate {
 });
 
 #[derive(Serialize)]
-pub(super) struct RequestDetail<'a> {
-    pub record: &'a RequestRecord,
-    pub questions: Vec<&'a Question>,
+pub(crate) struct RequestDetail {
+    pub record: RequestRecord,
+    pub questions: Vec<Question>,
     pub results: Vec<ResultRecord>,
 }

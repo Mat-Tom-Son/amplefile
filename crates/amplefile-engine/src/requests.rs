@@ -147,6 +147,35 @@ pub(crate) struct Graph {
     tasks: HashMap<String, String>,
     compact_after: [u64; 2],
 }
+
+pub(crate) struct RequestSnapshot {
+    results_root: PathBuf,
+    record: RequestRecord,
+    questions: Vec<Question>,
+}
+
+impl RequestSnapshot {
+    pub(crate) fn load(self) -> io::Result<RequestDetail> {
+        let mut results = Vec::new();
+        for reference in self.record.results.iter() {
+            let result = required(&reference.result_id, "resultId")?;
+            let request = required(&self.record.request_id, "requestId")?;
+            if !safe_id(result, "res") || !safe_id(request, "req") {
+                return Err(invalid("Invalid recorded result id."));
+            }
+            results.push(serde_json::from_reader(File::open(
+                self.results_root
+                    .join(request)
+                    .join(format!("{result}.json")),
+            )?)?);
+        }
+        Ok(RequestDetail {
+            record: self.record,
+            questions: self.questions,
+            results,
+        })
+    }
+}
 impl Graph {
     pub(super) fn record_action(&mut self, task: Uuid, mut action: Action) -> io::Result<()> {
         let key = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
@@ -338,40 +367,25 @@ impl Graph {
             .and_then(|id| self.records.get(id))
             .is_some_and(|request| request.parent_task_id.as_ref().is_some())
     }
-    fn show_record(&self, id: &str) -> io::Result<RequestDetail<'_>> {
-        let r = self
+    pub(crate) fn snapshot(&self, id: &str) -> io::Result<RequestSnapshot> {
+        let record = self
             .records
             .get(id)
             .or_else(|| self.tasks.get(id).and_then(|key| self.records.get(key)))
             .ok_or_else(missing)?;
-        let mut results = vec![];
-        for rref in r.results.iter() {
-            let rid = required(&rref.result_id, "resultId")?;
-            let req = required(&r.request_id, "requestId")?;
-            if !safe_id(rid, "res") || !safe_id(req, "req") {
-                return Err(invalid("Invalid recorded result id."));
-            }
-            let result: ResultRecord = serde_json::from_reader(File::open(
-                self.base
-                    .join("results")
-                    .join(req)
-                    .join(format!("{rid}.json")),
-            )?)?;
-            results.push(result);
-        }
-        Ok(RequestDetail {
-            record: r,
-            questions: r
+        Ok(RequestSnapshot {
+            results_root: self.base.join("results"),
+            record: record.clone(),
+            questions: record
                 .question_ids
                 .iter()
-                .filter_map(|id| self.questions.get(id))
+                .filter_map(|id| self.questions.get(id).cloned())
                 .collect(),
-            results,
         })
     }
 
     pub fn show(&self, id: &str) -> io::Result<Value> {
-        Ok(serde_json::to_value(self.show_record(id)?)?)
+        Ok(serde_json::to_value(self.snapshot(id)?.load()?)?)
     }
     pub fn direct_children(&self, task: Uuid, scope: Option<&str>) -> io::Result<Value> {
         let id = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
@@ -416,7 +430,7 @@ impl Graph {
                 "This request was not handed off by the calling task's request.",
             ));
         }
-        let show = self.show_record(id)?;
+        let show = self.snapshot(id)?.load()?;
         Ok(json!({
             "record": {
                 "requestId": id,
