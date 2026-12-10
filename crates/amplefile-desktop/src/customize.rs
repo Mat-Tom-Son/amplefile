@@ -58,6 +58,8 @@ struct Customize {
     role_error: Option<String>,
     original_role: RoleFields,
     instructions: String,
+    instructions_height: f32,
+    instructions_drag: Option<(f32, f32)>,
     instructions_save: FieldSave,
     instructions_error: Option<String>,
     close_after_save: bool,
@@ -515,6 +517,37 @@ impl Render for Customize {
             .id("customize")
             .key_context("FileDialog")
             .track_focus(&self.focus)
+            .on_mouse_move(cx.listener(|view, event: &gpui::MouseMoveEvent, _, cx| {
+                let Some((start_y, start_h)) = view.instructions_drag else {
+                    return;
+                };
+                if event.pressed_button != Some(gpui::MouseButton::Left) {
+                    view.instructions_drag = None;
+                    cx.notify();
+                    return;
+                }
+                let next = (start_h + (f32::from(event.position.y) - start_y)).clamp(92., 360.);
+                if (view.instructions_height - next).abs() > 0.5 {
+                    view.instructions_height = next;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    if view.instructions_drag.take().is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                gpui::MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    if view.instructions_drag.take().is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
             .on_action(cx.listener(|view, _: &crate::dialog::Dismiss, w, cx| {
                 cx.stop_propagation();
                 view.escape(w, cx);
@@ -634,7 +667,7 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
             focus,
             folder,
             state,
-            instructions_input: cx.new(|cx| InputState::new(w, cx).multi_line(true).rows(3)),
+            instructions_input: cx.new(|cx| InputState::new(w, cx).multi_line(true).rows(5)),
             role_draft: None,
             busy: true,
             loaded: false,
@@ -660,6 +693,8 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
             role_error: None,
             original_role: RoleFields::default(),
             instructions: String::new(),
+            instructions_height: 112.,
+            instructions_drag: None,
             instructions_save: FieldSave::Pristine,
             instructions_error: None,
             close_after_save: false,

@@ -193,6 +193,7 @@ fn main() -> io::Result<()> {
             let suggestions = engine.folder_suggestions(
                 owner.clone(),
                 std::path::PathBuf::new(),
+                Vec::new(),
                 &std::sync::atomic::AtomicBool::new(false),
             )?;
             if suggestions.suggestions.is_empty() {

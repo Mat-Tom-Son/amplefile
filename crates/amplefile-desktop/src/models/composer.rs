@@ -35,10 +35,13 @@ impl Item {
     }
 }
 impl ModelPicker {
-    fn groups(&self, query: &str, show_setup: bool) -> Vec<(String, bool, Vec<Item>)> {
-        let mut groups = BTreeMap::<String, Vec<Item>>::new();
+    fn groups(
+        &self,
+        query: &str,
+        show_setup: bool,
+    ) -> Vec<(String, Option<amplefile_engine::Harness>, bool, Vec<Item>)> {
+        let mut groups = BTreeMap::<String, (amplefile_engine::Harness, Vec<Item>)>::new();
         let mut current = None;
-        let mut all_groups = std::collections::BTreeSet::new();
         for provider in self.catalog.iter().filter(|p| p.ready()) {
             for model in &provider.models {
                 let label = provider.status.harness.label();
@@ -46,7 +49,6 @@ impl ModelPicker {
                     .group
                     .as_deref()
                     .map_or_else(|| label.to_owned(), |g| format!("{label} · {g}"));
-                all_groups.insert(group.clone());
                 if !matches(provider, model, query) {
                     continue;
                 }
@@ -56,14 +58,18 @@ impl ModelPicker {
                 });
                 let item = Item::model(provider, model, selected);
                 if selected {
-                    current = Some(item);
+                    current = Some((provider.status.harness, item));
                 } else {
-                    groups.entry(group).or_default().push(item);
+                    groups
+                        .entry(group)
+                        .or_insert_with(|| (provider.status.harness, Vec::new()))
+                        .1
+                        .push(item);
                 }
             }
         }
         let mut rows = Vec::new();
-        if let Some(current) = current {
+        if let Some((harness, current)) = current {
             let label = if self.overridden {
                 "Current"
             } else {
@@ -71,6 +77,7 @@ impl ModelPicker {
             };
             rows.push((
                 label.into(),
+                Some(harness),
                 !self.overridden || !groups.is_empty(),
                 vec![current],
             ));
@@ -78,6 +85,7 @@ impl ModelPicker {
         if self.overridden && query.is_empty() {
             rows.push((
                 String::new(),
+                None,
                 false,
                 vec![Item {
                     title: "Use Default".into(),
@@ -90,7 +98,7 @@ impl ModelPicker {
         rows.extend(
             groups
                 .into_iter()
-                .map(|(name, items)| (name, all_groups.len() > 1, items)),
+                .map(|(name, (harness, items))| (name, Some(harness), true, items)),
         );
         if show_setup && query.is_empty() {
             let waiting = self
@@ -108,7 +116,7 @@ impl ModelPicker {
                     }),
                 })
                 .collect();
-            rows.push((String::new(), false, waiting));
+            rows.push((String::new(), None, false, waiting));
         }
         rows
     }
@@ -201,7 +209,8 @@ impl FileManager {
             .max_h(MODEL_OPTIONS_HEIGHT)
             .overflow_y_scroll()
             .track_scroll(&picker.scroll);
-        for (group_index, (label, show_heading, items)) in
+        let mut shown_groups = 0usize;
+        for (group_index, (label, harness, show_heading, items)) in
             picker.groups(&query, !self.agent).into_iter().enumerate()
         {
             if items.is_empty() {
@@ -212,7 +221,17 @@ impl FileManager {
             });
             if let Some(group) = group {
                 let label_element = if show_heading {
-                    heading(label.clone())
+                    let divider = shown_groups > 0;
+                    shown_groups += 1;
+                    let logo = harness.map(|h| {
+                        crate::views::icon(
+                            crate::chat_views::harness_icon_asset(h),
+                            14.,
+                            Color::Text,
+                        )
+                        .into_any_element()
+                    });
+                    ComposerMenu::harness_heading(ui, label.clone(), logo, divider)
                 } else {
                     div().h_0()
                 };

@@ -234,8 +234,10 @@ impl Customize {
                     .children(self.instructions_save.status("customize-instructions-save")),
             )
             .child(
-                div()
+                v_flex()
                     .id("worker-instructions-field")
+                    .w_full()
+                    .gap(SPACE_4)
                     .capture_action(cx.listener(
                         |view, enter: &gpui_component::input::Enter, w, cx| {
                             if enter.secondary {
@@ -245,9 +247,47 @@ impl Customize {
                         },
                     ))
                     .child(
-                        crate::semantics::input("worker-instructions", "Instructions", &self.instructions_input, cx,
-                            Field::input(ui, FieldKind::Multiline, Input::new(&self.instructions_input)
-                            .disabled(self.instructions_save == FieldSave::Saving))),
+                        crate::semantics::input(
+                            "worker-instructions",
+                            "Instructions",
+                            &self.instructions_input,
+                            cx,
+                            Field::input(
+                                ui,
+                                FieldKind::Multiline,
+                                Input::new(&self.instructions_input)
+                                    .disabled(self.instructions_save == FieldSave::Saving),
+                            )
+                            .h(gpui::Pixels::from(self.instructions_height)),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .id("instructions-resize-handle")
+                            .w_full()
+                            .h(SPACE_10)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_ns_resize()
+                            .rounded(RADIUS_SMALL)
+                            .hover(|s| s.bg(ui.palette.hover))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|view, event: &gpui::MouseDownEvent, _, cx| {
+                                    view.instructions_drag =
+                                        Some((event.position.y.into(), view.instructions_height));
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .w(SPACE_30)
+                                    .h(SPACE_3)
+                                    .rounded_full()
+                                    .bg(ui.palette.card_border),
+                            ),
                     ),
             )
             .children(self.instructions_error.as_ref().map(|error| {

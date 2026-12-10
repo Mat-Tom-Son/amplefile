@@ -643,9 +643,11 @@ impl Server {
                         .map_err(Into::into)
                 },
             ),
-            Command::FolderSuggestions { folder, path } => {
-                Response::from_result(self.begin_suggestions(folder, path))
-            }
+            Command::FolderSuggestions {
+                folder,
+                path,
+                dismissed,
+            } => Response::from_result(self.begin_suggestions(folder, path, dismissed)),
             Command::PollFolderSuggestions { reader, leave } => {
                 Response::from_result(self.poll_suggestions(reader, leave))
             }

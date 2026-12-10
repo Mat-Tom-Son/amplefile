@@ -292,10 +292,17 @@ impl FileManager {
         };
         let expanded = picker.open;
         let disabled = self.chat.running().is_some() || self.chat.busy;
+        let leading = (!setup)
+            .then(|| self.active_chat_harness())
+            .flatten()
+            .map(|harness| {
+                icon(crate::chat_views::harness_icon_asset(harness), 14., MUTED).into_any_element()
+            });
         let control = ComposerMeta::model(
             crate::appearance::ui(),
             "harness-picker",
             caption_text,
+            leading,
             self.agent,
             setup,
             expanded,

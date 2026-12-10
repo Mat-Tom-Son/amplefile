@@ -413,10 +413,12 @@ impl FileManager {
             .as_ref()
             .filter(|(target, _)| target == &key)
             .map(|(_, edge)| *edge);
-        div()
+        column()
             .id(drag_id)
             .relative()
             .w_full()
+            .min_w_0()
+            .flex_shrink_0()
             .on_drag(
                 layout::DraggedSidebarItem {
                     key: drag_key,
@@ -500,9 +502,10 @@ impl FileManager {
             .section_drop
             .filter(|(target, _)| *target == section)
             .map(|(_, edge)| edge);
-        div()
+        column()
             .relative()
             .w_full()
+            .min_w_0()
             .flex_shrink_0()
             .when(dragging, |slot| {
                 slot.on_drag_move::<layout::DraggedSidebarSection>(cx.listener(
@@ -842,7 +845,7 @@ impl FileManager {
                 }),
             );
         let standard_folded = layout.is_folded(layout::SidebarSection::Standard);
-        let mut standard = column().child(
+        let mut standard = column().w(content_width).flex_shrink_0().child(
             self.sidebar_section_header(
                 ui,
                 layout::SidebarSection::Standard,
@@ -1034,7 +1037,7 @@ impl FileManager {
                     row,
                     cx,
                 );
-                let slot = div()
+                let slot = column()
                     .flex_none()
                     .w(content_width)
                     .min_w_0()

@@ -203,7 +203,7 @@ impl Field {
             FieldKind::Message => (ui.metrics.message_field(), RADIUS_MESSAGE),
             FieldKind::Customize => (CUSTOMIZE_FIELD_HEIGHT, RADIUS_CONTROL),
             FieldKind::Multiline => (
-                ui.metrics.line(Text::DialogParagraph) * 3. + (SPACE_7 + BORDER) * 2.,
+                ui.metrics.line(Text::DialogParagraph) * 5. + (SPACE_7 + BORDER) * 2.,
                 RADIUS_CONTROL,
             ),
             FieldKind::Path => {
@@ -225,9 +225,7 @@ impl Field {
             )
             .w_full()
             .min_h(height)
-            .when(!matches!(kind, FieldKind::Multiline), |input| {
-                input.h(height)
-            })
+            .h(height)
             .px(SPACE_10)
             .py(match kind {
                 FieldKind::Multiline => SPACE_7,

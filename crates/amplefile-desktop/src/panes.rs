@@ -201,29 +201,32 @@ impl FileManager {
 
     pub(super) fn divider(&self, pane: Pane, w: &Window, cx: &Context<Self>) -> impl IntoElement {
         let current = self.pane_width(pane, w);
-        let width = gpui::Pixels::from(current) - tokens::SPACE_4;
+        let width = gpui::Pixels::from(current) - tokens::SPACE_5;
+        let group = gpui::SharedString::from(format!("pane-divider-{}", pane as usize));
         let showing = self.chrome.panes.focus(pane).is_focused(w)
             || self.chrome.panes.drag.is_some_and(|drag| drag.pane == pane);
         let mut line = div()
             .id(("pane-divider-line", pane as usize))
             .absolute()
-            .top(tokens::SPACE_8)
-            .bottom(tokens::SPACE_8)
-            .left(tokens::SPACE_3)
+            .top(tokens::SPACE_6)
+            .bottom(tokens::SPACE_6)
+            .left(tokens::SPACE_4)
             .w(tokens::SPACE_2)
-            .rounded(tokens::SPACE_1)
+            .rounded_full()
             .bg(crate::appearance::rgb(Color::AccentText))
-            .opacity(if showing { 0.55 } else { 0. });
+            .opacity(if showing { 0.72 } else { 0. })
+            .group_hover(group.clone(), |s| s.opacity(0.65));
         let mut transition = crate::controls::transition(120, None);
         transition.easing = crate::motion::ease;
         line.interactivity().set_style_transition(transition);
         let divider = div()
             .id(pane.label())
+            .group(group)
             .child(line)
             .absolute()
             .top_0()
             .bottom_0()
-            .w(tokens::DIVIDER_HIT_WIDTH)
+            .w(tokens::SPACE_10)
             .map(|d| match pane {
                 Pane::Sidebar => d.left(width),
                 Pane::Inspector => d.right(width),

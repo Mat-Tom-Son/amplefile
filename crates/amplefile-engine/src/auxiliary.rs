@@ -90,6 +90,8 @@ impl Engine {
                 "--print",
                 "--output-format",
                 "json",
+                "--effort",
+                "low",
                 "--tools",
                 "",
                 "--strict-mcp-config",
@@ -138,6 +140,14 @@ impl Engine {
                     schema_path.into_os_string(),
                 ],
             );
+        }
+        if choice.id == Harness::ClaudeCode
+            && let Some(schema) = output_schema
+        {
+            args.extend([
+                OsString::from("--json-schema"),
+                OsString::from(serde_json::to_string(schema)?),
+            ]);
         }
         if choice.id == Harness::Antigravity {
             let base = &self.inner.store.base;
@@ -201,6 +211,9 @@ fn cli_reply(w: &mut Wire, harness: Harness) -> crate::EngineResult<String> {
         let event = w.next(None)?;
         match (harness, event["type"].as_str()) {
             (Harness::ClaudeCode, Some("result")) if event["is_error"] != true => {
+                if !event["structured_output"].is_null() {
+                    return Ok(event["structured_output"].to_string());
+                }
                 return Ok(event["result"].as_str().unwrap_or_default().into());
             }
             (Harness::Codex, Some("item.completed"))

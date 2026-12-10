@@ -205,13 +205,15 @@ impl Graph {
             return Ok(None);
         };
         let request_id = required(&record.request_id, "requestId")?;
-        let task_id = record
+        let Some(task_id) = record
             .turns
             .iter()
             .last()
             .and_then(|t| t.task_id.as_deref())
             .and_then(|id| id.parse().ok())
-            .ok_or_else(missing)?;
+        else {
+            return Ok(None);
+        };
         let can_stop = outstanding(record) && record.stop_requested_at.as_ref().is_none();
         let can_continue = !live && !can_stop && self.delivery(request_id, true)?.is_some();
         let can_reply = !live

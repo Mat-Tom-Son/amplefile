@@ -306,6 +306,7 @@ impl FileManager {
                         .press(
                             card_row(i > 0)
                                 .id(("related-file", i))
+                                .rounded(tokens::RADIUS_COMPACT)
                                 .control_feedback()
                                 .child(super::views::file_glyph(path, false, 18.))
                                 .child(
@@ -396,8 +397,9 @@ impl FileManager {
                 Description::new("measure-folder", Role::Button, label).press(
                     div()
                         .id("measure-folder")
+                        .px(tokens::SPACE_4)
+                        .rounded(tokens::RADIUS_SMALL)
                         .control_feedback()
-                        .rounded(tokens::SPACE_4)
                         .text_color(rgb(BLUE))
                         .child(label)
                         .when_some(tip, |v, msg| {
@@ -470,7 +472,9 @@ impl FileManager {
                             format!("{verb} {name}"),
                         )
                         .press(
-                            line.id(("receipt-file", i)).control_feedback(),
+                            line.id(("receipt-file", i))
+                                .rounded(tokens::RADIUS_COMPACT)
+                                .control_feedback(),
                             cx.listener(move |v, _, w, cx| {
                                 if v.visible_worker_receipt().is_some_and(|receipt| {
                                     receipt
@@ -634,6 +638,7 @@ impl FileManager {
                     .press(
                         card_row(true)
                             .id("more-history")
+                            .rounded(tokens::RADIUS_COMPACT)
                             .control_feedback()
                             .justify_center()
                             .text_color(rgb(BLUE))

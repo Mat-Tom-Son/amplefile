@@ -3,10 +3,14 @@ use crate::appearance::theme::Color;
 use crate::{appearance, controls::ControlFeedback};
 use amplefile_desktop::ui::{
     WindowBrand,
-    tokens::{LINUX_TITLEBAR_HEIGHT, SMALL_ICON, SPACE_4, SPACE_8, SPACE_10, WINDOW_BUTTON_SIZE},
+    tokens::{
+        LINUX_TITLEBAR_HEIGHT, SMALL_ICON, SPACE_4, SPACE_6, SPACE_8, SPACE_10, WINDOW_BUTTON_SIZE,
+    },
 };
 use amplefile_platform::WindowButton;
-use gpui::{App, ClickEvent, MouseButton, ParentElement, Styled, Window, div, prelude::*, svg};
+use gpui::{
+    App, ClickEvent, MouseButton, ParentElement, ResizeEdge, Styled, Window, div, prelude::*, svg,
+};
 use gpui_component::InteractiveElementExt;
 
 pub(super) fn titlebar(
@@ -114,4 +118,91 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
             }
         },
     )
+}
+
+/// Invisible client-side resize handles around the window perimeter when unmaximized.
+pub(super) fn resize_handles(window: &Window) -> Option<Vec<gpui::AnyElement>> {
+    if window.is_maximized() {
+        return None;
+    }
+    let handle = |id: &'static str, edge: ResizeEdge, strip: gpui::Div| {
+        strip
+            .id(id)
+            .absolute()
+            .on_mouse_down(MouseButton::Left, move |_, w, cx| {
+                w.start_window_resize(edge);
+                cx.stop_propagation();
+            })
+            .into_any_element()
+    };
+    Some(vec![
+        handle(
+            "resize-left",
+            ResizeEdge::Left,
+            div()
+                .top(SPACE_10)
+                .bottom(SPACE_10)
+                .left_0()
+                .w(SPACE_6)
+                .cursor_ew_resize(),
+        ),
+        handle(
+            "resize-right",
+            ResizeEdge::Right,
+            div()
+                .top(SPACE_10)
+                .bottom(SPACE_10)
+                .right_0()
+                .w(SPACE_6)
+                .cursor_ew_resize(),
+        ),
+        handle(
+            "resize-bottom",
+            ResizeEdge::Bottom,
+            div()
+                .left(SPACE_10)
+                .right(SPACE_10)
+                .bottom_0()
+                .h(SPACE_6)
+                .cursor_ns_resize(),
+        ),
+        handle(
+            "resize-top",
+            ResizeEdge::Top,
+            div()
+                .left(SPACE_10)
+                .right(SPACE_10)
+                .top_0()
+                .h(SPACE_4)
+                .cursor_ns_resize(),
+        ),
+        handle(
+            "resize-top-left",
+            ResizeEdge::TopLeft,
+            div().top_0().left_0().size(SPACE_10).cursor_nwse_resize(),
+        ),
+        handle(
+            "resize-top-right",
+            ResizeEdge::TopRight,
+            div().top_0().right_0().size(SPACE_10).cursor_nesw_resize(),
+        ),
+        handle(
+            "resize-bottom-left",
+            ResizeEdge::BottomLeft,
+            div()
+                .bottom_0()
+                .left_0()
+                .size(SPACE_10)
+                .cursor_nesw_resize(),
+        ),
+        handle(
+            "resize-bottom-right",
+            ResizeEdge::BottomRight,
+            div()
+                .bottom_0()
+                .right_0()
+                .size(SPACE_10)
+                .cursor_nwse_resize(),
+        ),
+    ])
 }

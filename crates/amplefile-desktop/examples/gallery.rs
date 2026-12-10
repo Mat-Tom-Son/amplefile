@@ -561,7 +561,7 @@ impl Gallery {
                         ComposerMeta::layout()
                             .justify_between()
                             .child(ComposerMeta::model(
-                                ui, "models", model, false, false, false, false,
+                                ui, "models", model, None, false, false, false, false,
                             ))
                             .child(ComposerMeta::context(
                                 ui,
@@ -631,7 +631,16 @@ impl Gallery {
                         )),
                     ))
                     .child(ComposerMeta::place(ComposerMeta::layout().child(
-                        ComposerMeta::model(ui, "agent-model", model, true, false, false, false),
+                        ComposerMeta::model(
+                            ui,
+                            "agent-model",
+                            model,
+                            None,
+                            true,
+                            false,
+                            false,
+                            false,
+                        ),
                     ))),
             );
         div().size_full().child(

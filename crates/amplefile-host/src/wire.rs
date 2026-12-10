@@ -129,6 +129,8 @@ pub enum Command {
     FolderSuggestions {
         folder: String,
         path: PathBuf,
+        #[serde(default)]
+        dismissed: Vec<String>,
     },
     PollFolderSuggestions {
         reader: Uuid,

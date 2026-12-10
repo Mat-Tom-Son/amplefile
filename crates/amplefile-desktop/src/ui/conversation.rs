@@ -182,6 +182,35 @@ impl ComposerMenu {
             .child(title.into())
     }
 
+    pub fn harness_heading(
+        ui: Ui,
+        title: impl Into<SharedString>,
+        logo: Option<gpui::AnyElement>,
+        divider: bool,
+    ) -> Div {
+        row()
+            .w_full()
+            .items_center()
+            .gap(SPACE_6)
+            .when(divider, |el| {
+                el.mt(SPACE_4)
+                    .pt(SPACE_8)
+                    .border_t(BORDER)
+                    .border_color(ui.palette.card_border)
+            })
+            .when(!divider, |el| el.pt(SPACE_8))
+            .pb(SPACE_4)
+            .px(SPACE_10)
+            .children(logo)
+            .child(
+                ui.metrics
+                    .text(div().min_w_0(), Text::Body)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ui.palette.text)
+                    .child(title.into()),
+            )
+    }
+
     pub fn option(
         ui: Ui,
         id: impl Into<ElementId>,
@@ -284,10 +313,12 @@ impl ComposerMeta {
         element.mt(SPACE_6).pl(SPACE_8).pr(SPACE_9)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn model(
         ui: Ui,
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
+        leading: Option<gpui::AnyElement>,
         agent: bool,
         setup: bool,
         open: bool,
@@ -312,7 +343,7 @@ impl ComposerMeta {
                 HEADING_ACTION
             })
             .px(inset)
-            .gap(SPACE_4)
+            .gap(SPACE_5)
             .rounded(radius)
             .text_color(if setup {
                 ui.palette.link
@@ -324,6 +355,7 @@ impl ComposerMeta {
             } else {
                 FontWeight::MEDIUM
             })
+            .children(leading)
             .child(ui.ellipsis(label, Text::Caption))
             .when(!setup, |button| {
                 button.child(icons::glyph("chevron-down", CARET_ICON))

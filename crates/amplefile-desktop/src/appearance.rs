@@ -319,11 +319,11 @@ pub fn chat_ui() -> amplefile_desktop::ui::Ui {
 }
 
 pub fn composer_menu_surface() -> gpui::Rgba {
-    gpui::rgb(COLORS.get().ground.surface)
+    rgb(theme::Color::Card)
 }
 
 pub fn composer_context_hover() -> gpui::Rgba {
-    gpui::rgb(COLORS.get().ground.hover)
+    rgb(theme::Color::RowHover)
 }
 
 pub fn rgb(role: theme::Color) -> gpui::Rgba {

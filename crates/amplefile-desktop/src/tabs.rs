@@ -725,13 +725,16 @@ impl Render for FileTabs {
             }
         }
         let body = body.child(div().flex_1().min_h_0().children(self.front_view()));
-        crate::accessibility::file_window(
-            div()
-                .relative()
-                .size_full()
-                .child(body)
-                .children(self.tab_menu.render())
-                .child(self.dialogs.clone()),
-        )
+        let mut root = div()
+            .relative()
+            .size_full()
+            .child(body)
+            .children(self.tab_menu.render())
+            .child(self.dialogs.clone());
+        #[cfg(target_os = "linux")]
+        if let Some(handles) = crate::window_titlebar::resize_handles(window) {
+            root = root.children(handles);
+        }
+        crate::accessibility::file_window(root)
     }
 }

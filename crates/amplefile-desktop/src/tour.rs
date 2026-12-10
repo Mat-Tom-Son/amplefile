@@ -678,7 +678,7 @@ impl FileManager {
         {
             return answer.suggestions.clone();
         }
-        self.suggested_requests()
+        self.suggested_requests(cx)
     }
     fn tour_folder(&mut self, p: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.chrome.tour.target = Some(p.clone());

@@ -367,95 +367,266 @@ impl FileManager {
             );
             content = content.child(controls);
             content = content.children(self.automation_read_notice(cx));
-            let templates = self.suggested_automations();
-            if !templates.is_empty() {
+            self.ensure_suggestion_prefs_loaded(cx);
+            let all_templates = self.inspector.folder_panel.templates.clone();
+            if !all_templates.is_empty() {
                 use crate::controls::{AutomationSwitch, DisclosureBody, disclosure_caret};
                 use amplefile_desktop::ui::motion::DISCLOSURE_HOVER_MS;
 
+                let automations_focus = self
+                    .inspector
+                    .folder_panel
+                    .automations_focus
+                    .get_or_insert_with(|| cx.focus_handle().tab_stop(true))
+                    .clone();
+                let templates = self.suggested_automations(cx);
                 let expanded = !self.inspector.folder_panel.templates_collapsed;
+                let hide_generate = self.hide_generate_automations(cx);
+                let has_hidden = self.has_hidden_automations(cx);
                 let group = SharedString::from("automation-disclosure");
-                let heading = Description::new("info-automations", Role::Button, "Automations")
-                    .properties(|node| node.set_expanded(expanded))
-                    .press(
-                        ui.metrics
-                            .text(row(), tokens::Text::Compact)
-                            .id("automation-disclosure")
-                            .group(group.clone())
-                            .w_full()
-                            .h(ui.metrics.automation_heading())
-                            .pl(tokens::SPACE_4)
-                            .pr(tokens::SPACE_6)
-                            .rounded(tokens::RADIUS_COMPACT)
-                            .justify_between()
-                            .hover(|style| style.bg(ui.palette.hover))
-                            .transition_feedback(DISCLOSURE_HOVER_MS, None)
-                            .font_family(crate::appearance::interface_semibold_family())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Automations")
-                            .child(disclosure_caret(group, expanded)),
-                        cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
+                let owner = cx.weak_entity();
+                let template_menu_items: Vec<(String, String, bool)> = all_templates
+                    .iter()
+                    .filter(|t| t["existing"] != true)
+                    .filter_map(|t| {
+                        let id = t["templateId"].as_str()?.to_owned();
+                        let title = t["title"].as_str().unwrap_or("Automation").to_owned();
+                        let hidden = self.is_automation_hidden(&id, cx);
+                        Some((id, title, hidden))
+                    })
+                    .collect();
+                let settings_menu = crate::menus::MenuButton::popup(
+                    "automation-settings-menu",
+                    "Automation Options",
+                    "",
+                    self.focus.clone(),
+                    move |mut menu, _, _| {
+                        for (id, title, hidden) in &template_menu_items {
+                            let owner = owner.clone();
+                            let id = id.clone();
+                            menu = menu.entry(
+                                crate::menus::PopupMenuItem::new(title.clone())
+                                    .checked(!hidden)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = owner.update(cx, |v, cx| {
+                                            v.toggle_automation_visibility(id.clone(), cx);
+                                        });
+                                    }),
+                            );
+                        }
+                        if has_hidden {
+                            let owner = owner.clone();
+                            menu = menu.entry(
+                                crate::menus::PopupMenuItem::new("Show All Automations").on_click(
+                                    move |_, _, cx| {
+                                        let _ = owner.update(cx, |v, cx| {
+                                            v.restore_all_automations(cx);
+                                        });
+                                    },
+                                ),
+                            );
+                        }
+                        if !template_menu_items.is_empty() {
+                            menu = menu.separator();
+                        }
+                        let owner = owner.clone();
+                        menu.entry(
+                            crate::menus::PopupMenuItem::new("Show “Generate Automation Ideas”")
+                                .checked(!hide_generate)
+                                .on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |v, cx| {
+                                        v.toggle_generate_automations_button(cx);
+                                    });
+                                }),
+                        )
+                    },
+                )
+                .icon(
+                    "options",
+                    amplefile_desktop::ui::IconButtonSize::ChatHeading,
+                )
+                .reveal_in("automation-disclosure", automations_focus.clone());
+                let heading = row()
+                    .id("automation-disclosure-row")
+                    .group(group.clone())
+                    .w_full()
+                    .items_center()
+                    .gap(tokens::SPACE_4)
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Description::new("info-automations", Role::Button, "Automations")
+                                .focused_with(automations_focus)
+                                .properties(|node| node.set_expanded(expanded))
+                                .press(
+                                    ui.metrics
+                                        .text(row(), tokens::Text::Compact)
+                                        .id("automation-disclosure")
+                                        .w_full()
+                                        .h(ui.metrics.automation_heading())
+                                        .pl(tokens::SPACE_4)
+                                        .pr(tokens::SPACE_6)
+                                        .rounded(tokens::RADIUS_COMPACT)
+                                        .justify_between()
+                                        .hover(|style| style.bg(ui.palette.hover))
+                                        .transition_feedback(DISCLOSURE_HOVER_MS, None)
+                                        .font_family(crate::appearance::interface_semibold_family())
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Automations")
+                                        .child(disclosure_caret(group, expanded)),
+                                    cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
+                                )
+                                .inset_focus(),
+                        ),
                     )
-                    .inset_focus();
+                    .child(settings_menu);
                 let switches_busy = self.inspector.folder_panel.changing
                     || self.inspector.folder_panel.templates_loading
                     || self.inspector.folder_panel.templates_error.is_some();
+                let chat_busy = self.chat.running().is_some() || self.chat.busy;
                 let body = expanded.then(|| {
-                    let card = column()
-                        .w_full()
-                        .min_w_0()
-                        .rounded(tokens::RADIUS_CARD)
-                        .border(tokens::BORDER)
-                        .border_color(ui.palette.card_border)
-                        .bg(ui.palette.card)
-                        .children(templates.into_iter().enumerate().map(|(i, t)| {
-                            let template = t.clone();
-                            let enabled = t["enabled"].as_bool().unwrap_or(false);
-                            let title = t["title"].as_str().unwrap_or("Automation").to_string();
-                            // Enabling a suggestion can move it ahead of other
-                            // suggestions. Keep its motion and focus with the Automation.
-                            let id: gpui::ElementId = t["automationId"].as_str().map_or_else(
-                                || ("template", i).into(),
-                                |id| (gpui::ElementId::from("automation"), id.to_owned()).into(),
-                            );
-                            let switch = AutomationSwitch {
-                                ui,
-                                checked: enabled,
-                            };
-                            let control = Toggle::render(ui, title.clone(), switch)
-                                .id(id.clone())
-                                .h(ui.metrics.info_row())
-                                .py(Pixels::ZERO)
-                                .border_b(Pixels::ZERO)
-                                .rounded(tokens::RADIUS_CARD)
-                                .control_feedback()
-                                .when_some(
-                                    t["description"].as_str().map(str::to_owned),
-                                    |row, description| {
-                                        row.tooltip(move |_, cx| {
-                                            crate::controls::tooltip(description.clone(), cx)
-                                        })
-                                    },
-                                );
-                            Description::new(id, Role::Switch, title)
-                                .properties(|node| {
-                                    node.set_toggled(enabled.into());
-                                    if switches_busy {
-                                        node.set_disabled();
-                                    }
-                                })
-                                .press(
-                                    control,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.toggle_template(template.clone(), !enabled, cx)
-                                    }),
-                                )
-                        }));
-                    column()
+                    let mut wrapper = column()
                         .w_full()
                         .min_w_0()
                         .pt(tokens::SPACE_4)
-                        .child(card)
-                        .into_any_element()
+                        .gap(tokens::SPACE_8);
+                    if !templates.is_empty() {
+                        let card = column()
+                            .w_full()
+                            .min_w_0()
+                            .rounded(tokens::RADIUS_CARD)
+                            .border(tokens::BORDER)
+                            .border_color(ui.palette.card_border)
+                            .bg(ui.palette.card)
+                            .children(templates.into_iter().enumerate().map(|(i, t)| {
+                                let template = t.clone();
+                                let enabled = t["enabled"].as_bool().unwrap_or(false);
+                                let existing = t["existing"] == true;
+                                let template_id = t["templateId"].as_str().map(str::to_owned);
+                                let title = t["title"].as_str().unwrap_or("Automation").to_string();
+                                // Enabling a suggestion can move it ahead of other
+                                // suggestions. Keep its motion and focus with the Automation.
+                                let id: gpui::ElementId = t["automationId"].as_str().map_or_else(
+                                    || ("template", i).into(),
+                                    |id| {
+                                        (gpui::ElementId::from("automation"), id.to_owned()).into()
+                                    },
+                                );
+                                let row_group = SharedString::from(format!("automation-row-{i}"));
+                                let switch = AutomationSwitch {
+                                    ui,
+                                    checked: enabled,
+                                };
+                                let hide_button =
+                                    (!existing).then_some(template_id).flatten().map(|tid| {
+                                        div()
+                                            .id(("hide-automation", i))
+                                            .size(tokens::SPACE_20)
+                                            .flex()
+                                            .flex_shrink_0()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .text_color(ui.palette.muted)
+                                            .opacity(0.)
+                                            .group_hover(row_group.clone(), |s| s.opacity(1.))
+                                            .hover(|s| {
+                                                s.bg(ui.palette.hover).text_color(ui.palette.text)
+                                            })
+                                            .tooltip(|_, cx| {
+                                                crate::controls::tooltip("Hide automation", cx)
+                                            })
+                                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation()
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.hide_automation_template(tid.clone(), cx);
+                                            }))
+                                            .child(amplefile_desktop::ui::icons::glyph(
+                                                "close-12",
+                                                tokens::SPACE_10,
+                                            ))
+                                    });
+                                let trailing = row()
+                                    .items_center()
+                                    .gap(tokens::SPACE_6)
+                                    .flex_shrink_0()
+                                    .children(hide_button)
+                                    .child(switch);
+                                let control = Toggle::render(ui, title.clone(), trailing)
+                                    .id(id.clone())
+                                    .group(row_group)
+                                    .h(ui.metrics.info_row())
+                                    .py(Pixels::ZERO)
+                                    .border_b(Pixels::ZERO)
+                                    .rounded(tokens::RADIUS_CARD)
+                                    .control_feedback()
+                                    .when_some(
+                                        t["description"].as_str().map(str::to_owned),
+                                        |row, description| {
+                                            row.tooltip(move |_, cx| {
+                                                crate::controls::tooltip(description.clone(), cx)
+                                            })
+                                        },
+                                    );
+                                Description::new(id, Role::Switch, title)
+                                    .properties(|node| {
+                                        node.set_toggled(enabled.into());
+                                        if switches_busy {
+                                            node.set_disabled();
+                                        }
+                                    })
+                                    .press(
+                                        control,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.toggle_template(template.clone(), !enabled, cx)
+                                        }),
+                                    )
+                            }));
+                        wrapper = wrapper.child(card);
+                    }
+                    if !hide_generate {
+                        let generate_btn = Description::new(
+                            "generate-automation-ideas",
+                            Role::Button,
+                            "Generate Automation Ideas",
+                        )
+                        .properties(|node| {
+                            if chat_busy {
+                                node.set_disabled();
+                            }
+                        })
+                        .press(
+                            row()
+                                .id("generate-automation-ideas")
+                                .w_full()
+                                .min_w_0()
+                                .h(ui.metrics.chip())
+                                .px(tokens::SPACE_12)
+                                .gap(tokens::SPACE_7)
+                                .justify_center()
+                                .rounded(tokens::RADIUS_CONTROL)
+                                .border(tokens::BORDER)
+                                .border_color(ui.palette.card_border)
+                                .bg(ui.palette.control)
+                                .text_color(ui.palette.text)
+                                .hover(|s| s.bg(ui.palette.hover))
+                                .control_feedback()
+                                .child(
+                                    amplefile_desktop::ui::icons::glyph(
+                                        "sparkle",
+                                        tokens::SMALL_ICON,
+                                    )
+                                    .text_color(ui.palette.link),
+                                )
+                                .child(
+                                    ui.ellipsis("Generate Automation Ideas", tokens::Text::Body),
+                                ),
+                            cx.listener(|this, _, w, cx| this.generate_automation_ideas(w, cx)),
+                        );
+                        wrapper = wrapper.child(generate_btn);
+                    }
+                    wrapper.into_any_element()
                 });
                 content = content.child(
                     column()
@@ -671,17 +842,52 @@ impl FileManager {
             let ui = crate::appearance::ui();
             let mut footer = Field::composer();
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
+                let dismissible = self.reference_summary().0 == 0;
+                let prompts = self.suggested_requests(cx);
                 let mut suggestions = Chip::stack(ui, self.chat.refs.items.is_empty());
-                for (i, label) in self.suggested_requests().into_iter().enumerate() {
+                for (i, label) in prompts.into_iter().enumerate() {
                     let prompt = label.clone();
+                    let dismiss_label = label.clone();
+                    let chip_group = SharedString::from(format!("suggestion-chip-{i}"));
+                    let chip = Chip::render(ui, ("suggestion", i), label.clone(), false)
+                        .group(chip_group.clone())
+                        .when(dismissible, |chip| {
+                            chip.pr(tokens::SPACE_6).child(
+                                div()
+                                    .id(("dismiss-suggestion", i))
+                                    .size(tokens::SPACE_20)
+                                    .flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .text_color(ui.palette.muted)
+                                    .opacity(0.)
+                                    .group_hover(chip_group, |s| s.opacity(1.))
+                                    .hover(|s| s.bg(ui.palette.hover).text_color(ui.palette.text))
+                                    .tooltip(|_, cx| {
+                                        crate::controls::tooltip("Dismiss suggestion", cx)
+                                    })
+                                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.dismiss_suggested_prompt(dismiss_label.clone(), cx);
+                                    }))
+                                    .child(amplefile_desktop::ui::icons::glyph(
+                                        "close-12",
+                                        tokens::SPACE_10,
+                                    )),
+                            )
+                        });
                     suggestions = suggestions.child(crate::motion::suggestion(
-                        Description::new(("suggested-request", i), Role::Button, label.clone())
-                            .press(
-                                Chip::render(ui, ("suggestion", i), label, false),
-                                cx.listener(move |this, _, w, cx| {
-                                    this.send_suggestion(prompt.clone(), w, cx)
-                                }),
-                            ),
+                        Description::new(("suggested-request", i), Role::Button, label).press(
+                            chip,
+                            cx.listener(move |this, _, w, cx| {
+                                this.send_suggestion(prompt.clone(), w, cx)
+                            }),
+                        ),
                         i,
                     ));
                 }

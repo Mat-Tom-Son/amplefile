@@ -23,11 +23,20 @@ use std::rc::Rc;
 #[path = "chat_announcement.rs"]
 pub(super) mod announcement;
 
+pub(crate) fn harness_icon_asset(harness: amplefile_engine::Harness) -> &'static str {
+    use amplefile_engine::Harness::*;
+    match harness {
+        ClaudeCode => "harness-claude",
+        Codex => "harness-codex",
+        Antigravity => "harness-antigravity",
+        Copilot => "harness-copilot",
+        Pi => "harness-pi",
+    }
+}
+
 impl FileManager {
-    pub(crate) fn chat_harness_mark(&self) -> Option<impl IntoElement + use<>> {
-        use amplefile_engine::Harness::*;
-        let harness = self
-            .chat
+    pub(crate) fn active_chat_harness(&self) -> Option<amplefile_engine::Harness> {
+        self.chat
             .turns
             .last()
             .filter(|turn| !turn.status.is_terminal())
@@ -48,14 +57,12 @@ impl FileManager {
                 amplefile_engine::Harness::ALL
                     .into_iter()
                     .find(|harness| harness.id() == provider)
-            })?;
-        let asset = match harness {
-            ClaudeCode => "harness-claude",
-            Codex => "harness-codex",
-            Antigravity => "harness-antigravity",
-            Copilot => "harness-copilot",
-            Pi => "harness-pi",
-        };
+            })
+    }
+
+    pub(crate) fn chat_harness_mark(&self) -> Option<impl IntoElement + use<>> {
+        let harness = self.active_chat_harness()?;
+        let asset = harness_icon_asset(harness);
         let mark = div()
             .id("chat-harness")
             .flex_shrink_0()
@@ -171,10 +178,12 @@ impl FileManager {
                     crate::child_chats::chat_menu(menu, view.clone(), w, cx)
                 },
             ))
-            .children(
-                self.chat_harness_mark()
-                    .map(|mark| div().ml_auto().child(mark)),
-            );
+            .child(div().ml_auto().flex_shrink_0().child(
+                Description::new("worker-new-chat", Role::Button, "New Chat").press(
+                    IconButton::new(ui, "worker-new-chat", "New Chat", "agent-new-chat").build(),
+                    cx.listener(|v, _, w, cx| v.new_worker_message(w, cx)),
+                ),
+            ));
         header.into_any_element()
     }
 }

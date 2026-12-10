@@ -482,24 +482,27 @@ impl Tooltip {
     pub fn surface(ui: Ui, label: impl Into<SharedString>) -> Div {
         div()
             .max_w(px(280.))
-            .px(SPACE_7)
+            .px(SPACE_8)
             .py(SPACE_4)
+            .rounded(RADIUS_COMPACT)
             .border(BORDER)
-            .border_color(ui.palette.tooltip_ink)
-            .bg(ui.palette.tooltip_fill)
-            .text_color(ui.palette.tooltip_ink)
-            .text_size(px(13.))
-            .line_height(ICON)
+            .border_color(ui.palette.card_border)
+            .bg(ui.palette.card)
+            .text_color(ui.palette.text)
+            .text_size(ui.metrics.font(Text::Caption))
+            .line_height(SPACE_16)
+            .shadow(shadow(SPACE_4, px(12.), ui.palette.menu_shadow))
             .child(label.into())
     }
 }
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        // GPUI anchors the root element one pixel from the pointer.
+        // Offset cleanly below and right of the pointer so tooltips never sit
+        // under the cursor or obstruct nearby click targets.
         div()
-            .pl(SPACE_9)
-            .pt(SPACE_14)
+            .pl(SPACE_14)
+            .pt(SPACE_20)
             .child(Self::surface(self.ui, self.label.clone()))
     }
 }

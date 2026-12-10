@@ -164,9 +164,10 @@ impl FileManager {
                 .inset_focus()
                 .into_any_element()
             };
-            let row = div()
+            let row = column()
                 .relative()
                 .w_full()
+                .min_w_0()
                 .child(entry)
                 .children(eject.map(|action| NavRow::action(action, tokens::SPACE_6)));
             drives = drives.child(self.sidebar_item_drop_zone(

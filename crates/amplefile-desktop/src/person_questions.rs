@@ -138,6 +138,12 @@ impl FileManager {
                                 cx.notify();
                             }
                             Ok(_) => {}
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                                if view.chat.questions.work.take().is_some() {
+                                    view.invalidate_composer_hint(cx);
+                                    cx.notify();
+                                }
+                            }
                             Err(error) => {
                                 view.chat.questions.notice = Some(error.to_string());
                                 cx.notify();

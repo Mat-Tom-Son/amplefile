@@ -42,6 +42,8 @@ impl SectionHeader {
     ) -> Div {
         ui.metrics
             .text(row(), Text::Caption)
+            .w_full()
+            .min_w_0()
             .h(ui.metrics.heading())
             .flex_shrink_0()
             .pt(SPACE_6)
@@ -474,6 +476,7 @@ pub fn section_heading_label(
         .min_h(CHAT_HEADING_ACTION)
         .px(SPACE_4)
         .gap(SPACE_4)
+        .rounded(RADIUS_CONTROL)
         .text_color(ui.palette.subtle)
         .child(title)
         .child(caret)

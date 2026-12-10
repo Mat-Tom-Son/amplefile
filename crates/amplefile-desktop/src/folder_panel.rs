@@ -49,6 +49,7 @@ pub struct FolderPanel {
     pub(super) templates_error: Option<String>,
     pub changing: bool,
     pub templates_collapsed: bool,
+    pub(super) automations_focus: Option<gpui::FocusHandle>,
     pub worker_configured: Option<bool>,
 }
 const AUTOMATIONS_COLLAPSED: &str = "native-window/automations-collapsed.json";
