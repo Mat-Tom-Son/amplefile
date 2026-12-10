@@ -139,6 +139,9 @@ follows patch dependencies.
     advertises the requested position of immovable floating windows to the
     window manager through ICCCM normal hints.
 
+32. [Wrapped text with trailing spaces](patches/chat-32-trailing-space-wrap.patch)
+    keeps a word on the current line when it fits before the following space.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

@@ -70,22 +70,24 @@ impl FileManager {
         let content = if self.chat.transcript.virtualized() {
             let list = gpui::list(
                 self.chat.transcript.list.clone(),
-                cx.processor(|this, i, w, cx| this.transcript_line(i, w, cx)),
+                cx.processor(|this, i, w, cx| this.transcript_line(i, gpui::Pixels::ZERO, w, cx)),
             )
             .flex_1()
             .min_h_0();
             log.child(list)
         } else {
+            let gutter = self.chat.transcript.scrollbar_gutter(self.agent);
             log = log
                 .track_scroll(&self.chat.transcript.compact_scroll)
                 .overflow_y_scroll()
+                .scrollbar_width(gutter)
                 .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                .pt(SPACE_9)
+                .pt(if self.agent { SPACE_9 } else { SPACE_10 })
                 .pb(SPACE_9);
             for i in 0..self.chat.transcript.len() {
-                log = log.child(self.transcript_line(i, window, cx));
+                log = log.child(self.transcript_line(i, gutter, window, cx));
             }
-            self.chat.transcript.compact_view(log)
+            self.chat.transcript.compact_view(log, self.agent, gutter)
         };
         column()
             .id("transcript-shell")
@@ -143,6 +145,7 @@ impl FileManager {
     fn transcript_line(
         &mut self,
         index: usize,
+        gutter: gpui::Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -155,7 +158,7 @@ impl FileManager {
         };
         // The panel includes a one-pixel divider. Give Markdown its actual reading
         // width during layout so wrapped lines count toward their message's height.
-        let column_width = (viewport - f32::from(tokens::BORDER)).min(style::chat_width());
+        let column_width = (viewport - f32::from(tokens::BORDER + gutter)).min(style::chat_width());
         let wrap = Transcript::line(gpui::Pixels::from(column_width), self.agent);
         let available = (column_width - f32::from(Transcript::inset(self.agent) * 2.)).max(1.);
         let Some(line) = self.chat.transcript.line(index) else {
@@ -321,7 +324,7 @@ impl FileManager {
                     },
                 );
                 let id = turn.assistant_message_id();
-                let row = wrap
+                let row = Transcript::assistant(wrap, self.agent)
                     .children(self.child_links(Some(turn.request.id), cx))
                     .child(crate::chat_steps::turn_steps(
                         &id,
@@ -338,7 +341,10 @@ impl FileManager {
             Line::Steps(i) => {
                 let turn = &self.chat.turns[i];
                 let id = turn.assistant_message_id();
-                let row = wrap
+                let row = Transcript::assistant(wrap, self.agent)
+                    .when(!self.agent && !turn.status.is_terminal(), |row| {
+                        row.pt(SPACE_7 + SPACE_12)
+                    })
                     .children(self.live_steps(turn, cx))
                     .children(self.child_links(Some(turn.request.id), cx));
                 return row
@@ -363,9 +369,13 @@ impl FileManager {
         let content: SharedString = content.into();
         let mut text_width = (available - f32::from(SPACE_4)).max(1.);
         if user {
-            // Short prompts hug their text. A long or multiline prompt uses the
-            // same 85% maximum as the release, regardless of the selected font.
-            let limit = (available * 0.85 - 24.).max(1.);
+            // The panel limits the bubble by both the viewport and the reading measure.
+            let limit = if self.agent {
+                available * 0.85
+            } else {
+                (available * 0.88).min(style::chat_width() * 0.82)
+            };
+            let limit = (limit - f32::from(SPACE_12 * 2.)).max(1.);
             text_width = if content.len() > 512 {
                 limit
             } else {
@@ -394,17 +404,21 @@ impl FileManager {
         };
         let links = saved_reply.then(|| self.reply_file_links(cx)).flatten();
         let body = crate::chat_prose::message(&id, content.clone(), text_width, links, window, cx);
-        let surface = if user {
-            let margin = if self.agent {
-                0.
-            } else {
-                style::paragraph_gap()
-            };
-            Transcript::user_bubble(style::chat_bubble(), gpui::Pixels::from(margin))
+        let paragraph_margin = if self.agent {
+            0.
         } else {
-            column().flex_shrink_0().px(SPACE_2)
+            style::paragraph_gap()
+        };
+        let surface = if user {
+            Transcript::user_bubble(style::chat_bubble(), gpui::Pixels::from(paragraph_margin))
+        } else {
+            column()
+                .flex_shrink_0()
+                .when(self.agent, |surface| surface.px(SPACE_2))
         }
         .child(body);
+        let reply_footer =
+            !user && !self.agent && interruption.is_none() && files.is_none() && landing.is_none();
         let message_focus = window
             .use_keyed_state(
                 SharedString::from(format!("message-focus-{id}")),
@@ -414,6 +428,11 @@ impl FileManager {
             .read(cx)
             .clone();
         let message_focused = message_focus.contains_focused(window, cx);
+        let wrap = if user {
+            wrap
+        } else {
+            Transcript::assistant(wrap, self.agent)
+        };
         let row = wrap
             .id(SharedString::from(format!("message-row-{id}")))
             .track_focus(&message_focus)
@@ -479,8 +498,32 @@ impl FileManager {
                         cx.notify();
                     }),
                 );
+                let time = div()
+                    .id(SharedString::from(format!("message-time-{id}")))
+                    .opacity(if copied || message_focused { 1. } else { 0. })
+                    .group_hover("chat-message", |d| d.opacity(1.))
+                    .transition_feedback(100, None)
+                    .text_size(crate::appearance::ui().metrics.font(Text::Caption))
+                    .text_color(rgb(MUTED))
+                    .child(
+                        time.with_timezone(&chrono::Local)
+                            .format("%b %-d, %-I:%M %p")
+                            .to_string(),
+                    )
+                    .when(steered, |footer| footer.child(caption("Sent Mid-Turn")))
+                    .when(copied, |footer| footer.child(caption("Copied Message")));
+                let copy = copy.into_any_element();
+                let time = time.into_any_element();
+                let metadata = if user && !self.agent {
+                    [time, copy]
+                } else {
+                    [copy, time]
+                };
                 d.child(
                     Transcript::footer(user, self.agent)
+                        .when(reply_footer, |footer| {
+                            footer.mt(SPACE_2.max(gpui::Pixels::from(paragraph_margin)))
+                        })
                         .id(SharedString::from(format!("message-footer-{id}")))
                         .opacity(if copied || message_focused { 1. } else { 0. })
                         .group_hover("chat-message", |style| style.opacity(1.))
@@ -495,23 +538,7 @@ impl FileManager {
                                 footer
                             })
                         })
-                        .child(copy)
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("message-time-{id}")))
-                                .opacity(if copied || message_focused { 1. } else { 0. })
-                                .group_hover("chat-message", |d| d.opacity(1.))
-                                .transition_feedback(100, None)
-                                .text_size(crate::appearance::ui().metrics.font(Text::Caption))
-                                .text_color(rgb(MUTED))
-                                .child(
-                                    time.with_timezone(&chrono::Local)
-                                        .format("%b %-d, %-I:%M %p")
-                                        .to_string(),
-                                )
-                                .when(steered, |footer| footer.child(caption("Sent Mid-Turn")))
-                                .when(copied, |footer| footer.child(caption("Copied Message"))),
-                        ),
+                        .children(metadata),
                 )
             })
             .children(

@@ -254,12 +254,14 @@ impl LabelLayout {
         }
         let text = &self.line.text;
         let run = self.style.to_run(text.len());
+        // The selected caption also needs this layout, with every wrap point.
+        // GPUI shares the wrap cache across clamped and unclamped layouts.
         let wrapped = window.text_system().shape_text(
             text.clone(),
             self.font_size,
             &[run],
             Some(width),
-            Some(2),
+            None,
         );
         let cut = wrapped.ok().and_then(|lines| {
             let line = lines.first()?;

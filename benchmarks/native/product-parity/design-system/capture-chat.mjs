@@ -10,13 +10,16 @@ const childSelectors = [
   ".child-chat-scroll", ".child-chat-footer", ".child-work-view", ".work-question",
   ".work-question textarea",
 ];
+const transcriptSelectors = [
+  ".fm-chat .message-list", ".fm-chat .message.user", ".fm-chat .message.assistant",
+  ".fm-chat .message-surface", ".fm-chat .message-body", ".fm-chat .message-footer",
+  ".fm-chat .message-footer-meta", ".fm-chat .message-copy-button",
+];
 const states = {
   "worker-chat": [
-    ".fm-ph", ".fm-ph-t", ".fm-ph > .fm-capbtn", ".fm-chat .message-list",
-    ".fm-chat .message.user", ".fm-chat .message-surface", ".fm-chat .message-body",
-    ".fm-chat .message-footer", ".fm-chat .message-copy-button",
+    ".fm-ph", ".fm-ph-t", ".fm-ph > .fm-capbtn", ...transcriptSelectors,
     ".work-steps", ".work-steps-summary", ".work-step", ".work-step-line",
-    ".work-question", ".work-question-origin", ".work-question-field > small",
+    ".work-request", ".work-question", ".work-question-origin", ".work-question-field > small",
     ".work-question-field > label", ".work-choice-button", ".work-question textarea",
     ".work-primary-button",
     ".turn-files", ".turn-files li > button", ".child-work-row",
@@ -37,6 +40,7 @@ const states = {
     ".composer-model-settings", ".composer-model-filter",
   ],
   "context-control": [
+    ...transcriptSelectors,
     ".fm-chat .composer", ".composer-input-shell", ".composer-input-shell textarea",
     ".composer-panel-meta", ".conversation-context-meter", ".conversation-context-meter svg",
     ".composer-context-menu", ".composer-context-body", ".composer-context-summary",
@@ -65,7 +69,7 @@ function measure(selectors) {
     "display", "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
     "fontSize", "fontWeight", "lineHeight", "gap", "padding", "margin", "borderWidth",
     "borderRadius", "backgroundColor", "color", "boxShadow", "overflow", "gridTemplateColumns",
-    "opacity", "textOverflow", "whiteSpace",
+    "opacity", "textOverflow", "whiteSpace", "flexDirection", "justifyContent",
   ];
   return Object.fromEntries(selectors.map(selector => [
     selector, Array.from(document.querySelectorAll(selector), node => {
@@ -74,6 +78,9 @@ function measure(selectors) {
       return {
         rect: [rect.x, rect.y, rect.width, rect.height].map(n => Math.round(n * 1000) / 1000),
         css: Object.fromEntries(properties.map(property => [property, css[property]])),
+        ...(node.matches(".message-list") && {
+          scroll: { width: node.clientWidth, height: node.scrollHeight, top: node.scrollTop },
+        }),
       };
     }).filter(record => record.rect[2] && record.rect[3]).slice(0, 4),
   ]));

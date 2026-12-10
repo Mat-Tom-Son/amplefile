@@ -47,9 +47,9 @@ pairs, overlays and geometry tables. Use `--measure-chat` to record released Cha
 to compare saved captures again. Add `--publish` to write the complete
 matrix into [report.md](report.md) and [evidence/](evidence/).
 
-Use `--state best-matches` to compare the ranked section with Smart Search
-enabled on the synthetic Connected Folder. Other focused runs use the
-default Smart Search setup.
+The `best-matches` and `settings-search` states enable Smart Search on the
+synthetic Connected Folder. Other focused runs use the default Smart Search
+setup.
 
 `--state tour` captures the welcome from Settings → About. `--state tour-intro`
 advances through Start Tour and checks the Connect Any Folder card.

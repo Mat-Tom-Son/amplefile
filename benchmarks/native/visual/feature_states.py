@@ -168,6 +168,12 @@ def older_chat(journey):
     if collapsed.expanded is not False or get(journey.rows(), thought + "|" + filename, "button", panel):
         raise RuntimeError("The historical group did not start folded")
     journey.capture("older-chat", label)
+    if journey.captured("older-chat"):
+        copies = get(journey.rows(), "Copy Message", "button", panel)
+        if len(copies) != 2:
+            raise RuntimeError(f"Expected a Copy Message button for both saved messages, found {len(copies)}")
+        activate(min(copies, key=lambda copy: copy.box[1]))
+        journey.find("Copied Message", "button", panel)
     activate(collapsed)
     wait("the historical group to expand", lambda: journey.find(label, "button", panel).expanded)
     thought_step = journey.find(thought, "button", panel)

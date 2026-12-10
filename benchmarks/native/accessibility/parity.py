@@ -1266,7 +1266,7 @@ def listing_details(exe, folder, scratch):
     new = scratch / "home" / "New folder"
     new.mkdir()
     long_name = "An icon caption with enough distinct words to need more than two lines at the viewport edge when this file is selected.txt"
-    # Five tiles fit across the file pane with the inspector open.
+    # Put the long caption on a later row with space to expand.
     for index in range(22):
         (new / f"000 Fixture {index:02}.txt").touch()
     (new / long_name).touch()
@@ -1349,7 +1349,7 @@ def listing_details(exe, folder, scratch):
             activate(named("Icons", "toggle button", plain))
             caption = named(long_name, "table cell", listing)
             assert not selected(caption)
-            x, y, w, h = caption.queryComponent().getExtents(at.DESKTOP_COORDS)
+            x, y, w, _ = caption.queryComponent().getExtents(at.DESKTOP_COORDS)
             below = (x + 7, y + 116, w - 14, 38)
 
             def text_ink(region=below):
@@ -1362,6 +1362,7 @@ def listing_details(exe, folder, scratch):
                        and text_ink((x + 7, y + 98, w - 14, 15)) > 20)
             initial_ink = text_ink()
             activate(caption)
+            eventually("the icon is selected", lambda: selected(caption))
             eventually("the selected caption paints past two lines",
                        lambda: text_ink() > initial_ink + 20)
             strip = pixels(x + w // 2 - 25, y + 83, 50, 15)
@@ -2703,20 +2704,26 @@ def settings_controls(exe, folder, scratch):
 
             activate(named("Search", "page tab", tabs))
             search = named("Search", "scroll pane")
-            index = named(folder.name, "panel", search)
-            named("Paused", "status bar", index)
+
+            def paused_index():
+                heading = named(folder.name, "heading", search)
+                index = named("Smart Search", "landmark", search)
+                assert heading.parent == index.parent == search
+                named("Paused", "status bar", index)
+
+            paused_index()
             registry_path.write_text("invalid JSON")
             read_error = "expected value at line 1 column 1"
             try:
                 error = named(read_error, "notification", search)
                 assert error.parent == search
-                named("Paused", "status bar", named(folder.name, "panel", search))
+                paused_index()
             finally:
                 registry_path.write_text(saved_registry)
             activate(named("Try Again", "button", search))
             eventually("Search clears the error after Retry", lambda:
                        not any(n.name == read_error for n in tree(search)))
-            named("Paused", "status bar", named(folder.name, "panel", search))
+            paused_index()
 
             activate(named("Automations", "page tab", tabs))
             named("Ready to Turn On", "heading")

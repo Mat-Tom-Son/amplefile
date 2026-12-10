@@ -572,6 +572,35 @@ class Journey:
                 self.click("Info", "page tab|button|toggle button|radio button", (1000, 1440))
         model_button = self.find(model, roles, (1000, 1440), seconds=20)
         activate(model_button)
+        selected = self.find("Field Notes Model", "list item", (1000, 1440), seconds=12)
+        if not selected.selected:
+            raise RuntimeError("The saved Field Notes Model should be selected in the picker")
+
+    def search_settings(self):
+        def aligned_details():
+            rows = self.rows()
+            heading, card, status, details = (
+                get(rows, label, role, (500, 1126)) for label, role in (
+                    ("Research Atlas", "heading"),
+                    ("Smart Search", "landmark"),
+                    ("Search Is Up to Date", "status bar|static"),
+                    ("Details", "button"),
+                )
+            )
+            if not (heading and card and status and details):
+                return None
+            cx, cy, cw, ch = card[0].box
+            sx, sy, _, sh = status[0].box
+            dx, dy, dw, dh = details[0].box
+            heading_bottom = heading[0].box[1] + heading[0].box[3]
+            if (abs(heading_bottom - cy) <= 2 and cy <= sy < cy + ch and sh <= 24
+                    and sx < dx and 20 <= cx + cw - (dx + dw) <= 36
+                    and abs((sy + sh / 2) - (dy + dh / 2)) <= 2):
+                return details[0]
+
+        activate(wait("the Search status and Details aligned in their folder card", aligned_details))
+        activate(self.find("Hide Details", "button", (500, 1126)))
+        self.find("Details", "button", (500, 1126))
 
     def open_context(self):
         self.click(r"Context\..*", "button|toggle button", (1000, 1440))
@@ -816,6 +845,8 @@ class Journey:
                     self.find("Update Pi|Update", "button", seconds=25)
                     if get(self.rows(), "Check Again|Copy|Show Command", "button"):
                         raise RuntimeError("AI Providers displayed extra Terminal or refresh controls")
+                if label == "Search":
+                    self.search_settings()
             for label, state in zip(SETTINGS, SETTINGS_STATES):
                 self.stage(state, lambda label=label: pane(label), label)
                 if state == "settings-recently-deleted" and (self.output / f"{state}.json").exists():

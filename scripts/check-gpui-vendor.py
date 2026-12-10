@@ -49,6 +49,7 @@ PATCHES = (
     "patches/filelist-28-uniform-item-size.patch",
     "patches/filelist-29-clipped-quad-raster.patch",
     "patches/chat-31-x11-popover-placement.patch",
+    "patches/chat-32-trailing-space-wrap.patch",
 )
 
 

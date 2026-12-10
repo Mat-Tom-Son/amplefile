@@ -1,7 +1,7 @@
 use super::*;
 use amplefile_core::ChatMessage;
 use amplefile_desktop::ui::tokens::{
-    SPACE_1, TRANSCRIPT_FOLLOW_DISTANCE, TRANSCRIPT_JUMP_DISTANCE, TRANSCRIPT_OVERSCAN,
+    SPACE_1, SPACE_10, TRANSCRIPT_FOLLOW_DISTANCE, TRANSCRIPT_JUMP_DISTANCE, TRANSCRIPT_OVERSCAN,
 };
 use amplefile_engine::TurnRecord;
 use gpui::{ListAlignment, ListOffset, ListState, Pixels, ScrollHandle};
@@ -256,18 +256,37 @@ impl Transcript {
         }
     }
 
-    /// Rich text can finish measuring after the last engine event. Check the
-    /// previous viewport before GPUI lays out the scroll offset for this frame.
-    /// A wheel or keyboard scroll away from the bottom immediately opts out.
-    pub fn compact_view(&self, log: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    pub fn scrollbar_gutter(&self, agent: bool) -> Pixels {
+        if !agent && self.compact_scroll.max_offset().height > Pixels::ZERO {
+            SPACE_10
+        } else {
+            Pixels::ZERO
+        }
+    }
+
+    /// Follow the newest message as rich text finishes layout. When overflow
+    /// changes, measure the next frame at the new reading width.
+    pub fn compact_view(
+        &self,
+        log: gpui::Stateful<gpui::Div>,
+        agent: bool,
+        gutter: Pixels,
+    ) -> gpui::Stateful<gpui::Div> {
         let scroll = self.compact_scroll.clone();
+        let overflow = scroll.clone();
         let anchor = gpui::canvas(
             move |_, _, _| {
                 if scroll.max_offset().height + scroll.offset().y <= SPACE_1 {
                     scroll.scroll_to_bottom();
                 }
             },
-            |_, _, _, _| {},
+            move |_, (), window, _| {
+                if !agent
+                    && (overflow.max_offset().height > Pixels::ZERO) != (gutter > Pixels::ZERO)
+                {
+                    window.request_animation_frame();
+                }
+            },
         )
         .h(Pixels::ZERO)
         .flex_shrink_0();

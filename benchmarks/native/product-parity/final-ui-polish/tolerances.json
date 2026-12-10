@@ -1,0 +1,19 @@
+{
+  "position_px": 2,
+  "size_px": 2,
+  "font_size_pt": 0,
+  "elements": [
+    { "state": "settings-search", "role": "heading", "name": "Research Atlas" },
+    { "state": "settings-search", "role": "button", "name": "Details" },
+    { "state": "worker-chat", "role": "button", "name": "Copy Message" },
+    { "state": "worker-chat", "role": "button", "name": "Read Field notes.txt" },
+    { "state": "worker-chat", "role": "button", "name": "North Plot North Plot" },
+    { "state": "worker-chat", "role": "button", "name": "South Plot South Plot" },
+    { "state": "worker-chat", "role": "button", "name": "Send Answer" },
+    { "state": "worker-chat", "role": "button", "name": "Stop Worker" },
+    { "state": "older-chat", "role": "button", "name": "Copy Message" },
+    { "state": "older-chat", "role": "button", "name": "Read Field notes.txt" },
+    { "state": "context-control", "role": "button", "name": "Copy Message" },
+    { "state": "context-control", "role": "button", "name": "Read Field notes.txt" }
+  ]
+}

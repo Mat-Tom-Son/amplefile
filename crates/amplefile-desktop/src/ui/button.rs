@@ -46,6 +46,7 @@ pub enum ButtonSize {
     Settings,
     Tile,
     Link,
+    CompactLink,
     Notice,
     WorkAnswer,
 }
@@ -105,6 +106,13 @@ impl ButtonSize {
                 SPACE_4,
                 RADIUS_SMALL,
                 Text::Body,
+            ),
+            Self::CompactLink => (
+                m.line(Text::Caption) + SPACE_6,
+                SPACE_6,
+                SPACE_4,
+                RADIUS_SMALL,
+                Text::Caption,
             ),
             Self::Notice => (
                 m.control(26., Text::Emphasis),

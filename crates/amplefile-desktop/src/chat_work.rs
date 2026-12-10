@@ -52,9 +52,16 @@ impl FileManager {
         let description = Description::new("work-progress", Role::Group, "Work Progress");
         let interaction = self.interaction_form(window, cx);
         let questions = self.question_cards(cx);
+        let request_margin = if self.agent { SPACE_5 } else { SPACE_12 };
         let Some(work) = self.chat.questions.work.as_ref() else {
-            return (interaction.is_some() || questions.is_some())
-                .then(|| description.wrap(column().children(interaction).children(questions)));
+            return (interaction.is_some() || questions.is_some()).then(|| {
+                description.wrap(
+                    column()
+                        .when(!self.agent, |section| section.py(request_margin))
+                        .children(interaction)
+                        .children(questions),
+                )
+            });
         };
         let replies = || {
             self.chat
@@ -122,7 +129,7 @@ impl FileManager {
         }
         let mut progress = column()
             .gap(SPACE_8)
-            .py(SPACE_5)
+            .py(request_margin)
             .children(
                 self.agent
                     .then(|| agent_placement_labels(work))
