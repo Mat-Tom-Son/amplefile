@@ -1,0 +1,482 @@
+{
+  "dark-1.0": {
+    "release": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            349,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            426,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            494,
+            128,
+            27
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          370,
+          175,
+          28
+        ],
+        "fillSample": [
+          70,
+          70,
+          73
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "rust": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            349,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Open Folders with AmpleFile",
+          "box": [
+            982,
+            426,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Choose Files in Other Apps",
+          "box": [
+            982,
+            494,
+            128,
+            26
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          370,
+          175,
+          28
+        ],
+        "fillSample": [
+          70,
+          70,
+          74
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "controlDeltasPx": [
+      [
+        0,
+        0,
+        0,
+        -1
+      ],
+      [
+        0,
+        0,
+        0,
+        -1
+      ],
+      [
+        0,
+        0,
+        0,
+        -1
+      ]
+    ]
+  },
+  "light-1.0": {
+    "release": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            349,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            426,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            494,
+            128,
+            27
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          370,
+          175,
+          28
+        ],
+        "fillSample": [
+          219,
+          219,
+          222
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "rust": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            349,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Open Folders with AmpleFile",
+          "box": [
+            982,
+            426,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Choose Files in Other Apps",
+          "box": [
+            982,
+            494,
+            128,
+            26
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          370,
+          175,
+          28
+        ],
+        "fillSample": [
+          219,
+          219,
+          222
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "controlDeltasPx": [
+      [
+        0,
+        0,
+        0,
+        -1
+      ],
+      [
+        0,
+        0,
+        0,
+        -1
+      ],
+      [
+        0,
+        0,
+        0,
+        -1
+      ]
+    ]
+  },
+  "dark-1.2": {
+    "release": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            377,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            484,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            571,
+            128,
+            27
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          411,
+          175,
+          34
+        ],
+        "fillSample": [
+          70,
+          70,
+          73
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "rust": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            379,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Open Folders with AmpleFile",
+          "box": [
+            982,
+            484,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Choose Files in Other Apps",
+          "box": [
+            982,
+            570,
+            128,
+            26
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          412,
+          175,
+          34
+        ],
+        "fillSample": [
+          70,
+          70,
+          74
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "controlDeltasPx": [
+      [
+        0,
+        2,
+        0,
+        -1
+      ],
+      [
+        0,
+        0,
+        0,
+        -1
+      ],
+      [
+        0,
+        -1,
+        0,
+        -1
+      ]
+    ]
+  },
+  "light-1.2": {
+    "release": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            377,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            484,
+            128,
+            27
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            571,
+            128,
+            27
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          411,
+          175,
+          34
+        ],
+        "fillSample": [
+          219,
+          219,
+          222
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "rust": {
+      "intro": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+      "sensitiveControls": [
+        {
+          "role": "button",
+          "name": "Turn On",
+          "box": [
+            982,
+            379,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Open Folders with AmpleFile",
+          "box": [
+            982,
+            484,
+            128,
+            26
+          ]
+        },
+        {
+          "role": "toggle button",
+          "name": "Choose Files in Other Apps",
+          "box": [
+            982,
+            570,
+            128,
+            26
+          ]
+        }
+      ],
+      "selectedRail": {
+        "box": [
+          290,
+          412,
+          175,
+          34
+        ],
+        "fillSample": [
+          219,
+          219,
+          222
+        ],
+        "blueBorderPixels": 0
+      }
+    },
+    "controlDeltasPx": [
+      [
+        0,
+        2,
+        0,
+        -1
+      ],
+      [
+        0,
+        0,
+        0,
+        -1
+      ],
+      [
+        0,
+        -1,
+        0,
+        -1
+      ]
+    ]
+  }
+}

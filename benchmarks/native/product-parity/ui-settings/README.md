@@ -58,6 +58,9 @@ VISUAL_RUST="$PWD/target/release/amplefile-desktop" \
 
 The File Manager comparison uses the candidate's Linux release identity.
 Both sides read the same private desktop entry and default folder handler.
+The File Manager check reads both raw run directories and verifies the
+released copy, three enabled Turn On controls, their bounds and the selected
+rail's appearance. [File Manager check results](file-manager-checks.json)
 
 ## Paired measurements
 
