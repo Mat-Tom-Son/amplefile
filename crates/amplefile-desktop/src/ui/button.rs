@@ -152,7 +152,11 @@ impl Button {
             .gap(gap)
             .rounded(radius)
             .text_color(foreground)
-            .font_weight(if tile { FontWeight::NORMAL } else { FontWeight::MEDIUM })
+            .font_weight(if tile {
+                FontWeight::NORMAL
+            } else {
+                FontWeight::MEDIUM
+            })
             .when(tile, |button| {
                 button.border(BORDER).border_color(p.card_border)
             })
