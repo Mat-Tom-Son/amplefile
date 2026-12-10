@@ -5,6 +5,32 @@ Both windows were captured at 1440 × 900, 96 DPI and 100% app scale in
 disposable Xvfb and D-Bus sessions. Screenshots use the visual harness’s
 two-thirds-scale indexed output and account-name masking.
 
+## Shared toolbar after the merge
+
+Merge `8eabc498` brings in the design-system foundation at `18d156ed`.
+Search uses the shared field and clear button. The list table uses shared
+headers, and the Custom Color trigger uses the shared button with the
+existing color picker.
+
+| Toolbar Search on the merged build | Dark | Light |
+| --- | --- | --- |
+| Idle | [Paired screenshot](evidence/missing-features-2/merged/dark/toolbar-search-pair.png) | [Paired screenshot](evidence/missing-features-2/merged/light/toolbar-search-pair.png) |
+| Focused | [Paired screenshot](evidence/missing-features-2/merged/dark/toolbar-search-focused-pair.png) | [Paired screenshot](evidence/missing-features-2/merged/light/toolbar-search-focused-pair.png) |
+| With a query | [Paired screenshot](evidence/missing-features-2/merged/dark/toolbar-search-query-pair.png) | [Paired screenshot](evidence/missing-features-2/merged/light/toolbar-search-query-pair.png) |
+
+In both themes, AT-SPI reports a 34 × 32 px idle entry, 236 × 32 px with
+focus and no query, and 210 × 32 px beside Clear Search when a query is
+present. The horizontal position agrees with 0.4.1 in all three states.
+The Rust entry sits 1 px higher.
+
+All four AT-SPI journeys passed in both themes on both builds. The wider
+Rust file-window journey also passed, including both copy conflicts and
+**Keep Both**. The combined visual report contains 16 pairs and reports
+2,188 geometry or one-sided-element differences.
+[Merged executable hashes, Search bounds and screenshot hashes](evidence/missing-features-2/merged/receipt.json)
+
+## Original lane captures
+
 | Behavior | Dark | Light |
 | --- | --- | --- |
 | Search in the toolbar | [Idle](evidence/missing-features-2/dark/toolbar-search-pair.png) · [Focused](evidence/missing-features-2/dark/toolbar-search-focused-pair.png) · [With a query](evidence/missing-features-2/dark/toolbar-search-query-pair.png) | [Idle](evidence/missing-features-2/light/toolbar-search-pair.png) · [Focused](evidence/missing-features-2/light/toolbar-search-focused-pair.png) · [With a query](evidence/missing-features-2/light/toolbar-search-query-pair.png) |

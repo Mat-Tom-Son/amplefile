@@ -148,7 +148,11 @@ def custom_color(journey):
             box = diff.getbbox()
             if not box or box[2] - box[0] < 120 or box[3] - box[1] < 100:
                 raise RuntimeError("Activating the color trigger did not open a picker")
-    journey.key("Escape", "Escape")
+    journey.key("Escape")
+    close = get(journey.rows(), "Close Customize Connected Folder", "button")
+    if close:
+        activate(close[0])
+    wait("Customize to close", lambda: not get(journey.rows(), "Customize Connected Folder", "dialog"))
 
 
 def older_chat(journey):
