@@ -158,6 +158,10 @@ def public_text(value):
 
 
 def privacy_boxes(nodes):
+    trash = next((node for node in nodes if visible(node)
+                  and key(node) == ("list box", "Trash contents")), None)
+    location = next((node for node in nodes if visible(node)
+                     and key(node) == ("column header", "Original Location")), None)
     candidates = []
     for node in nodes:
         if not node["showing"] or not node["mapped"] or not on_screen(node["box"]):
@@ -168,6 +172,11 @@ def privacy_boxes(nodes):
         text = f"{node['name']} {node['text']}"
         if public_text(text) != text or node["name"] in (USER, GROUP):
             candidates.append((node["path"], (x, y, width, height)))
+        elif trash and location and node["path"][:-1] == trash["path"]:
+            description = node.get("description", "")
+            if public_text(description) != description:
+                left, _, column_width, _ = location["box"]
+                candidates.append((node["path"], (left, y, column_width, height)))
     boxes = [box for path, box in candidates if not any(
         other[:len(path)] == path and len(other) > len(path) for other, _ in candidates)]
     # Go to Folder paints absolute paths alongside the names in Completions.

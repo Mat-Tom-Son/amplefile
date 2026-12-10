@@ -2,7 +2,7 @@
 import itertools
 import unittest
 
-from compare import assignment, compare_elements
+from compare import USER, assignment, compare_elements, privacy_boxes
 
 
 def node(name, box, font=None, mapped=True):
@@ -11,6 +11,13 @@ def node(name, box, font=None, mapped=True):
 
 
 class ComparisonTest(unittest.TestCase):
+    def test_trash_description_masks_only_the_original_location_column(self):
+        header = dict(node("Original Location", (560, 142, 290, 26)), role="column header", path=[0, 1])
+        listing = dict(node("Trash contents", (228, 169, 892, 703)), role="list box", path=[0, 2])
+        item = dict(node("Old Sketch.txt", (236, 173, 876, 26)), role="list item", path=[0, 2, 0],
+                    description=f"Was in /home/{USER}/Documents/Project Notes, deleted Yesterday, 23 B")
+        self.assertEqual(privacy_boxes([header, listing, item]), [(560, 173, 290, 26)])
+
     def test_duplicate_assignment_has_the_minimum_total_delta(self):
         matrices = (
             [[4, 7, 8], [1, 2, 2], [1, 6, 9]],

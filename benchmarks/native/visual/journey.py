@@ -293,7 +293,9 @@ class Journey:
         self.find(r".*Field Budget\.xlsx.*", x=(220, 1120))
 
     def best_matches(self):
+        self.standard()
         self.connected()
+        self.click_at(850, 630)
         self.key("ctrl+f")
         self.type("twelve samples")
         self.find("Best Matches", "heading|label", (220, 1120), seconds=30)
