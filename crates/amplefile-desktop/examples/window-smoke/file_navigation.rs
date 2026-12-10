@@ -614,7 +614,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         click_at((x + 42, y + height / 2), "1")?;
         xd(&["key", "ctrl+Down"])?;
         title("Unreadable")?;
-        let body = Some((230, 255, 955, 690));
+        let body = Some((230, 160, 955, 690));
         label_position(&id, evidence, &["Permission", "denied"], body)?;
         label_position(&id, evidence, &["Go", "to", "Enclosing", "Folder"], body)?;
         label_position(&id, evidence, &["Try", "Again"], body)

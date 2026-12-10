@@ -287,14 +287,12 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "middle-click opened a background folder tab",
     )?;
     window_place(&id, evidence, "Grouping")?;
-    // Opening the second tab adds the 35-point strip above the same folder row.
-    let front_y = file_y + 35;
+    let (row_x, row_y, _, row_height) =
+        accessibility.bounds_when(atspi::Role::TableRow, "Collected", atspi::in_active_window)?;
     xd(&[
         "mousemove",
-        "--window",
-        &id,
-        &file_x.to_string(),
-        &front_y.to_string(),
+        &(row_x + 42).to_string(),
+        &(row_y + row_height / 2).to_string(),
         "keydown",
         "Control_L",
         "click",
@@ -311,19 +309,14 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "Ctrl-double-click opened an adjacent foreground tab",
     )?;
     window_place(&id, evidence, "Collected")?;
+    let (tab_x, tab_y, tab_width, tab_height) =
+        accessibility.bounds_when(atspi::Role::PageTab, "Grouping", atspi::in_active_window)?;
     xd(&[
         "mousemove",
-        "--window",
-        &id,
-        "110",
-        "56",
+        &(tab_x + tab_width / 2).to_string(),
+        &(tab_y + tab_height / 2).to_string(),
         "click",
         "3",
-        "mousemove",
-        "--window",
-        &id,
-        "154",
-        "105",
     ])?;
     accessibility.find_when(atspi::Role::MenuItem, "Close Tab", |item| {
         atspi::inside(item, "Context Menu")
