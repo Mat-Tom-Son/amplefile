@@ -352,6 +352,14 @@ for changed pixels every 8 ms. These samples show a small increase in
 the List median and lower stationary desktop CPU. Three pairs give a
 descriptive comparison at this polling resolution.
 
+A separate three-pair run held a real fixture Worker turn open for each
+30-second sample. Desktop CPU was 202.331% on the baseline and 201.664%
+with the Chat changes, with a median paired shift of −0.667 percentage
+points. Engine CPU was 0.300% and 0.333%, with a paired shift of +0.033
+points. CPU is expressed as a percentage of one logical core. The Worker
+desktop shifts ran from −2.967 to +3.168 points.
+[Raw waiting-Worker samples](final/release-worker-idle.json)
+
 ## Paired screenshots
 
 | State | Standard dark | Standard light | Large dark | Large light |
