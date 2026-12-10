@@ -103,7 +103,7 @@ pub const SETTINGS_MODEL_LIST_HEIGHT: Pixels = px(220.);
 pub const SETTINGS_MODEL_PICKER_MIN_WIDTH: Pixels = px(230.);
 pub const SETTINGS_RETENTION_WIDTH: Pixels = px(58.);
 pub const SETTINGS_RETENTION_HEIGHT: Pixels = px(32.);
-pub const SETTINGS_COMMAND_WIDTH: Pixels = px(120.);
+pub const SETTINGS_COMMAND_WIDTH: Pixels = px(128.);
 pub const SETTINGS_AUTOMATION_SIDEBAR: Pixels = px(220.);
 pub const SETTINGS_AUTOMATION_SPLIT: Pixels = px(490.);
 pub const ABOUT_ICON_SIZE: Pixels = px(96.);
@@ -197,7 +197,11 @@ impl Text {
         match self {
             Self::Caption => 11.,
             Self::Compact | Self::Description => 12.,
-            Self::Body | Self::Emphasis | Self::Settings | Self::DialogParagraph | Self::TourBody => 13.,
+            Self::Body
+            | Self::Emphasis
+            | Self::Settings
+            | Self::DialogParagraph
+            | Self::TourBody => 13.,
             Self::Title => 15.,
             Self::Heading | Self::TourTitle => 17.,
             Self::Display => 20.,

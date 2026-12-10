@@ -3,8 +3,9 @@ use amplefile_desktop::ui::{
     Button, ButtonSize, ButtonVariant, Card, Chip, CompletionList, DialogFrame, Field, FieldKind,
     IconButton, IconButtonSize, InfoRow, ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow,
     NavRowKind, NoticeCard, NumberField, Palette, PathSheetFrame, PopoverSurface, PresetSwatch,
-    ProviderChoice, SectionHeader, SegmentedControl, Select, SettingsPane, SettingsRow, ShortcutRow,
-    Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, Ui, UpdateRow, chat_heading_label, icons, tokens::*,
+    ProviderChoice, SectionHeader, SegmentedControl, Select, SettingsPane, SettingsRow,
+    ShortcutRow, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, Ui, UpdateRow,
+    chat_heading_label, icons, tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, ScrollHandle, Window, WindowBounds, WindowOptions,

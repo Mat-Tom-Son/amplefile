@@ -594,6 +594,10 @@ impl Render for Settings {
             .font_family(crate::appearance::interface_family())
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, w, cx| {
+                if event.keystroke.key == "tab" && !s.navigation.keyboard_focus {
+                    s.navigation.keyboard_focus = true;
+                    cx.notify();
+                }
                 if event.keystroke.key == "escape" {
                     if s.model_row.take().is_some() {
                         s.focus.focus(w);

@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from fixture import HERE, STANDARD, prepare, seed_release, write_json
+from fixture import HERE, STANDARD, prepare, seed_file_manager, seed_release, write_json
 
 ROOT = HERE.parents[2]
 TARGET = ROOT / "target" / "visual"
@@ -214,6 +214,8 @@ def main():
             if only and only <= cold:
                 continue
             prepare(profile, theme, seeded=True, text_size=args.text_size)
+            if not only or "settings-file-manager" in only:
+                seed_file_manager(profile)
             seed_release(profile, source, settings["VISUAL_NODE"],
                          environment(profile, "/tmp", settings), only)
             failures.append(session(profile, source, theme, args.text_size, "release", "prepare",

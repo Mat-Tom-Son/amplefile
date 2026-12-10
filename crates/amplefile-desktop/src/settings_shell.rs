@@ -8,6 +8,7 @@ pub(super) struct Navigation {
     scroll: ScrollHandle,
     pub body: ScrollHandle,
     viewport: Option<gpui::Size<gpui::Pixels>>,
+    pub keyboard_focus: bool,
 }
 impl Navigation {
     pub fn new(cx: &App) -> Self {
@@ -16,6 +17,7 @@ impl Navigation {
             scroll: ScrollHandle::new(),
             body: ScrollHandle::new(),
             viewport: None,
+            keyboard_focus: true,
         }
     }
 }
@@ -92,6 +94,7 @@ impl Settings {
                     "enter" | "space" => i,
                     _ => return,
                 };
+                s.navigation.keyboard_focus = true;
                 s.select_page(Page::ALL[next], w, cx);
                 cx.stop_propagation();
             },
@@ -100,8 +103,10 @@ impl Settings {
         for (i, page) in Page::ALL.iter().copied().enumerate() {
             let selected = page == self.page;
             let focus = &self.navigation.tabs[i];
-            let click =
-                std::rc::Rc::new(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx)));
+            let click = std::rc::Rc::new(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
+                s.navigation.keyboard_focus = event.is_keyboard();
+                s.select_page(page, w, cx);
+            }));
             let tab = SettingsPane::tab(
                 ui,
                 ("settings-page", i),
@@ -110,6 +115,9 @@ impl Settings {
                 selected,
                 narrow,
             )
+            .when(self.navigation.keyboard_focus, |tab| {
+                SettingsPane::tab_focus(ui, tab)
+            })
             .track_focus(&focus.clone().tab_stop(selected))
             .on_click({
                 let click = click.clone();

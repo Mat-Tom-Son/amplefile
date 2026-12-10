@@ -134,7 +134,10 @@ impl SettingsPane {
             false,
             None,
         )
-        .focus(move |style| style.border(BORDER).border_color(ui.palette.link))
+    }
+
+    pub fn tab_focus(ui: Ui, tab: Stateful<Div>) -> Stateful<Div> {
+        tab.focus(move |style| style.border(BORDER).border_color(ui.palette.link))
     }
 
     pub fn body(scroll: &ScrollHandle) -> Stateful<Div> {

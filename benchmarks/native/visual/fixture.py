@@ -44,6 +44,19 @@ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
             workbook.writestr(name, content)
 
 
+def seed_file_manager(profile):
+    """Give both installed identities the same ordinary folder handler."""
+    applications = profile / "data/applications"
+    applications.mkdir(exist_ok=True)
+    (applications / "amplefile.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=AmpleFile\nExec=/usr/bin/true\n"
+        "MimeType=inode/directory;\n"
+    )
+    (profile / "config/mimeapps.list").write_text(
+        "[Default Applications]\ninode/directory=org.gnome.Nautilus.desktop;\n"
+    )
+
+
 def prepare(profile, theme, seeded, text_size="standard"):
     for directory in ("home", "config", "data", "cache", "state", "runtime", "bin"):
         (profile / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
