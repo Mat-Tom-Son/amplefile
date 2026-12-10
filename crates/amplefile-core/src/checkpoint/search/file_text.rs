@@ -173,7 +173,7 @@ pub(super) fn scan(
     max_bytes: usize,
     max_matches: usize,
     page: &mut SearchPage,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     let mut buf = [0u8; 65536];
     let log = is_log(Path::new(&pos.path));
     let result_start = page.files.len();
@@ -215,7 +215,7 @@ pub(super) fn scan(
         page.coverage.scanned_bytes += read;
         let carry = pos.undecoded.len();
         if carry as u64 > pos.offset {
-            return Err(invalid("Invalid search cursor."));
+            return Err(invalid("Invalid search cursor.").into());
         }
         let base = pos.offset - carry as u64;
         pos.undecoded.extend_from_slice(&buf[..read]);

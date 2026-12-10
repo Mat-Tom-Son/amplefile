@@ -2,16 +2,16 @@
 //! presence marker also journals an interrupted erasure across restarts.
 use super::*;
 const OFF: &str = "search-index-off";
-pub(super) fn enabled_at(root: &OwnedFd) -> io::Result<bool> {
+pub(super) fn enabled_at(root: &OwnedFd) -> crate::CoreResult<bool> {
     Ok(optional(fs::statat(root, OFF, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?.is_none())
 }
-pub fn smart_search_master_enabled(state: &Path) -> io::Result<bool> {
-    match optional(root_dir(state))? {
+pub fn smart_search_master_enabled(state: &Path) -> crate::CoreResult<bool> {
+    match optional(root_dir(state).map_err(Into::into))? {
         Some(root) => enabled_at(&root),
         None => Ok(true),
     }
 }
-pub(super) fn lock(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+pub(super) fn lock(parent: &OwnedFd, name: &str) -> crate::CoreResult<OwnedFd> {
     let fd = fs::openat(
         parent,
         name,
@@ -24,18 +24,21 @@ pub(super) fn lock(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
     )?;
     let st = fs::fstat(&fd)?;
     if DiskType::from_raw_mode(st.st_mode) != DiskType::RegularFile || st.st_nlink != 1 {
-        return Err(invalid("Invalid Smart Search lock."));
+        return Err(invalid("Invalid Smart Search lock.").into());
     }
     Ok(fd)
 }
 pub(super) struct RefreshLease(OwnedFd);
 
 impl RefreshLease {
-    pub(super) fn acquire(record: &OwnedFd, cancelled: &dyn Fn() -> bool) -> io::Result<Self> {
+    pub(super) fn acquire(
+        record: &OwnedFd,
+        cancelled: &dyn Fn() -> bool,
+    ) -> crate::CoreResult<Self> {
         let fd = lock(record, REFRESH_LOCK)?;
         loop {
             if cancelled() {
-                return Err(io::Error::new(
+                return Err(crate::CoreError::with_kind(
                     io::ErrorKind::Interrupted,
                     "Indexing stopped.",
                 ));
@@ -56,7 +59,7 @@ impl Drop for RefreshLease {
     }
 }
 
-fn erase(record: &OwnedFd) -> io::Result<()> {
+fn erase(record: &OwnedFd) -> crate::CoreResult<()> {
     let fd = lock(record, REFRESH_LOCK)?;
     fs::flock(&fd, FlockOperation::LockExclusive)?;
     let _lease = RefreshLease(fd);
@@ -72,7 +75,7 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
     }
     let index = child_dir(record, "index")?;
     if !crate::portable::same_mount(record, &index)? {
-        return Err(invalid("The index directory is a mounted filesystem."));
+        return Err(invalid("The index directory is a mounted filesystem.").into());
     }
     // Wait for ranked reads to close their SQLite handles as well as refreshes.
     fs::flock(&index, FlockOperation::LockExclusive)?;
@@ -104,7 +107,7 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
     }
     Ok(())
 }
-fn erase_all(root: &OwnedFd) -> io::Result<()> {
+fn erase_all(root: &OwnedFd) -> crate::CoreResult<()> {
     let Some(state) = optional(child_dir(root, "state"))? else {
         return Ok(());
     };
@@ -127,7 +130,7 @@ fn erase_all(root: &OwnedFd) -> io::Result<()> {
                     fs::Mode::empty(),
                 )?;
                 if !crate::portable::same_mount(&dir, &record)? {
-                    return Err(invalid("A search cache record crosses a mount."));
+                    return Err(invalid("A search cache record crosses a mount.").into());
                 }
                 erase(&record)?;
             }
@@ -138,7 +141,7 @@ fn erase_all(root: &OwnedFd) -> io::Result<()> {
     }
     Ok(())
 }
-pub fn set_smart_search_master(state: &Path, enabled: bool) -> io::Result<bool> {
+pub fn set_smart_search_master(state: &Path, enabled: bool) -> crate::CoreResult<bool> {
     let root = root_dir(state)?;
     let change = lock(&root, "search-master.lock")?;
     fs::flock(&change, FlockOperation::LockExclusive)?;

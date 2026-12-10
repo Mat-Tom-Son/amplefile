@@ -23,12 +23,12 @@ pub(super) struct Prepare {
     incoming: bool,
 }
 
-pub(super) fn incoming(lease: &OwnedFd) -> io::Result<OwnedFd> {
+pub(super) fn incoming(lease: &OwnedFd) -> crate::CoreResult<OwnedFd> {
     ensure_dir_at(&ensure_dir_at(lease, "recently-deleted")?, "incoming")
 }
 
 impl Prepare {
-    pub(super) fn new(lease: &OwnedFd, area: Area, parent: OwnedFd) -> io::Result<Self> {
+    pub(super) fn new(lease: &OwnedFd, area: Area, parent: OwnedFd) -> crate::CoreResult<Self> {
         let records = ensure_dir_at(lease, RECORDS)?;
         let incoming = matches!(area, Area::Incoming);
         let mut stage = Stage::new(&parent)?;
@@ -49,7 +49,7 @@ impl Prepare {
         from: &OwnedFd,
         source: &str,
         dest: &str,
-    ) -> io::Result<(Stage, CrossCopy)> {
+    ) -> crate::CoreResult<(Stage, CrossCopy)> {
         let source_c = CString::new(source)?;
         let dest_c = CString::new(dest)?;
         let (original_stamp, copy_stamp) =
@@ -88,7 +88,7 @@ pub(super) fn collect(state: &Path, lease: &OwnedFd) {
     }
 }
 
-fn collect_records(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+fn collect_records(state: &Path, lease: &OwnedFd) -> crate::CoreResult<()> {
     let Some(records) = optional(child_dir(lease, RECORDS))? else {
         return Ok(());
     };
@@ -120,17 +120,24 @@ fn collect_records(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
-fn collect_one(state: &Path, lease: &OwnedFd, records: &OwnedFd, name: &str) -> io::Result<()> {
+fn collect_one(
+    state: &Path,
+    lease: &OwnedFd,
+    records: &OwnedFd,
+    name: &str,
+) -> crate::CoreResult<()> {
     let note = json_at::<Cleanup>(records, name, 128 * 1024)?;
     let parent = match note.area {
         Area::Incoming => incoming(lease)?,
         Area::Managed(base) if base == std::fs::canonicalize(managed_base(state)?)? => {
             root_dir_no_link(&base)?
         }
-        Area::Managed(_) => return Err(invalid("The managed-content directory is elsewhere.")),
+        Area::Managed(_) => {
+            return Err(invalid("The managed-content directory is elsewhere.").into());
+        }
     };
     if pin(&parent)? != note.parent {
-        return Err(invalid("The staging parent changed."));
+        return Err(invalid("The staging parent changed.").into());
     }
     if let Some(stage) = optional(child_dir(&parent, name))? {
         match fs::flock(&stage, FlockOperation::NonBlockingLockExclusive) {
@@ -139,11 +146,11 @@ fn collect_one(state: &Path, lease: &OwnedFd, records: &OwnedFd, name: &str) -> 
             Err(error) => return Err(error.into()),
         }
         if pin(&stage)? != note.stage || !at_pin(&parent, name, &note.stage)? {
-            return Err(invalid("The managed folder stage changed."));
+            return Err(invalid("The managed folder stage changed.").into());
         }
         clear_stage(&stage)?;
         if !at_pin(&parent, name, &note.stage)? {
-            return Err(invalid("The managed folder stage changed during cleanup."));
+            return Err(invalid("The managed folder stage changed during cleanup.").into());
         }
         fs::unlinkat(&parent, name, AtFlags::REMOVEDIR)?;
         fs::fsync(&parent)?;

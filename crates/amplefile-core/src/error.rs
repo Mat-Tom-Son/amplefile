@@ -59,3 +59,42 @@ impl From<SearchQueryError> for io::Error {
 crate::backend_error!(CoreError);
 
 pub type CoreResult<T> = Result<T, CoreError>;
+
+impl From<rustix::io::Errno> for CoreError {
+    fn from(error: rustix::io::Errno) -> Self {
+        Self::Io(error.into())
+    }
+}
+
+impl From<std::ffi::NulError> for CoreError {
+    fn from(error: std::ffi::NulError) -> Self {
+        Self::Io(error.into())
+    }
+}
+
+impl From<serde_json::Error> for CoreError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Io(error.into())
+    }
+}
+
+impl From<zip::result::ZipError> for CoreError {
+    fn from(error: zip::result::ZipError) -> Self {
+        Self::Io(error.into())
+    }
+}
+
+impl From<FolderSelectionError> for CoreError {
+    fn from(error: FolderSelectionError) -> Self {
+        match error {
+            FolderSelectionError::AmbiguousName => Self::InvalidData(Box::new(error)),
+            FolderSelectionError::Missing => Self::Missing(Box::new(error)),
+        }
+    }
+}
+
+impl From<SearchQueryError> for CoreError {
+    fn from(error: SearchQueryError) -> Self {
+        Self::InvalidData(Box::new(error))
+    }
+}

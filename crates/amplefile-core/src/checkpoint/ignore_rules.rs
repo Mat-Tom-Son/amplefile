@@ -54,7 +54,7 @@ fn normalize_pattern(value: &str) -> Option<String> {
 }
 
 impl Rule {
-    fn compile(value: &str) -> io::Result<Self> {
+    fn compile(value: &str) -> crate::CoreResult<Self> {
         let negated = value.starts_with('!');
         let folder = value.ends_with('/');
         let pattern = value
@@ -104,14 +104,15 @@ impl Rule {
 }
 
 impl IgnoreRules {
-    pub(super) fn new(patterns: &[String]) -> io::Result<Self> {
+    pub(super) fn new(patterns: &[String]) -> crate::CoreResult<Self> {
         BUILT_IN
             .iter()
             .copied()
             .chain(patterns.iter().map(String::as_str))
             .map(Rule::compile)
-            .collect::<io::Result<Vec<_>>>()
+            .collect::<crate::CoreResult<Vec<_>>>()
             .map(Self)
+            .map_err(Into::into)
     }
 
     pub(super) fn ignores(&self, path: &Path) -> bool {
@@ -138,7 +139,10 @@ impl IgnoreRules {
     }
 }
 
-pub(super) fn read_patterns(folder_state: &OwnedFd, strict: bool) -> io::Result<Vec<String>> {
+pub(super) fn read_patterns(
+    folder_state: &OwnedFd,
+    strict: bool,
+) -> crate::CoreResult<Vec<String>> {
     let data = optional(json_at::<serde_json::Value>(folder_state, FILE, MAX_BYTES));
     let Some(data) = (if strict {
         data?
@@ -149,7 +153,7 @@ pub(super) fn read_patterns(folder_state: &OwnedFd, strict: bool) -> io::Result<
     };
     let patterns = data["patterns"].as_array();
     if strict && patterns.is_none_or(|rows| rows.iter().any(|row| !row.is_string())) {
-        return Err(invalid("Invalid Connected Folder ignore rules."));
+        return Err(invalid("Invalid Connected Folder ignore rules.").into());
     }
     Ok(patterns
         .into_iter()
@@ -172,7 +176,7 @@ pub fn set_ignored(
     folder: &ConnectedFolder,
     paths: &[String],
     ignored: bool,
-) -> io::Result<IgnoreUpdate> {
+) -> crate::CoreResult<IgnoreUpdate> {
     let mut seen = HashSet::new();
     let paths: Vec<_> = paths
         .iter()
@@ -181,7 +185,7 @@ pub fn set_ignored(
         .take(100)
         .collect();
     if paths.is_empty() || paths.iter().any(|path| path == ".") {
-        return Err(invalid("Choose at least one Connected Folder item."));
+        return Err(invalid("Choose at least one Connected Folder item.").into());
     }
 
     let scope = Scope::new(state, folder, true)?;
@@ -228,9 +232,7 @@ pub fn set_ignored(
     patterns.dedup();
     let record = serde_json::json!({"version": 1, "patterns": &patterns});
     if serde_json::to_vec_pretty(&record)?.len() >= MAX_BYTES {
-        return Err(invalid(
-            "Reduce the ignore rules to 1 MiB or less and try again.",
-        ));
+        return Err(invalid("Reduce the ignore rules to 1 MiB or less and try again.").into());
     }
     scope.verify_root()?;
     atomic_json(dir, FILE, &record, true)?;

@@ -138,9 +138,10 @@ fn limit() -> u64 {
         .filter(|v| *v > 0)
         .unwrap_or(100 * 1024 * 1024)
 }
-fn path_text(path: &Path) -> io::Result<&str> {
+fn path_text(path: &Path) -> crate::CoreResult<&str> {
     path.to_str()
         .ok_or_else(|| invalid("History requires a UTF-8 path."))
+        .map_err(Into::into)
 }
 fn valid_hash(hash: &str) -> bool {
     hash.len() == 64
@@ -148,12 +149,13 @@ fn valid_hash(hash: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
-pub fn check_history_path(path: &Path) -> io::Result<()> {
+pub fn check_history_path(path: &Path) -> crate::CoreResult<()> {
     relative(path)
         .map(|_| ())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+        .map_err(Into::into)
 }
-fn relative(path: &Path) -> io::Result<&str> {
+fn relative(path: &Path) -> crate::CoreResult<&str> {
     let text = path_text(path)?;
     if text.is_empty()
         || path.is_absolute()
@@ -163,9 +165,7 @@ fn relative(path: &Path) -> io::Result<&str> {
             .any(|c| c.is_empty() || c == "." || c == "..")
         || path_reserved(path)
     {
-        return Err(invalid(
-            "Choose a content path inside this Connected Folder.",
-        ));
+        return Err(invalid("Choose a content path inside this Connected Folder.").into());
     }
     Ok(text)
 }
@@ -211,17 +211,22 @@ struct Scope {
     agent_chats: bool,
 }
 impl Scope {
-    fn new(state: &Path, folder: &ConnectedFolder, write: bool) -> io::Result<Self> {
+    fn new(state: &Path, folder: &ConnectedFolder, write: bool) -> crate::CoreResult<Self> {
         Self::open(state, folder, write, true)
     }
 
-    fn open(state: &Path, folder: &ConnectedFolder, write: bool, repair: bool) -> io::Result<Self> {
+    fn open(
+        state: &Path,
+        folder: &ConnectedFolder,
+        write: bool,
+        repair: bool,
+    ) -> crate::CoreResult<Self> {
         let lease = root_dir(state)?;
         fs::flock(&lease, FlockOperation::LockShared)?;
         let registry = Registry::load(state)?;
         let registered = registry.select(&folder.id)?;
         if registered.root != folder.root {
-            return Err(invalid("This Connected Folder moved."));
+            return Err(invalid("This Connected Folder moved.").into());
         }
         let raw = registry_data(state)?.1;
         if raw
@@ -229,7 +234,7 @@ impl Scope {
             .iter()
             .any(|r| folder.root.starts_with(&r.connected_folder_root))
         {
-            return Err(invalid("Connected Folder ownership is changing."));
+            return Err(invalid("Connected Folder ownership is changing.").into());
         }
         let physical = folder.root.canonicalize()?;
         let nested: Vec<PathBuf> = raw
@@ -262,7 +267,7 @@ impl Scope {
             )
             .and_then(crate::registry::identity_from)?;
             if identity.id != registered.id {
-                return Err(invalid("The portable Connected Folder identity changed."));
+                return Err(invalid("The portable Connected Folder identity changed.").into());
             }
         }
         let open = if write { ensure_dir_at } else { child_dir };
@@ -283,12 +288,13 @@ impl Scope {
             agent_chats: false,
         })
     }
-    fn physical_relative<'a>(&self, path: &'a Path) -> io::Result<&'a Path> {
+    fn physical_relative<'a>(&self, path: &'a Path) -> crate::CoreResult<&'a Path> {
         path.strip_prefix(self.path.canonicalize()?)
             .map_err(io::Error::other)
+            .map_err(Into::into)
     }
 
-    fn check_nested(&self, path: &Path, whole: bool) -> io::Result<()> {
+    fn check_nested(&self, path: &Path, whole: bool) -> crate::CoreResult<()> {
         let conflict = |message| io::Error::new(io::ErrorKind::WouldBlock, message);
         for nested in &self.nested {
             if whole && nested.starts_with(path) {
@@ -301,32 +307,32 @@ impl Scope {
                     "{} holds the {} Connected Folder, which has its own Worker. Remove that Connected Folder from AmpleFile first, or change it in {file_manager}.",
                     path.display(),
                     nested.display()
-                )));
+                )).into());
             }
             if path.starts_with(nested) {
                 return Err(conflict(format!(
                     "{} belongs to the {} Connected Folder. Open that Connected Folder to change it.",
                     path.display(),
                     nested.display()
-                )));
+                )).into());
             }
         }
         Ok(())
     }
-    fn contains(&self, path: &Path) -> io::Result<()> {
+    fn contains(&self, path: &Path) -> crate::CoreResult<()> {
         self.check_nested(path, false)
     }
-    fn assert_own_dir(&self, dir: &OwnedFd) -> io::Result<()> {
+    fn assert_own_dir(&self, dir: &OwnedFd) -> crate::CoreResult<()> {
         let info = fs::fstat(dir)?;
         if self
             .nested_ids
             .contains(&(crate::portable::device(&info), info.st_ino))
         {
-            return Err(invalid("That path belongs to another Connected Folder."));
+            return Err(invalid("That path belongs to another Connected Folder.").into());
         }
         Ok(())
     }
-    fn verify_root(&self) -> io::Result<()> {
+    fn verify_root(&self) -> crate::CoreResult<()> {
         let current = crate::portable::root_dir_no_link(&self.path)?;
         let a = fs::fstat(&self.root)?;
         let b = fs::fstat(&current)?;
@@ -335,7 +341,8 @@ impl Scope {
                 "The AmpleFile Agent Chat directory changed during indexing."
             } else {
                 "The Connected Folder changed during this operation."
-            }));
+            })
+            .into());
         }
         if !self.agent_chats
             && identity_from(json_at(
@@ -345,18 +352,16 @@ impl Scope {
             )?)?
             .id != self.id
         {
-            return Err(invalid(
-                "The Connected Folder changed during this operation.",
-            ));
+            return Err(invalid("The Connected Folder changed during this operation.").into());
         }
         Ok(())
     }
-    fn check_read_path(&self, path: &Path) -> io::Result<()> {
+    fn check_read_path(&self, path: &Path) -> crate::CoreResult<()> {
         self.contains(path)?;
         let mut folder = rustix::io::dup(&self.root)?;
         for c in path.parent().unwrap_or_else(|| Path::new("")).components() {
             let Component::Normal(name) = c else {
-                return Err(invalid("Invalid file path."));
+                return Err(invalid("Invalid file path.").into());
             };
             let Some(next) = optional(child_dir(&folder, path_text(Path::new(name))?))? else {
                 return Ok(());
@@ -366,29 +371,31 @@ impl Scope {
         }
         Ok(())
     }
-    fn history(&self, write: bool) -> io::Result<Option<OwnedFd>> {
+    fn history(&self, write: bool) -> crate::CoreResult<Option<OwnedFd>> {
         self.folder_state
             .as_ref()
             .map(|f| {
                 optional(if write {
-                    ensure_dir_at(f, "history")
+                    ensure_dir_at(f, "history").map_err(Into::into)
                 } else {
-                    child_dir(f, "history")
+                    child_dir(f, "history").map_err(Into::into)
                 })
             })
             .transpose()
             .map(Option::flatten)
     }
-    fn write_history(&self) -> io::Result<OwnedFd> {
+    fn write_history(&self) -> crate::CoreResult<OwnedFd> {
         self.history(true)?
             .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))
+            .map_err(Into::into)
     }
-    fn state_lease(&self) -> io::Result<&OwnedFd> {
+    fn state_lease(&self) -> crate::CoreResult<&OwnedFd> {
         self._state_lease
             .as_ref()
             .ok_or_else(|| invalid("The Connected Folder profile is unavailable."))
+            .map_err(Into::into)
     }
-    fn parent(&self, path: &Path) -> io::Result<(OwnedFd, String)> {
+    fn parent(&self, path: &Path) -> crate::CoreResult<(OwnedFd, String)> {
         relative(path)?;
         self.contains(path)?;
         let mut dir = rustix::io::dup(&self.root)?;
@@ -398,7 +405,7 @@ impl Scope {
             .components()
         {
             let Component::Normal(name) = c else {
-                return Err(invalid("Invalid file path."));
+                return Err(invalid("Invalid file path.").into());
             };
             dir = child_dir(&dir, path_text(Path::new(name))?)?;
             self.assert_own_dir(&dir)?;
@@ -413,7 +420,7 @@ impl Scope {
     }
 }
 
-fn checkpoints(history: &OwnedFd) -> io::Result<Vec<Checkpoint>> {
+fn checkpoints(history: &OwnedFd) -> crate::CoreResult<Vec<Checkpoint>> {
     let Some(dir) = optional(child_dir(history, "checkpoints"))? else {
         return Ok(Vec::new());
     };
@@ -483,16 +490,16 @@ fn restored_during<'a>(
         .collect()
 }
 
-fn object(history: &OwnedFd, hash: &str) -> io::Result<File> {
+fn object(history: &OwnedFd, hash: &str) -> crate::CoreResult<File> {
     if !valid_hash(hash) {
-        return Err(invalid("Invalid file version digest."));
+        return Err(invalid("Invalid file version digest.").into());
     }
     file_at(
         &child_dir(&child_dir(history, "objects")?, &hash[..2])?,
         &hash[2..],
     )
 }
-fn sha(file: &mut File) -> io::Result<String> {
+fn sha(file: &mut File) -> crate::CoreResult<String> {
     file.rewind()?;
     let mut hash = Sha256::new();
     io::copy(file, &mut hash)?;
@@ -513,21 +520,21 @@ fn capture_file(
     parent: &OwnedFd,
     name: &str,
     path: &str,
-) -> io::Result<(RecordedFile, Metadata)> {
+) -> crate::CoreResult<(RecordedFile, Metadata)> {
     let source = file_at(parent, name)?;
     let before = source.metadata()?;
     capture_open_file(history, parent, name, path, source, before)
 }
 
-fn inspect_file(dir: &OwnedFd, name: &str, path: &str) -> io::Result<RecordedFile> {
+fn inspect_file(dir: &OwnedFd, name: &str, path: &str) -> crate::CoreResult<RecordedFile> {
     let mut source = file_at(dir, name)?;
     let before = source.metadata()?;
     if before.len() > limit() {
-        return Err(invalid("The file exceeds the History size limit."));
+        return Err(invalid("The file exceeds the History size limit.").into());
     }
     let hash = sha(&mut source)?;
     if !same(&before, &file_at(dir, name)?.metadata()?) {
-        return Err(invalid("File changed during History capture."));
+        return Err(invalid("File changed during History capture.").into());
     }
     Ok(RecordedFile {
         path: path.into(),
@@ -544,9 +551,9 @@ fn capture_open_file(
     path: &str,
     mut source: File,
     before: Metadata,
-) -> io::Result<(RecordedFile, Metadata)> {
+) -> crate::CoreResult<(RecordedFile, Metadata)> {
     if before.len() > limit() {
-        return Err(invalid("The file exceeds the History size limit."));
+        return Err(invalid("The file exceeds the History size limit.").into());
     }
     let hash = sha(&mut source)?;
     let objects = ensure_dir_at(history, "objects")?;
@@ -581,7 +588,7 @@ fn capture_open_file(
         })?;
     }
     if !same(&before, &file_at(parent, name)?.metadata()?) {
-        return Err(invalid("File changed during History capture."));
+        return Err(invalid("File changed during History capture.").into());
     }
     Ok((
         RecordedFile {
@@ -643,13 +650,13 @@ fn excluded(name: &str) -> bool {
 fn office_lock(name: &str) -> bool {
     name.starts_with("~$") || (name.starts_with(".~lock.") && name.ends_with('#'))
 }
-fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
+fn read_gitignore(dir: &OwnedFd, base: &Path) -> crate::CoreResult<Option<Gitignore>> {
     let Some(file) = optional(file_at(dir, ".gitignore"))? else {
         return Ok(None);
     };
     let mut text = String::new();
     if file.take(1024 * 1024 + 1).read_to_string(&mut text)? > 1024 * 1024 {
-        return Err(invalid("The .gitignore exceeds the History policy limit."));
+        return Err(invalid("The .gitignore exceeds the History policy limit.").into());
     }
     let mut builder = GitignoreBuilder::new(base);
     for line in text.lines() {
@@ -666,7 +673,7 @@ struct Walker<'a> {
     cache: Option<capture_cache::Cache>,
 }
 impl Walker<'_> {
-    fn visit(&mut self, dir: &OwnedFd, path: &Path) -> io::Result<()> {
+    fn visit(&mut self, dir: &OwnedFd, path: &Path) -> crate::CoreResult<()> {
         // A local ignore file is optional policy for ordinary History. An
         // unreadable or oversized one must leave this subtree capturable.
         let local = read_gitignore(dir, &self.scope.path.join(path))
@@ -806,7 +813,7 @@ fn digest(
     roots: &[String],
     delete: &[String],
     moves: &[serde_json::Value],
-) -> io::Result<String> {
+) -> crate::CoreResult<String> {
     // Field order is significant: released manifests hash JSON.stringify.
     let data = Material {
         scope: kind,
@@ -839,7 +846,7 @@ fn persist(
     history: &OwnedFd,
     mut capture: Capture,
     plan: Plan,
-) -> io::Result<SavedCheckpoint> {
+) -> crate::CoreResult<SavedCheckpoint> {
     scope.verify_root()?;
     capture.sort();
     let hash = digest(plan.kind, &capture, &plan.roots, &plan.delete, &plan.moves)?;
@@ -952,18 +959,18 @@ pub fn save_checkpoint(
     state: &Path,
     folder: &ConnectedFolder,
     label: Option<&str>,
-) -> io::Result<SavedCheckpoint> {
+) -> crate::CoreResult<SavedCheckpoint> {
     full_checkpoint(state, folder, "manual", label)
 }
 
-pub fn start_turn_checkpoint(state: &Path, folder: &ConnectedFolder) -> io::Result<String> {
+pub fn start_turn_checkpoint(state: &Path, folder: &ConnectedFolder) -> crate::CoreResult<String> {
     Ok(start_turn_checkpoint_with_coverage(state, folder)?.checkpoint_id)
 }
 
 pub fn start_turn_checkpoint_with_coverage(
     state: &Path,
     folder: &ConnectedFolder,
-) -> io::Result<TurnCheckpointCoverage> {
+) -> crate::CoreResult<TurnCheckpointCoverage> {
     capture_turn_checkpoint(state, folder, false)
 }
 
@@ -971,7 +978,7 @@ pub fn capture_turn_checkpoint(
     state: &Path,
     folder: &ConnectedFolder,
     after: bool,
-) -> io::Result<TurnCheckpointCoverage> {
+) -> crate::CoreResult<TurnCheckpointCoverage> {
     let (reason, label) = if after {
         ("post_turn", "After turn")
     } else {
@@ -990,7 +997,7 @@ pub fn finish_turn_checkpoint(
     state: &Path,
     folder: &ConnectedFolder,
     before: &str,
-) -> io::Result<TurnFileChanges> {
+) -> crate::CoreResult<TurnFileChanges> {
     let after = capture_turn_checkpoint(state, folder, true)?;
     turn_checkpoint_changes(state, folder, before, &after.checkpoint_id)
 }
@@ -1000,7 +1007,7 @@ pub fn turn_checkpoint_changes(
     folder: &ConnectedFolder,
     before: &str,
     after: &str,
-) -> io::Result<TurnFileChanges> {
+) -> crate::CoreResult<TurnFileChanges> {
     let mut files = checkpoint_file_delta(state, folder, before, after, true)?;
     files.retain(|f| {
         f.path.encode_utf16().count() <= 2048
@@ -1042,7 +1049,7 @@ fn full_checkpoint(
     folder: &ConnectedFolder,
     reason: &'static str,
     label: Option<&str>,
-) -> io::Result<SavedCheckpoint> {
+) -> crate::CoreResult<SavedCheckpoint> {
     let started = SystemTime::now();
     let scope = Scope::new(state, folder, true)?;
     let history = scope.write_history()?;
@@ -1093,7 +1100,7 @@ pub fn checkpoint_created_files(
     folder: &ConnectedFolder,
     before: &str,
     after: &str,
-) -> io::Result<Vec<PathBuf>> {
+) -> crate::CoreResult<Vec<PathBuf>> {
     checkpoint_delta(state, folder, before, after, false)
 }
 pub fn checkpoint_changed_files(
@@ -1101,7 +1108,7 @@ pub fn checkpoint_changed_files(
     folder: &ConnectedFolder,
     before: &str,
     after: &str,
-) -> io::Result<Vec<PathBuf>> {
+) -> crate::CoreResult<Vec<PathBuf>> {
     checkpoint_delta(state, folder, before, after, true)
 }
 fn checkpoint_delta(
@@ -1110,7 +1117,7 @@ fn checkpoint_delta(
     before: &str,
     after: &str,
     include_edits: bool,
-) -> io::Result<Vec<PathBuf>> {
+) -> crate::CoreResult<Vec<PathBuf>> {
     Ok(
         checkpoint_file_delta(state, folder, before, after, include_edits)?
             .into_iter()
@@ -1124,7 +1131,7 @@ fn checkpoint_file_delta(
     before: &str,
     after: &str,
     include_edits: bool,
-) -> io::Result<Vec<ChangedFile>> {
+) -> crate::CoreResult<Vec<ChangedFile>> {
     let scope = Scope::new(state, folder, false)?;
     let history = scope
         .history(false)?
@@ -1153,7 +1160,7 @@ fn checkpoint_file_delta(
         relative(path)?;
         scope.check_read_path(path)?;
         if !valid_hash(&file.hash_sha256) {
-            return Err(invalid("Damaged History checkpoint."));
+            return Err(invalid("Damaged History checkpoint.").into());
         }
         if let Some(item) = before
             .skipped_files

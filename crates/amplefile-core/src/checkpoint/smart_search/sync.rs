@@ -153,7 +153,13 @@ fn markdown_heading<'a>(line: &'a str, fence: &mut Option<u8>) -> Option<(usize,
     }
 }
 
-fn put_content(db: &Connection, sha: &str, kind: &str, text: &str, now: &str) -> io::Result<()> {
+fn put_content(
+    db: &Connection,
+    sha: &str,
+    kind: &str,
+    text: &str,
+    now: &str,
+) -> crate::CoreResult<()> {
     let (pieces, truncated) = chunks(text, kind);
     put_pieces(db, sha, kind, &pieces, truncated, now)
 }
@@ -164,7 +170,7 @@ fn put_pieces(
     pieces: &[Chunk],
     truncated: bool,
     now: &str,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     if db
         .query_row("SELECT 1 FROM contents WHERE sha256=?", [sha], |_| Ok(()))
         .optional()
@@ -178,7 +184,7 @@ fn put_pieces(
     finish_content(db, sha, kind, pieces.len(), truncated, now)
 }
 
-fn clear_chunks(db: &Connection, sha: &str) -> io::Result<()> {
+fn clear_chunks(db: &Connection, sha: &str) -> crate::CoreResult<()> {
     // On a legacy interrupted write these chunks have no completed contents record.
     for table in [
         "chunk_text WHERE rowid",
@@ -196,7 +202,12 @@ fn clear_chunks(db: &Connection, sha: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn insert_chunks(db: &Connection, sha: &str, offset: usize, pieces: &[Chunk]) -> io::Result<()> {
+fn insert_chunks(
+    db: &Connection,
+    sha: &str,
+    offset: usize,
+    pieces: &[Chunk],
+) -> crate::CoreResult<()> {
     for (i, piece) in pieces.iter().enumerate() {
         let mut zip = DeflateEncoder::new(Vec::new(), Compression::fast());
         zip.write_all(piece.body.as_bytes())?;
@@ -226,7 +237,7 @@ fn finish_content(
     count: usize,
     truncated: bool,
     now: &str,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     db.execute(
         "INSERT INTO contents VALUES(?,?,?,?,?)",
         params![sha, kind, count as i64, truncated, now],
@@ -249,9 +260,9 @@ struct Sync<'a, 's> {
     pictures: bool,
 }
 impl Sync<'_, '_> {
-    fn check_running(&self) -> io::Result<()> {
+    fn check_running(&self) -> crate::CoreResult<()> {
         if (self.cancelled)() {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::Interrupted,
                 "Indexing stopped.",
             ));
@@ -259,11 +270,11 @@ impl Sync<'_, '_> {
         Ok(())
     }
 
-    fn verify_commit(&self) -> io::Result<()> {
+    fn verify_commit(&self) -> crate::CoreResult<()> {
         self.check_running()?;
         self.policy.scope.verify_root()?;
         if mode(self.policy.scope)? != "on" {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::Interrupted,
                 "Smart Search is paused.",
             ));
@@ -271,7 +282,7 @@ impl Sync<'_, '_> {
         Ok(())
     }
 
-    fn commit(&mut self) -> io::Result<()> {
+    fn commit(&mut self) -> crate::CoreResult<()> {
         self.verify_commit()?;
         if let Some(transaction) = self.transaction.take() {
             transaction.commit().map_err(sql)?;
@@ -279,12 +290,12 @@ impl Sync<'_, '_> {
         Ok(())
     }
 
-    fn next_slice(&mut self) -> io::Result<()> {
+    fn next_slice(&mut self) -> crate::CoreResult<()> {
         self.commit()?;
         self.start_slice()
     }
 
-    fn start_slice(&mut self) -> io::Result<()> {
+    fn start_slice(&mut self) -> crate::CoreResult<()> {
         self.transaction =
             Some(Transaction::new_unchecked(self.db, TransactionBehavior::Immediate).map_err(sql)?);
         Ok(())
@@ -296,7 +307,7 @@ impl Sync<'_, '_> {
         rel: &Path,
         git: &mut Vec<Gitignore>,
         depth: usize,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         (self.monitor)(&self.policy.scope.path.join(rel));
         let rules = match read_gitignore(dir, &self.policy.scope.path.join(rel)) {
             Ok(rules) => rules,
@@ -388,7 +399,7 @@ impl Sync<'_, '_> {
         }
         Ok(())
     }
-    fn observe_file(&mut self, path: &Path, file: Option<File>) -> io::Result<()> {
+    fn observe_file(&mut self, path: &Path, file: Option<File>) -> crate::CoreResult<()> {
         self.files += 1;
         let (id, size, mtime) = if let Some(file) = file {
             let info = file.metadata()?;
@@ -410,7 +421,7 @@ impl Sync<'_, '_> {
         Ok(())
     }
 
-    fn compare_files(&mut self) -> io::Result<usize> {
+    fn compare_files(&mut self) -> crate::CoreResult<usize> {
         let mut to_read = 0;
         let mut offset = 0i64;
         loop {
@@ -472,7 +483,11 @@ impl Sync<'_, '_> {
         Ok(to_read)
     }
 
-    fn read_files(&mut self, to_read: usize, progress: &mut progress::Pass<'_>) -> io::Result<()> {
+    fn read_files(
+        &mut self,
+        to_read: usize,
+        progress: &mut progress::Pass<'_>,
+    ) -> crate::CoreResult<()> {
         if to_read == 0 {
             return Ok(());
         }
@@ -504,7 +519,7 @@ impl Sync<'_, '_> {
         }
         Ok(())
     }
-    fn reader_tries(&self, path: &str, id: &str) -> io::Result<Option<u32>> {
+    fn reader_tries(&self, path: &str, id: &str) -> crate::CoreResult<Option<u32>> {
         let previous = self
             .db
             .prepare_cached(
@@ -550,7 +565,7 @@ impl Sync<'_, '_> {
         kind: &str,
         pieces: &[Chunk],
         truncated: bool,
-    ) -> io::Result<bool> {
+    ) -> crate::CoreResult<bool> {
         self.start_slice()?;
         if self
             .db
@@ -584,7 +599,7 @@ impl Sync<'_, '_> {
         id: &str,
         mut tries: u32,
         package: Option<&str>,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         let info = file.metadata()?;
         if identity(&info) != id {
             self.complete = false;
@@ -826,7 +841,7 @@ impl Sync<'_, '_> {
             .map_err(sql)?;
         Ok(())
     }
-    fn chats(&mut self) -> io::Result<()> {
+    fn chats(&mut self) -> crate::CoreResult<()> {
         let meta = self.policy.scope.path.join(".amplefile");
         let root = optional(child_dir(&self.policy.scope.root, ".amplefile"))?;
         if root.is_some() {
@@ -910,7 +925,7 @@ impl Sync<'_, '_> {
                     }
                 }
                 if identity(&file.metadata()?) != version {
-                    return Err(invalid("Chat changed during indexing. Retry the refresh."));
+                    return Err(invalid("Chat changed during indexing. Retry the refresh.").into());
                 }
                 if let Some(s) = summary.finish() {
                     self.db.execute("INSERT INTO conversations(conversation_id,identity,truncated,title) VALUES(?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET identity=excluded.identity,truncated=excluded.truncated,title=excluded.title",params![id,version,partial,s.title]).map_err(sql)?;
@@ -919,10 +934,10 @@ impl Sync<'_, '_> {
                 self.next_slice()?;
             }
         }
-        self.db.execute_batch("DELETE FROM conversations WHERE conversation_id NOT IN (SELECT id FROM seen_chats); DELETE FROM chat_messages WHERE conversation_id NOT IN (SELECT conversation_id FROM conversations)").map_err(sql)
+        self.db.execute_batch("DELETE FROM conversations WHERE conversation_id NOT IN (SELECT id FROM seen_chats); DELETE FROM chat_messages WHERE conversation_id NOT IN (SELECT conversation_id FROM conversations)").map_err(sql).map_err(Into::into)
     }
 
-    fn collect_unreferenced(&mut self) -> io::Result<()> {
+    fn collect_unreferenced(&mut self) -> crate::CoreResult<()> {
         self.db
             .execute_batch(
                 "CREATE TEMP TABLE unreferenced AS
@@ -965,7 +980,7 @@ impl Sync<'_, '_> {
 fn read_chat_line(
     reader: &mut impl BufRead,
     line: &mut Vec<u8>,
-) -> io::Result<Option<(bool, bool)>> {
+) -> crate::CoreResult<Option<(bool, bool)>> {
     line.clear();
     let mut oversized = false;
     loop {
@@ -990,7 +1005,7 @@ fn read_chat_line(
 pub fn refresh_smart_search(
     state: &Path,
     folder: &ConnectedFolder,
-) -> io::Result<SmartSearchStatus> {
+) -> crate::CoreResult<SmartSearchStatus> {
     refresh_watching(state, folder, &mut |_| {}, &|| false).map(|(status, _)| status)
 }
 pub(super) fn refresh_watching(
@@ -998,7 +1013,7 @@ pub(super) fn refresh_watching(
     folder: &ConnectedFolder,
     monitor: &mut dyn FnMut(&Path),
     cancelled: &dyn Fn() -> bool,
-) -> io::Result<(SmartSearchStatus, bool)> {
+) -> crate::CoreResult<(SmartSearchStatus, bool)> {
     let scope = Scope::new(state, folder, true)?;
     refresh_scope(state, &scope, monitor, cancelled)
 }
@@ -1007,7 +1022,7 @@ pub(super) fn refresh_agent_watching(
     state: &Path,
     monitor: &mut dyn FnMut(&Path),
     cancelled: &dyn Fn() -> bool,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     let Some(scope) = agent_index_scope(state, false)? else {
         return Ok(false);
     };
@@ -1033,7 +1048,7 @@ fn watch_agent_cache(
     state: &Path,
     profile: &OwnedFd,
     monitor: &mut dyn FnMut(&Path),
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     // Observe creation top-down so a first pass can finish in the background
     // even if it outlives the recall wait and no Chat changes follow.
     let mut path = state.to_owned();
@@ -1052,7 +1067,7 @@ fn watch_agent_cache(
     )
 }
 
-pub(super) fn refresh_agent_for_recall(state: &Path) -> io::Result<Option<Scope>> {
+pub(super) fn refresh_agent_for_recall(state: &Path) -> crate::CoreResult<Option<Scope>> {
     let Some(scope) = agent_index_scope(state, true)? else {
         return Ok(None);
     };
@@ -1070,11 +1085,9 @@ fn refresh_scope(
     scope: &Scope,
     monitor: &mut dyn FnMut(&Path),
     cancelled: &dyn Fn() -> bool,
-) -> io::Result<(SmartSearchStatus, bool)> {
+) -> crate::CoreResult<(SmartSearchStatus, bool)> {
     if mode(scope)? != "on" {
-        return Err(invalid(
-            "Enable Smart Search before indexing this Connected Folder.",
-        ));
+        return Err(invalid("Enable Smart Search before indexing this Connected Folder.").into());
     }
     let record = scope
         .folder_state
@@ -1085,7 +1098,7 @@ fn refresh_scope(
     let cancelled: &dyn Fn() -> bool = &is_stopped;
     let lease = settings::RefreshLease::acquire(record, cancelled)?;
     if mode(scope)? != "on" {
-        return Err(invalid("Smart Search is paused."));
+        return Err(invalid("Smart Search is paused.").into());
     }
     let mut progress = progress::Pass::start(record);
     let result = match run_pass(scope, state, monitor, cancelled, &mut progress) {
@@ -1109,7 +1122,7 @@ fn refresh_scope(
 }
 
 impl IndexDb {
-    fn attach_file_scan(&mut self) -> io::Result<()> {
+    fn attach_file_scan(&mut self) -> crate::CoreResult<()> {
         let dir = &self.lease.dir;
         // A refresh owns the scope's refresh lease. Reclaim any scratch file
         // left by an interrupted process before opening a fresh database.
@@ -1136,6 +1149,7 @@ impl IndexDb {
              );",
         )
         .map_err(sql)
+        .map_err(Into::into)
     }
 }
 
@@ -1145,7 +1159,7 @@ fn run_pass(
     monitor: &mut dyn FnMut(&Path),
     cancelled: &dyn Fn() -> bool,
     progress: &mut progress::Pass<'_>,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     let mut db =
         open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
     if !scope.agent_chats {
@@ -1240,7 +1254,7 @@ fn run_pass(
     }
     // Publish lexical results before starting the embedding helper.
     sync.commit()?;
-    semantic::index_pending(&db, &|| sync.verify_commit(), progress)
+    semantic::index_pending(&db, &|| sync.verify_commit().map_err(Into::into), progress)
 }
 
 #[cfg(test)]
@@ -1308,7 +1322,7 @@ mod tests {
         legacy.execute_batch("BEGIN EXCLUSIVE").map_err(sql)?;
         let status = smart_search_status(&state, &folder);
         let ranked = smart_search(&state, &folder, "cobalt", 5);
-        let is_busy = |error: &io::Error| {
+        let is_busy = |error: &crate::CoreError| {
             error.kind() == io::ErrorKind::WouldBlock
                 && error.to_string() == "Smart Search is busy. Try again."
         };

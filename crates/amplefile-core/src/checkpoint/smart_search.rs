@@ -54,7 +54,7 @@ pub struct SmartSearchStatus {
     pub progress: Option<IndexProgress>,
 }
 
-fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
+fn preferences(root: &OwnedFd) -> crate::CoreResult<serde_json::Map<String, Value>> {
     let Some(v) = optional(json_at::<Value>(root, "smart-search.json", 4 * 1024 * 1024))? else {
         return Ok(Default::default());
     };
@@ -62,13 +62,13 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
         return v["folders"]
             .as_object()
             .cloned()
-            .ok_or_else(|| invalid("Malformed Smart Search preferences."));
+            .ok_or_else(|| invalid("Malformed Smart Search preferences.").into());
     }
     Ok(Default::default())
 }
 const AGENT_INDEX_SCOPE: &str = "amplefile-agent";
 
-fn agent_index_scope(state: &Path, write: bool) -> io::Result<Option<Scope>> {
+fn agent_index_scope(state: &Path, write: bool) -> crate::CoreResult<Option<Scope>> {
     let profile = root_dir(state)?;
     let Some(root) = optional(child_dir(&profile, "management"))? else {
         return Ok(None);
@@ -86,7 +86,7 @@ fn agent_index_scope(state: &Path, write: bool) -> io::Result<Option<Scope>> {
         agent_chats: true,
     }))
 }
-fn mode(scope: &Scope) -> io::Result<String> {
+fn mode(scope: &Scope) -> crate::CoreResult<String> {
     let root = scope.state_lease()?;
     if !settings::enabled_at(root)? {
         return Ok("off".into());
@@ -106,7 +106,7 @@ pub fn set_smart_search_enabled(
     state: &Path,
     folder: &ConnectedFolder,
     enabled: bool,
-) -> io::Result<SmartSearchStatus> {
+) -> crate::CoreResult<SmartSearchStatus> {
     configure_smart_search(
         state,
         folder,
@@ -130,7 +130,7 @@ pub fn configure_smart_search(
     folder: &ConnectedFolder,
     mode: Option<SmartSearchMode>,
     pictures: Option<bool>,
-) -> io::Result<SmartSearchStatus> {
+) -> crate::CoreResult<SmartSearchStatus> {
     let scope = Scope::new(state, folder, false)?;
     let root = scope.state_lease()?;
     let lock = settings::lock(root, "smart-search.lock")?;
@@ -193,14 +193,14 @@ impl std::ops::Deref for IndexDb {
     }
 }
 
-fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexDb>> {
+fn open_db(scope: &Scope, state: &Path, write: bool) -> crate::CoreResult<Option<IndexDb>> {
     let Some(folder_state) = &scope.folder_state else {
         return Ok(None);
     };
     let Some(dir) = optional(if write {
-        ensure_dir_at(folder_state, "index")
+        ensure_dir_at(folder_state, "index").map_err(std::io::Error::from)
     } else {
-        child_dir(folder_state, "index")
+        child_dir(folder_state, "index").map_err(std::io::Error::from)
     })?
     else {
         return Ok(None);
@@ -219,14 +219,14 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
     let dm = std::fs::symlink_metadata(&path)?;
     let held = fs::fstat(&dir)?;
     if dm.dev() != crate::portable::device(&held) || dm.ino() != held.st_ino {
-        return Err(invalid("The index directory changed."));
+        return Err(invalid("The index directory changed.").into());
     }
     for n in INDEX_FILES {
         if let Some(st) =
             optional(fs::statat(&dir, n, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
         {
             if DiskType::from_raw_mode(st.st_mode) != DiskType::RegularFile || st.st_nlink != 1 {
-                return Err(invalid("The index must use private regular files."));
+                return Err(invalid("The index must use private regular files.").into());
             }
         } else if n == "index.sqlite" && !write {
             return Ok(None);
@@ -251,17 +251,13 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
             .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
             .map_err(sql)?;
         if count != 0 {
-            return Err(invalid(
-                "Unknown Smart Search index. Its data has been preserved.",
-            ));
+            return Err(invalid("Unknown Smart Search index. Its data has been preserved.").into());
         }
     } else if version == 0 {
         // The writer creates the SQLite file before it commits the first schema.
         return Ok(None);
     } else if version != 16 {
-        return Err(invalid(
-            "This version of the Smart Search index is not supported.",
-        ));
+        return Err(invalid("This version of the Smart Search index is not supported.").into());
     }
     if write {
         let triggers: i64 = db
@@ -272,13 +268,15 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
             )
             .map_err(sql)?;
         if triggers != 0 {
-            return Err(invalid("Unexpected objects in the Smart Search index."));
+            return Err(invalid("Unexpected objects in the Smart Search index.").into());
         }
         let journal: String = db
             .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
             .map_err(sql)?;
         if journal != "wal" {
-            return Err(io::Error::other("Could not enable WAL for Smart Search."));
+            return Err(crate::CoreError::failure(
+                "Could not enable WAL for Smart Search.",
+            ));
         }
         db.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA wal_autocheckpoint=128;")
             .map_err(sql)?;
@@ -299,7 +297,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
 fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
     db.query_row(q, [], |r| Ok(r.get::<_, u32>(0)? as usize))
 }
-fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
+fn refresh_in_progress(scope: &Scope) -> crate::CoreResult<bool> {
     let Some(directory) = &scope.folder_state else {
         return Ok(false);
     };
@@ -325,7 +323,7 @@ fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
     }
 }
 
-fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
+fn status(scope: &Scope, state: &Path) -> crate::CoreResult<SmartSearchStatus> {
     let mode = mode(scope)?;
     let indexing_now = mode == "on" && refresh_in_progress(scope)?;
     let mut result = SmartSearchStatus {
@@ -402,7 +400,7 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
 pub fn smart_search_status(
     state: &Path,
     folder: &ConnectedFolder,
-) -> io::Result<SmartSearchStatus> {
+) -> crate::CoreResult<SmartSearchStatus> {
     status(&Scope::new(state, folder, false)?, state)
 }
 fn identity(m: &Metadata) -> String {
@@ -421,7 +419,7 @@ struct Policy<'a> {
     configured: IgnoreRules,
 }
 impl<'a> Policy<'a> {
-    fn new(scope: &'a Scope) -> io::Result<Self> {
+    fn new(scope: &'a Scope) -> crate::CoreResult<Self> {
         let configured = match &scope.folder_state {
             Some(dir) => IgnoreRules::new(&read_patterns(dir, true)?)?,
             None => IgnoreRules::default(),
@@ -447,7 +445,7 @@ impl<'a> Policy<'a> {
     fn index_excluded(&self, path: &Path, is_dir: bool, git: &[Gitignore]) -> bool {
         self.excluded(path, is_dir, if is_dir { git } else { &[] })
     }
-    fn child(&self, parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+    fn child(&self, parent: &OwnedFd, name: &str) -> crate::CoreResult<OwnedFd> {
         let dir = child_dir(parent, name)?;
         self.scope.assert_own_dir(&dir)?;
         if !crate::portable::same_mount(parent, &dir)?
@@ -455,15 +453,15 @@ impl<'a> Policy<'a> {
                 .iter()
                 .any(|m| fs::statat(&dir, *m, AtFlags::SYMLINK_NOFOLLOW).is_ok())
         {
-            return Err(invalid("Excluded directory."));
+            return Err(invalid("Excluded directory.").into());
         }
         Ok(dir)
     }
-    fn file(&self, path: &Path) -> io::Result<File> {
+    fn file(&self, path: &Path) -> crate::CoreResult<File> {
         self.open_file(path).map(|(file, _)| file)
     }
 
-    fn open_file(&self, path: &Path) -> io::Result<(File, Option<&'static str>)> {
+    fn open_file(&self, path: &Path) -> crate::CoreResult<(File, Option<&'static str>)> {
         relative(path)?;
         let mut rel = PathBuf::new();
         let mut dir = rustix::io::dup(&self.scope.root)?;
@@ -484,13 +482,14 @@ impl<'a> Policy<'a> {
                     && !self.index_excluded(path, true, &git)
                 {
                     return reader::package_member(&self.child(&dir, name)?)
-                        .map(|file| (file, Some(format)));
+                        .map(|file| (file, Some(format)))
+                        .map_err(Into::into);
                 }
                 return file.map(|file| (file, None));
             }
             dir = self.child(&dir, name)?;
         }
-        Err(invalid("Excluded from Smart Search."))
+        Err(invalid("Excluded from Smart Search.").into())
     }
 }
 mod suggestion_context;

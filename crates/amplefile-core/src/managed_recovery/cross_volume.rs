@@ -16,7 +16,7 @@ pub(super) fn transfer_folder(
     change: &Change,
     verify_release: impl FnOnce(&dyn Fn() -> io::Result<VerifiedPair>) -> io::Result<VerifiedPair>,
     recheck_scope: impl Fn() -> io::Result<()>,
-) -> io::Result<Option<Retained>> {
+) -> crate::CoreResult<Option<Retained>> {
     let TransferEndpoints {
         from,
         source,
@@ -49,7 +49,7 @@ pub(super) fn transfer_folder(
         let stage = checked_stage(workspace, copy)?
             .ok_or_else(|| invalid("The verified folder copy is missing."))?;
         if fingerprint(&stage, &dest_c)? != copy.copy_stamp {
-            return Err(invalid("The staged folder copy changed."));
+            return Err(invalid("The staged folder copy changed.").into());
         }
         transfer(&stage, dest, to, dest, &copy.root)?;
         #[cfg(test)]
@@ -157,7 +157,7 @@ fn reveal_original(
     source: &str,
     held: &str,
     change: &Change,
-) -> io::Result<String> {
+) -> crate::CoreResult<String> {
     if checked_at(from, held)?.as_ref() != Some(&change.root) {
         return Ok(source.into());
     }
@@ -173,26 +173,27 @@ fn reveal_original(
     Ok(held.into())
 }
 
-pub(super) fn checked_stage(workspace: &OwnedFd, copy: &CrossCopy) -> io::Result<Option<OwnedFd>> {
+pub(super) fn checked_stage(
+    workspace: &OwnedFd,
+    copy: &CrossCopy,
+) -> crate::CoreResult<Option<OwnedFd>> {
     if !copy
         .stage_name
         .strip_prefix(".amplefile-copy-")
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
     {
-        return Err(invalid(
-            "The saved folder copy has an invalid staging location.",
-        ));
+        return Err(invalid("The saved folder copy has an invalid staging location.").into());
     }
     let stage = optional(child_dir(workspace, &copy.stage_name))?;
     if let Some(stage) = &stage
         && pin(stage)? != copy.stage
     {
-        return Err(invalid("The saved folder copy’s staging location changed."));
+        return Err(invalid("The saved folder copy’s staging location changed.").into());
     }
     Ok(stage)
 }
 
-pub(super) fn clean_copy_stage(workspace: &OwnedFd, copy: &CrossCopy) -> io::Result<()> {
+pub(super) fn clean_copy_stage(workspace: &OwnedFd, copy: &CrossCopy) -> crate::CoreResult<()> {
     if let Some(stage) = checked_stage(workspace, copy)? {
         clear_stage(&stage)?;
         if checked_stage(workspace, copy)?.is_some() {

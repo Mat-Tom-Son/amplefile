@@ -40,13 +40,13 @@ impl FileOperation {
         s.stopping = true;
         true
     }
-    pub(crate) fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> io::Result<()> {
+    pub(crate) fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> crate::CoreResult<()> {
         let mut s = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.stopping {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::Interrupted,
                 "File operation stopped.",
             ));
@@ -72,21 +72,21 @@ impl FileOperation {
         })
         .is_ok()
     }
-    pub(crate) fn current(&self, name: &str) -> io::Result<()> {
+    pub(crate) fn current(&self, name: &str) -> crate::CoreResult<()> {
         self.update(|s| s.current = Some(name.into()))
     }
-    fn item(&self) -> io::Result<()> {
+    fn item(&self) -> crate::CoreResult<()> {
         self.update(|s| s.items_done += 1)
     }
-    pub(crate) fn bytes(&self, num: u64) -> io::Result<()> {
+    pub(crate) fn bytes(&self, num: u64) -> crate::CoreResult<()> {
         self.update(|s| s.bytes_done = s.bytes_done.saturating_add(num))
     }
 }
-fn reserve(dir: &OwnedFd, size: u64) -> io::Result<()> {
+fn reserve(dir: &OwnedFd, size: u64) -> crate::CoreResult<()> {
     let v = fs::fstatvfs(dir)?;
     let free = (v.f_bavail as u128) * (v.f_frsize as u128);
     if free < (RESERVE as u128) + (size as u128) {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::StorageFull,
             "There is not enough free space to finish this archive.",
         ));
@@ -107,11 +107,9 @@ impl ArchiveReview {
         path: &Path,
         token: &str,
         policy: &ConflictPolicy,
-    ) -> io::Result<Option<Value>> {
+    ) -> crate::CoreResult<Option<Value>> {
         if self.token != token {
-            return Err(invalid(
-                "The archive or its destination changed. Review it again.",
-            ));
+            return Err(invalid("The archive or its destination changed. Review it again.").into());
         }
         if self.conflicts.is_empty()
             || policy.items.get(path_text(path)?).copied().or(policy.apply)
@@ -150,7 +148,7 @@ struct Witness {
     parent: (u64, u64),
 }
 impl Witness {
-    fn new(ep: &Endpoint, written: &Path, whole: bool) -> io::Result<Self> {
+    fn new(ep: &Endpoint, written: &Path, whole: bool) -> crate::CoreResult<Self> {
         ep.check()?;
         Ok(Self {
             written: written.to_owned(),
@@ -161,13 +159,13 @@ impl Witness {
             parent: dir_pin(&ep.dir)?,
         })
     }
-    fn check(&self, state: &Path, r: &Registry) -> io::Result<()> {
+    fn check(&self, state: &Path, r: &Registry) -> crate::CoreResult<()> {
         let ep = Endpoint::new(state, r, &self.written, self.whole)?;
         ep.check()?;
         if ep.path != self.path || ep.scope.as_ref().map(|s| &s.id) != self.owner.as_ref() {
-            return Err(invalid(
-                "The selected location changed during the archive operation.",
-            ));
+            return Err(
+                invalid("The selected location changed during the archive operation.").into(),
+            );
         }
         check_dir(&ep.dir, self.parent)?;
         self.pin.same_entry(&ep.dir, &ep.name)
@@ -183,7 +181,7 @@ struct Destination {
     tree: Option<Vec<u8>>,
 }
 impl Destination {
-    fn read(dir: &OwnedFd, n: &str) -> io::Result<Self> {
+    fn read(dir: &OwnedFd, n: &str) -> crate::CoreResult<Self> {
         let key = name(n)?;
         let pin = child_pin(dir, &key)?;
         let tree = if pin.is_some_and(|v| v.kind() == "folder") {
@@ -197,12 +195,12 @@ impl Destination {
             tree,
         })
     }
-    fn verify(&self, dir: &OwnedFd) -> io::Result<()> {
+    fn verify(&self, dir: &OwnedFd) -> crate::CoreResult<()> {
         let now = Self::read(dir, &self.name)?;
         if self.pin != now.pin || self.tree != now.tree {
-            return Err(invalid(
-                "The existing archive destination changed. Review it again.",
-            ));
+            return Err(
+                invalid("The existing archive destination changed. Review it again.").into(),
+            );
         }
         Ok(())
     }
@@ -221,7 +219,7 @@ pub struct PreparedArchive {
     links: Vec<PathBuf>,
 }
 impl PreparedArchive {
-    fn review(&self, state: &Path) -> io::Result<TransferReview> {
+    fn review(&self, state: &Path) -> crate::CoreResult<TransferReview> {
         let reg = Registry::load(state)?;
         for w in &self.inputs {
             w.check(state, &reg)?
@@ -230,7 +228,7 @@ impl PreparedArchive {
         if dir_pin(&parent)? != dir_pin(&self.stage.parent)?
             || dir_pin(&child_dir(&parent, &self.stage.name)?)? != dir_pin(&self.stage.dir)?
         {
-            return Err(invalid("The archive destination changed."));
+            return Err(invalid("The archive destination changed.").into());
         }
         if let Some(held) = &self.held {
             held.verify(&parent)?
@@ -242,7 +240,7 @@ impl PreparedArchive {
             true,
         )
     }
-    pub fn settled_folders(&self, state: &Path) -> io::Result<Vec<String>> {
+    pub fn settled_folders(&self, state: &Path) -> crate::CoreResult<Vec<String>> {
         let reg = Registry::load(state)?;
         let review = self.review(state)?;
         let (plan, _) = plan_transfer(state, &reg, &review, &self.policy)?;
@@ -260,7 +258,7 @@ impl PreparedArchive {
         state: &Path,
         receipt: &str,
         dispose: impl FnMut(&Path, u64, u64) -> io::Result<String>,
-    ) -> io::Result<Value> {
+    ) -> crate::CoreResult<Value> {
         let mut review = self.review(state)?;
         let staged = crate::portable::root_dir_no_link(
             self.proposed
@@ -273,9 +271,7 @@ impl PreparedArchive {
             .and_then(OsStr::to_str)
             .ok_or_else(|| invalid("Invalid archive staging filename."))?;
         if fingerprint(&staged, &name(base)?)? != self.stamp {
-            return Err(invalid(
-                "The generated archive content changed before placement.",
-            ));
+            return Err(invalid("The generated archive content changed before placement.").into());
         }
         if !self.links.is_empty() {
             let reg = Registry::load(state)?;
@@ -331,7 +327,7 @@ impl PreparedArchive {
         Ok(result)
     }
 }
-fn create_output(dir: &OwnedFd, name: &str) -> io::Result<File> {
+fn create_output(dir: &OwnedFd, name: &str) -> crate::CoreResult<File> {
     Ok(File::from(fs::openat(
         dir,
         name,
@@ -345,7 +341,7 @@ fn stream(
     op: &FileOperation,
     dir: &OwnedFd,
     max: u64,
-) -> io::Result<u64> {
+) -> crate::CoreResult<u64> {
     let mut total = 0u64;
     let mut next = 0;
     let mut buf = [0u8; 64 * 1024];
@@ -359,7 +355,7 @@ fn stream(
             .checked_add(n as u64)
             .ok_or_else(|| invalid("Archive entry too large."))?;
         if total > max {
-            return Err(invalid("An archive entry exceeded its recorded size."));
+            return Err(invalid("An archive entry exceeded its recorded size.").into());
         }
         if total >= next {
             reserve(dir, n as u64)?;
@@ -379,21 +375,19 @@ fn walk_archive(
     pin: Pin,
     op: &FileOperation,
     visit: &mut VisitArchiveEntry<'_>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     if !matches!(pin.kind(), "folder" | "file" | "link") {
         return Ok(());
     }
     op.current(entry)?;
     if extract::parts(entry)?.as_deref() != Some(Path::new(entry)) {
-        return Err(invalid(
-            "The selected item has a path that cannot be extracted.",
-        ));
+        return Err(invalid("The selected item has a path that cannot be extracted.").into());
     }
     visit(dir, key, entry, pin)?;
     if pin.kind() == "folder" {
         let child = directory(dir, key)?;
         if Pin::from(&fs::fstat(&child)?) != pin {
-            return Err(invalid("A selected folder changed during compression."));
+            return Err(invalid("A selected folder changed during compression.").into());
         }
         for item in fs::Dir::read_from(&child)? {
             op.update(|_| {})?;
@@ -427,7 +421,7 @@ fn write_zip_entry(
     entry: &str,
     pin: Pin,
     op: &FileOperation,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     use chrono::{Datelike, Timelike};
     #[allow(clippy::useless_conversion)] // RawMode is u16 on Darwin and u32 on Linux.
     let mut opt = SimpleFileOptions::default()
@@ -457,7 +451,7 @@ fn write_zip_entry(
         _ => {
             let mut input = file_at(parent, key.to_str().map_err(io::Error::other)?)?;
             if Pin::from(&fs::fstat(&input)?) != pin {
-                return Err(invalid("A source changed before compression."));
+                return Err(invalid("A source changed before compression.").into());
             }
             zip.start_file(
                 entry,
@@ -465,7 +459,7 @@ fn write_zip_entry(
             )?;
             let count = stream(&mut input, zip, op, parent, pin.len as u64)?;
             if count != pin.len as u64 {
-                return Err(invalid("A source changed during compression."));
+                return Err(invalid("A source changed during compression.").into());
             }
         }
     }
@@ -476,13 +470,13 @@ pub fn prepare_compress(
     state: &Path,
     paths: &[PathBuf],
     op: FileOperation,
-) -> io::Result<PreparedArchive> {
+) -> crate::CoreResult<PreparedArchive> {
     let first = paths
         .first()
         .and_then(|p| p.parent())
         .ok_or_else(|| invalid("Select items to compress."))?;
     if paths.iter().any(|p| p.parent() != Some(first)) {
-        return Err(invalid("Select items from one folder."));
+        return Err(invalid("Select items from one folder.").into());
     }
     let reg = Registry::load(state)?;
     let mut seen = BTreeSet::new();
@@ -492,7 +486,7 @@ pub fn prepare_compress(
         let ep = Endpoint::new(state, &reg, p, true)?;
         ep.check()?;
         if !seen.insert(ep.path.clone()) {
-            return Err(invalid("Select each item once."));
+            return Err(invalid("Select each item once.").into());
         }
         inputs.push(Witness::new(&ep, p, true)?);
     }
@@ -559,10 +553,10 @@ pub fn prepare_compress(
     let mut written = Sha256::new();
     walk(&mut |parent, key, entry, pin| {
         include(&mut written, entry, pin)?;
-        write_zip_entry(&mut zip, parent, key, entry, pin, &op)
+        write_zip_entry(&mut zip, parent, key, entry, pin, &op).map_err(Into::into)
     })?;
     if written.finalize() != planned.finalize() {
-        return Err(invalid("The selected items changed during compression."));
+        return Err(invalid("The selected items changed during compression.").into());
     }
     let mut buffered = zip.finish()?;
     buffered.flush()?;

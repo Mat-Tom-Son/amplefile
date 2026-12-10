@@ -633,14 +633,14 @@ pub struct SmartSearchService {
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 impl SmartSearchService {
-    pub fn start(state: &Path) -> io::Result<Self> {
+    pub fn start(state: &Path) -> crate::CoreResult<Self> {
         Self::start_with_power(state, || false)
     }
 
     pub fn start_with_power(
         state: &Path,
         paused: impl Fn() -> bool + Send + 'static,
-    ) -> io::Result<Self> {
+    ) -> crate::CoreResult<Self> {
         Self::start_with_monitor(
             state,
             PowerMonitor {
@@ -651,7 +651,7 @@ impl SmartSearchService {
         )
     }
 
-    fn start_with_monitor(state: &Path, power: PowerMonitor) -> io::Result<Self> {
+    fn start_with_monitor(state: &Path, power: PowerMonitor) -> crate::CoreResult<Self> {
         let state = state.canonicalize()?;
         if !smart_search_master_enabled(&state)?
             && let Err(err) = set_smart_search_master(&state, false)
@@ -874,7 +874,7 @@ mod tests {
                 Ok(result) if result.hits.len() == 1 => break,
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(error),
+                Err(error) => return Err(error.into()),
             }
             assert!(
                 Instant::now() < deadline,

@@ -6,12 +6,7 @@ use serde::{
     Deserialize, Serialize,
     de::{self, IgnoredAny, SeqAccess, Visitor},
 };
-use std::{
-    fmt,
-    io::{self, BufReader},
-    os::fd::OwnedFd,
-    path::Path,
-};
+use std::{fmt, io::BufReader, os::fd::OwnedFd, path::Path};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,14 +61,14 @@ struct Manifest {
     total_bytes: u64,
 }
 
-fn checkpoint_directory(state: &Path, root: &Path) -> io::Result<Option<OwnedFd>> {
+fn checkpoint_directory(state: &Path, root: &Path) -> crate::CoreResult<Option<OwnedFd>> {
     let get = || {
         let state = child_dir(&root_dir(state)?, "state")?;
         let dir = child_dir(&state, "connected-folders")?;
         let folder = child_dir(&dir, &state_key(root))?;
         child_dir(&child_dir(&folder, "history")?, "checkpoints")
     };
-    optional(get())
+    optional(get().map_err(Into::into))
 }
 
 fn checkpoint_summary(dir: &OwnedFd, name: &str) -> Option<CheckpointSummary> {
@@ -119,7 +114,7 @@ fn sort_checkpoints(rows: &mut [CheckpointSummary]) {
     });
 }
 
-pub fn list_checkpoints(state: &Path, root: &Path) -> io::Result<Vec<CheckpointSummary>> {
+pub fn list_checkpoints(state: &Path, root: &Path) -> crate::CoreResult<Vec<CheckpointSummary>> {
     let Some(dir) = checkpoint_directory(state, root)? else {
         return Ok(Vec::new());
     };
@@ -138,7 +133,7 @@ pub fn list_recent_checkpoints(
     state: &Path,
     root: &Path,
     limit: usize,
-) -> io::Result<Vec<CheckpointSummary>> {
+) -> crate::CoreResult<Vec<CheckpointSummary>> {
     if limit == 0 {
         return Ok(Vec::new());
     }

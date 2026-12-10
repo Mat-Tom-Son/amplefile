@@ -109,7 +109,7 @@ impl TransferAnswer {
         receipt: Option<&str>,
         path: &Path,
         result: io::Result<Value>,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         if let (Some(journal), Some(receipt)) = (journal.as_deref_mut(), receipt) {
             let recorded = result
                 .as_ref()
@@ -119,7 +119,7 @@ impl TransferAnswer {
                 self.warn_after_effect(path, "Could not finish the departure receipt", error);
             }
         }
-        result.map(|_| ())
+        result.map(|_| ()).map_err(Into::into)
     }
 }
 
@@ -157,7 +157,7 @@ struct Pin {
     ctime_ns: i64,
 }
 impl Pin {
-    fn get(dir: &OwnedFd, name: &CStr) -> io::Result<Self> {
+    fn get(dir: &OwnedFd, name: &CStr) -> crate::CoreResult<Self> {
         Ok(Self::from(&fs::statat(
             dir,
             name,
@@ -187,26 +187,24 @@ impl Pin {
     fn same(self, other: Self) -> bool {
         (self.device, self.inode) == (other.device, other.inode)
     }
-    fn same_entry(self, dir: &OwnedFd, name: &CStr) -> io::Result<()> {
+    fn same_entry(self, dir: &OwnedFd, name: &CStr) -> crate::CoreResult<()> {
         if Self::get(dir, name)? != self {
-            return Err(invalid(
-                "A selected item changed. Review the transfer again.",
-            ));
+            return Err(invalid("A selected item changed. Review the transfer again.").into());
         }
         Ok(())
     }
 }
-fn names(dir: &OwnedFd) -> io::Result<Vec<String>> {
+fn names(dir: &OwnedFd) -> crate::CoreResult<Vec<String>> {
     bounded_names(dir, 200_000)
 }
-fn bounded_names(dir: &OwnedFd, limit: usize) -> io::Result<Vec<String>> {
+fn bounded_names(dir: &OwnedFd, limit: usize) -> crate::CoreResult<Vec<String>> {
     let mut out = Vec::new();
     for e in fs::Dir::read_from(dir)? {
         let e = e?;
         let n = e.file_name().to_str().map_err(io::Error::other)?;
         if !matches!(n, "." | "..") {
             if out.len() >= limit {
-                return Err(invalid("Too many entries to count in this folder."));
+                return Err(invalid("Too many entries to count in this folder.").into());
             }
             out.push(n.into());
         }
@@ -214,24 +212,26 @@ fn bounded_names(dir: &OwnedFd, limit: usize) -> io::Result<Vec<String>> {
     out.sort();
     Ok(out)
 }
-fn name(s: &str) -> io::Result<CString> {
-    CString::new(s).map_err(io::Error::other)
+fn name(s: &str) -> crate::CoreResult<CString> {
+    CString::new(s)
+        .map_err(io::Error::other)
+        .map_err(Into::into)
 }
-fn directory(parent: &OwnedFd, n: &CStr) -> io::Result<OwnedFd> {
+fn directory(parent: &OwnedFd, n: &CStr) -> crate::CoreResult<OwnedFd> {
     let d = real_child(parent, n)?;
     if !crate::portable::same_mount(parent, &d)? {
-        return Err(invalid("A mounted subtree cannot be merged or replaced."));
+        return Err(invalid("A mounted subtree cannot be merged or replaced.").into());
     }
     Ok(d)
 }
-fn check_dir(dir: &OwnedFd, expected: (u64, u64)) -> io::Result<()> {
+fn check_dir(dir: &OwnedFd, expected: (u64, u64)) -> crate::CoreResult<()> {
     if dir_pin(dir)? != expected {
-        return Err(invalid("The transfer's parent folder changed."));
+        return Err(invalid("The transfer's parent folder changed.").into());
     }
     Ok(())
 }
-fn child_pin(dir: &OwnedFd, n: &CStr) -> io::Result<Option<Pin>> {
-    optional(Pin::get(dir, n))
+fn child_pin(dir: &OwnedFd, n: &CStr) -> crate::CoreResult<Option<Pin>> {
+    optional(Pin::get(dir, n).map_err(Into::into))
 }
 fn quick_bytes(dir: &OwnedFd, n: &CStr, budget: &mut usize, depth: usize) -> Option<u64> {
     if *budget == 0 || depth > 128 {
@@ -316,9 +316,9 @@ pub fn review_transfer(
     sources: &[PathBuf],
     destination: &Path,
     cut: bool,
-) -> io::Result<TransferReview> {
+) -> crate::CoreResult<TransferReview> {
     if sources.is_empty() || sources.len() > 5_000 {
-        return Err(invalid("Choose items to copy or move."));
+        return Err(invalid("Choose items to copy or move.").into());
     }
     let lease = root_dir(state)?;
     fs::flock(&lease, FlockOperation::LockShared)?;
@@ -343,10 +343,10 @@ pub fn review_transfer(
         src.check()?;
         let pin = Pin::get(&src.dir, &src.name)?;
         if pin.kind() == "folder" && dest.starts_with(&src.path) {
-            return Err(invalid("Choose a destination outside the source."));
+            return Err(invalid("Choose a destination outside the source.").into());
         }
         if !seen.insert(src.path.clone()) {
-            return Err(invalid("Select each source only once."));
+            return Err(invalid("Select each source only once.").into());
         }
         let file = src.name.to_str().map_err(io::Error::other)?;
         let written = destination.join(file);
@@ -409,7 +409,7 @@ pub fn review_transfer(
             .skip(1)
             .any(|ancestor| seen.contains(ancestor))
         {
-            return Err(invalid("Select a folder or its contents, not both."));
+            return Err(invalid("Select a folder or its contents, not both.").into());
         }
     }
     Ok(TransferReview {
@@ -444,7 +444,7 @@ impl Unit {
     fn begin_departure(
         &self,
         journal: &mut Option<&mut dyn DepartureJournal>,
-    ) -> io::Result<Option<String>> {
+    ) -> crate::CoreResult<Option<String>> {
         if let Some(journal) = journal.as_deref_mut()
             && self.crosses_places()
         {
@@ -454,7 +454,8 @@ impl Unit {
                     self.source_owner.as_deref(),
                     self.target_owner.as_deref(),
                 )
-                .map(Some);
+                .map(Some)
+                .map_err(Into::into);
         }
         Ok(None)
     }
@@ -493,10 +494,10 @@ impl Planner<'_> {
         inside: ConflictChoice,
         own: bool,
         depth: usize,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         self.plan.count += 1;
         if depth > 128 || self.plan.count > 200_000 {
-            return Err(invalid("The transfer exceeds the folder walk limit."));
+            return Err(invalid("The transfer exceeds the folder walk limit.").into());
         }
         let src = Endpoint::new(self.state, self.registry, source, self.cut)?;
         src.check()?;
@@ -636,7 +637,7 @@ impl Staged {
         receipt: &str,
         generated: bool,
         progress: Option<&FileOperation>,
-    ) -> io::Result<Self> {
+    ) -> crate::CoreResult<Self> {
         let src = Endpoint::new(state, reg, &unit.source, cut)?;
         let dest = Endpoint::new(state, reg, &unit.target, unit.existing.is_some())?;
         let check = || {
@@ -644,7 +645,9 @@ impl Staged {
             dest.check()?;
             check_dir(&src.dir, unit.source_parent)?;
             check_dir(&dest.dir, unit.target_parent)?;
-            unit.source_pin.same_entry(&src.dir, &src.name)
+            unit.source_pin
+                .same_entry(&src.dir, &src.name)
+                .map_err(io::Error::from)
         };
         check()?;
         let mut stage = if generated {
@@ -698,17 +701,17 @@ impl Staged {
                 check,
                 || {
                     src.check()?;
-                    dest.check()
+                    dest.check().map_err(Into::into)
                 },
                 (progress, false, |side, stamp| match &mut journal {
-                    Some(note) => note.cross(side, stamp),
+                    Some(note) => note.cross(side, stamp).map_err(Into::into),
                     None => Err(invalid("The archive cannot be placed across a mount.")),
                 }),
             ) {
                 Ok(v) => Some(v),
                 Err(err) => {
                     if child_pin(&stage.dir, c"item")?.is_some() {
-                        return Err(io::Error::other(format!(
+                        return Err(crate::CoreError::failure(format!(
                             "{err}. The staged material was preserved at {}.",
                             path.display()
                         )));
@@ -751,22 +754,22 @@ impl Staged {
             landed: None,
         })
     }
-    fn put_back(&mut self, state: &Path, reg: &Registry) -> io::Result<()> {
+    fn put_back(&mut self, state: &Path, reg: &Registry) -> crate::CoreResult<()> {
         if self.placed {
             return Ok(());
         }
         if fingerprint(&self.stage.dir, c"item")? != self.stamp {
             self.stage.preserve = true;
-            return Err(invalid("A staged item changed during rollback."));
+            return Err(invalid("A staged item changed during rollback.").into());
         }
         if let Some(e) = &self.moved {
             if !e.original_removed {
                 // A partially removed original still needs the complete staged copy.
                 if e.partly_removed {
                     self.stage.preserve = true;
-                    return Err(invalid(
-                        "The staged copy preserves a partly removed source.",
-                    ));
+                    return Err(
+                        invalid("The staged copy preserves a partly removed source.").into(),
+                    );
                 }
                 self.stage.preserve = false;
                 if let Some(note) = &self.journal {
@@ -795,11 +798,11 @@ impl Staged {
                 check,
                 || {
                     src.check()?;
-                    dest.check()
+                    dest.check().map_err(Into::into)
                 },
             )?;
             if !back.original_removed {
-                return Err(invalid("The staged copy is still needed."));
+                return Err(invalid("The staged copy is still needed.").into());
             }
         }
         self.stage.preserve = false;
@@ -816,16 +819,16 @@ impl Staged {
         journal: &mut Option<&mut dyn DepartureJournal>,
         dispose: &mut impl FnMut(&Path, u64, u64) -> io::Result<String>,
         answer: &mut TransferAnswer,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         let dest = Endpoint::new(state, reg, &self.unit.target, self.unit.existing.is_some())?;
         dest.check()?;
         if fingerprint(&self.stage.dir, c"item")? != self.stamp {
-            return Err(invalid("A staged item changed before it could be placed."));
+            return Err(invalid("A staged item changed before it could be placed.").into());
         }
         check_dir(&dest.dir, self.unit.target_parent)?;
         if let Some(pin) = self.unit.existing {
             if self.unit.target_tree.as_ref() != Some(&fingerprint(&dest.dir, &dest.name)?) {
-                return Err(invalid("The item being replaced changed during staging."));
+                return Err(invalid("The item being replaced changed during staging.").into());
             }
             pin.same_entry(&dest.dir, &dest.name)?;
             let record = if let Some(scope) = &dest.scope {
@@ -880,16 +883,17 @@ impl Staged {
                     answer.replaced.push(record);
                     return Err(invalid(
                         "The prior item was only partly moved to Recently Deleted.",
-                    ));
+                    )
+                    .into());
                 }
                 settled?;
                 record
             } else {
                 let recovery = dispose(&dest.path, pin.device, pin.inode)?;
                 if !matches!(recovery.as_str(), "trash" | "gone") {
-                    return Err(invalid(
-                        "The system Trash returned an unknown disposal outcome.",
-                    ));
+                    return Err(
+                        invalid("The system Trash returned an unknown disposal outcome.").into(),
+                    );
                 }
                 json!({"path":dest.path,"recovery":recovery})
             };
@@ -1016,7 +1020,7 @@ impl Staged {
                         answer.warn_after_effect(
                             &written,
                             "Could not finish the transfer record",
-                            error,
+                            error.into(),
                         );
                     }
                     return Err(error);
@@ -1026,7 +1030,11 @@ impl Staged {
         if let Some(note) = &self.journal
             && let Err(error) = note.finish()
         {
-            answer.warn_after_effect(&written, "Could not finish the transfer record", error);
+            answer.warn_after_effect(
+                &written,
+                "Could not finish the transfer record",
+                error.into(),
+            );
         }
         Ok(())
     }
@@ -1038,7 +1046,7 @@ impl Staged {
         receipt: &str,
         landed: &Path,
         source_stamp: &[u8],
-    ) -> io::Result<DeletedEntry> {
+    ) -> crate::CoreResult<DeletedEntry> {
         let source = Endpoint::new(state, reg, &self.unit.source, true)?;
         let destination = Endpoint::new(state, reg, landed, false)?;
         source.check()?;
@@ -1061,13 +1069,14 @@ impl Staged {
                 (&source.dir, &source.name),
                 (&destination.dir, &destination.name),
             )
+            .map_err(io::Error::from)
         };
         let owner = source
             .scope
             .as_ref()
             .ok_or_else(|| invalid("The source Connected Folder changed."))?;
         if self.unit.source_owner.as_deref() != Some(&owner.id) {
-            return Err(invalid("The source Connected Folder changed."));
+            return Err(invalid("The source Connected Folder changed.").into());
         }
         let path = owner.physical_relative(&source.path)?;
         let pin = self.unit.source_pin;
@@ -1090,7 +1099,7 @@ fn plan_transfer(
     reg: &Registry,
     live: &TransferReview,
     policy: &ConflictPolicy,
-) -> io::Result<(Placement, bool)> {
+) -> crate::CoreResult<(Placement, bool)> {
     let mut origins = BTreeSet::new();
     for p in &live.sources {
         let parent = p
@@ -1141,7 +1150,7 @@ pub fn transfer_settled_folders(
     state: &Path,
     review: &TransferReview,
     policy: &ConflictPolicy,
-) -> io::Result<Vec<String>> {
+) -> crate::CoreResult<Vec<String>> {
     let reg = Registry::load(state)?;
     let (plan, cut) = plan_transfer(state, &reg, review, policy)?;
     let mut ids = BTreeSet::new();
@@ -1170,7 +1179,7 @@ fn capture_departures<'a>(
     reg: &Registry,
     units: impl IntoIterator<Item = &'a Unit>,
     answer: &mut TransferAnswer,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let mut leaving: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for unit in units {
         let source = Endpoint::new(state, reg, &unit.source, true)?;
@@ -1308,7 +1317,7 @@ pub fn execute_transfer(
     policy: &ConflictPolicy,
     receipt: &str,
     dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
-) -> io::Result<TransferAnswer> {
+) -> crate::CoreResult<TransferAnswer> {
     execute(state, review, policy, receipt, None, None, dispose_plain)
 }
 
@@ -1319,7 +1328,7 @@ pub fn execute_transfer_with_progress(
     receipt: &str,
     progress: &FileOperation,
     dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
-) -> io::Result<TransferAnswer> {
+) -> crate::CoreResult<TransferAnswer> {
     execute(
         state,
         review,
@@ -1338,7 +1347,7 @@ fn execute(
     generated: Option<&str>,
     progress: Option<&FileOperation>,
     dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
-) -> io::Result<TransferAnswer> {
+) -> crate::CoreResult<TransferAnswer> {
     execute_transfer_plan(
         state,
         review,
@@ -1361,7 +1370,7 @@ pub fn execute_receipted_transfer(
     progress: &FileOperation,
     departures: &mut dyn DepartureJournal,
     dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
-) -> io::Result<TransferAnswer> {
+) -> crate::CoreResult<TransferAnswer> {
     execute_transfer_plan(
         state,
         review,
@@ -1394,14 +1403,15 @@ fn execute_transfer_plan(
         mut departures,
     }: Execution<'_>,
     mut dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
-) -> io::Result<TransferAnswer> {
+) -> crate::CoreResult<TransferAnswer> {
     let lease = root_dir(state)?;
     fs::flock(&lease, FlockOperation::LockShared)?;
     let live = review_transfer(state, &review.sources, &review.destination, review.cut)?;
     if live.token != review.token {
         return Err(invalid(
             "The selected files or destination changed. Review the transfer again.",
-        ));
+        )
+        .into());
     }
     let reg = Registry::load(state)?;
     let (plan, cut) = plan_transfer(state, &reg, &live, policy)?;
@@ -1417,7 +1427,7 @@ fn execute_transfer_plan(
         }
     }
     if generated.is_some() && units.iter().any(|u| !u.same_mount) {
-        return Err(invalid("A mounted folder prevents safe archive placement."));
+        return Err(invalid("A mounted folder prevents safe archive placement.").into());
     }
     let mut answer = TransferAnswer {
         mode: generated
@@ -1481,7 +1491,9 @@ fn execute_transfer_plan(
                     match rename_exclusive(state, &source.dir, &source.name, &to.dir, &name, || {
                         source.check()?;
                         to.check()?;
-                        u.source_pin.same_entry(&source.dir, &source.name)
+                        u.source_pin
+                            .same_entry(&source.dir, &source.name)
+                            .map_err(Into::into)
                     }) {
                         Ok(()) => {
                             let path = to
@@ -1496,7 +1508,7 @@ fn execute_transfer_plan(
                             return Ok(path);
                         }
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                        Err(e) => return Err(e),
+                        Err(e) => return Err(e.into()),
                     }
                 }
                 Err(invalid("The destination kept changing."))
@@ -1550,8 +1562,12 @@ fn execute_transfer_plan(
                 staged.push(v);
             }
             Err(e) => {
-                let result =
-                    answer.settle_departure(&mut departures, child.as_deref(), &path, Err(e));
+                let result = answer.settle_departure(
+                    &mut departures,
+                    child.as_deref(),
+                    &path,
+                    Err(e.into()),
+                );
                 if let Err(e) = result {
                     answer.failed = Some(json!({"path":path,"error":e.to_string()}));
                 }
@@ -1641,7 +1657,9 @@ fn publish_staged(
                     e.check()?;
                     check_dir(&e.dir, s.unit.target_parent)?;
                     if s.unit.target_tree.as_ref() != Some(&fingerprint(&e.dir, &e.name)?) {
-                        return Err(invalid("The item being replaced changed during staging."));
+                        return Err(
+                            invalid("The item being replaced changed during staging.").into()
+                        );
                     }
                     pin.same_entry(&e.dir, &e.name)
                 });
@@ -1690,7 +1708,7 @@ fn transfer_name(path: &Path) -> String {
         .into_owned()
 }
 
-fn begin_unit(progress: Option<&FileOperation>, done: usize, path: &Path) -> io::Result<()> {
+fn begin_unit(progress: Option<&FileOperation>, done: usize, path: &Path) -> crate::CoreResult<()> {
     if let Some(progress) = progress {
         progress.update(|status| {
             status.items_done = done as u64;
@@ -1707,7 +1725,7 @@ pub fn move_back(
     source: &Path,
     target: &Path,
     identity: (u64, u64),
-) -> io::Result<MovedPath> {
+) -> crate::CoreResult<MovedPath> {
     let reg = Registry::load(state)?;
     if reg.context(source).is_none() && reg.context(target).is_none() {
         return move_path(state, source, target, identity.0, identity.1);
@@ -1735,7 +1753,7 @@ pub fn move_back(
         || u.existing.is_some()
         || (u.source_pin.device, u.source_pin.inode) != identity
     {
-        return Err(invalid("The moved item or its destination changed."));
+        return Err(invalid("The moved item or its destination changed.").into());
     }
     let mut answer = TransferAnswer {
         mode: "move".into(),
@@ -1769,7 +1787,7 @@ fn finish_merges(
     merged: Vec<(PathBuf, PathBuf, Pin)>,
     cut: bool,
     answer: &mut TransferAnswer,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     for (source, target, pin) in merged.into_iter().rev() {
         if cut {
             let ep = Endpoint::new(state, reg, &source, true)?;
@@ -1838,7 +1856,7 @@ mod tests {
                     Some(&progress),
                 )
             })
-            .collect::<io::Result<Vec<_>>>()?;
+            .collect::<crate::CoreResult<Vec<_>>>()?;
         assert_eq!(staged.len(), 1);
         assert!(!source.exists());
         assert_eq!(disk::read_to_string(&staged[0].path)?, "incoming");

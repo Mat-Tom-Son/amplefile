@@ -19,7 +19,7 @@ fn visible(scope: &Scope, path: &Path, name: &str) -> bool {
         && scope.contains(path).is_ok()
 }
 
-fn direct(scope: &Scope, path: &Path) -> io::Result<bool> {
+fn direct(scope: &Scope, path: &Path) -> crate::CoreResult<bool> {
     let mut dir = rustix::io::dup(&scope.root)?;
     let mut relative_path = PathBuf::new();
     let mut names = relative(path)?.split('/').peekable();
@@ -44,11 +44,11 @@ fn walk(
     names: &mut HashMap<String, Option<PathBuf>>,
     seen: &mut HashSet<(u64, u64)>,
     cancelled: &AtomicBool,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let stat = fs::fstat(dir)?;
     let key = (crate::portable::device(&stat), stat.st_ino);
     if !seen.insert(key) {
-        return Err(invalid("A directory was encountered twice."));
+        return Err(invalid("A directory was encountered twice.").into());
     }
     for entry in fs::Dir::read_from(dir)? {
         if cancelled.load(Ordering::Relaxed) {
@@ -89,7 +89,7 @@ pub fn exact_chat_files(
     state: &Path,
     folder: &ConnectedFolder,
     paths: &[String],
-) -> io::Result<HashSet<String>> {
+) -> crate::CoreResult<HashSet<String>> {
     let scope = Scope::new(state, folder, false)?;
     let files = paths
         .iter()
@@ -105,7 +105,7 @@ pub fn resolve_chat_file_links(
     folder: &ConnectedFolder,
     candidates: &[String],
     cancelled: &AtomicBool,
-) -> io::Result<HashMap<String, PathBuf>> {
+) -> crate::CoreResult<HashMap<String, PathBuf>> {
     let mut found = HashMap::new();
     if candidates.is_empty() {
         return Ok(found);

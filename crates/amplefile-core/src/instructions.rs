@@ -2,17 +2,17 @@
 use crate::portable::*;
 use rustix::fs::{self, FlockOperation};
 use serde_json::{Value, json};
-use std::{io, os::fd::OwnedFd, path::Path};
+use std::{os::fd::OwnedFd, path::Path};
 const FILE: &str = "model-preferences.json";
-fn load(dir: &OwnedFd) -> io::Result<Value> {
+fn load(dir: &OwnedFd) -> crate::CoreResult<Value> {
     let v = optional(json_at::<Value>(dir, FILE, 64 * 1024 * 1024))?
         .unwrap_or_else(|| json!({"version":2,"scopes":{}}));
     if v["version"] != 2 || !v["scopes"].is_object() {
-        return Err(invalid("Invalid Worker instructions file."));
+        return Err(invalid("Invalid Worker instructions file.").into());
     }
     Ok(v)
 }
-fn normalize(text: &str) -> io::Result<String> {
+fn normalize(text: &str) -> crate::CoreResult<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let text = text.trim();
     if text.encode_utf16().count() > 1024 * 1024
@@ -22,11 +22,11 @@ fn normalize(text: &str) -> io::Result<String> {
     {
         return Err(invalid(
             "Worker instructions exceed the character limit or contain unsupported control characters.",
-        ));
+        ).into());
     }
     Ok(text.to_owned())
 }
-pub fn worker_instructions(state: &Path, id: &str) -> io::Result<String> {
+pub fn worker_instructions(state: &Path, id: &str) -> crate::CoreResult<String> {
     let v = load(&root_dir_no_link(state)?)?;
     normalize(
         v["scopes"][format!("connected-folder:{id}")]["instructions"]
@@ -39,7 +39,7 @@ pub fn set_worker_instructions(
     id: &str,
     text: &str,
     append: bool,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let dir = root_dir_no_link(state)?;
     fs::flock(&dir, FlockOperation::LockExclusive)?;
     let mut v = load(&dir)?;
@@ -53,7 +53,7 @@ pub fn set_worker_instructions(
     let mut result = json!({});
     if append {
         if instructions.is_empty() {
-            return Err(invalid("Provide the line to add."));
+            return Err(invalid("Provide the line to add.").into());
         }
         let changed = !current.lines().any(|s| s.trim() == instructions);
         result["appended"] = json!(changed);
