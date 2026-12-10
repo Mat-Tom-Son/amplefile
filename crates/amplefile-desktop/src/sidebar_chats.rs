@@ -620,54 +620,56 @@ impl FileManager {
             .reveal_in("sidebar-chat-row", row_focus.clone());
             let branch = self.branch_toggle(&folder.id, &id, &record.chat.title, frame_time, cx);
             list = list.child(crate::motion::sidebar_chat_entrance(
-                div()
-                    .id(SharedString::from(format!(
-                        "sidebar-chat-action-hover-{key}"
-                    )))
-                    .group("sidebar-chat-row")
-                    .track_focus(&row_scope)
-                    .on_hover(move |hovered, _, cx| {
-                        interaction.update(cx, |state, cx| {
-                            if state.hovered != *hovered {
-                                state.hovered = *hovered;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .relative()
-                    .flex_none()
-                    .w(width)
-                    .min_w_0()
-                    .when(!crate::appearance::reduce_motion(), |row| {
-                        row.capture_paint(capture)
-                    })
-                    .paint_transform(gpui::PaintTransform::new(
-                        1.,
-                        gpui::point(gpui::Pixels::ZERO, dy),
-                        gpui::point(0., 0.),
-                    ))
-                    .child(
-                        Description::new(
-                            SharedString::from(format!("chat-row-{key}")),
-                            Role::Button,
-                            accessible_name,
+                div().flex_none().w(width).min_w_0().child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "sidebar-chat-action-hover-{key}"
+                        )))
+                        .group("sidebar-chat-row")
+                        .track_focus(&row_scope)
+                        .on_hover(move |hovered, _, cx| {
+                            interaction.update(cx, |state, cx| {
+                                if state.hovered != *hovered {
+                                    state.hovered = *hovered;
+                                    cx.notify();
+                                }
+                            });
+                        })
+                        .relative()
+                        .flex_none()
+                        .w(width)
+                        .min_w_0()
+                        .when(!crate::appearance::reduce_motion(), |row| {
+                            row.capture_paint(capture)
+                        })
+                        .paint_transform(gpui::PaintTransform::new(
+                            1.,
+                            gpui::point(gpui::Pixels::ZERO, dy),
+                            gpui::point(0., 0.),
+                        ))
+                        .child(
+                            Description::new(
+                                SharedString::from(format!("chat-row-{key}")),
+                                Role::Button,
+                                accessible_name,
+                            )
+                            .properties(|node| node.set_selected(selected))
+                            .focused_with(row_focus)
+                            .press(
+                                chat_row,
+                                cx.listener(move |v, _, w, cx| {
+                                    v.visit_chat(folder.clone(), id.clone(), w, cx)
+                                }),
+                            )
+                            .inset_focus()
+                            .context_menu(
+                                SharedString::from(format!("chat-context-{key}")),
+                                context_menu,
+                            ),
                         )
-                        .properties(|node| node.set_selected(selected))
-                        .focused_with(row_focus)
-                        .press(
-                            chat_row,
-                            cx.listener(move |v, _, w, cx| {
-                                v.visit_chat(folder.clone(), id.clone(), w, cx)
-                            }),
-                        )
-                        .inset_focus()
-                        .context_menu(
-                            SharedString::from(format!("chat-context-{key}")),
-                            context_menu,
-                        ),
-                    )
-                    .children(branch.map(|branch| NavRow::branch_caret(branch, 0)))
-                    .child(NavRow::action(actions, tokens::NAV_ACTION_INSET)),
+                        .children(branch.map(|branch| NavRow::branch_caret(branch, 0)))
+                        .child(NavRow::action(actions, tokens::NAV_ACTION_INSET)),
+                ),
                 SharedString::from(format!("chat-row-in-{key}")),
                 false,
             ));
