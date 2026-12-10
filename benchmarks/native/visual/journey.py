@@ -8,7 +8,7 @@ import time
 
 from PIL import Image
 
-from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
+from atspi import WIDTH, HEIGHT, accessible, elements, get, on_screen, wait
 from fixture import PARENT, STANDARD, write_json
 from feature_states import FEATURE_STATES, feature_states
 from peer import FOLLOW_UP, QUESTION, REFRESHED_SUGGESTION, SUGGESTION_MARKER
@@ -189,6 +189,19 @@ class Journey:
     def enter_info(self):
         self.key("ctrl+i")
         self.find("Hide Panel|Show or hide the panel", "button|toggle button")
+
+    def go_to_folder(self):
+        self.connected()
+        self.key("ctrl+shift+g")
+        field = self.find("Folder or file path", "combo box")
+        value = str(self.profile / PARENT) + "/"
+        if self.build == "rust":
+            node = accessible(field)
+            if not node.queryComponent().grabFocus() or not node.queryEditableText().setTextContents(value):
+                raise RuntimeError("The Go to Folder field did not accept the fixture path")
+        else:
+            self.key("ctrl+a")
+            self.type(value)
 
     def info_item(self, label):
         self.standard()
@@ -519,7 +532,8 @@ class Journey:
             if get(self.rows(), confirmation, "dialog"):
                 self.click("Cancel", "button")
                 wait("Delete confirmation closed", lambda: not get(self.rows(), confirmation, "dialog"))
-        self.stage("go-to-folder", lambda: self.key("ctrl+shift+g"), "Go to Folder")
+        self.stage("go-to-folder", self.go_to_folder, "Go to Folder",
+                   "Tab completes a name · Return opens it")
         self.key("Escape")
         for state, move in (("copy-conflict", False), ("move-conflict", True)):
             self.stage(state, lambda: self.transfer_conflict(move), "Keep Both", "Replace", "Stop")
