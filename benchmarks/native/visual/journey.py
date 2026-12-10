@@ -521,7 +521,6 @@ class Journey:
         self.stage("trash", lambda: self.place("Trash"), r".*Old Sketch\.txt.*")
         self.stage("recents", lambda: self.place("Recents"), r".*Field notes\.txt.*")
         self.stage("folder-tabs", self.tabs)
-        self.stage("notice", self.copied_path_notice, "Path copied")
         def agent():
             self.key("ctrl+j")
             wait("the mapped Agent popover", lambda: "AmpleFile Agent" in self.xdo(
@@ -557,3 +556,5 @@ class Journey:
                     tour()
                 self.click("Start Tour", "button")
             self.stage("tour-intro", intro, "Connect Any Folder")
+            self.key("Escape")
+        self.stage("notice", self.copied_path_notice, "Path copied")
