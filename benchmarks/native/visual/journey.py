@@ -531,9 +531,15 @@ class Journey:
             self.standard()
             self.click("Settings", "button|list item", (0, 228))
             def pane(label):
-                self.click(label, "page tab")
-                wait(f"{label} Settings to be selected", lambda: any(
-                    row.selected for row in get(self.rows(), label, "page tab")))
+                def selected():
+                    return any(row.selected for row in get(self.rows(), label, "page tab"))
+                if not selected():
+                    self.click(label, "page tab")
+                    try:
+                        wait(f"{label} Settings to be selected", selected, seconds=2)
+                    except RuntimeError:
+                        self.click(label, "page tab")
+                        wait(f"{label} Settings to be selected", selected)
                 if label == "AI Providers":
                     self.find("Update Pi|Update", "button", seconds=25)
                     if get(self.rows(), "Check Again|Copy|Show Command", "button"):
