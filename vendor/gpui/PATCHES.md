@@ -122,6 +122,10 @@ follows patch dependencies.
     inside the element and interpolate their thickness and color with resolved
     style transitions. Their paint leaves layout and hitboxes fixed.
 
+28. [Explicit Taffy grid literal types](patches/vendor-hygiene-28-taffy-f32.patch)
+    keep repeated grid tracks at `minmax(0, 1fr)` without relying on Rust's
+    deprecated `f32` fallback for generic numeric arguments.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

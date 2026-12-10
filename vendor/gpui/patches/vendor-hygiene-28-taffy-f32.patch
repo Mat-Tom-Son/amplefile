@@ -1,0 +1,11 @@
+diff --git a/src/taffy.rs b/src/taffy.rs
+index 29b4ce64..edd78480 100644
+--- a/src/taffy.rs
++++ b/src/taffy.rs
+@@ -310,5 +310,5 @@ impl ToTaffy<taffy::style::Style> for Style {
+         ) -> Vec<taffy::GridTemplateComponent<T>> {
+             // grid-template-columns: repeat(<number>, minmax(0, 1fr));
+-            unit.map(|count| vec![repeat(count, vec![minmax(length(0.0), fr(1.0))])])
++            unit.map(|count| vec![repeat(count, vec![minmax(length(0.0_f32), fr(1.0_f32))])])
+                 .unwrap_or_default()
+         }
