@@ -109,7 +109,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -120,12 +120,6 @@
         122,
         716,
         31
-      ],
-      "link Home projects": [
-        610,
-        777,
-        84,
-        19
       ],
       "page tab Info": [
         1003,
@@ -163,13 +157,13 @@
         295,
         32
       ],
-      "entry Work in Home projects": [
+      "entry Message the Worker": [
         988,
         725,
         241,
         21
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         724,
         28,
@@ -285,23 +279,11 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
         26
-      ],
-      "link Home projects": [
-        555,
-        777,
-        84,
-        19
-      ],
-      "link Bathroom remodel": [
-        654,
-        777,
-        107,
-        19
       ],
       "page tab Info": [
         1003,
@@ -339,13 +321,13 @@
         295,
         32
       ],
-      "entry Work in Bathroom remodel": [
+      "entry Message the Worker": [
         988,
         725,
         241,
         21
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         724,
         28,
@@ -461,7 +443,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -472,12 +454,6 @@
         122,
         716,
         31
-      ],
-      "link Home projects": [
-        610,
-        777,
-        84,
-        19
       ],
       "button Draft a reply to the contractor": [
         1007,
@@ -491,7 +467,7 @@
         217,
         21
       ],
-      "button Send Message": [
+      "button Send": [
         1223,
         724,
         28,
@@ -609,7 +585,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -620,12 +596,6 @@
         122,
         716,
         26
-      ],
-      "link Home projects": [
-        614,
-        777,
-        84,
-        19
       ],
       "page tab Info": [
         1003,
@@ -663,13 +633,13 @@
         295,
         32
       ],
-      "entry Work in Home projects": [
+      "entry Message the Worker": [
         988,
         730,
         241,
         18
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         729,
         28,
@@ -785,23 +755,11 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
         26
-      ],
-      "link Home projects": [
-        559,
-        777,
-        84,
-        19
-      ],
-      "link Bathroom remodel": [
-        658,
-        777,
-        107,
-        19
       ],
       "page tab Info": [
         1003,
@@ -839,13 +797,13 @@
         295,
         32
       ],
-      "entry Work in Bathroom remodel": [
+      "entry Message the Worker": [
         988,
         730,
         241,
         18
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         729,
         28,
@@ -961,7 +919,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -972,12 +930,6 @@
         122,
         716,
         26
-      ],
-      "link Home projects": [
-        614,
-        777,
-        84,
-        19
       ],
       "button Draft a reply to the contractor": [
         1007,
@@ -991,7 +943,7 @@
         217,
         18
       ],
-      "button Send Message": [
+      "button Send": [
         1223,
         729,
         28,
@@ -1109,7 +1061,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -1120,12 +1072,6 @@
         122,
         716,
         31
-      ],
-      "link Home projects": [
-        614,
-        777,
-        84,
-        19
       ],
       "page tab Info": [
         1003,
@@ -1163,13 +1109,13 @@
         295,
         32
       ],
-      "entry Work in Home projects": [
+      "entry Message the Worker": [
         988,
         725,
         241,
         21
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         724,
         28,
@@ -1285,23 +1231,11 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
         26
-      ],
-      "link Home projects": [
-        559,
-        777,
-        84,
-        19
-      ],
-      "link Bathroom remodel": [
-        658,
-        777,
-        107,
-        19
       ],
       "page tab Info": [
         1003,
@@ -1339,13 +1273,13 @@
         295,
         32
       ],
-      "entry Work in Bathroom remodel": [
+      "entry Message the Worker": [
         988,
         725,
         241,
         21
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         724,
         28,
@@ -1461,7 +1395,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -1472,12 +1406,6 @@
         122,
         716,
         31
-      ],
-      "link Home projects": [
-        614,
-        777,
-        84,
-        19
       ],
       "button Draft a reply to the contractor": [
         1007,
@@ -1491,7 +1419,7 @@
         217,
         21
       ],
-      "button Send Message": [
+      "button Send": [
         1223,
         724,
         28,
@@ -1609,7 +1537,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -1620,12 +1548,6 @@
         122,
         716,
         26
-      ],
-      "link Home projects": [
-        611,
-        777,
-        84,
-        19
       ],
       "page tab Info": [
         1003,
@@ -1663,13 +1585,13 @@
         295,
         32
       ],
-      "entry Work in Home projects": [
+      "entry Message the Worker": [
         988,
         730,
         241,
         18
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         729,
         28,
@@ -1785,23 +1707,11 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
         26
-      ],
-      "link Home projects": [
-        556,
-        777,
-        84,
-        19
-      ],
-      "link Bathroom remodel": [
-        655,
-        777,
-        107,
-        19
       ],
       "page tab Info": [
         1003,
@@ -1839,13 +1749,13 @@
         295,
         32
       ],
-      "entry Work in Bathroom remodel": [
+      "entry Message the Worker": [
         988,
         730,
         241,
         18
       ],
-      "button Send Message": [
+      "button Send": [
         1235,
         729,
         28,
@@ -1961,7 +1871,7 @@
         34,
         32
       ],
-      "toggle button Hide Panel": [
+      "toggle button Show or hide the panel": [
         915,
         54,
         28,
@@ -1972,12 +1882,6 @@
         122,
         716,
         26
-      ],
-      "link Home projects": [
-        611,
-        777,
-        84,
-        19
       ],
       "button Draft a reply to the contractor": [
         1007,
@@ -1991,7 +1895,7 @@
         217,
         18
       ],
-      "button Send Message": [
+      "button Send": [
         1223,
         729,
         28,
