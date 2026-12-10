@@ -1906,6 +1906,9 @@ def file_window(exe, folder, scratch):
             activate(named(parcel.name, "table row"))
             activate(named("Edit", "menu item"))
             activate(named("Copy", "menu item", named("Edit", "menu")))
+            eventually("Edit menu closed after copying the parcel", lambda: not any(
+                n.name == "Edit" and n.getRoleName() == "menu" for n in tree()
+            ))
             open_destination()
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
