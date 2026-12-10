@@ -46,11 +46,18 @@ install prefix. The capture cancels before restarting.
 
 ```sh
 benchmarks/native/product-parity/ui-settings/build-update-candidate.sh
+VISUAL_RUST="$PWD/target/release/amplefile-desktop" \
+    benchmarks/native/visual/run.sh --text-size standard --state settings-file-manager
+VISUAL_RUST="$PWD/target/release/amplefile-desktop" \
+    benchmarks/native/visual/run.sh --text-size large --state settings-file-manager
 /usr/bin/python3 -B benchmarks/native/product-parity/ui-settings/capture-update.py \
     "$(dirname "$VISUAL_RELEASE")" target/release target/ui-update-capture
 /usr/bin/python3 -B benchmarks/native/product-parity/ui-settings/capture-update.py \
     "$(dirname "$VISUAL_RELEASE")" target/release target/ui-update-capture-large --text-size large
 ```
+
+The File Manager comparison uses the candidate's Linux release identity.
+Both sides read the same private desktop entry and default folder handler.
 
 ## Paired measurements
 
