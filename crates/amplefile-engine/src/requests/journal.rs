@@ -19,8 +19,11 @@ fn private_dir(dir: &Path) -> io::Result<()> {
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct Changes {
+    #[serde(serialize_with = "serialize_rows")]
     pub(super) records: Vec<RequestRecord>,
+    #[serde(serialize_with = "serialize_rows")]
     pub(super) questions: Vec<Question>,
+    #[serde(serialize_with = "serialize_rows")]
     pub(super) results: Vec<ResultRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) native_owner: Option<String>,
@@ -148,7 +151,7 @@ impl Graph {
                 "Restart the Engine to recover the interrupted request update.",
             ));
         }
-        store::atomic(&self.pending, &canonical_bytes(&c)?)?;
+        store::atomic(&self.pending, &serde_json::to_vec(&c)?)?;
         self.apply(c)
     }
 
@@ -399,10 +402,29 @@ fn reconcile_released_request(
     Ok(())
 }
 
-/// The former writer used sorted JSON objects. Keep the same compact encoding,
-/// including nested keys in extension fields and in user-provided result data.
+/// Keep the native record encoding, even when another crate enables
+/// serde_json's insertion-order support through Cargo feature unification.
+fn canonical_row(record: &impl Serialize) -> serde_json::Result<Value> {
+    let mut row = serde_json::to_value(record)?;
+    row.sort_all_objects();
+    Ok(row)
+}
+
 fn canonical_bytes(record: &impl Serialize) -> serde_json::Result<Vec<u8>> {
-    serde_json::to_vec(&serde_json::to_value(record)?)
+    serde_json::to_vec(&canonical_row(record)?)
+}
+
+// The pending transaction has a fixed outer field order and canonical rows.
+fn serialize_rows<T: Serialize, S: serde::Serializer>(
+    rows: &[T],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let rows = rows
+        .iter()
+        .map(canonical_row)
+        .collect::<serde_json::Result<Vec<_>>>()
+        .map_err(serde::ser::Error::custom)?;
+    rows.serialize(serializer)
 }
 
 fn append_journal(path: &Path, rows: &[impl Serialize]) -> io::Result<u64> {
@@ -720,7 +742,8 @@ mod codec_tests {
     fn recorded_release_rows_round_trip_in_the_existing_native_encoding() -> io::Result<()> {
         fn check<T: serde::de::DeserializeOwned + Serialize>(source: &str) -> io::Result<()> {
             for line in source.lines() {
-                let before: Value = serde_json::from_str(line)?;
+                let mut before: Value = serde_json::from_str(line)?;
+                before.sort_all_objects();
                 let typed: T = serde_json::from_str(line)?;
                 assert_eq!(canonical_bytes(&typed)?, serde_json::to_vec(&before)?);
             }
@@ -735,20 +758,19 @@ mod codec_tests {
         ))?;
         let source = include_str!("../../tests/fixtures/request-journal-0.4.1/result.json");
         let result: ResultRecord = serde_json::from_str(source)?;
-        assert_eq!(
-            canonical_bytes(&result)?,
-            serde_json::to_vec(&serde_json::from_str::<Value>(source)?)?
-        );
+        let mut before: Value = serde_json::from_str(source)?;
+        before.sort_all_objects();
+        assert_eq!(canonical_bytes(&result)?, serde_json::to_vec(&before)?);
         Ok(())
     }
 
     #[test]
     fn preserved_fields_survive_the_request_transaction_and_compaction_codec() -> io::Result<()> {
-        let canonical = br#"{"questions":[{"answer":null,"continuationTaskId":null,"questionId":"q-20260101000000-11111111","releaseDetail":{"a":1,"z":2},"state":"open"}],"records":[{"jobs":[{"exitCode":null,"jobId":"job-20260101000000-22222222","state":"running"}],"owner":{"conversationId":"sample"},"parentRequestId":null,"requestId":"req-20260101000000-11111111","state":"waiting","usage":{"amountUsd":0}}],"results":[{"envelope":{"data":{"source":["sample",null]},"outcome":"partial","summary":"Saved work."},"resultId":"res-20260101000000-11111111"}]}"#;
+        let canonical = br#"{"records":[{"jobs":[{"exitCode":null,"jobId":"job-20260101000000-22222222","state":"running"}],"owner":{"conversationId":"sample"},"parentRequestId":null,"requestId":"req-20260101000000-11111111","state":"waiting","usage":{"amountUsd":0}}],"questions":[{"answer":null,"continuationTaskId":null,"questionId":"q-20260101000000-11111111","releaseDetail":{"a":1,"z":2},"state":"open"}],"results":[{"envelope":{"data":{"source":["sample",null]},"outcome":"partial","summary":"Saved work."},"resultId":"res-20260101000000-11111111"}]}"#;
         let transaction: Changes = serde_json::from_slice(canonical)?;
         assert!(transaction.records[0].parent_request_id.is_null());
         assert!(transaction.records[0].parent_task_id.is_missing());
-        assert_eq!(canonical_bytes(&transaction)?, canonical);
+        assert_eq!(serde_json::to_vec(&transaction)?, canonical);
         Ok(())
     }
 }
