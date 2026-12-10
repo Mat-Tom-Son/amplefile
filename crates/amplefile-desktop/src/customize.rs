@@ -11,7 +11,7 @@ use amplefile_desktop::ui::{
     SettingsPane, SettingsRow, tokens,
 };
 use amplefile_host::{AppearanceAct, FolderAct, HostClient, Surface, WindowAction};
-use gpui::div;
+use gpui::{FontWeight, div};
 use gpui_component::Disableable as _;
 use gpui_component::input::{Input, InputEvent, InputState};
 use serde_json::Value;
