@@ -4,6 +4,18 @@
     1280,
     800
   ],
+  "platformWidgets": {
+    "actionTitleTooltip": {
+      "captureState": "tooltip",
+      "viewport": [1440, 900],
+      "scale": 1,
+      "pointer": [957, 68],
+      "themes": {
+        "light": {"outerRect":[967,83,55,26],"fill":"#000000","ink":"#ffffff","border":"#ffffff","borderWidth":1},
+        "dark": {"outerRect":[967,83,55,26],"fill":"#000000","ink":"#ffffff","border":"#ffffff","borderWidth":1}
+      }
+    }
+  },
   "runs": [
     {
       "theme": "light",

@@ -76,6 +76,8 @@ impl Gallery {
                     popover_shadow: gpui::rgba(0x00000029),
                     catalog_shadow: gpui::rgba(0x0f172a29),
                     notice_shadow: gpui::rgba(0x00000033),
+                    tooltip_fill: gpui::rgb(0x000000),
+                    tooltip_ink: gpui::rgb(0xffffff),
                     card: color("card"),
                     card_border: color("card_border"),
                     field: color("field"),

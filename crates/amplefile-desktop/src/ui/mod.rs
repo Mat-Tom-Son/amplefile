@@ -45,6 +45,8 @@ pub struct Palette {
     pub popover_shadow: Rgba,
     pub catalog_shadow: Rgba,
     pub notice_shadow: Rgba,
+    pub tooltip_fill: Rgba,
+    pub tooltip_ink: Rgba,
     pub card: Rgba,
     pub card_border: Rgba,
     pub field: Rgba,

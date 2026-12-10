@@ -157,6 +157,8 @@ pub fn ui() -> amplefile_desktop::ui::Ui {
             popover_shadow: gpui::rgba(theme::POPOVER_SHADOW),
             catalog_shadow: gpui::rgba(theme::CATALOG_SHADOW),
             notice_shadow: gpui::rgba(theme::NOTICE_SHADOW),
+            tooltip_fill: gpui::rgb(theme::TOOLTIP_FILL),
+            tooltip_ink: gpui::rgb(theme::TOOLTIP_INK),
             card: rgb(Color::Card),
             card_border: rgb(Color::CardBorder),
             field: rgb(Color::Field),

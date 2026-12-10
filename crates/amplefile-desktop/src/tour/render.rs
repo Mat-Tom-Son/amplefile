@@ -286,9 +286,11 @@ impl FileManager {
                         .child(outgoing),
                 )
             })
-            .when(self.tour.focus.is_focused(w), |card| {
-                card.child(TourCard::focus_outline(gpui::rgb(focus)))
-            });
+            .when(
+                self.tour.focus.is_focused(w)
+                    && (self.tour.keyboard || step == Opening && self.tour.first),
+                |card| card.child(TourCard::focus_outline(gpui::rgb(focus))),
+            );
         let card = Description::new("tour-dialog", Role::Dialog, title)
             .identified_by(dialog_id())
             .modal()

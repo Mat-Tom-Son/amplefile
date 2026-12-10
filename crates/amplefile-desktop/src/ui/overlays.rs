@@ -451,7 +451,7 @@ impl NoticeCard {
     }
 }
 
-/// Informational hover text uses the compact type and panel of .info-tip-note.
+/// Pointer tooltips use the geometry of Chromium's native title tooltip.
 pub struct Tooltip {
     ui: Ui,
     label: SharedString,
@@ -469,20 +469,23 @@ impl Tooltip {
     pub fn surface(ui: Ui, label: impl Into<SharedString>) -> Div {
         div()
             .max_w(px(280.))
-            .px(SPACE_10)
-            .py(SPACE_8)
-            .rounded(SPACE_8)
-            .bg(ui.palette.card)
-            .text_color(ui.palette.text)
-            .text_size(ui.metrics.font(Text::Compact))
-            .line_height(ui.metrics.font(Text::Compact) * 1.45)
-            .shadow(shadow(SPACE_12, px(34.), ui.palette.menu_shadow))
+            .px(SPACE_7)
+            .py(SPACE_4)
+            .border(BORDER)
+            .border_color(ui.palette.tooltip_ink)
+            .bg(ui.palette.tooltip_fill)
+            .text_color(ui.palette.tooltip_ink)
+            .text_size(px(13.))
+            .line_height(ICON)
             .child(label.into())
     }
 }
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        Self::surface(self.ui, self.label.clone()).m(SPACE_6)
+        // GPUI places a tooltip one pixel from the pointer before margins.
+        Self::surface(self.ui, self.label.clone())
+            .ml(SPACE_9)
+            .mt(SPACE_14)
     }
 }
