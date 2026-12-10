@@ -476,7 +476,7 @@ impl Gallery {
                             "path",
                             "Documents",
                             "/home/sample/Documents",
-                            "folder",
+                            icons::glyph("folder", PathSheetFrame::icon_size(ui, true).width),
                             true,
                         ),
                     ))

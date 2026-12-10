@@ -236,6 +236,14 @@ impl Render for PathSheet {
             let label = places::folder_name(&candidate);
             let selected = self.active == Some(i);
             let key = completion_id(&candidate);
+            let icon = PathSheetFrame::icon_size(ui, item.folder);
+            let glyph = if item.folder {
+                crate::views::glyph(true, false, f32::from(icon.width)).into_any_element()
+            } else {
+                crate::file_icons::file(&item.path, f32::from(icon.height))
+                    .w(icon.width)
+                    .into_any_element()
+            };
             let click: Click = Rc::new(cx.listener(move |v, _, w, cx| {
                 if v.rows.iter().any(|row| row.path == candidate) {
                     v.open(candidate.to_string_lossy().into_owned(), w, cx);
@@ -252,7 +260,7 @@ impl Render for PathSheet {
                             ("complete-path-row", key.0),
                             label,
                             path,
-                            if item.folder { "folder" } else { "documents" },
+                            glyph,
                             selected,
                         )
                         .on_click(move |event, w, cx| click(event, w, cx)),

@@ -415,12 +415,22 @@ impl PathSheetFrame {
         ListBox::layout(id, scroll).p(SPACE_6).bg(panel)
     }
 
+    /// .fm-goto-row .fm-ic uses a 16 px em before the text scale.
+    pub fn icon_size(ui: Ui, folder: bool) -> gpui::Size<Pixels> {
+        let em = ICON * ui.metrics.text_scale.factor();
+        if folder {
+            gpui::size(em * 1.16, em * 0.84)
+        } else {
+            gpui::size(em * 0.76, em * 0.98)
+        }
+    }
+
     pub fn option(
         ui: Ui,
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
         path: impl Into<SharedString>,
-        glyph: &'static str,
+        glyph: impl IntoElement,
         selected: bool,
     ) -> Stateful<Div> {
         let foreground = if selected {
@@ -446,7 +456,7 @@ impl PathSheetFrame {
                 .px(SPACE_10)
                 .rounded(RADIUS_CONTROL)
                 .text_color(foreground)
-                .child(icons::glyph(glyph, ICON * ui.metrics.text_scale.factor()))
+                .child(glyph)
                 .child(ui.ellipsis(label, Text::Body).max_w(gpui::relative(0.45)))
                 .child(ui.path_label(path).flex_1().text_color(secondary)),
             ui,
