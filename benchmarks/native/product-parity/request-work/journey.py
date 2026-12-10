@@ -738,7 +738,7 @@ def main(activate_work_control=None, select_work_chat=None):
                 display.click(1220, 777)
                 display.move(978, 660)
                 context_rect = (930, 506, 350, 280)
-                button = visible("compact-unavailable", ["Compact Chat"], (1060, 735, 160, 25))["Compact Chat"]
+                button = visible("compact-unavailable", ["Compact Chat"], context_rect)["Compact Chat"]
                 display.move(*button)
                 visible("compact-unavailable-reason", ["This harness does not offer compaction"],
                         (800, 505, 480, 292))

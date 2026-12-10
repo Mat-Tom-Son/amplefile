@@ -164,6 +164,10 @@ def run(options, accessibility=None):
 
     def focus():
         displayed = None if release else "Workshop"
+        if not release:
+            client = until(lambda: display.client(displayed, minimum=(400, 250)),
+                           "mapped Workshop client window")
+            display.size_fixture_window(client, 1280, 800)
         display.focus(until(lambda: display.client(displayed), "1280×800 client window"))
         time.sleep(.4)
 
