@@ -76,11 +76,7 @@ impl FileManager {
                         this.read_templates(false, cx);
                         this.refresh_worker_receipt(false, cx);
 
-                        this.browser.icons.clear();
-                        this.browser.entries = entries;
-                        this.browser.mode = snapshot.view.mode;
-                        this.browser.sort = snapshot.view.sort;
-                        this.browser.descending = snapshot.view.descending;
+                        this.browser.show_folder_listing(entries, snapshot.view);
                         this.chat.chats = snapshot.chats;
                         this.report_folder_warning(snapshot.warning, cx);
                         if this.nav.restoring.is_some() {

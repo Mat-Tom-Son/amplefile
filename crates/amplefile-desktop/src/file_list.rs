@@ -998,6 +998,14 @@ impl FileBrowser {
         })
     }
 
+    pub(crate) fn show_folder_listing(&mut self, entries: Listing, view: preferences::FolderView) {
+        self.icons.clear();
+        self.entries = entries;
+        self.mode = view.mode;
+        self.sort = view.sort;
+        self.descending = view.descending;
+    }
+
     pub(crate) fn close_menus(&mut self) {
         self.background_menu = Default::default();
         self.item_menu = Default::default();

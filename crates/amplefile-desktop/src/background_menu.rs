@@ -26,18 +26,11 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         self.browser.selected.clear();
-        self.browser.cursor = path.and_then(|path| {
-            self.browser
-                .entries
-                .iter()
-                .position(|entry| entry.path == path)
-        });
+        self.browser.cursor = path.and_then(|path| self.browser.entries.index(path));
         self.browser.anchor = self.browser.cursor;
         self.browser.selected.extend(path.map(Path::to_path_buf));
         self.inspector.visible = true;
         self.show_folder_panel(false, w, cx);
-        self.refresh_item_info(cx);
-        cx.notify();
     }
 
     pub(super) fn open_background_menu(
@@ -46,8 +39,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.browser.background_menu = Default::default();
-        self.browser.item_menu = Default::default();
+        self.browser.close_menus();
         self.browser.selected.clear();
         self.browser.cursor = None;
         self.browser.anchor = None;
