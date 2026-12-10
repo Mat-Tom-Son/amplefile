@@ -9,8 +9,7 @@ use accesskit::Role;
 use amplefile_desktop::ui::{ButtonSize, DialogFrame, IconButton, IconButtonSize, tokens::*};
 use gpui::{
     AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
-    MouseButton, PaintCapture, PaintSnapshot, Pixels, Render, SharedString, Window, actions, div,
-    prelude::*,
+    MouseButton, PaintCapture, Pixels, Render, SharedString, Window, actions, div, prelude::*,
 };
 use gpui_component::{
     Disableable, Root,
@@ -264,17 +263,12 @@ fn layer(w: &Window, cx: &App) -> Option<Entity<DialogLayer>> {
     Some(tabs(w, cx)?.read(cx).dialogs.clone())
 }
 
-pub(crate) fn exit_popup(capture: PaintSnapshot, w: &Window, cx: &mut App) {
+pub(crate) fn exit_popup(exit: OutgoingOverlay, w: &Window, cx: &mut App) {
     if !crate::appearance::reduce_motion()
         && let Some(layer) = layer(w, cx)
     {
         layer.update(cx, |layer, cx| {
-            layer.popup_exit = Some(OutgoingOverlay::new(
-                capture,
-                OverlayExit::Menu {
-                    origin: gpui::point(0., 0.),
-                },
-            ));
+            layer.popup_exit = Some(exit);
             cx.notify();
         });
     }

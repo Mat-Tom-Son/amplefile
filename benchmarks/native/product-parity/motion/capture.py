@@ -196,12 +196,16 @@ def assert_dialog_entrance(geometry):
         assert abs(x - expected_x) <= 2.5 and abs(y - expected_y) <= 3.5, row
 
 
-def menu_trial(window, warm):
-    x, y = 610, 365
-    width, height = 320, 330
+def menu_trial(window, warm, pointer=(610, 365)):
+    x, y = pointer
+    geometry = x11.attributes(window)
+    left = min(x - 12, geometry.width - 420)
+    top = min(y - 12, geometry.height - 580)
+    width = min(420, geometry.width - left)
+    height = min(580, geometry.height - top)
 
     def image():
-        return pixels(window, x - 12, y - 12, width, height)
+        return pixels(window, left, top, width, height)
 
     x11.move(x, y)
     time.sleep(0.2)
@@ -220,17 +224,22 @@ def menu_trial(window, warm):
         closed = image()
 
     def sequence(send):
+        recorder = DamageRecorder(window)
+        changes = [(0., image())]
         started = time.monotonic()
-        send()
-        prior = None
-        changes = []
-        while time.monotonic() - started < 0.75:
-            frame = image()
-            if frame != prior:
-                changes.append(((time.monotonic() - started) * 1000, frame))
-                prior = frame
-            time.sleep(0.005)
-        return changes
+        try:
+            send()
+            while recorder.next(started + .55):
+                elapsed = (time.monotonic() - started) * 1000.
+                frame = image()
+                if frame != changes[-1][1]:
+                    changes.append((elapsed, frame))
+            changes.append(((time.monotonic() - started) * 1000., image()))
+            return changes
+        finally:
+            recorder.close()
+
+    offset_x = left - x
 
     def relative_signal(samples, settled):
         # Compare the direction of each pixel change to the fully painted menu.
@@ -249,7 +258,7 @@ def menu_trial(window, warm):
             if mask:
                 left = min(i % width for i in mask)
                 right = max(i % width for i in mask)
-                box = [left - 12, mask[0] // width - 12, right - left + 1,
+                box = [left + offset_x, mask[0] // width + top - y, right - left + 1,
                        (mask[-1] // width) - (mask[0] // width) + 1]
             described.append({
                 "ms": round(at, 1), "signal": round(len(mask) / len(reference), 3),
@@ -473,7 +482,7 @@ def rapid_pointer_trial(window, at):
 
 def assert_menu_frames(result, reduced):
     settled = result["opening"][-1]["box"]
-    assert settled is not None, result
+    assert settled is not None and result["closing"][-1]["box"] is None, result
     for phase, samples in result.items():
         intermediate = [sample for sample in samples if 0.06 < sample["paintProgress"] < 0.94]
         if reduced:
@@ -481,6 +490,12 @@ def assert_menu_frames(result, reduced):
             continue
         measured = [sample for sample in intermediate if sample["box"] and sample["paintProgress"] >= 0.25]
         assert measured, (phase, samples)
+        duration = 150 if phase == "opening" else 110
+        final = 1. if phase == "opening" else 0.
+        settled_at = next(sample["ms"] for sample in samples
+                          if sample["ms"] > intermediate[-1]["ms"]
+                          and abs(sample["paintProgress"] - final) <= .04)
+        assert settled_at - intermediate[0]["ms"] <= duration + 25, (phase, samples)
         # Thresholded text and rounded edges allow a few pixels of error.
         # The dense portion of the card stays near its top-left trigger and
         # approaches the reference's scale at the measured paint progress.
@@ -489,7 +504,11 @@ def assert_menu_frames(result, reduced):
             progress = sample["paintProgress"]
             minimum = 0.96 if phase == "opening" else 0.97
             scale = minimum + (1. - minimum) * progress
-            assert abs(x - settled[0]) <= 6 and abs(y - settled[1]) <= 6, (phase, sample)
+            expected_x = settled[0] + max(0, -settled[0]) * (1. - scale)
+            expected_y = settled[1] + max(0, -settled[1]) * (1. - scale)
+            if phase == "opening":
+                expected_y -= 4. * (1. - progress)
+            assert abs(x - expected_x) <= 6 and abs(y - expected_y) <= 6, (phase, sample)
             assert abs(width / settled[2] - scale) <= 0.035, (phase, sample)
             assert abs(height / settled[3] - scale) <= 0.035, (phase, sample)
         assert any(sample["box"][2:] != settled[2:] for sample in measured), (phase, measured)
@@ -566,6 +585,8 @@ def main():
     parser.add_argument("--dialog-size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")
+    parser.add_argument("--clamped-menu", action="store_true",
+                        help="open a file menu beside the window's right edge")
     parser.add_argument("--press", action="store_true")
     parser.add_argument("--file-manager-press", action="store_true")
     parser.add_argument("--paint-primitives", action="store_true")
@@ -573,6 +594,8 @@ def main():
     parser.add_argument("--rapid-pointer", action="store_true")
     parser.add_argument("--warm", action="store_true", help="open and close the surface once before sampling")
     args = parser.parse_args()
+    if args.clamped_menu and (not args.menu or args.release):
+        parser.error("--clamped-menu requires the native --menu probe")
     if args.dialog_size and not args.dialog_components:
         parser.error("--dialog-size needs --dialog-components")
     if args.dialog_group != "all" and not args.dialog_components:
@@ -590,6 +613,7 @@ def main():
         flags.append("--force-prefers-reduced-motion")
     accessibility = nullcontext()
     if (args.press or args.file_manager_press or args.menu_dialog or args.rapid_pointer
+            or (args.menu and not args.release)
             or args.dialog_components or (args.system_reduced and not args.release)):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
         import parity as at
@@ -672,9 +696,22 @@ def main():
                 assert all(color == result["rest"] for color in result["released"]), result
                 return
             if args.menu:
-                result = menu_trial(window, args.warm)
-                (args.output / "menu-frames.json").write_text(json.dumps(result, indent=2) + "\n")
+                if args.release:
+                    pointer = (610, 365)
+                else:
+                    target = at.named("Reference.txt", "table row")
+                    at.activate(target)
+                    at.eventually("selected Reference.txt", lambda: at.selected(target))
+                    x, y, width, height = target.queryComponent().getExtents(at.at.DESKTOP_COORDS)
+                    pointer = (x + (width - 8 if args.clamped_menu else min(width // 2, 100)),
+                               y + height // 2)
+                    time.sleep(.3)
+                result = menu_trial(window, args.warm, pointer)
+                evidence = {"pointer": pointer, "reduced": reduced, **result}
+                (args.output / "menu-frames.json").write_text(json.dumps(evidence, indent=2) + "\n")
                 assert_menu_frames(result, reduced)
+                if args.clamped_menu:
+                    assert result["opening"][-1]["box"][0] < -40, evidence
                 for kind, samples in result.items():
                     print(f"menu {kind}: {len(samples)} paint samples")
                 return

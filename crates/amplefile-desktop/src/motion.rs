@@ -517,8 +517,17 @@ impl MenuEntrance {
         window: &Window,
         origin: gpui::Point<f32>,
     ) -> (PaintTransform, f32) {
+        self.sample_anchored(window, origin, origin.y == 1.)
+    }
+
+    pub fn sample_anchored(
+        &mut self,
+        window: &Window,
+        origin: gpui::Point<f32>,
+        opens_up: bool,
+    ) -> (PaintTransform, f32) {
         let paint = |time| {
-            let (mut transform, opacity) = menu_paint(time, origin.y == 1.);
+            let (mut transform, opacity) = menu_paint(time, opens_up);
             transform.origin = origin;
             (transform, opacity)
         };

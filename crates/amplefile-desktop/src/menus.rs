@@ -248,7 +248,7 @@ impl RenderOnce for MenuButton {
                 }
             })
             .on_click(move |e, w, cx| click(e, w, cx))
-            .children(popup.map(anchor_dropdown));
+            .children(popup.map(|menu| anchor_dropdown(menu, cx)));
         desc.wrap(button)
     }
 }
@@ -319,17 +319,34 @@ fn toggle(
     })
 }
 
-fn anchor_dropdown(menu: Entity<PopupMenu>) -> impl IntoElement {
-    div().absolute().left_0().top(gpui::relative(1.)).child(
-        deferred(
-            anchored()
-                .anchor(Corner::TopLeft)
-                .snap_to_window_with_margin(MenuSurface::WINDOW_INSET)
-                .offset(gpui::point(Pixels::ZERO, MenuSurface::ANCHOR_GAP))
-                .child(menu),
+fn anchor_dropdown(menu: Entity<PopupMenu>, cx: &App) -> impl IntoElement {
+    let anchor = menu.read(cx).anchor_position();
+    div()
+        .absolute()
+        .left_0()
+        .top(gpui::relative(1.))
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    anchor.set(Some(
+                        bounds.origin + gpui::point(Pixels::ZERO, MenuSurface::ANCHOR_GAP),
+                    ));
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
         )
-        .with_priority(1),
-    )
+        .child(
+            deferred(
+                anchored()
+                    .anchor(Corner::TopLeft)
+                    .snap_to_window_with_margin(MenuSurface::WINDOW_INSET)
+                    .offset(gpui::point(Pixels::ZERO, MenuSurface::ANCHOR_GAP))
+                    .child(menu),
+            )
+            .with_priority(1),
+        )
 }
 
 #[derive(IntoElement)]
@@ -386,7 +403,7 @@ impl RenderOnce for Dropdown {
                 .accessible_as(Role::Button, self.label)
                 .accessible_properties(move |node| popup_properties(node, open))
                 .on_click(move |e, w, cx| click(e, w, cx))
-                .children(popup.map(anchor_dropdown))
+                .children(popup.map(|menu| anchor_dropdown(menu, cx)))
                 .into_any_element();
         }
         let focus = w
@@ -408,7 +425,7 @@ impl RenderOnce for Dropdown {
             open,
         )
         .relative()
-        .children(popup.map(anchor_dropdown));
+        .children(popup.map(|menu| anchor_dropdown(menu, cx)));
         Description::new(self.id, Role::Button, self.label)
             .properties(move |node| popup_properties(node, open))
             .focused_with(focus)
@@ -497,6 +514,7 @@ impl<E: ParentElement + Styled + IntoElement + 'static> RenderOnce for ContextMe
                         if menu.read(cx).is_empty() {
                             return;
                         }
+                        menu.read(cx).anchor_position().set(Some(event.position));
                         let dismiss = w.subscribe(&menu, cx, {
                             let state = state.downgrade();
                             move |_, _: &DismissEvent, _, cx| {

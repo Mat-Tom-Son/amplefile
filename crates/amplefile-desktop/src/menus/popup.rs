@@ -1,6 +1,7 @@
 //! Menu rows own their paint, focus and activation. The selected row is the
 //! actual GPUI focus target, so keyboard travel and the accessibility tree
 //! follow the same path through the menu.
+use crate::motion::{MenuEntrance, OutgoingOverlay, OverlayExit};
 use crate::semantics::{Click, Description};
 use accesskit::Role;
 use amplefile_desktop::ui::{MenuRow, MenuSurface, icons, tokens};
@@ -200,12 +201,14 @@ pub(crate) struct PopupMenu {
     controls: Vec<Option<FocusHandle>>,
     scroll: ScrollHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
-    entrance: crate::motion::MenuEntrance,
+    entrance: MenuEntrance,
+    origin: Point<f32>,
+    anchor: Rc<Cell<Option<Point<Pixels>>>>,
     paint: gpui::PaintCapture,
     inline: bool,
     inline_children: bool,
     painted_submenu: Option<usize>,
-    submenu_exit: Option<crate::motion::OutgoingOverlay>,
+    submenu_exit: Option<OutgoingOverlay>,
 }
 
 impl FluentBuilder for PopupMenu {}
@@ -232,7 +235,9 @@ impl PopupMenu {
                 controls: Vec::new(),
                 scroll: ScrollHandle::new(),
                 bounds: Default::default(),
-                entrance: crate::motion::MenuEntrance::new(),
+                entrance: MenuEntrance::new(),
+                origin: point(0., 0.),
+                anchor: Rc::default(),
                 paint: gpui::PaintCapture::default(),
                 inline: false,
                 inline_children: false,
@@ -438,9 +443,9 @@ impl PopupMenu {
 
     pub(super) fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
         if !crate::appearance::reduce_motion()
-            && let Some(paint) = self.paint.snapshot(w)
+            && let Some(exit) = self.exit(w)
         {
-            w.defer(cx, move |w, cx| crate::dialog::exit_popup(paint, w, cx));
+            w.defer(cx, move |w, cx| crate::dialog::exit_popup(exit, w, cx));
         }
         if let Some(previous) = self
             .navigation
@@ -449,6 +454,25 @@ impl PopupMenu {
             previous.focus(w);
         }
         cx.emit(DismissEvent);
+    }
+
+    pub(crate) fn anchor_position(&self) -> Rc<Cell<Option<Point<Pixels>>>> {
+        self.anchor.clone()
+    }
+
+    fn exit(&self, w: &Window) -> Option<OutgoingOverlay> {
+        self.paint.snapshot(w).map(|paint| {
+            OutgoingOverlay::new(
+                paint,
+                OverlayExit::Menu {
+                    origin: self.origin,
+                },
+            )
+        })
+    }
+
+    fn submenu_opens_left(&self, w: &Window) -> bool {
+        self.bounds.get().right() + MenuSurface::MIN_WIDTH > w.viewport_size().width
     }
 
     fn contains(&self, position: &Point<Pixels>, cx: &App) -> bool {
@@ -668,23 +692,15 @@ impl Render for PopupMenu {
                 self.painted_submenu
                     .and_then(|index| self.rows.get(index))
                     .and_then(|row| match row {
-                        Row::Submenu(_, child, _) => child.read(cx).paint.snapshot(w),
+                        Row::Submenu(_, child, _) => child.read(cx).exit(w),
                         _ => None,
-                    })
-                    .map(|paint| {
-                        crate::motion::OutgoingOverlay::new(
-                            paint,
-                            crate::motion::OverlayExit::Menu {
-                                origin: point(0., 0.),
-                            },
-                        )
                     })
             } else {
                 None
             };
             if let Some(Row::Submenu(_, child, _)) = submenu_index.and_then(|i| self.rows.get(i)) {
                 child.update(cx, |child, cx| {
-                    child.entrance = crate::motion::MenuEntrance::new();
+                    child.entrance = MenuEntrance::new();
                     child.paint = gpui::PaintCapture::default();
                     cx.notify();
                 });
@@ -701,12 +717,10 @@ impl Render for PopupMenu {
             .and_then(|i| match self.rows.get(i)? {
                 Row::Submenu(_, child, row) if !child.read(cx).inline => {
                     let row = row.get();
-                    let right = self.bounds.get().right();
-                    let open_left = right + MenuSurface::MIN_WIDTH > w.viewport_size().width;
-                    let (edge, x) = if open_left {
+                    let (edge, x) = if self.submenu_opens_left(w) {
                         (Corner::TopRight, self.bounds.get().left())
                     } else {
-                        (Corner::TopLeft, right)
+                        (Corner::TopLeft, self.bounds.get().right())
                     };
                     Some(
                         anchored()
@@ -719,13 +733,22 @@ impl Render for PopupMenu {
                 _ => None,
             });
         let root = self.parent.is_none();
+        let opens_left = self.parent.as_ref().is_some_and(|(parent, _)| {
+            parent
+                .upgrade()
+                .is_some_and(|parent| parent.read(cx).submenu_opens_left(w))
+        });
+        self.origin = self.anchor.get().map_or_else(
+            || point(f32::from(opens_left), 0.),
+            |anchor| menu_origin(anchor, bounds.get()),
+        );
         let (transform, opacity) = if self.inline {
             (
                 gpui::PaintTransform::new(1., Point::default(), point(0., 0.)),
                 1.,
             )
         } else {
-            self.entrance.sample(w)
+            self.entrance.sample_anchored(w, self.origin, false)
         };
         outer.wrap(
             div()
@@ -779,9 +802,35 @@ impl Render for PopupMenu {
     }
 }
 
+// The first entrance frame is transparent. Its prepaint measures the
+// clamped menu so the first visible frame scales around the actual trigger.
+fn menu_origin(anchor: Point<Pixels>, bounds: Bounds<Pixels>) -> Point<f32> {
+    if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO {
+        return point(0., 0.);
+    }
+    let offset = anchor - bounds.origin;
+    point(
+        offset.x.max(Pixels::ZERO) / bounds.size.width,
+        offset.y.max(Pixels::ZERO) / bounds.size.height,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MenuFocus, Travel};
+
+    #[test]
+    fn a_menu_clamped_to_the_window_grows_from_its_pointer() {
+        let bounds = gpui::Bounds::new(
+            gpui::point(100_f32.into(), 80_f32.into()),
+            gpui::size(200_f32.into(), 400_f32.into()),
+        );
+        let origin = |x: f32, y: f32| super::menu_origin(gpui::point(x.into(), y.into()), bounds);
+        assert_eq!(origin(100., 80.), gpui::point(0., 0.));
+        assert_eq!(origin(95., 70.), gpui::point(0., 0.));
+        assert_eq!(origin(250., 180.), gpui::point(0.75, 0.25));
+        assert_eq!(origin(300., 480.), gpui::point(1., 1.));
+    }
 
     #[test]
     fn travels_and_wraps_between_enabled_commands() {
