@@ -106,9 +106,9 @@ def command(*args):
     return json.loads(result.stdout)
 
 
-def accessible_control(operation, role, name):
+def accessible_control(operation, role, name, *args):
     return subprocess.run(
-        [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name],
+        [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name, *args],
         check=True, stdout=subprocess.PIPE, text=True,
     ).stdout
 
@@ -189,8 +189,7 @@ def enter_path(name):
     field = "Folder or file path"
     keys("Control_L+Shift_L+g")
     accessible_control("--focused", "combo box", field)
-    keys("Control_L+a")
-    subprocess.run(["xdotool", "type", "--clearmodifiers", name], check=True)
+    accessible_control("--set-text", "combo box", field, name)
     settle(lambda: accessible_control("--text", "combo box", field) == name,
            f"Could not enter {name}")
 

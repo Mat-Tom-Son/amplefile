@@ -142,6 +142,7 @@ try:
     eventually(copied,"external GTK clipboard")
     capture(dialog,"command-line")
     press("Remove Codex Skill");gone(skill)
+    on("Add Codex Skill")
     press("Remove Terminal Command");gone(link)
     passed("Terminal command and Codex Skill installed, displayed, copied and independently removed in disposable HOME")
     def set_master_search(enabled):
