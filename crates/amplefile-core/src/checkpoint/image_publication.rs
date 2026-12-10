@@ -2,6 +2,7 @@
 //! locks as file operations. A provider may only replace the file pinned
 //! before it started.
 use super::*;
+use crate::error::EntryProblem;
 use entries::{Stage, check_parent, target_folder};
 use rustix::fs::{Access, Gid, Mode, OFlags, RenameFlags, Uid};
 use std::{collections::BTreeMap, ffi::OsString, io::Write};
@@ -250,10 +251,7 @@ impl ImagePublication {
             fs::renameat_with(&stage.dir, "image", &dir, name, RenameFlags::NOREPLACE).map_err(
                 |error| {
                     if error == rustix::io::Errno::EXIST {
-                        invalid(&format!(
-                            "{} already exists. Choose a new image file name.",
-                            path.display()
-                        ))
+                        io::Error::from(EntryProblem::ImageNameOccupied(path.to_owned()))
                     } else {
                         error.into()
                     }

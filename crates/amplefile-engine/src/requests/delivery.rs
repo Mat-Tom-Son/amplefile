@@ -7,6 +7,55 @@ struct DeliverySettings {
     continuations_enabled: Option<bool>,
 }
 
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Release<'a> {
+    Child {
+        #[serde(rename = "taskId")]
+        task_id: &'a str,
+        state: &'a Field<String>,
+        results: Vec<ReleasedResult<'a>>,
+        questions: Vec<ReleasedQuestion<'a>>,
+    },
+    Job {
+        job: &'a Job,
+        output: String,
+    },
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReleasedQuestion<'a> {
+    question_id: &'a Field<String>,
+    text: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReleasedResult<'a> {
+    result_id: &'a str,
+    outcome: Field<String>,
+    summary: String,
+    #[serde(skip_serializing_if = "Field::is_missing")]
+    data: Field<Value>,
+    #[serde(skip_serializing_if = "Field::is_missing")]
+    files: Field<Vec<ResultFile>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    lookup_required: bool,
+}
+
+fn bounded_release<T: serde::Serialize>(
+    field: Field<T>,
+    lookup_required: &mut bool,
+) -> crate::EngineResult<Field<T>> {
+    if !field.is_missing() && serde_json::to_vec(&field)?.len() > 32 * 1024 {
+        *lookup_required = true;
+        Ok(Field::Missing)
+    } else {
+        Ok(field)
+    }
+}
+
 impl Graph {
     pub(super) fn waiting_questions<'a>(
         &'a self,
@@ -179,7 +228,6 @@ impl Graph {
                     continue;
                 }
             }
-            let mut payload = json!({"taskId":task,"state":child.state});
             let mut reports = vec![];
             for result in child
                 .results
@@ -189,7 +237,7 @@ impl Graph {
                 let rid = required(&child.request_id, "requestId")?;
                 let result_id = required(&result.result_id, "resultId")?;
                 if !safe_id(rid, "req") || !safe_id(result_id, "res") {
-                    return Err(invalid("Invalid recorded result id.").into());
+                    return Err(RequestError::RecordedResultId.into());
                 }
                 let path = self
                     .base
@@ -197,47 +245,53 @@ impl Graph {
                     .join(rid)
                     .join(format!("{result_id}.json"));
                 let released: ResultRecord = serde_json::from_reader(File::open(path)?)?;
-                let empty = ResultEnvelope::default();
-                let env = released.envelope.as_ref().unwrap_or(&empty);
-                let mut entry = json!({"resultId":result_id,"outcome":env.outcome});
-                // Preserve the exact envelope on disk, release a bounded summary to the model.
-                let summary = env.summary.as_deref().unwrap_or("");
-                entry["summary"] = summary.chars().take(16_384).collect::<String>().into();
-                for (field, value) in [
-                    (
-                        "data",
-                        (!env.data.is_missing())
-                            .then(|| serde_json::to_value(&env.data))
-                            .transpose()?,
+                let env = released.envelope.as_ref();
+                let mut lookup_required = false;
+                let summary = env.and_then(|env| env.summary.as_deref()).unwrap_or("");
+                let (outcome, data, files) = match env {
+                    Some(env) => (
+                        env.outcome.clone(),
+                        bounded_release(env.data.clone(), &mut lookup_required)?,
+                        bounded_release(env.files.clone(), &mut lookup_required)?,
                     ),
-                    (
-                        "files",
-                        (!env.files.is_missing())
-                            .then(|| serde_json::to_value(&env.files))
-                            .transpose()?,
-                    ),
-                ] {
-                    if let Some(v) = value {
-                        // Large releases stay accessible by result ID. Avoid truncating
-                        // a structured value into ambiguous or invalid JSON.
-                        if serde_json::to_vec(&v)?.len() <= 32 * 1024 {
-                            entry[field] = v;
-                        } else {
-                            entry["lookupRequired"] = true.into();
-                        }
-                    }
-                }
-                reports.push(entry);
+                    None => (Field::Missing, Field::Missing, Field::Missing),
+                };
+                reports.push(ReleasedResult {
+                    result_id,
+                    outcome,
+                    summary: summary.chars().take(16_384).collect(),
+                    data,
+                    files,
+                    lookup_required,
+                });
             }
-            payload["results"] = json!(reports);
-            let questions=child.question_ids.iter().filter_map(|q|self.questions.get(q)).filter(|q|q.respondent.as_deref() == Some("parent") && q.state.as_deref() == Some("open") && q.task_id.as_deref() == Some(task))
-                .map(|q|json!({
-                    "questionId": q.question_id,
-                    "text": q.text.as_deref().unwrap_or("").chars().take(16_384).collect::<String>()
-                })).collect::<Vec<_>>();
-            payload["questions"] = json!(questions);
+            let questions = child
+                .question_ids
+                .iter()
+                .filter_map(|id| self.questions.get(id))
+                .filter(|q| {
+                    q.respondent.as_deref() == Some("parent")
+                        && q.state.as_deref() == Some("open")
+                        && q.task_id.as_deref() == Some(task)
+                })
+                .map(|q| ReleasedQuestion {
+                    question_id: &q.question_id,
+                    text: q
+                        .text
+                        .as_deref()
+                        .unwrap_or("")
+                        .chars()
+                        .take(16_384)
+                        .collect(),
+                })
+                .collect();
             tasks.push(task.into());
-            releases.push(payload);
+            releases.push(Release::Child {
+                task_id: task,
+                state: &child.state,
+                results: reports,
+                questions,
+            });
             if releases.len() >= 32 {
                 break;
             }
@@ -252,22 +306,22 @@ impl Graph {
         }) {
             let jid = required(&job.job_id, "jobId")?;
             if !crate::jobs::valid_id(jid) {
-                return Err(invalid("Invalid job id in request record.").into());
+                return Err(RequestError::RecordedJobId.into());
             }
             // Output remains in the owning machine-local job store. Only this task's
             // own end-of-output reaches a continuation in its own Chat.
             let files = self
                 .base
                 .parent()
-                .ok_or_else(|| invalid("Missing request profile folder."))?
+                .ok_or(RequestError::MissingProfile)?
                 .join("jobs")
                 .join(jid);
             let counts = JobOutput::new(0, 0, 0, 0);
             let output = crate::job_output::read(&files, &counts, None, Some(100))?;
-            releases.push(json!({
-                "job": job,
-                "output": output["content"].as_str().unwrap_or("").chars().take(8192).collect::<String>()
-            }));
+            releases.push(Release::Job {
+                job,
+                output: output.content.chars().take(8192).collect(),
+            });
             jobs.push(jid.to_owned());
             if jobs.len() >= 16 {
                 break;
@@ -291,7 +345,7 @@ impl Graph {
             .ok_or_else(missing)?;
         let text = format!(
             "The following delegated tasks or background jobs settled or need an answer. Use the selected results and questions to continue your assignment.\n{}",
-            serde_json::to_string(&releases)?
+            serde_json::to_value(&releases)?
         );
         Ok(Some(Delivery {
             manual,

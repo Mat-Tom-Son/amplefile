@@ -1,6 +1,7 @@
 //! An Automation handoff pins a full checkpoint pair in the source folder.
 //! Keep the registry lease through use of the object store descriptor.
 use super::*;
+use crate::error::HistoryProblem;
 
 pub struct CheckpointHandoff {
     pub(super) scope: Scope,
@@ -24,11 +25,7 @@ pub fn checkpoint_handoff(
     matches: impl Fn(&str) -> bool,
 ) -> crate::CoreResult<CheckpointHandoff> {
     let scope = Scope::new(state, folder, false)?;
-    let missing = |id| {
-        invalid(&format!(
-            "Checkpoint {id} is missing from the source Connected Folder's History, so the created files cannot be resolved."
-        ))
-    };
+    let missing = |id: &str| HistoryProblem::MissingHandoffCheckpoint(id.to_owned());
     let history = scope.history(false)?.ok_or_else(|| missing(before))?;
     let ledger = checkpoints(&history)?;
     let get = |id| {
@@ -57,10 +54,12 @@ pub fn checkpoint_handoff(
         });
         if let Some(first) = skipped.next() {
             let count = skipped.count() + 1;
-            return Err(invalid(&format!(
-                "The {label} checkpoint skipped {count} file(s) matching this handoff (first: {}), so the created files cannot be proven complete. Check that path in History or select the source paths explicitly.",
-                first.path
-            )).into());
+            return Err(HistoryProblem::IncompleteHandoff {
+                phase: label,
+                count,
+                first: first.path.clone(),
+            }
+            .into());
         }
     }
     let prior: std::collections::HashMap<_, _> = pre

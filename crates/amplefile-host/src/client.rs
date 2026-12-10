@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use std::{
     fs, io,
     os::unix::{fs::DirBuilderExt, process::CommandExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     sync::{Arc, Condvar, Mutex},
     thread,
@@ -22,11 +22,9 @@ use uuid::Uuid;
 fn spawn_engine(mut command: Process, binary: &Path) -> crate::HostResult<()> {
     #[cfg(target_os = "linux")]
     amplefile_core::rpm_installation::require_current()?;
-    let mut child = command.spawn().map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("Could not start {}: {error}", binary.display()),
-        )
+    let mut child = command.spawn().map_err(|source| ConnectProblem::Spawn {
+        binary: binary.into(),
+        source,
     })?;
     thread::spawn(move || {
         let _ = child.wait();
@@ -117,15 +115,85 @@ fn start_desktop_engine(
 }
 
 #[derive(Debug)]
-pub struct CliTransportTimeout(String);
+pub struct CliTransportTimeout {
+    timeout_ms: u128,
+    request_id: Uuid,
+    receipt: Option<Uuid>,
+}
 
 impl std::fmt::Display for CliTransportTimeout {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        if let Some(id) = self.receipt {
+            write!(
+                f,
+                "AmpleFile did not answer act {id} within {} ms. ",
+                self.timeout_ms
+            )?;
+            receipt_hint(f, id)
+        } else {
+            write!(
+                f,
+                "AmpleFile did not answer CLI request {} within {} ms. Open AmpleFile and check for a dialog, then try again.",
+                self.request_id, self.timeout_ms
+            )
+        }
     }
 }
 
 impl std::error::Error for CliTransportTimeout {}
+
+fn receipt_hint(f: &mut std::fmt::Formatter<'_>, id: Uuid) -> std::fmt::Result {
+    write!(
+        f,
+        "'{} receipts show --id {id}' tells whether it ran.",
+        amplefile_core::identity::CLI_COMMAND
+    )
+}
+
+#[derive(Debug)]
+enum ConnectProblem {
+    Spawn { binary: PathBuf, source: io::Error },
+    EngineNotReady(io::Error),
+    Disconnected { receipt: Uuid, source: io::Error },
+}
+
+impl std::fmt::Display for ConnectProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spawn { binary, source } => {
+                write!(f, "Could not start {}: {source}", binary.display())
+            }
+            Self::EngineNotReady(source) => {
+                write!(f, "AmpleFile Engine did not become ready: {source}")
+            }
+            Self::Disconnected { receipt, .. } => {
+                write!(f, "AmpleFile disconnected before answering act {receipt}. ")?;
+                receipt_hint(f, *receipt)
+            }
+        }
+    }
+}
+
+impl std::error::Error for ConnectProblem {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self {
+            Self::Spawn { source, .. }
+            | Self::Disconnected { source, .. }
+            | Self::EngineNotReady(source) => source,
+        })
+    }
+}
+
+impl From<ConnectProblem> for crate::HostError {
+    fn from(problem: ConnectProblem) -> Self {
+        let kind = match &problem {
+            ConnectProblem::Spawn { source, .. } => source.kind(),
+            ConnectProblem::EngineNotReady(_) => io::ErrorKind::TimedOut,
+            ConnectProblem::Disconnected { .. } => io::ErrorKind::NotConnected,
+        };
+        Self::with_kind(kind, problem)
+    }
+}
 
 fn cli_transport_error(
     error: io::Error,
@@ -133,36 +201,22 @@ fn cli_transport_error(
     request_id: Uuid,
     receipt: Option<Uuid>,
 ) -> io::Error {
-    let timeout_ms = timeout.as_millis();
-    let hint = |id| {
-        format!(
-            "'{} receipts show --id {id}' tells whether it ran.",
-            amplefile_core::identity::CLI_COMMAND
-        )
-    };
     match (error.kind(), receipt) {
-        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, Some(id)) => io::Error::new(
+        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, _) => io::Error::new(
             io::ErrorKind::TimedOut,
-            CliTransportTimeout(format!(
-                "AmpleFile did not answer act {id} within {timeout_ms} ms. {}",
-                hint(id)
-            )),
+            CliTransportTimeout {
+                timeout_ms: timeout.as_millis(),
+                request_id,
+                receipt,
+            },
         ),
         (io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset, Some(id)) => {
-            io::Error::new(
-                io::ErrorKind::NotConnected,
-                format!(
-                    "AmpleFile disconnected before answering act {id}. {}",
-                    hint(id)
-                ),
-            )
+            crate::HostError::from(ConnectProblem::Disconnected {
+                receipt: id,
+                source: error,
+            })
+            .into()
         }
-        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, None) => io::Error::new(
-            io::ErrorKind::TimedOut,
-            CliTransportTimeout(format!(
-                "AmpleFile did not answer CLI request {request_id} within {timeout_ms} ms. Open AmpleFile and check for a dialog, then try again."
-            )),
-        ),
         _ => error,
     }
 }
@@ -302,10 +356,7 @@ impl HostClient {
             match Self::connect(root) {
                 Ok(client) => return Ok(client),
                 Err(e) if Instant::now() >= deadline => {
-                    return Err(crate::HostError::with_kind(
-                        io::ErrorKind::TimedOut,
-                        format!("AmpleFile Engine did not become ready: {e}"),
-                    ));
+                    return Err(ConnectProblem::EngineNotReady(e).into());
                 }
                 Err(_) => thread::sleep(Duration::from_millis(25)),
             }

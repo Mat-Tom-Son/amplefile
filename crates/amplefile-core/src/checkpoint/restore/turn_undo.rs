@@ -1,6 +1,7 @@
 //! Restore exactly the paths from one observed Worker interval. A later edit,
 //! a changed file kind, or either end of a subsequently changed move is kept.
 use super::*;
+use crate::error::HistoryProblem;
 
 struct Difference {
     added: BTreeSet<String>,
@@ -209,9 +210,7 @@ pub fn undo_worker_changes(
     if expected.is_empty() {
         if !kept.is_empty() {
             let paths = kept.into_iter().collect::<Vec<_>>().join(", ");
-            return Err(invalid(&format!(
-                "Everything the Worker changed has changed again since, so nothing was undone: {paths}."
-            )).into());
+            return Err(HistoryProblem::WorkerChangesOverwritten(paths).into());
         }
         if !changes.no_earlier.is_empty() {
             let paths = changes
@@ -219,9 +218,7 @@ pub fn undo_worker_changes(
                 .into_iter()
                 .collect::<Vec<_>>()
                 .join(", ");
-            return Err(invalid(&format!(
-                "History holds no earlier version of what the Worker changed, because it was online-only when the turn began, so nothing was undone: {paths}."
-            )).into());
+            return Err(HistoryProblem::WorkerChangesOnlineOnly(paths).into());
         }
         return Err(invalid("The Worker's turn changed nothing to undo.").into());
     }

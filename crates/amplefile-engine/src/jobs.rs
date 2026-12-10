@@ -541,21 +541,17 @@ impl Jobs {
         }
         let (request_id, root, chat) =
             source.ok_or_else(|| invalid("A job needs its owner's active task."))?;
-        use crate::limits::{COMMAND_BYTES, RUNNING_JOBS, refusal};
+        use crate::limits::{COMMAND_BYTES, LimitProblem, RUNNING_JOBS};
         if request_id.is_none() || shutting_down || st.closing {
             return Err(invalid("A background job cannot be started now.").into());
         }
         if st.live.len() >= RUNNING_JOBS {
-            return Err(refusal(format!(
-                "{RUNNING_JOBS} background jobs are already running on this computer, the most AmpleFile runs at once. Stop one or wait for one to finish."
-            )).into());
+            return Err(LimitProblem::RunningJobs.into());
         }
         if command.len() > COMMAND_BYTES {
-            return Err(refusal(format!(
-                "A background job's command can be at most {} KiB; this one is {} KiB.",
-                COMMAND_BYTES / 1024,
-                command.len().div_ceil(1024)
-            ))
+            return Err(LimitProblem::JobCommand {
+                bytes: command.len(),
+            }
             .into());
         }
         if timeout

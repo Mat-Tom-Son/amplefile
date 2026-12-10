@@ -52,9 +52,7 @@ impl Disk {
                 .into_iter()
                 .any(|n| mounts(n).next().is_some())
             {
-                return Err(crate::PlatformError::failure(
-                    "The disk still has mounted filesystems.",
-                ));
+                return Err(DriveProblem::StillMounted.into());
             }
         }
         Ok(())
@@ -74,17 +72,14 @@ fn backing_file(sysfs: &Path) -> Option<PathBuf> {
 }
 
 fn changed() -> io::Error {
-    io::Error::other("The drive changed. Try Eject again.")
+    DriveProblem::Changed.into()
 }
 
 pub(super) fn eject(volume: &Volume) -> crate::PlatformResult<()> {
     let disk = volume.disk.as_deref().ok_or_else(no_drive)?;
     disk.check_identity()?;
     if disk.shared {
-        return Err(crate::PlatformError::failure(format!(
-            "“{}” couldn’t be ejected because it shares a filesystem with another disk.",
-            volume.drive.name
-        )));
+        return Err(DriveProblem::SharedFilesystem(volume.drive.name.clone()).into());
     }
     if let Some(udisks) =
         udisks::Client::open().map_err(|error| eject_error(volume, error.into()))?
@@ -97,10 +92,7 @@ pub(super) fn eject(volume: &Volume) -> crate::PlatformResult<()> {
     // Keep the release's GIO fallbacks for a standalone filesystem when the
     // system has no UDisks object manager. A disk with companions needs one plan.
     if disk.backing_file.is_some() || disk.mounts.len() != 1 {
-        return Err(crate::PlatformError::failure(format!(
-            "“{}” couldn’t be ejected: UDisks is unavailable.",
-            volume.drive.name
-        )));
+        return Err(DriveProblem::UDisksUnavailable(volume.drive.name.clone()).into());
     }
     fallback_eject(volume, |program, args| {
         run(program, args).map(|_| ()).map_err(Into::into)
@@ -110,8 +102,7 @@ pub(super) fn eject(volume: &Volume) -> crate::PlatformResult<()> {
 
 fn eject_error(volume: &Volume, error: io::Error) -> io::Error {
     let name = &volume.drive.name;
-    let detail = error.to_string();
-    let lower = detail.to_ascii_lowercase();
+    let lower = error.to_string().to_ascii_lowercase();
     if error.kind() != io::ErrorKind::WouldBlock
         && ![
             "busy",
@@ -123,10 +114,11 @@ fn eject_error(volume: &Volume, error: io::Error) -> io::Error {
         .iter()
         .any(|word| lower.contains(word))
     {
-        return io::Error::new(
-            error.kind(),
-            format!("“{name}” couldn’t be ejected: {detail}"),
-        );
+        return DriveProblem::Eject {
+            name: name.clone(),
+            source: error,
+        }
+        .into();
     }
     let mut peers = volume
         .disk_mounts
@@ -141,23 +133,12 @@ fn eject_error(volume: &Volume, error: io::Error) -> io::Error {
     if extra > 0 {
         names.push(format!("{extra} more"));
     }
-    let message = match names.as_slice() {
-        [] => format!("“{name}” is in use. Close the files and apps using it, then try again."),
-        _ => {
-            let Some((last, preceding)) = names.split_last() else {
-                return error;
-            };
-            let others = match preceding {
-                [] => last.clone(),
-                [first] => format!("{first} and {last}"),
-                _ => format!("{}, and {last}", preceding.join(", ")),
-            };
-            format!(
-                "“{name}” or another drive on its disk ({others}) is in use. Close the files and apps using them, then try again."
-            )
-        }
-    };
-    io::Error::new(io::ErrorKind::WouldBlock, message)
+    DriveProblem::InUse {
+        name: name.clone(),
+        peers: names,
+        source: error,
+    }
+    .into()
 }
 
 fn fallback_eject(
@@ -197,10 +178,7 @@ fn fallback_eject(
     if let Some(error) = first_failure {
         return Err(error.into());
     }
-    Err(crate::PlatformError::with_kind(
-        io::ErrorKind::NotFound,
-        "AmpleFile can’t eject drives here: neither gio nor udisksctl is installed. Eject it from your file manager instead.",
-    ))
+    Err(DriveProblem::NoEjectTool.into())
 }
 fn children(n: &Value) -> impl Iterator<Item = &Value> {
     n["children"].as_array().into_iter().flatten()
@@ -283,7 +261,7 @@ fn parse_blocks(data: &[u8]) -> crate::PlatformResult<Vec<Value>> {
     let mut value: Value = serde_json::from_slice(data)?;
     match value["blockdevices"].take() {
         Value::Array(rows) => Ok(rows),
-        _ => Err(crate::PlatformError::failure("Invalid drive listing.")),
+        _ => Err(DriveProblem::InvalidListing.into()),
     }
 }
 

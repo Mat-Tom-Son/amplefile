@@ -215,6 +215,19 @@ record!(ResultEnvelope {
 
 record!(ResultFile { path: String });
 
+/// Accept an unvalidated command payload while retaining the existing errors for
+/// missing fields, wrong field types and unrecognized keys.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct ReportInput {
+    pub outcome: Value,
+    pub summary: Value,
+    pub data: Field<Value>,
+    pub files: Field<Value>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
 record!(ResultReference {
     file_count: usize,
     outcome: String,
@@ -314,7 +327,16 @@ impl JobRecord {
         self.output.as_ref().unwrap_or(&EMPTY)
     }
 }
-record!(Action { at: String });
+record!(Action {
+    at: String,
+    command: Value,
+    connected_folder_id: Value,
+    connected_folder_name: Value,
+    connected_folder_root: Value,
+    sources: Value,
+    copied: Value,
+    checkpoint_id: Value,
+});
 record!(AttachmentReference {
     kind: String,
     name: String,

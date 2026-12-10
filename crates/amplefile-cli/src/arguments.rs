@@ -1,5 +1,5 @@
 //! Translate parser diagnostics into messages from the installed CLI contract.
-use crate::error::{CliError, CliResult};
+use crate::error::{ArgumentProblem, CliError, CliResult};
 use crate::{Action, Cli, invalid, wait};
 use clap::{
     CommandFactory, Parser,
@@ -108,19 +108,23 @@ fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> CliError
                 } else if long == "--from" && name == "files move" {
                     usage("Use --path <item-in-connected-folder> with 'files move'.")
                 } else {
-                    usage(format!("{long} cannot be used with '{name}'."))
+                    ArgumentProblem::OptionUnavailable {
+                        option: long.to_owned(),
+                        command: name.to_owned(),
+                    }
+                    .into()
                 }
             } else {
-                usage(format!("Unknown option: {flag}"))
+                ArgumentProblem::UnknownOption(flag.to_owned()).into()
             }
         }
         ErrorKind::InvalidSubcommand
         | ErrorKind::MissingSubcommand
-        | ErrorKind::UnknownArgument => usage(format!("Unknown command: {name}")),
+        | ErrorKind::UnknownArgument => ArgumentProblem::UnknownCommand(name.to_owned()).into(),
         ErrorKind::ArgumentConflict
             if error.get(ContextKind::PriorArg) == error.get(ContextKind::InvalidArg) =>
         {
-            usage(format!("{flag} may be provided only once."))
+            ArgumentProblem::DuplicateOption(flag.to_owned()).into()
         }
         ErrorKind::ArgumentConflict => {
             let prior = error
@@ -158,7 +162,13 @@ fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> CliError
                 _ => None,
             };
             wording.map_or_else(
-                || usage(format!("Use either {prior} or {flag}, not both.")),
+                || {
+                    ArgumentProblem::ConflictingOptions {
+                        first: prior.to_owned(),
+                        second: flag.to_owned(),
+                    }
+                    .into()
+                },
                 usage,
             )
         }
@@ -174,7 +184,7 @@ fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> CliError
             {
                 usage("--connected-folder requires a Connected Folder id or name.")
             } else {
-                usage(format!("{flag} requires a value."))
+                ArgumentProblem::OptionWithoutValue(flag.to_owned()).into()
             }
         }
         ErrorKind::InvalidValue if flag == "--scope" => {
@@ -190,12 +200,12 @@ fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> CliError
             invalid("--request-id must be a UUID, such as one uuidgen prints.")
         }
         ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
-            usage(format!("{flag} has an invalid value."))
+            ArgumentProblem::InvalidValue(flag.to_owned()).into()
         }
         ErrorKind::MissingRequiredArgument => {
             let missing = match error.get(ContextKind::InvalidArg) {
                 Some(ContextValue::Strings(args)) => args,
-                _ => return usage(format!("Provide the required options for '{name}'.")),
+                _ => return ArgumentProblem::RequiredOptions(name.to_owned()).into(),
             };
             let absent = |long: &str| {
                 missing
@@ -223,15 +233,15 @@ fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> CliError
                 }
                 _ => {
                     let label = missing.first().map(String::as_str).unwrap_or_default();
-                    return usage(format!("Provide {label}."));
+                    return ArgumentProblem::Required(label.to_owned()).into();
                 }
             };
             usage(prompt)
         }
         ErrorKind::TooFewValues | ErrorKind::WrongNumberOfValues => {
-            usage(format!("{flag} requires a value."))
+            ArgumentProblem::OptionWithoutValue(flag.to_owned()).into()
         }
-        _ => usage(format!("Invalid arguments for '{name}'.")),
+        _ => ArgumentProblem::InvalidArguments(name.to_owned()).into(),
     }
 }
 

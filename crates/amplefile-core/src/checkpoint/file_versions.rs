@@ -1,5 +1,6 @@
 //! Browse, verify and restore the saved versions of one ordinary file.
 use super::*;
+use crate::error::HistoryProblem;
 use std::io::SeekFrom;
 
 fn versions(history: &OwnedFd, path: &str) -> crate::CoreResult<Vec<FileVersion>> {
@@ -142,7 +143,7 @@ pub fn restore_file_version(
     if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
         .is_ok_and(|stat| DiskType::from_raw_mode(stat.st_mode) == DiskType::Directory)
     {
-        return Err(invalid(&format!("Cannot restore file over folder: {text}")).into());
+        return Err(HistoryProblem::RestoreFileOverFolder(text.to_owned()).into());
     }
     let current = optional(file_at(&parent, &name))?;
     let mut capture = Capture::default();

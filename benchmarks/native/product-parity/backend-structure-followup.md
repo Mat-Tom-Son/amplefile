@@ -1,7 +1,113 @@
 # Backend structure follow-up
 
+## Final backend pass
+
+The final pass started from `codex/rust-rebuild` at `4d24c260`.
+
+| Source | Before | After |
+| --- | ---: | ---: |
+| Host conversation and request JSON access | 85 | 2 |
+| Engine request graph, delivery and collaboration JSON access | 18 | 0 |
+| Engine recorded turn JSON access | 19 | 0 |
+| Core `checkpoint/entries/conflicts.rs` lines | 1,997 | 141 |
+| Core `checkpoint/smart_search/sync.rs` lines | 1,847 | 321 |
+
+The JSON counts cover production access by string key, including assignment.
+The Host count includes literal `.get("key")` lookups. The two remaining
+Host accesses read interruption metadata from a portable Chat message and
+add the Connected Folder to the command's mixed reply envelope. These
+counts exclude tests, dynamic keys and constructing a JSON object literal.
+Agent placement tests cover explicit nulls, absent values and unknown
+fields. The recorded Engine journal fixture still checks sorted output.
+
+Core separates the descriptor pins, read-only review, plan, reversible
+staging, History and transfer execution. Smart Search separates file
+discovery and reading, Chat logs, content storage and refresh coordination.
+The existing cancellation, WAL migration and staged rollback tests travel
+with those operations. The Desktop and visual comparison sources have no
+lane changes.
+
+| Crate | Generic literal or formatted error calls | Formatted subset | `io::Result` signatures |
+| --- | ---: | ---: | ---: |
+| Core | 528 → 449 | 21 → 2 | 136 → 136 |
+| Engine | 614 → 532 | 39 → 22 | 88 → 88 |
+| Host | 186 → 152 | 17 → 1 | 79 → 79 |
+| Platform | 54 → 39 | 4 → 1 | 33 → 33 |
+| CLI | 43 → 24 | 14 → 0 | 1 → 1 |
+
+This source scan counts direct string literals and `format!` passed to
+`invalid`, `refusal`, `failure`, `usage`, `io::Error::{new,other}` and
+`*Error::with_kind` under each crate's `src/`, including tests. It counts a
+call once and excludes diagnostic strings from upstream tools that enter a
+compatibility boundary through a variable. It is a measure of the migration,
+since each remaining call still needs its own domain review.
+
+The error migration gives History, transfer, Search refresh, request
+records, request limits, CLI file input, Engine transport, drive ejection
+and terminal failure wording a named owner. Generic messages remain,
+including Automation validation, harness protocol negotiation, archive
+validation and operating-system Trash refusals. The error task is partial.
+
+### Qualification of the final pass
+
+The workspace run passed 622 unit, integration and documentation tests,
+with 21 ignored and zero failures. The separate `harness_protocols` runner
+passed all 34 scenarios. Its executable was 95,626,432 bytes. The Engine
+executable was 118,712,472 bytes. Both fit within 128 MB.
+
+```sh
+cargo fmt --all --check
+python3 -I scripts/check-ui-geometry.py
+python3 -I scripts/check-gpui-vendor.py
+node scripts/check-repository.mjs
+cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo clippy --locked --offline -j 2 --all-targets -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-cli -p amplefile-platform -- -D warnings
+RUST_TEST_THREADS=2 bash target/backend-qualification/env.sh xvfb-run -a bash -c 'unset CARGO_PROFILE_TEST_DEBUG && dbus-run-session -- cargo test --locked --offline -j 2 --no-fail-fast --workspace'
+```
+
+The test wrapper provides disposable HOME, XDG directories and application
+state. It sets `GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`. The build reads
+the local reader-model cache through `AMPLEFILE_READER_MODEL_CACHE`. Logs
+are under `target/backend-qualification/`.
+
+### Final paired 0.4.1 contracts
+
+The extracted reference RPM reported version `0.4.1-1` and passed
+`rpm -K --nosignature`. Its SHA-256 was
+`8ab02740df6a7cbe7f2381a5a6fa7b8d25043013b7b73fce002a3057fd20ff6c`.
+The native CLI SHA-256 was
+`a5ad08d2bd8eb8d066de5e8eb2548c51433fad0a7b1ff73a841314e07049bfc5`.
+
+| Comparison | Matched | Owner decisions matched | Failed |
+| --- | ---: | ---: | ---: |
+| Released-profile reads and refusals | 24 | 1 | 0 |
+| File mutations and Automations | 26 | 0 | 0 |
+| Chat lifecycle | 7 | 7 | 0 |
+| CLI flags | 77 | 5 | 0 |
+| **Total** | **134** | **13** | **0** |
+
+```sh
+CARGO_TARGET_DIR="$PWD/target/backend-qualification/drivers" cargo build --locked --offline -j 2 --manifest-path benchmarks/native/window/Cargo.toml --bin profile_journey
+CARGO_TARGET_DIR="$PWD/target/backend-qualification/drivers" cargo build --locked --offline -j 2 --manifest-path benchmarks/native/Cargo.toml --bin compare_contracts
+bash target/backend-qualification/paired.sh
+bash target/backend-qualification/paired-final.sh mutate chats contract
+target/backend-qualification/drivers/debug/compare_contracts target/backend-qualification/paired/cli-flags/released.json target/backend-qualification/paired/cli-flags/native.json target/backend-qualification/paired/cli-flags/comparison.json
+```
+
+The first wrapper captured the release file mutations, release Chats and
+both flags workloads. Its cleanup hit a transient document-portal mount
+after the capture files were written. The second wrapper reused the two
+release captures and ran the remaining workloads on private buses with
+service activation disabled. It seeded the read profile with the released
+application and the repository's Pi fixture, using Chromium's short socket
+directory. All four comparisons passed. There were zero lane mounts after
+the sessions exited.
+
+## Previous backend pass
+
 The lane fast-forwarded to `codex/rust-rebuild` at `a0012dfc`. All source
-counts below use that revision as the baseline. There are no Desktop source
+counts for that pass use that revision as the baseline. There are no Desktop source
 changes in this lane after the fast-forward.
 
 ## Error signatures

@@ -259,7 +259,7 @@ impl Server {
         let _fence = self
             .work_fence
             .write()
-            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+            .map_err(|_| io::Error::other(crate::error::HostProblem::WorkReservationUnavailable))?;
         check()?;
         self.automations
             .while_folder_idle(&folder.id, || {

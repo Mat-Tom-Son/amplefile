@@ -1,6 +1,11 @@
 //! Archives are decoded into an exclusive directory on the destination volume.
 //! Only a complete, rechecked selection can enter the shared placement path.
-use super::*;
+use super::{
+    execute::execute,
+    pins::{check_dir, directory},
+    review::summary,
+    *,
+};
 use amplefile_sync::RecoverPoison;
 use std::{
     collections::{BTreeMap, BTreeSet},

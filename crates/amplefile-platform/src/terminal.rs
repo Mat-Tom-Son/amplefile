@@ -1,4 +1,5 @@
 //! Open a terminal at a folder chosen in the file window.
+use crate::error::TerminalProblem;
 use rustix::fs::{Mode, OFlags, fstat, openat};
 use std::{
     io,
@@ -7,21 +8,18 @@ use std::{
     process::{Command, Stdio},
 };
 
-const CHOOSE_FOLDER: &str = "Choose a folder to open in a terminal.";
-const FOLDER_CHANGED: &str = "That folder changed. Try opening it in a terminal again.";
-
 fn pin(folder: &Path) -> crate::PlatformResult<OwnedFd> {
     let mut components = folder.components();
     if components.next() != Some(Component::RootDir) {
-        return Err(crate::PlatformError::failure(CHOOSE_FOLDER));
+        return Err(TerminalProblem::ChooseFolder.into());
     }
     let mut parent = crate::directory(Path::new("/"))?;
     for component in components {
         let Component::Normal(name) = component else {
-            return Err(crate::PlatformError::failure(CHOOSE_FOLDER));
+            return Err(TerminalProblem::ChooseFolder.into());
         };
         if name == ".amplefile" || name == ".pi" {
-            return Err(crate::PlatformError::failure(CHOOSE_FOLDER));
+            return Err(TerminalProblem::ChooseFolder.into());
         }
         #[cfg(target_os = "linux")]
         let access = OFlags::PATH;
@@ -46,10 +44,10 @@ fn launch(
     folder: &Path,
     choice: impl FnOnce() -> io::Result<Command>,
 ) -> crate::PlatformResult<()> {
-    let original = pin(folder).map_err(|_| io::Error::other(CHOOSE_FOLDER))?;
+    let original = pin(folder).map_err(|_| TerminalProblem::ChooseFolder)?;
     let mut command = choice()?;
     if pin(folder).and_then(|fd| identity(&fd)).ok() != Some(identity(&original)?) {
-        return Err(crate::PlatformError::failure(FOLDER_CHANGED));
+        return Err(TerminalProblem::FolderChanged.into());
     }
     let mut child = command
         .current_dir(folder)
@@ -59,11 +57,7 @@ fn launch(
         .spawn()
         .map_err(|error| {
             eprintln!("Open Terminal Here failed: {error}");
-            #[cfg(target_os = "macos")]
-            let message = "AmpleFile couldn’t open Terminal.";
-            #[cfg(target_os = "linux")]
-            let message = "AmpleFile couldn’t open a terminal.";
-            io::Error::other(message)
+            TerminalProblem::Launch(error)
         })?;
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -388,7 +382,10 @@ mod tests {
             Ok(Command::new(temp.path().join("missing-terminal")))
         })
         .unwrap_err();
-        assert_eq!(error.to_string(), FOLDER_CHANGED);
+        assert_eq!(
+            error.to_string(),
+            TerminalProblem::FolderChanged.to_string()
+        );
         let error = launch(&folder, || {
             Ok(Command::new(temp.path().join("missing-terminal")))
         })
@@ -400,7 +397,7 @@ mod tests {
             panic!("A reserved folder reached terminal selection.")
         })
         .unwrap_err();
-        assert_eq!(error.to_string(), CHOOSE_FOLDER);
+        assert_eq!(error.to_string(), TerminalProblem::ChooseFolder.to_string());
         Ok(())
     }
 }
