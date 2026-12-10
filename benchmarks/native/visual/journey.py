@@ -175,7 +175,7 @@ class Journey:
         self.find(r"Field Brief\.pdf", x=(220, 1120), seconds=18)
 
     def connected(self):
-        if not get(self.rows(), r"Field notes\.txt", x=(220, 1120)):
+        if not get(self.rows(), "Research Atlas contents", x=(220, 1120)):
             self.place("Research Atlas(?: Working)?")
         self.find(r"Field notes\.txt", x=(220, 1120), seconds=18)
 
