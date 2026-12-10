@@ -18,7 +18,7 @@ are unavailable on PATH. No system installation is needed for that setup.
 Use the checkout's existing linker environment when building on Fedora.
 The baseline uses the debug desktop with the Rust development identity.
 
-- A full run exercises 51 states in dark and light at 1440 × 900, 96 DPI
+- A full run exercises 53 states in dark and light at 1440 × 900, 96 DPI
   and 100% app scale. The file window is maximized by the same EWMH
   request. Settings, dialogs and the Agent retain the bounds picked by the
   app. Each uses Inter for interface text and the Original palette with a
@@ -47,6 +47,8 @@ matrix into [report.md](report.md) and [evidence/](evidence/).
 
 `--state tour` captures the welcome from Settings → About. `--state tour-intro`
 advances through Start Tour and checks the Connect Any Folder card.
+`--state tour-model` advances to AI Agent Apps with a Connected Folder present.
+`--state tooltip` keeps the pointer on the Action control during capture.
 `--state path-completions` enters a partial path and waits for its completion.
 The `folder-menu`, `drive-menu`, `chat-menu` and `notice` states open the menus
 or copy the path through the visible commands.

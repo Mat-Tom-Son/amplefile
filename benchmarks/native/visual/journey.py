@@ -22,8 +22,8 @@ STATES = (
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
-    "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice",
-    "search", "agent-popover", "trash", "recents", "tour", "tour-intro",
+    "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice", "tooltip",
+    "search", "agent-popover", "trash", "recents", "tour", "tour-intro", "tour-model",
     *FEATURE_STATES,
 )
 
@@ -138,12 +138,12 @@ class Journey:
         except (RuntimeError, OSError, subprocess.SubprocessError):
             pass
 
-    def stage(self, state, navigation, *expected):
+    def stage(self, state, navigation, *expected, focus=True):
         if self.only and state not in self.only:
             return
         try:
             navigation()
-            self.capture(state, *expected)
+            self.capture(state, *expected, focus=focus)
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             self.failure(state, error)
 
@@ -180,6 +180,13 @@ class Journey:
     def open_action(self):
         self.connected()
         self.click("Action", "button|toggle button", (220, 1400))
+
+    def action_tooltip(self):
+        self.connected()
+        action = self.find("Action", "button|toggle button", (220, 1400))
+        x, y, width, height = action.box
+        self.xdo("mousemove", x + width // 2, y + height // 2)
+        time.sleep(1.3)
 
     def sidebar(self):
         self.standard()
@@ -500,6 +507,7 @@ class Journey:
         self.key("Escape")
         self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
         self.key("Escape")
+        self.stage("tooltip", self.action_tooltip, "Action", focus=False)
         self.stage("folder-menu", lambda: (self.standard(), self.click(
             "Project Notes", "button|list item|tree item", (0, 228), button=3)),
             "Open in New Tab")
@@ -542,7 +550,8 @@ class Journey:
         self.stage("agent-popover", agent, "AmpleFile Agent", "Message AmpleFile Agent")
         self.key("Escape")
 
-        settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour", "tour-intro"))
+        settings_requested = not self.only or self.only.intersection(
+            (*SETTINGS_STATES, "tour", "tour-intro", "tour-model"))
         if settings_requested:
             self.standard()
             self.click("Settings", "button|list item", (0, 228))
@@ -570,5 +579,12 @@ class Journey:
                     tour()
                 self.click("Start Tour", "button")
             self.stage("tour-intro", intro, "Connect Any Folder")
+            def tour_model():
+                if not get(self.rows(), "Connect Any Folder", "dialog"):
+                    intro()
+                self.click("Next", "button")
+                self.find("Connected Folders", "dialog")
+                self.click("Next", "button")
+            self.stage("tour-model", tour_model, "AI Agent Apps")
             self.key("Escape")
         self.stage("notice", self.copied_path_notice, "Path copied")
