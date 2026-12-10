@@ -2,8 +2,8 @@
 use amplefile_desktop::ui::{
     Button, ButtonSize, ButtonVariant, Card, ChatHeader, ChatPicture, ChildChatRow, Chip,
     ComposerMenu, ComposerMeta, DialogFrame, Field, FieldKind, IconButton, IconButtonSize, InfoRow,
-    ListRow, MenuRow, NavRow, NavRowKind, Palette, SectionHeader, Toggle, ToolGroup,
-    Transcript, Ui, UpdateRow, WorkQuestion, WorkSteps, chat_heading_label, icons, tokens::*,
+    ListRow, MenuRow, NavRow, NavRowKind, Palette, SectionHeader, Toggle, ToolGroup, Transcript,
+    Ui, UpdateRow, WorkQuestion, WorkSteps, chat_heading_label, icons, tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, Window, WindowBounds, WindowOptions, div,

@@ -272,7 +272,7 @@ impl Metrics {
     }
 
     pub fn message_entry(self) -> Pixels {
-        SEND_SIZE
+        self.control(26., Text::Body)
     }
 
     pub fn message_field(self) -> Pixels {

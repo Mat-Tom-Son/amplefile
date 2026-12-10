@@ -819,6 +819,7 @@ impl FileManager {
         let chat_panel = !self.agent && self.chat.tab == PanelTab::Chat;
         let ui = crate::appearance::chat_ui();
         let input_width = Field::composer_text_width(gpui::Pixels::from(panel_width));
+        let (entry_height, entry_line) = Field::composer_entry(ui, chat_panel || self.agent);
         let field_focused = self.chat.input.read(cx).focus_handle(cx).is_focused(window)
             || self.chat.send_focus.is_focused(window);
         let accent = gpui::rgb(crate::appearance::accent_roles().focus);
@@ -979,9 +980,9 @@ impl FileManager {
                         div()
                             .relative()
                             .w(input_width)
-                            .min_h(ui.metrics.message_entry())
+                            .min_h(entry_height)
                             .map(|input| self.delivery_input(input, mention_keys, cx))
-                            .child(self.composer_entry(input_width, cx)),
+                            .child(self.composer_entry(input_width, entry_height, entry_line, cx)),
                     )
                     .child(command)
                     .when(chat_panel || self.agent, |row| {
@@ -1002,7 +1003,13 @@ impl FileManager {
         }
     }
 
-    fn composer_entry(&self, width: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
+    fn composer_entry(
+        &self,
+        width: gpui::Pixels,
+        height: gpui::Pixels,
+        line: gpui::Pixels,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let disabled = self.agent_send_pending();
         let input = self.chat.input.read(cx);
         let label = if self.agent {
@@ -1039,15 +1046,17 @@ impl FileManager {
             )
         };
         description.wrap(
-            Input::new(&self.chat.input)
-                .disabled(disabled)
-                .w(width)
-                .appearance(false)
-                .with_size(crate::appearance::ui().metrics.message_entry())
-                .text_size(crate::appearance::ui().metrics.font(tokens::Text::Body))
-                .line_height(tokens::HEADING_ACTION)
-                .px_0()
-                .py_0(),
+            row().min_h(height).child(
+                Input::new(&self.chat.input)
+                    .disabled(disabled)
+                    .w(width)
+                    .appearance(false)
+                    .with_size(height)
+                    .text_size(crate::appearance::ui().metrics.font(tokens::Text::Body))
+                    .line_height(line)
+                    .px_0()
+                    .py_0(),
+            ),
         )
     }
 

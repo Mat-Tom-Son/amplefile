@@ -154,7 +154,16 @@ impl Field {
         }
     }
 
-    /// The bounds of the Info message box and its metadata row.
+    /// The Info input and Chat textarea have different minimum heights and leading.
+    pub fn composer_entry(ui: Ui, transcript: bool) -> (Pixels, Pixels) {
+        if transcript {
+            (SEND_SIZE, HEADING_ACTION)
+        } else {
+            (ui.metrics.message_entry(), ui.metrics.line(Text::Body))
+        }
+    }
+
+    /// The width available to the message input beside Send.
     pub fn composer_text_width(panel: Pixels) -> Pixels {
         (panel - SPACE_12 * 2. - SPACE_14 - SPACE_4 - SPACE_6 - SEND_SIZE - BORDER * 3.)
             .max(SPACE_1)
