@@ -46,6 +46,16 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     wait_for_first_paint(&id)?;
     let open_background =
         |folder: &str| open_file_list_background(&accessibility, &format!("{folder} contents"));
+    let empty_folder = || -> Result<()> {
+        accessibility.find_when(
+            atspi::Role::Table,
+            "Ordinary Folder contents",
+            atspi::in_active_window,
+        )?;
+        accessibility.find(atspi::Role::Button, "New Folder…")?;
+        assert!(fs::read_dir(&ordinary)?.next().is_none());
+        Ok(())
+    };
     let click_entry = |label: &str, button: &str| -> Result<()> {
         let (x, y, width, height) =
             accessibility.bounds_when(atspi::Role::TableRow, label, atspi::in_active_window)?;
@@ -87,19 +97,18 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     click_entry("Ordinary Folder", "1")?;
     xd(&["key", "ctrl+Down"])?;
-    label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
+    empty_folder()?;
     xd(&["key", "ctrl+v"])?;
-    label_position(&id, evidence, &["before", "pasting"], None)?;
-    label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
+    accessibility.find(atspi::Role::Notification, "Copy files or folders before pasting.")?;
+    empty_folder()?;
     xd(&["key", "ctrl+bracketleft"])?;
     click_entry("Source.txt", "3")?;
     accessibility.activate(atspi::Role::MenuItem, "Get Info")?;
-    label_position(&id, evidence, &["Source.txt"], Some((950, 45, 1260, 280)))?;
+    accessibility.find(atspi::Role::Heading, "Source.txt")?;
     xd(&["key", "ctrl+c"])?;
     click_entry("Ordinary Folder", "1")?;
     xd(&["key", "ctrl+Down"])?;
-    window_place(&id, evidence, "Ordinary Folder")?;
-    label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
+    empty_folder()?;
     accessibility.activate(atspi::Role::Button, "New Folder…")?;
     accessibility.find(atspi::Role::Dialog, "New Folder")?;
     accessibility.find_when(atspi::Role::Entry, "Name", |entry| {
@@ -153,7 +162,6 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     click_entry("Created", "1")?;
     xd(&["key", "ctrl+Down"])?;
-    window_place(&id, evidence, "Created")?;
     open_background("Created")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     let nested = ordinary.join("Created");
