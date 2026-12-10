@@ -168,6 +168,11 @@ try:
     press("Close Settings");wait_closed("AmpleFile Settings")
     call(build/"amplefile","connected-folders","register","--path",folder,"--json")
     call(xd,"windowfocus",win,"key","ctrl+r")
+    if node("Info", Atspi.Role.PAGE_TAB) is None:
+        press("Show or hide the panel")
+    info = eventually(lambda: node("Info", Atspi.Role.PAGE_TAB), "the Info tab")
+    if not info.get_state_set().contains(Atspi.StateType.SELECTED):
+        assert info.get_action_iface().do_action(0)
     def index_tile():
         for phase in ("Waiting to Start", "Reading Files", "Some Files Are Waiting",
                       "Paused", "Search Is Up to Date"):
