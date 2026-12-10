@@ -503,7 +503,7 @@ def composer_context(window, at, reduced):
 
 def picture_toolbar(window, at, reduced):
     at.activate(at.named("Picture fixture — Fixture", "button"))
-    picture = at.named("Open Motion picture.png", "button")
+    picture = at.named("Motion picture.png", "image")
     copy = at.named("Copy Picture", "button")
     px, py, pw, ph = extents(at, picture)
     x, y, width, height = extents(at, copy)

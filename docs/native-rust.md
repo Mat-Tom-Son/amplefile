@@ -419,9 +419,13 @@ GPUI builds the window from Rust elements. The [appearance module](../crates/amp
 The desktop [UI components](../crates/amplefile-desktop/src/ui/) use geometry
 measured from the running Linux 0.4.1 renderer at Standard and Large Text
 Size. Geometry lives in the UI tokens and colors come from Appearance. The
-sidebar, file toolbar and Info composer pilot use these components. The
+sidebar, file toolbar, and Info composer use these components. Worker Chat
+and the AmpleFile Agent share the transcript surfaces, composer field,
+model controls, and work-step and question layouts. The
 [component gallery and pilot evidence](../benchmarks/native/product-parity/design-system/README.md)
 show how to regenerate the release fixture and compare rendered controls.
+The [Chat parity evidence](../benchmarks/native/product-parity/ui-chat/README.md)
+records the paired Chat states and the gallery's `--chat` entry.
 Run `python3 scripts/check-ui-geometry.py` to check the remaining legacy
 geometry counts.
 

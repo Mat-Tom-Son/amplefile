@@ -19,7 +19,7 @@ SETTINGS_STATES = tuple(f"settings-{label.lower().replace(' ', '-')}" for label 
 STATES = (
     "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs",
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
-    "worker-chat", "message-suggestions", "model-picker", "context-control",
+    "worker-chat", "worker-chat-media", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
     "action-menu", "search", "agent-popover", "trash", "recents", "tour",
 )
@@ -108,6 +108,10 @@ class Journey:
             if img.size != (WIDTH, HEIGHT):
                 raise RuntimeError(f"Expected a {WIDTH} × {HEIGHT} capture for {state}")
         write_json(path.with_suffix(".json"), [row.record() for row in rows])
+        if self.build == "release" and os.environ.get("VISUAL_MEASURE_CHAT") == "1":
+            measure = Path(__file__).resolve().parents[1] / "product-parity/design-system/capture-chat.mjs"
+            subprocess.run([os.environ["VISUAL_NODE"], measure, state,
+                            path.with_suffix(".geometry.json")], check=True, timeout=8)
         print(f"captured {self.build}/{state}", flush=True)
 
     def failure(self, state, error):
@@ -444,6 +448,14 @@ class Journey:
                 "getactivewindow", "getwindowname"))
         self.stage("agent-popover", agent, "AmpleFile Agent", "Message AmpleFile Agent")
         self.key("Escape")
+
+        def media():
+            self.connected()
+            self.click(r"(?!Actions for).*Sort the Quarterly Research Notes.*",
+                       "button|list item|tree item", (0, 228))
+            self.find(r"Survey Picture\.png", "image", (1000, 1440), seconds=12)
+            self.find("field notes", "link|button", (1000, 1440))
+        self.stage("worker-chat-media", media, r"Survey Picture\.png")
 
         settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour"))
         if settings_requested:

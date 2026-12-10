@@ -197,6 +197,7 @@ def provenance(work, settings):
         if (build_dir / name).is_file():
             paths[f"Rust {name}"] = build_dir / name
     recorded = {"reference_source": rev("linux-0.4.1^{commit}"), "rust_worktree": rev("HEAD"),
+                  "text_size": settings.get("VISUAL_TEXT_SIZE", "standard"),
                   "executables_sha256": {label: sha256(path) for label, path in paths.items()}}
     write_json(work / "provenance.json", recorded)
     return recorded
@@ -296,7 +297,8 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
     lines = [
         "# Linux visual comparison", "",
         "0.4.1 is on the left. Rust is on the right. Both main windows use 1440 × 900 root pixels "
-        "at 96 DPI and 100% scale. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
+        "at 96 DPI and 100% device scale. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
+        f"Appearance Text Size: {meta.get('text_size', 'standard').title()}.", "",
         f"Release source `{meta['reference_source'][:12]}`. Rust worktree `{meta['rust_worktree'][:12]}`.", "",
         "Match score = named on-screen AT-SPI pairs within tolerance divided by all named matched or "
         "one-sided rows. Pairing keeps controls within shared Sidebar and Path landmarks. A label without a name "

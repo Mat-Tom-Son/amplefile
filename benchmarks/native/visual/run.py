@@ -90,7 +90,8 @@ def inner(theme, build, phase, profile, source, output, only):
                 if build == "release" and phase in ("cold", "prepare"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
                                     HERE / "renderer.mjs", source, profile, theme,
-                                    "seed" if phase == "prepare" else "cold"], check=True, timeout=23)
+                                    "seed" if phase == "prepare" else "cold",
+                                    os.environ["VISUAL_TEXT_SIZE"]], check=True, timeout=23)
                     time.sleep(1.2)
                 journey.maximize()
                 wait("a populated AmpleFile window", lambda: sum(
@@ -152,18 +153,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--theme", choices=("dark", "light"), action="append")
     parser.add_argument("--state", choices=STATES, action="append")
+    parser.add_argument("--text-scale", choices=("1.0", "1.2"), default="1.0")
+    parser.add_argument("--measure-chat", action="store_true",
+                        help="Save computed styles from the released Chat renderer")
     parser.add_argument("--tolerances", type=Path, default=HERE / "tolerances.json")
     parser.add_argument("--replay", type=Path, help="Regenerate comparisons from an existing target/visual run")
     parser.add_argument("--publish", action="store_true", help="Write compressed evidence to the source tree")
     args = parser.parse_args()
-    if args.publish and (args.theme or args.state):
-        parser.error("--publish requires the full matrix")
+    if args.publish and (args.theme or args.state or args.text_scale != "1.0"):
+        parser.error("--publish requires the full Standard Text Size matrix")
     themes, only = args.theme or ["dark", "light"], set(args.state or [])
     settings = {f"VISUAL_{key}": Path(os.environ[f"VISUAL_{key}"]).resolve()
                 for key in ("RELEASE", "RUST", "NODE", "XDOTOOL", "OPENBOX")}
     for key, value in settings.items():
         if not os.access(value, os.X_OK):
             parser.error(f"Set {key} to an executable. {value} is unavailable.")
+    text_size = "large" if args.text_scale == "1.2" else "standard"
+    settings["VISUAL_TEXT_SIZE"] = text_size
+    if args.measure_chat:
+        settings["VISUAL_MEASURE_CHAT"] = "1"
     if args.replay:
         work = args.replay.resolve()
         if not work.is_relative_to(TARGET) or not (work / "raw").is_dir():
@@ -171,7 +179,7 @@ def main():
         return compile_report(work, themes, only, args.tolerances, args.publish, settings, False)
     TARGET.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="run-", dir=TARGET))
-    print(f"Visual evidence: {work}", flush=True)
+    print(f"Visual evidence: {work} (text scale {args.text_scale})", flush=True)
     provenance(work, settings)
     source, profile = work / "release-source", work / "profile"
     export_reference(source)
@@ -182,13 +190,13 @@ def main():
             capture_root = work / "raw" / theme
             if not only or "first-launch" in only:
                 for build in ("release", "rust"):
-                    prepare(profile, theme, seeded=False)
+                    prepare(profile, theme, seeded=False, text_size=text_size)
                     failures.append(session(profile, source, theme, build, "cold",
                                             capture_root / build, settings, only))
                     shutil.rmtree(profile)
             if only == {"first-launch"}:
                 continue
-            prepare(profile, theme, seeded=True)
+            prepare(profile, theme, seeded=True, text_size=text_size)
             seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
             failures.append(session(profile, source, theme, "release", "prepare",
                                     capture_root / "release", settings, only))

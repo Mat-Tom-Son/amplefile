@@ -1,6 +1,6 @@
 // Extend the identity lane's synthetic 0.4.1 profile with visual fixtures.
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { releaseModules } from "../product-parity/identity/release-types.mjs";
 
@@ -15,6 +15,7 @@ const writeJSON = (path, data) => writeFile(path, JSON.stringify(data, null, 2) 
 const { registerLinkedConnectedFolder } = await legacy("src/local/connected-folder.ts");
 const { addSidebarFolder } = await legacy("src/local/standard-folders.ts");
 const { appendMessage } = await legacy("src/local/agent/chat-store.ts");
+const { GeneratedImageStore } = await legacy("src/local/agent/generated-image-store.ts");
 const { createConnectedFolderCheckpoint } = await legacy("src/local/history.ts");
 const { writeWindowPlacements } = await legacy("desktop/src/window-placements.ts");
 const { writeRecentConnectedFolders } = await legacy("desktop/src/recent-connected-folders.ts");
@@ -61,6 +62,18 @@ await appendMessage(parent, conversationId, {
     { kind: "thinking", text: "Compare the plot notes side by side.", phase: "complete", order: 0 },
     { kind: "tool", text: "Read field notes", toolName: "read", toolTitle: "Read field notes", phase: "complete", order: 1 },
   ],
+});
+const { file: _imagePath, ...image } = await new GeneratedImageStore(join(state, "generated-images")).save(
+  await readFile(join(standard, "Field Photo.png")), "image/png", "Survey Picture.png",
+);
+await appendMessage(parent, chats[1][1], {
+  id: "30000000-0000-4000-8000-000000000003", role: "assistant",
+  content: "The [field notes](Field%20notes.txt) describe both plots.",
+  createdAt: now,
+  workTrail: [{
+    kind: "tool", text: "Made a picture", toolName: "generate_image", phase: "complete", order: 0,
+    image: { ...image, width: 256, height: 156 },
+  }],
 });
 await createConnectedFolderCheckpoint(parent, { label: "Before the field visit" });
 const model = { id: "pi", model: "fixture/visual-model" };
