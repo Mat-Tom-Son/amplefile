@@ -105,26 +105,28 @@ both themes. Rust also recorded both answers on the originating Engine turn.
 The harness produced all 16 pairs at Text Size Large (scale 1.2). The strict
 gate reported 2,062 selected element violations. The lane terminal ended
 after the report was written. Two of the four live question continuations
-timed out in this sweep.
+timed out in this sweep. The frozen baseline retry produced four comparable
+pairs. The other baseline states missed a control or failed to capture a
+populated accessibility tree.
 
-| Theme | State | Within tolerance | Same pixels | Evidence |
-| --- | --- | ---: | ---: | --- |
-| dark | worker-chat | 21.1% | 74.0% | [Pair](large/dark/worker-chat-pair.png) · [Geometry](large/dark/worker-chat.tsv) |
-| dark | worker-chat-media | 22.0% | 76.6% | [Pair](large/dark/worker-chat-media-pair.png) · [Geometry](large/dark/worker-chat-media.tsv) |
-| dark | message-suggestions | 27.9% | 75.7% | [Pair](large/dark/message-suggestions-pair.png) · [Geometry](large/dark/message-suggestions.tsv) |
-| dark | model-picker | 23.7% | 70.6% | [Pair](large/dark/model-picker-pair.png) · [Geometry](large/dark/model-picker.tsv) |
-| dark | context-control | 25.0% | 75.5% | [Pair](large/dark/context-control-pair.png) · [Geometry](large/dark/context-control.tsv) |
-| dark | agent-popover | 21.4% | 77.0% | [Pair](large/dark/agent-popover-pair.png) · [Geometry](large/dark/agent-popover.tsv) |
-| dark | older-chat | 23.7% | 77.3% | [Pair](large/dark/older-chat-pair.png) · [Geometry](large/dark/older-chat.tsv) |
-| dark | older-chat-steps | 24.7% | 77.2% | [Pair](large/dark/older-chat-steps-pair.png) · [Geometry](large/dark/older-chat-steps.tsv) |
-| light | worker-chat | 21.1% | 88.9% | [Pair](large/light/worker-chat-pair.png) · [Geometry](large/light/worker-chat.tsv) |
-| light | worker-chat-media | 23.0% | 89.4% | [Pair](large/light/worker-chat-media-pair.png) · [Geometry](large/light/worker-chat-media.tsv) |
-| light | message-suggestions | 27.9% | 90.9% | [Pair](large/light/message-suggestions-pair.png) · [Geometry](large/light/message-suggestions.tsv) |
-| light | model-picker | 23.7% | 85.1% | [Pair](large/light/model-picker-pair.png) · [Geometry](large/light/model-picker.tsv) |
-| light | context-control | 25.0% | 89.5% | [Pair](large/light/context-control-pair.png) · [Geometry](large/light/context-control.tsv) |
-| light | agent-popover | 23.8% | 90.7% | [Pair](large/light/agent-popover-pair.png) · [Geometry](large/light/agent-popover.tsv) |
-| light | older-chat | 23.7% | 92.2% | [Pair](large/light/older-chat-pair.png) · [Geometry](large/light/older-chat.tsv) |
-| light | older-chat-steps | 23.5% | 92.1% | [Pair](large/light/older-chat-steps-pair.png) · [Geometry](large/light/older-chat-steps.tsv) |
+| Theme | State | Before | After | Same pixels | Evidence |
+| --- | --- | ---: | ---: | ---: | --- |
+| dark | worker-chat | — | 21.1% | 74.0% | [Pair](large/dark/worker-chat-pair.png) · [Geometry](large/dark/worker-chat.tsv) |
+| dark | worker-chat-media | — | 22.0% | 76.6% | [Pair](large/dark/worker-chat-media-pair.png) · [Geometry](large/dark/worker-chat-media.tsv) |
+| dark | message-suggestions | 5.9% | 27.9% | 75.7% | [Pair](large/dark/message-suggestions-pair.png) · [Geometry](large/dark/message-suggestions.tsv) |
+| dark | model-picker | 5.2% | 23.7% | 70.6% | [Pair](large/dark/model-picker-pair.png) · [Geometry](large/dark/model-picker.tsv) |
+| dark | context-control | — | 25.0% | 75.5% | [Pair](large/dark/context-control-pair.png) · [Geometry](large/dark/context-control.tsv) |
+| dark | agent-popover | — | 21.4% | 77.0% | [Pair](large/dark/agent-popover-pair.png) · [Geometry](large/dark/agent-popover.tsv) |
+| dark | older-chat | — | 23.7% | 77.3% | [Pair](large/dark/older-chat-pair.png) · [Geometry](large/dark/older-chat.tsv) |
+| dark | older-chat-steps | — | 24.7% | 77.2% | [Pair](large/dark/older-chat-steps-pair.png) · [Geometry](large/dark/older-chat-steps.tsv) |
+| light | worker-chat | — | 21.1% | 88.9% | [Pair](large/light/worker-chat-pair.png) · [Geometry](large/light/worker-chat.tsv) |
+| light | worker-chat-media | — | 23.0% | 89.4% | [Pair](large/light/worker-chat-media-pair.png) · [Geometry](large/light/worker-chat-media.tsv) |
+| light | message-suggestions | — | 27.9% | 90.9% | [Pair](large/light/message-suggestions-pair.png) · [Geometry](large/light/message-suggestions.tsv) |
+| light | model-picker | — | 23.7% | 85.1% | [Pair](large/light/model-picker-pair.png) · [Geometry](large/light/model-picker.tsv) |
+| light | context-control | 3.7% | 25.0% | 89.5% | [Pair](large/light/context-control-pair.png) · [Geometry](large/light/context-control.tsv) |
+| light | agent-popover | 3.1% | 23.8% | 90.7% | [Pair](large/light/agent-popover-pair.png) · [Geometry](large/light/agent-popover.tsv) |
+| light | older-chat | — | 23.7% | 92.2% | [Pair](large/light/older-chat-pair.png) · [Geometry](large/light/older-chat.tsv) |
+| light | older-chat-steps | — | 23.5% | 92.1% | [Pair](large/light/older-chat-steps-pair.png) · [Geometry](large/light/older-chat-steps.tsv) |
 
 ## Child Chat window journey
 
@@ -152,7 +154,8 @@ of Child Chat captures remains open.
 | `ChatPicture` | `.generated-image`, `.generated-image-loading` |
 
 The gallery example accepts `--chat` with the existing `--dark` and `--large`
-appearance switches.
+appearance switches. [Standard dark](gallery/dark-1.png) · [Standard light](gallery/light-1.png) ·
+[Large dark](gallery/dark-1.2.png) · [Large light](gallery/light-1.2.png)
 
 ## Reproduce
 
