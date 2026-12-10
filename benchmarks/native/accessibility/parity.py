@@ -2704,20 +2704,26 @@ def settings_controls(exe, folder, scratch):
 
             activate(named("Search", "page tab", tabs))
             search = named("Search", "scroll pane")
-            index = named(folder.name, "panel", search)
-            named("Paused", "status bar", index)
+
+            def paused_index():
+                heading = named(folder.name, "heading", search)
+                index = named("Smart Search", "landmark", search)
+                assert heading.parent == index.parent == search
+                named("Paused", "status bar", index)
+
+            paused_index()
             registry_path.write_text("invalid JSON")
             read_error = "expected value at line 1 column 1"
             try:
                 error = named(read_error, "notification", search)
                 assert error.parent == search
-                named("Paused", "status bar", named(folder.name, "panel", search))
+                paused_index()
             finally:
                 registry_path.write_text(saved_registry)
             activate(named("Try Again", "button", search))
             eventually("Search clears the error after Retry", lambda:
                        not any(n.name == read_error for n in tree(search)))
-            named("Paused", "status bar", named(folder.name, "panel", search))
+            paused_index()
 
             activate(named("Automations", "page tab", tabs))
             named("Ready to Turn On", "heading")
