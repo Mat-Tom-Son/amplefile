@@ -127,7 +127,7 @@ class Journey:
         if self.build == "release" and os.environ.get("VISUAL_MEASURE_CHAT") == "1":
             measure = Path(__file__).resolve().parents[1] / "product-parity/design-system/capture-chat.mjs"
             subprocess.run([os.environ["VISUAL_NODE"], measure, state,
-                            path.with_suffix(".geometry.json")], check=True, timeout=8)
+                            path.with_suffix(".geometry.json")], check=True, timeout=15)
         print(f"captured {self.build}/{state}", flush=True)
 
     def failure(self, state, error):
@@ -288,16 +288,18 @@ class Journey:
         self.click(r"Customize Connected Folder.*", "menu item|button")
 
     def suggestions(self):
-        # A historical Chat can leave Research Atlas open with its Chat pane.
-        self.standard()
         self.connected()
-        self.find(r"Change the model saved for Research Atlas\. Selected model: Field Notes Model",
-                  "button", (1000, 1440), seconds=35)
         tabs = "page tab|button|toggle button|radio button"
+        panel = (1000, 1440)
+        # A historical Chat can leave Research Atlas open with its Chat pane.
+        if not get(self.rows(), "History", tabs, panel):
+            self.enter_info()
+        self.find(r"Change the model saved for Research Atlas\. Selected model: Field Notes Model",
+                  "button", panel, seconds=35)
         # A cold request may have run before the fixture model was ready.
-        self.click("History", tabs, (1000, 1440))
+        self.click("History", tabs, panel)
         self.find(".*Before the field visit.*")
-        self.click("Info", tabs, (1000, 1440))
+        self.click("Info", tabs, panel)
         self.find("Compare the north and south plots", seconds=20)
 
     def sample_warm_suggestions(self):
