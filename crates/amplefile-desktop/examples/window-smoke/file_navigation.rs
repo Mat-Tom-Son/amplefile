@@ -428,7 +428,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     );
 
     click_at(plain, "3")?;
-    click_row(&["New", "Folder", "with", "Selection"], None, "1")?;
+    accessibility.activate(atspi::Role::MenuItem, "New Folder with Selection (3 Items)")?;
     let group = docs.join("New Folder With Items");
     wait_until(
         || {
