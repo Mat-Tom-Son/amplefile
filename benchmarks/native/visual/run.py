@@ -86,7 +86,8 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
             app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
             journey = Journey(app.pid, build, profile, output, only)
             try:
-                startup_timeout = 35 if only == {"sidebar"} else 16
+                extended_startup = only == {"sidebar"} or os.environ.get("VISUAL_MEASURE_CHAT") == "1"
+                startup_timeout = 35 if extended_startup else 16
                 wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
                 if build == "release" and phase in ("cold", "prepare"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
