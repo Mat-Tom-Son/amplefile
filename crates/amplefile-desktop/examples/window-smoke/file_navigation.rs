@@ -621,8 +621,12 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     })();
     fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o700))?;
     permission_check?;
-    accessibility.activate(atspi::Role::Button, "Try Again")?;
-    label_position(&id, evidence, &["Recovered.txt"], list)?;
+    accessibility.activate_one_of(atspi::Role::Button, &["Try Again"])?;
+    accessibility.find_when(
+        atspi::Role::TableRow,
+        "Recovered.txt",
+        atspi::in_active_window,
+    )?;
 
     click_row(&["Help"], titlebar, "1")?;
     label_position(&id, evidence, &["Shortcut", "Keys"], popup)?;
