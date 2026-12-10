@@ -229,22 +229,62 @@ pub struct ConnectedFolder {
     pub(crate) root_binding: Option<Box<RootBinding>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct DirectoryPin {
+    device: u64,
+    inode: u64,
+    filesystem: Option<u64>,
+}
+
+impl DirectoryPin {
+    pub(crate) fn from_fd(dir: &OwnedFd) -> crate::CoreResult<Self> {
+        let metadata = rustix::fs::fstat(dir)?;
+        Ok(Self {
+            device: crate::portable::device(&metadata),
+            inode: metadata.st_ino,
+            filesystem: crate::portable::filesystem_id(dir),
+        })
+    }
+
+    pub(crate) fn from_path(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok().filter(|m| m.is_dir())?;
+        Some(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            filesystem: crate::portable::path_filesystem_id(path),
+        })
+    }
+
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        if self.inode != other.inode {
+            return false;
+        }
+        match (self.filesystem, other.filesystem) {
+            (Some(saved), Some(current)) => saved == current,
+            _ => self.device == other.device,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct RootBinding {
     physical: PathBuf,
     device: u64,
     inode: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    filesystem: Option<u64>,
     #[serde(skip)]
     transient: bool,
 }
 
 impl RootBinding {
     pub(crate) fn new(physical: PathBuf, dir: &OwnedFd) -> crate::CoreResult<Self> {
-        let metadata = rustix::fs::fstat(dir)?;
+        let pin = DirectoryPin::from_fd(dir)?;
         Ok(Self {
             physical,
-            device: crate::portable::device(&metadata),
-            inode: metadata.st_ino,
+            device: pin.device,
+            inode: pin.inode,
+            filesystem: pin.filesystem,
             transient: false,
         })
     }
@@ -255,8 +295,59 @@ impl RootBinding {
         Self::new(physical, &dir)
     }
 
-    fn identity(&self) -> (u64, u64) {
-        (self.device, self.inode)
+    pub(crate) fn pin(&self) -> DirectoryPin {
+        DirectoryPin {
+            device: self.device,
+            inode: self.inode,
+            filesystem: self.filesystem,
+        }
+    }
+
+    pub(crate) fn has_filesystem(&self) -> bool {
+        self.filesystem.is_some()
+    }
+
+    pub(crate) fn needs_filesystem_upgrade(&self) -> bool {
+        cfg!(target_os = "linux") && self.filesystem.is_none()
+    }
+
+    /// Upgrade a legacy binding that only recorded an ephemeral `st_dev`
+    /// (which shifts across reboots on Linux Btrfs and removable mounts).
+    /// Only upgrades the canonical `physical` directory with the same inode;
+    /// if `st_dev` already shifted, also requires its portable manifest id
+    /// to match so a swapped directory or retargeted link can never pass.
+    pub(crate) fn upgraded_at_physical(&self, folder_id: &str) -> Option<Self> {
+        if !self.needs_filesystem_upgrade() {
+            return None;
+        }
+        let canonical = usual_root(&fs::canonicalize(&self.physical).ok()?);
+        if canonical != self.physical {
+            return None;
+        }
+        let dir = crate::portable::root_dir_no_link(&self.physical).ok()?;
+        let live = Self::new(self.physical.clone(), &dir).ok()?;
+        if live.inode != self.inode || live.filesystem.is_none() {
+            return None;
+        }
+        if live.device != self.device {
+            let identity = child_dir(&dir, ".amplefile")
+                .and_then(|meta| json_at::<Value>(&meta, MANIFEST, 1024 * 1024))
+                .and_then(identity_from)
+                .ok()?;
+            if identity.id != folder_id {
+                return None;
+            }
+        }
+        Some(Self {
+            transient: self.transient,
+            ..live
+        })
+    }
+
+    pub(crate) fn refresh_legacy_in_memory(&mut self, folder_id: &str) {
+        if let Some(upgraded) = self.upgraded_at_physical(folder_id) {
+            *self = upgraded;
+        }
     }
 }
 
@@ -270,11 +361,22 @@ impl ConnectedFolder {
         }
     }
 
-    pub(crate) fn root_id(&self) -> Option<(u64, u64)> {
+    pub(crate) fn root_pin(&self) -> Option<DirectoryPin> {
         self.root_binding
             .as_deref()
-            .map(RootBinding::identity)
-            .or_else(|| directory_id(&self.root))
+            .map(RootBinding::pin)
+            .or_else(|| DirectoryPin::from_path(&self.root))
+    }
+
+    pub(crate) fn refreshed_root_pin(&self) -> Option<DirectoryPin> {
+        self.root_binding
+            .as_deref()
+            .map(|binding| {
+                binding
+                    .upgraded_at_physical(&self.id)
+                    .map_or_else(|| binding.pin(), |upgraded| upgraded.pin())
+            })
+            .or_else(|| DirectoryPin::from_path(&self.root))
     }
 
     pub(crate) fn can_repair_missing_identity(&self) -> crate::CoreResult<bool> {
@@ -287,10 +389,12 @@ impl ConnectedFolder {
     }
 
     pub(crate) fn verify_open_root(&self, dir: &OwnedFd) -> crate::CoreResult<()> {
-        let metadata = rustix::fs::fstat(dir)?;
-        if self.root_binding.as_ref().is_some_and(|binding| {
-            binding.identity() != (crate::portable::device(&metadata), metadata.st_ino)
-        }) {
+        let live = DirectoryPin::from_fd(dir)?;
+        if self
+            .root_binding
+            .as_ref()
+            .is_some_and(|binding| !binding.pin().matches(&live))
+        {
             return Err(invalid("The Connected Folder registration changed.").into());
         }
         Ok(())
@@ -298,7 +402,8 @@ impl ConnectedFolder {
 
     /// Match the root itself, including another name for the same directory.
     pub fn is_root(&self, path: &Path) -> bool {
-        directory_id(path).is_some_and(|identity| self.root_id() == Some(identity))
+        DirectoryPin::from_path(path)
+            .is_some_and(|live| self.root_pin().is_some_and(|pin| pin.matches(&live)))
     }
 
     /// A leaf link still names an entry in its containing folder.
@@ -312,9 +417,11 @@ impl ConnectedFolder {
         {
             return Ok(relative);
         }
-        let id = self.root_id().ok_or_else(error)?;
+        let pin = self.root_pin().ok_or_else(error)?;
         path.ancestors()
-            .find(|ancestor| directory_id(ancestor) == Some(id))
+            .find(|ancestor| {
+                DirectoryPin::from_path(ancestor).is_some_and(|live| pin.matches(&live))
+            })
             .and_then(|ancestor| path.strip_prefix(ancestor).ok())
             .ok_or_else(error)
             .map_err(Into::into)
@@ -326,13 +433,6 @@ impl ConnectedFolder {
             || self.physical_root().is_ok_and(|root| contains(&root))
             || self.is_root(path)
     }
-}
-
-fn directory_id(path: &Path) -> Option<(u64, u64)> {
-    fs::metadata(path)
-        .ok()
-        .filter(|metadata| metadata.is_dir())
-        .map(|metadata| (metadata.dev(), metadata.ino()))
 }
 
 #[derive(Deserialize)]
@@ -449,12 +549,15 @@ impl Registry {
                 return false;
             }
             // Released registries have no binding. Resolve each of those
-            // rows once per operation. Pinned rows need no mount I/O.
+            // rows once per operation. Legacy bindings without a persistent
+            // filesystem id refresh in memory if `st_dev` shifted after reboot.
             if folder.root_binding.is_none() {
                 folder.root_binding = RootBinding::read(&folder.root).ok().map(|mut binding| {
                     binding.transient = true;
                     Box::new(binding)
                 });
+            } else if let Some(binding) = folder.root_binding.as_deref_mut() {
+                binding.refresh_legacy_in_memory(&folder.id);
             }
             folder.root_binding.as_ref().is_some_and(|binding| {
                 folder.location.storage == crate::FolderStorage::Managed
@@ -476,12 +579,13 @@ impl Registry {
         let ids: Vec<_> = path
             .ancestors()
             .enumerate()
-            .filter_map(|(depth, ancestor)| Some((depth, directory_id(ancestor)?)))
+            .filter_map(|(depth, ancestor)| Some((depth, DirectoryPin::from_path(ancestor)?)))
             .collect();
         self.folders
             .iter()
             .filter_map(|folder| {
                 let binding = folder.root_binding.as_ref()?;
+                let pin = binding.pin();
                 let spelling = [&folder.root, &binding.physical]
                     .into_iter()
                     .filter_map(|root| path.strip_prefix(root).ok())
@@ -489,7 +593,7 @@ impl Registry {
                     .min();
                 let identity = ids
                     .iter()
-                    .find(|(_, id)| *id == binding.identity())
+                    .find(|(_, live)| pin.matches(live))
                     .map(|(depth, _)| *depth);
                 spelling
                     .into_iter()
@@ -502,10 +606,10 @@ impl Registry {
     }
 
     pub fn root_at(&self, path: &Path) -> Option<&ConnectedFolder> {
-        let id = directory_id(path)?;
+        let live = DirectoryPin::from_path(path)?;
         self.folders
             .iter()
-            .find(|folder| folder.root_id() == Some(id))
+            .find(|folder| folder.root_pin().is_some_and(|pin| pin.matches(&live)))
     }
 
     pub fn select(&self, selector: &str) -> crate::CoreResult<&ConnectedFolder> {
@@ -641,10 +745,10 @@ pub fn assert_plain_path(
         return Err(invalid("Choose a path outside private AmpleFile metadata.").into());
     }
     let (_, data) = registry_data(state)?;
-    let ids: HashSet<_> = names
+    let ids: Vec<_> = names
         .iter()
         .flat_map(|name| name.ancestors())
-        .filter_map(directory_id)
+        .filter_map(DirectoryPin::from_path)
         .collect();
     let names: Vec<_> = names.iter().map(|p| comparable(p)).collect();
     let overlaps = |root: &Path| {
@@ -667,9 +771,12 @@ pub fn assert_plain_path(
     for folder in &data.connected_folders {
         let matches = match &folder.root_binding {
             Some(binding) => {
+                let pin = binding
+                    .upgraded_at_physical(&folder.id)
+                    .map_or_else(|| binding.pin(), |upgraded| upgraded.pin());
                 overlaps(&comparable(&folder.root))
                     || overlaps(&comparable(&binding.physical))
-                    || ids.contains(&binding.identity())
+                    || ids.iter().any(|live| pin.matches(live))
             }
             None => protected(&folder.root)?,
         };

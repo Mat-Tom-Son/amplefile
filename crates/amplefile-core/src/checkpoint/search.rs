@@ -471,13 +471,13 @@ pub fn search_standard_folder(
                 .map(|r| r.connected_folder_root),
         );
     let mut nested = Vec::new();
-    let mut nested_ids = HashSet::new();
+    let mut nested_ids = Vec::new();
     for p in protected {
         if let Ok(sub) = p.strip_prefix(&root) {
             nested.push(sub.to_path_buf())
         }
-        if let Ok(m) = std::fs::metadata(p) {
-            nested_ids.insert((m.dev(), m.ino()));
+        if let Some(pin) = crate::registry::DirectoryPin::from_path(&p) {
+            nested_ids.push(pin);
         }
     }
     let scope = Scope {

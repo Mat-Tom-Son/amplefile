@@ -79,7 +79,7 @@ fn agent_index_scope(state: &Path, write: bool) -> crate::CoreResult<Option<Scop
         _state_lease: Some(profile),
         root,
         nested: Vec::new(),
-        nested_ids: HashSet::new(),
+        nested_ids: Vec::new(),
         id: AGENT_INDEX_SCOPE.into(),
         path: state.join("management"),
         folder_state,

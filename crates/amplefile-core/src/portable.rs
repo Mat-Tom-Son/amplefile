@@ -203,6 +203,40 @@ pub(crate) fn device(st: &rustix::fs::Stat) -> u64 {
         st.st_dev
     }
 }
+
+/// Persistent filesystem identity for an open directory when the OS supplies one.
+/// On Linux (notably Btrfs subvolumes and removable mounts), `st_dev` is an
+/// ephemeral mount number that can change across reboots, whereas
+/// `fstatvfs().f_fsid` is derived from the persistent filesystem UUID.
+pub(crate) fn filesystem_id(dir: &OwnedFd) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        fs::fstatvfs(dir)
+            .ok()
+            .map(|stats| stats.f_fsid)
+            .filter(|id| *id != 0)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+pub(crate) fn path_filesystem_id(path: &Path) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        fs::statvfs(path)
+            .ok()
+            .map(|stats| stats.f_fsid)
+            .filter(|id| *id != 0)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        None
+    }
+}
 pub(crate) fn directory_identity(dir: &OwnedFd) -> crate::CoreResult<(u64, u64)> {
     let stat = fs::fstat(dir)?;
     Ok((device(&stat), stat.st_ino))

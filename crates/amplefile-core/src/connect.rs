@@ -119,12 +119,18 @@ pub(crate) fn bind_existing_roots(state: &Path, lease: &OwnedFd) -> crate::CoreR
     let (mut raw, registry) = registry_data(state)?;
     let mut changed = false;
     for (index, folder) in registry.connected_folders.iter().enumerate() {
-        if folder.root_binding.is_some()
-            || registry
-                .pending_removals
-                .iter()
-                .any(|removal| removal.connected_folder_id == folder.id)
+        if registry
+            .pending_removals
+            .iter()
+            .any(|removal| removal.connected_folder_id == folder.id)
         {
+            continue;
+        }
+        if let Some(binding) = folder.root_binding.as_deref() {
+            if let Some(upgraded) = binding.upgraded_at_physical(&folder.id) {
+                raw["connectedFolders"][index]["rootBinding"] = serde_json::to_value(upgraded)?;
+                changed = true;
+            }
             continue;
         }
         let pin = (|| -> io::Result<RootBinding> {
@@ -399,7 +405,22 @@ impl Registry {
         unix::flock(&state_dir, FlockOperation::LockExclusive)?;
         recover_relocation(&state, &state_dir)?;
         crate::registrations::recover_unregistrations(&state, &state_dir)?;
-        let (mut raw, data) = registry_data(&state)?;
+        let (mut raw, mut data) = registry_data(&state)?;
+        let legacy_bindings: std::collections::HashSet<String> = data
+            .connected_folders
+            .iter()
+            .filter(|f| {
+                f.root_binding
+                    .as_deref()
+                    .is_some_and(RootBinding::needs_filesystem_upgrade)
+            })
+            .map(|f| f.id.clone())
+            .collect();
+        for folder in &mut data.connected_folders {
+            if let Some(binding) = folder.root_binding.as_deref_mut() {
+                binding.refresh_legacy_in_memory(&folder.id);
+            }
+        }
         let existing = data
             .connected_folders
             .iter()
@@ -453,7 +474,8 @@ impl Registry {
             verify(&folder)?;
             verify(&existing.root)?;
             let mut existing = existing.clone();
-            let needs_binding = existing.root_binding.is_none();
+            let needs_binding = existing.root_binding.is_none()
+                || (legacy_bindings.contains(&existing.id) && binding.has_filesystem());
             existing.root_binding = Some(Box::new(binding));
             write_registered_identity(&metadata, &existing, manifest)?;
             // A preview registration may have discarded the chosen spelling.

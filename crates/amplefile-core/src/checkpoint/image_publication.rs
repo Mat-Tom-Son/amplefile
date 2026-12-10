@@ -77,10 +77,7 @@ fn management_scope(state: &Path) -> crate::CoreResult<Scope> {
     let nested_ids = raw
         .connected_folders
         .iter()
-        .filter_map(|folder| {
-            let meta = std::fs::metadata(&folder.root).ok()?;
-            Some((meta.dev(), meta.ino()))
-        })
+        .filter_map(ConnectedFolder::refreshed_root_pin)
         .collect();
     Ok(Scope {
         _state_lease: Some(lease),

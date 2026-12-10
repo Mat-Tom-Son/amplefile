@@ -204,7 +204,7 @@ struct Scope {
     _state_lease: Option<OwnedFd>,
     root: OwnedFd,
     nested: Vec<PathBuf>,
-    nested_ids: HashSet<(u64, u64)>,
+    nested_ids: Vec<crate::registry::DirectoryPin>,
     id: String,
     path: PathBuf,
     folder_state: Option<OwnedFd>,
@@ -253,7 +253,7 @@ impl Scope {
             .connected_folders
             .iter()
             .filter(|f| f.id != folder.id)
-            .filter_map(ConnectedFolder::root_id)
+            .filter_map(ConnectedFolder::refreshed_root_pin)
             .collect();
         let root = crate::portable::root_dir_no_link(&folder.root)?;
         registered.verify_open_root(&root)?;
@@ -323,11 +323,8 @@ impl Scope {
         self.check_nested(path, false)
     }
     fn assert_own_dir(&self, dir: &OwnedFd) -> crate::CoreResult<()> {
-        let info = fs::fstat(dir)?;
-        if self
-            .nested_ids
-            .contains(&(crate::portable::device(&info), info.st_ino))
-        {
+        let live = crate::registry::DirectoryPin::from_fd(dir)?;
+        if self.nested_ids.iter().any(|pin| pin.matches(&live)) {
             return Err(invalid("That path belongs to another Connected Folder.").into());
         }
         Ok(())

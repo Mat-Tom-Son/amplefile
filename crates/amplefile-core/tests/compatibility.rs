@@ -826,3 +826,115 @@ fn linked_root_recreates_missing_metadata_under_the_original_binding() -> io::Re
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn root_binding_survives_shifted_device_number_and_upgrades_legacy_bindings() -> io::Result<()> {
+    use std::sync::atomic::AtomicBool;
+
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let storage = mkdir(fixture.path(), "Storage");
+    let original = mkdir(&storage, "Project");
+    let elsewhere = mkdir(fixture.path(), "Elsewhere");
+    let impostor = mkdir(&elsewhere, "Project");
+    let alias = fixture.path().join("alias");
+    symlink(&storage, &alias)?;
+    let written = alias.join("Project");
+    fs::write(original.join("notes.txt"), b"hello from btrfs")?;
+
+    let registered = Registry::connect(&state, &written)?;
+    let registry_path = state.join(REGISTRY);
+    let mut doc: Value = serde_json::from_slice(&fs::read(&registry_path)?)?;
+    let binding = doc["connectedFolders"][0]["rootBinding"]
+        .as_object_mut()
+        .expect("connected folder persists rootBinding");
+    let saved_fsid = binding
+        .get("filesystem")
+        .and_then(Value::as_u64)
+        .expect("Linux binding records persistent filesystem id");
+    assert_ne!(saved_fsid, 0);
+    let shifted_device = binding["device"].as_u64().unwrap().wrapping_add(17_000);
+
+    // 1. Modern binding with persistent filesystem id survives an ephemeral st_dev shift.
+    binding.insert("device".into(), json!(shifted_device));
+    fs::write(&registry_path, serde_json::to_vec(&doc)?)?;
+    let loaded = Registry::load(&state)?;
+    let found = loaded
+        .root_at(&original)
+        .expect("root_at still resolves after st_dev shift");
+    assert_eq!(found.id, registered.id);
+    assert!(found.is_root(&original));
+    assert!(found.is_root(&written));
+    assert!(!found.is_root(&impostor));
+    let ctx = amplefile_core::folder_suggestion_context(
+        &state,
+        found,
+        Path::new(""),
+        &AtomicBool::new(false),
+    )?;
+    assert_eq!(ctx["folder"], "Project");
+    assert!(amplefile_core::assert_plain_path(&state, &original.join("notes.txt"), false).is_err());
+
+    // 2. Legacy pre-fix binding (no filesystem id + shifted st_dev) heals in memory on load
+    //    without mutating disk, then upgrades durably on startup recovery.
+    let mut legacy_doc = doc.clone();
+    legacy_doc["connectedFolders"][0]["rootBinding"]
+        .as_object_mut()
+        .unwrap()
+        .remove("filesystem");
+    let legacy_bytes = serde_json::to_vec(&legacy_doc)?;
+    fs::write(&registry_path, &legacy_bytes)?;
+
+    let loaded_legacy = Registry::load(&state)?;
+    assert_eq!(
+        fs::read(&registry_path)?,
+        legacy_bytes,
+        "read-only Registry::load must not mutate disk"
+    );
+    let healed = loaded_legacy
+        .root_at(&original)
+        .expect("legacy binding heals in memory when physical path, inode, and manifest match");
+    assert_eq!(healed.id, registered.id);
+    assert!(
+        amplefile_core::folder_suggestion_context(
+            &state,
+            healed,
+            Path::new(""),
+            &AtomicBool::new(false),
+        )
+        .is_ok()
+    );
+
+    // Retargeting the symlink to an impostor still fails against the healed binding.
+    fs::remove_file(&alias)?;
+    symlink(&elsewhere, &alias)?;
+    let retargeted = Registry::load(&state)?;
+    assert!(retargeted.root_at(&impostor).is_none());
+    assert!(!retargeted.select(&registered.id)?.is_root(&impostor));
+    assert!(Registry::connect(&state, &written).is_err());
+    assert!(!impostor.join(".amplefile").exists());
+
+    // Restore alias and verify startup recovery persists the upgraded binding.
+    fs::remove_file(&alias)?;
+    symlink(&storage, &alias)?;
+    amplefile_core::recover_folder_edits(&state)?;
+    let persisted: Value = serde_json::from_slice(&fs::read(&registry_path)?)?;
+    assert_eq!(
+        persisted["connectedFolders"][0]["rootBinding"]["filesystem"].as_u64(),
+        Some(saved_fsid)
+    );
+    assert_ne!(
+        persisted["connectedFolders"][0]["rootBinding"]["device"].as_u64(),
+        Some(shifted_device)
+    );
+
+    // 3. A legacy binding with shifted st_dev and mismatched/missing manifest at physical
+    //    must NOT be upgraded.
+    let mut wrong_manifest_doc = legacy_doc;
+    wrong_manifest_doc["connectedFolders"][0]["rootBinding"]["inode"] = json!(u64::MAX - 7);
+    fs::write(&registry_path, serde_json::to_vec(&wrong_manifest_doc)?)?;
+    let mismatch = Registry::load(&state)?;
+    assert!(mismatch.root_at(&original).is_none());
+    Ok(())
+}
