@@ -38,7 +38,8 @@ pub(super) struct VersionHistory {
 
 impl FileManager {
     pub(super) fn version_history_folder(&self, path: &Path) -> Option<&ConnectedFolder> {
-        self.folders
+        self.sidebar
+            .folders
             .iter()
             .filter(|folder| path.starts_with(&folder.root) && path != folder.root)
             .max_by_key(|folder| folder.root.components().count())
@@ -298,7 +299,7 @@ impl VersionHistory {
         let jobs = self
             .owner
             .upgrade()
-            .and_then(|view| view.read(cx).edits.jobs.clone());
+            .and_then(|view| view.read(cx).browser.name_editor.jobs.clone());
         if self.busy
             || jobs
                 .as_ref()

@@ -133,21 +133,21 @@ impl FileManager {
         self.review_placement(Placement::Extract(path), w, cx)
     }
     fn review_placement(&mut self, placement: Placement, w: &Window, cx: &mut Context<Self>) {
-        if self.edits.busy {
+        if self.browser.name_editor.busy {
             return;
         }
         let state = self.state.clone();
         let action = placement.review();
-        self.edits.busy = true;
+        self.browser.name_editor.busy = true;
         let request = cx
             .background_executor()
             .spawn(async move { HostClient::launch(&state)?.window_action(action) });
         cx.spawn_in(w, async move |this, w| {
             let review = request.await;
             let _ = this.update_in(w, |manager, w, cx| {
-                manager.edits.busy = false;
+                manager.browser.name_editor.busy = false;
                 match review {
-                    Err(e) => manager.error = Some(e.to_string()),
+                    Err(e) => manager.chrome.error = Some(e.to_string()),
                     Ok(review) if review["conflicts"].as_array().is_some_and(Vec::is_empty) => {
                         if let Some(token) = review["token"].as_str() {
                             let moved = placement.moved_selection();
@@ -158,13 +158,14 @@ impl FileManager {
                                 cx,
                             )
                         } else {
-                            manager.error =
+                            manager.chrome.error =
                                 Some("The folder changed. Try the operation again.".into());
                         }
                     }
                     Ok(review) => {
                         let destination = placement.destination();
                         let name = manager
+                            .sidebar
                             .folders
                             .iter()
                             .find(|folder| folder.root == destination)
@@ -175,7 +176,7 @@ impl FileManager {
                         if let Err(error) =
                             conflict::open(placement, name, review, cx.weak_entity(), w, cx)
                         {
-                            manager.error = Some(error.to_string());
+                            manager.chrome.error = Some(error.to_string());
                         }
                     }
                 }
@@ -205,8 +206,8 @@ impl Dragged {
             .manager
             .upgrade()
             .map(|m| m.read(cx))
-            .filter(|m| m.selected.contains(&self.path))
-            .map(|m| m.selected.iter().cloned().collect::<Vec<_>>())
+            .filter(|m| m.browser.selected.contains(&self.path))
+            .map(|m| m.browser.selected.iter().cloned().collect::<Vec<_>>())
             .unwrap_or_else(|| vec![self.path.clone()]);
         let label = if paths.len() == 1 {
             places::folder_name(&self.path)

@@ -5,11 +5,11 @@ use accesskit::Role;
 use amplefile_desktop::ui::{ModelCatalog, TourCard};
 impl FileManager {
     pub(crate) fn read_tour_apps(&mut self, cx: &mut Context<Self>) {
-        self.tour.check += 1;
-        let check = self.tour.check;
-        self.tour.checking = true;
-        self.tour.error = None;
-        let ticket = self.tour.serial;
+        self.chrome.tour.check += 1;
+        let check = self.chrome.tour.check;
+        self.chrome.tour.checking = true;
+        self.chrome.tour.error = None;
+        let ticket = self.chrome.tour.serial;
         let state = self.state.clone();
         let load = cx.background_executor().spawn(async move {
             let client = amplefile_host::HostClient::launch(&state)?;
@@ -26,21 +26,22 @@ impl FileManager {
         cx.spawn(async move |v, cx| {
             let result = load.await;
             let _ = v.update(cx, |v, cx| {
-                if v.tour.serial != ticket || v.tour.check != check {
+                if v.chrome.tour.serial != ticket || v.chrome.tour.check != check {
                     return;
                 }
-                v.tour.checking = false;
+                v.chrome.tour.checking = false;
                 match result {
                     Ok((catalog, choice)) => {
-                        v.tour.catalog = Some(catalog);
-                        v.tour.choice = choice;
+                        v.chrome.tour.catalog = Some(catalog);
+                        v.chrome.tour.choice = choice;
                     }
-                    Err(e) => v.tour.error = Some(e.to_string()),
+                    Err(e) => v.chrome.tour.error = Some(e.to_string()),
                 }
-                v.tour.selected = v
+                v.chrome.tour.selected = v
+                    .chrome
                     .tour
                     .selected
-                    .min(v.tour.controls(Model).len().saturating_sub(1));
+                    .min(v.chrome.tour.controls(Model).len().saturating_sub(1));
                 cx.notify();
             });
         })
@@ -49,12 +50,14 @@ impl FileManager {
     }
     pub(super) fn tour_pick_first(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let query = self
+            .chrome
             .tour
             .filter
             .as_ref()
             .map(|f| f.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
         if let Some(choice) = self
+            .chrome
             .tour
             .catalog
             .as_ref()
@@ -72,16 +75,16 @@ impl FileManager {
                     })
             })
         {
-            self.tour.focus.focus(w);
+            self.chrome.tour.focus.focus(w);
             self.tour_choose_model(choice, cx);
         }
     }
     /// The chooser writes the shared Worker default, independent of the folder shown.
     pub fn tour_choose_model(&mut self, choice: ModelChoice, cx: &mut Context<Self>) {
-        if self.tour.step != Some(Model) || self.tour.busy {
+        if self.chrome.tour.step != Some(Model) || self.chrome.tour.busy {
             return;
         }
-        let valid = self.tour.catalog.as_ref().is_some_and(|c| {
+        let valid = self.chrome.tour.catalog.as_ref().is_some_and(|c| {
             c.iter().any(|h| {
                 h.ready()
                     && h.status.harness == choice.id
@@ -91,8 +94,8 @@ impl FileManager {
         if !valid {
             return;
         }
-        self.tour.busy = true;
-        let serial = self.tour.serial;
+        self.chrome.tour.busy = true;
+        let serial = self.chrome.tour.serial;
         let state = self.state.clone();
         let save = choice.clone();
         let op = cx.background_executor().spawn(async move {
@@ -101,17 +104,17 @@ impl FileManager {
         cx.spawn(async move |v, cx| {
             let saved = op.await;
             let _ = v.update(cx, |v, cx| {
-                if v.tour.serial != serial {
+                if v.chrome.tour.serial != serial {
                     return;
                 }
-                v.tour.busy = false;
+                v.chrome.tour.busy = false;
                 match saved {
                     Ok(()) => {
-                        v.tour.choice = Some(choice);
-                        v.tour.picker = false;
+                        v.chrome.tour.choice = Some(choice);
+                        v.chrome.tour.picker = false;
                         v.read_saved_model(true, cx);
                     }
-                    Err(e) => v.tour.error = Some(e.to_string()),
+                    Err(e) => v.chrome.tour.error = Some(e.to_string()),
                 }
                 cx.notify();
             });
@@ -123,11 +126,11 @@ impl FileManager {
         use gpui_component::{Disableable, Sizable};
         let ui = appearance::ui();
         let mut body = div().flex().flex_col();
-        let Some(catalog) = self.tour.catalog.as_ref() else {
+        let Some(catalog) = self.chrome.tour.catalog.as_ref() else {
             return body;
         };
-        if self.tour.has_ready() {
-            let label = self.tour.choice.as_ref().map_or_else(
+        if self.chrome.tour.has_ready() {
+            let label = self.chrome.tour.choice.as_ref().map_or_else(
                 || "Choose a Model".into(),
                 |c| models::display_name(catalog, c),
             );
@@ -135,7 +138,7 @@ impl FileManager {
                 ui,
                 "tour-models",
                 label.clone(),
-                crate::controls::Chevron::catalog("tour-model-chevron", self.tour.picker),
+                crate::controls::Chevron::catalog("tour-model-chevron", self.chrome.tour.picker),
             );
             let trigger = Description::new(
                 "tour-model-trigger",
@@ -144,7 +147,7 @@ impl FileManager {
             )
             .properties(|node| {
                 node.set_has_popup(accesskit::HasPopup::Listbox);
-                node.set_expanded(self.tour.picker);
+                node.set_expanded(self.chrome.tour.picker);
             })
             .press(
                 trigger,
@@ -152,10 +155,11 @@ impl FileManager {
             );
             body = body.child(ModelCatalog::field(ui, "Worker Model", trigger));
             let picker = self
+                .chrome
                 .tour
                 .filter
                 .as_ref()
-                .filter(|_| self.tour.picker)
+                .filter(|_| self.chrome.tour.picker)
                 .map(|field| {
                     let ready = catalog
                         .iter()
@@ -172,7 +176,7 @@ impl FileManager {
                         ))
                         .child(models::options(
                             &ready,
-                            self.tour.choice.as_ref(),
+                            self.chrome.tour.choice.as_ref(),
                             &field.read(cx).value().trim().to_lowercase(),
                             |s, c, cx| s.tour_choose_model(c, cx),
                             cx,
@@ -207,8 +211,8 @@ impl FileManager {
             );
         }
         body = body.child(apps);
-        if !self.tour.has_ready() {
-            let label = if self.tour.checking {
+        if !self.chrome.tour.has_ready() {
+            let label = if self.chrome.tour.checking {
                 "Checking…"
             } else {
                 "Check Again"
@@ -218,7 +222,7 @@ impl FileManager {
                 .ghost()
                 .label(label)
                 .accessible()
-                .disabled(self.tour.checking)
+                .disabled(self.chrome.tour.checking)
                 .on_click(cx.listener(|s, _, _, cx| s.check_providers(cx)));
             body = body.child(button);
         }
@@ -227,22 +231,22 @@ impl FileManager {
 }
 impl ProviderSurface for FileManager {
     fn provider_controls(&self) -> &harness_setup::Controls {
-        &self.tour.setup
+        &self.chrome.tour.setup
     }
     fn provider_controls_mut(&mut self) -> &mut harness_setup::Controls {
-        &mut self.tour.setup
+        &mut self.chrome.tour.setup
     }
     fn provider_state(&self) -> &Path {
         &self.state
     }
     fn provider_error(&mut self, error: Option<String>) {
-        self.tour.error = error;
+        self.chrome.tour.error = error;
     }
     fn provider_busy(&self) -> bool {
-        self.tour.checking || self.tour.busy
+        self.chrome.tour.checking || self.chrome.tour.busy
     }
     fn on_provider_surface(&self) -> bool {
-        self.tour.step == Some(Model)
+        self.chrome.tour.step == Some(Model)
     }
     fn refresh_providers(&mut self, cx: &mut Context<Self>) {
         self.read_tour_apps(cx);

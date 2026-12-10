@@ -168,7 +168,8 @@ impl FileManager {
                 let summary = match summary {
                     Ok(summary) => summary,
                     Err(error) => {
-                        view.operation_notice = Some(OperationNotice::Error(error.to_string()));
+                        view.chrome.operation_notice =
+                            Some(OperationNotice::Error(error.to_string()));
                         cx.notify();
                         return;
                     }
@@ -221,7 +222,7 @@ impl FileManager {
         if !self.chat_archived() {
             return None;
         }
-        let folder = self.folder.as_ref()?.id.clone();
+        let folder = self.nav.folder.as_ref()?.id.clone();
         let chat = self.chat.id.clone();
         Some(
             div()
@@ -294,16 +295,18 @@ impl FileManager {
                     Ok(result) => {
                         v.read_sidebar_chats(true, cx);
                         if let Some(id) = result["conversation"]["id"].as_str()
-                            && v.folder.as_ref().is_some_and(|f| f.id == folder)
+                            && v.nav.folder.as_ref().is_some_and(|f| f.id == folder)
                         {
-                            if v.front_tab {
+                            if v.nav.front_tab {
                                 v.open_chat(id.into(), w, cx);
                             } else {
                                 v.restore_chat(id.into(), w, cx);
                             }
                         }
                     }
-                    Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
+                    Err(e) => {
+                        v.chrome.operation_notice = Some(OperationNotice::Error(e.to_string()))
+                    }
                 }
                 cx.notify();
             });
@@ -338,7 +341,7 @@ impl FileManager {
                 let _ = this.update(cx, |v, cx| {
                     match result {
                         Ok(result) => {
-                            if v.folder.as_ref().is_some_and(|f| f.id == folder)
+                            if v.nav.folder.as_ref().is_some_and(|f| f.id == folder)
                                 && let Ok(summary) = serde_json::from_value::<ChatSummary>(
                                     result["conversation"].clone(),
                                 )
@@ -350,7 +353,7 @@ impl FileManager {
                             if let Some(id) = removed {
                                 let recovery = &result["recentlyDeleted"];
                                 if recovery["sourceRemoval"].is_string() {
-                                    v.operation_notice = Some(OperationNotice::Error(
+                                    v.chrome.operation_notice = Some(OperationNotice::Error(
                                         recovery["note"]
                                             .as_str()
                                             .unwrap_or("The original Chat was retained.")
@@ -358,25 +361,27 @@ impl FileManager {
                                     ));
                                 } else {
                                     if v.chat.id == id
-                                        && v.folder.as_ref().is_some_and(|f| f.id == folder)
+                                        && v.nav.folder.as_ref().is_some_and(|f| f.id == folder)
                                     {
                                         v.show_folder_panel(v.chat.return_to_history, w, cx);
                                     }
                                     let key = (folder, id);
-                                    v.drafts.remove(&key);
+                                    v.chat.drafts.by_chat.remove(&key);
                                     if let Err(error) =
                                         crate::chat_drafts::write(&v.state, &key, None)
                                     {
-                                        v.operation_notice = Some(OperationNotice::Error(format!(
-                                            "Could not remove the Chat draft: {error}"
-                                        )));
+                                        v.chrome.operation_notice = Some(OperationNotice::Error(
+                                            format!("Could not remove the Chat draft: {error}"),
+                                        ));
                                     }
                                 }
                             }
                             v.read_sidebar_chats(true, cx);
                             v.refresh_chat_list(cx);
                         }
-                        Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
+                        Err(e) => {
+                            v.chrome.operation_notice = Some(OperationNotice::Error(e.to_string()))
+                        }
                     }
                     cx.notify();
                 });

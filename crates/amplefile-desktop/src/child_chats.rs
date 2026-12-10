@@ -128,7 +128,11 @@ pub struct SidebarBranch<'a> {
 }
 
 impl FileManager {
-    pub fn sync_native_children(&mut self, turn: &amplefile_engine::TurnRecord) {
+    pub fn sync_native_children(
+        &mut self,
+        turn: &amplefile_engine::TurnRecord,
+        cx: &mut Context<Self>,
+    ) {
         let folder = turn
             .connected_folder_id
             .as_deref()
@@ -137,7 +141,7 @@ impl FileManager {
         for node in &turn.native_children {
             let row = node.summary(turn, folder);
             if let Some(old) = self
-                .extras
+                .chat
                 .branches
                 .rows
                 .iter_mut()
@@ -148,21 +152,21 @@ impl FileManager {
                     changed = true;
                 }
             } else {
-                self.extras.branches.rows.push(row);
+                self.chat.branches.rows.push(row);
                 changed = true;
             }
         }
         if changed {
-            self.invalidate_agent_history();
+            self.invalidate_agent_history(cx);
         }
     }
 
     pub fn toggle_branch(&mut self, folder: &str, id: &str, cx: &mut Context<Self>) {
         let key = (folder.to_owned(), id.to_owned());
-        let open = !self.extras.branches.expanded.remove(&key);
-        self.extras.branches.motion.toggle(&key, open);
+        let open = !self.chat.branches.expanded.remove(&key);
+        self.chat.branches.motion.toggle(&key, open);
         if open {
-            self.extras.branches.expanded.insert(key);
+            self.chat.branches.expanded.insert(key);
         }
         cx.notify();
     }
@@ -174,7 +178,7 @@ impl FileManager {
         now: std::time::Instant,
         cx: &Context<Self>,
     ) -> Option<Button> {
-        let branches = &self.extras.branches;
+        let branches = &self.chat.branches;
         branches.children(folder, id).next()?;
         let key = (folder.to_owned(), id.to_owned());
         let open = branches.expanded.contains(&key);
@@ -201,10 +205,10 @@ impl FileManager {
         self.chat
             .child
             .as_ref()
-            .map(|c| self.extras.branches.find(&c.folder, &c.chat).unwrap_or(c))
+            .map(|c| self.chat.branches.find(&c.folder, &c.chat).unwrap_or(c))
     }
     pub fn parent_chat_title(&self, child: &ChildChat) -> String {
-        self.extras
+        self.chat
             .branches
             .find(&child.folder, &child.parent)
             .map(|c| c.title.clone())
@@ -232,7 +236,7 @@ impl FileManager {
         let folder = if self.agent {
             crate::agent::SCOPE
         } else {
-            &self.folder.as_ref()?.id
+            &self.nav.folder.as_ref()?.id
         };
         let parent = self
             .chat
@@ -249,7 +253,7 @@ impl FileManager {
             .overflow_y_scroll();
         let mut found = false;
         for child in self
-            .extras
+            .chat
             .branches
             .children(folder, parent)
             .filter(|child| turn.is_none_or(|turn| child.parent_task == Some(turn)))
@@ -400,7 +404,7 @@ pub fn chat_menu(
         return menu;
     };
     let branches = manager
-        .extras
+        .chat
         .branches
         .rows
         .iter()
@@ -414,7 +418,7 @@ pub fn chat_menu(
         .filter(|c| !branches.iter().any(|child| child.chat == c.id))
         .map(|c| {
             let status = manager
-                .extras
+                .sidebar
                 .chats
                 .iter()
                 .find(|record| record.folder.id == scope && record.chat.id == c.id)

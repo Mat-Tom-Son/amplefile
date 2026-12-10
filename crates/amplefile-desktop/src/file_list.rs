@@ -147,10 +147,10 @@ fn link_badge(grid: bool) -> Div {
 
 impl FileManager {
     fn first_row_frame(&mut self, window: &Window) {
-        let Some(marker) = self.ready_marker.take() else {
+        let Some(marker) = self.chrome.ready_marker.take() else {
             return;
         };
-        let evidence = serde_json::json!({"folder":self.path,"count":self.entries.len(),"first":self.entries[0].name});
+        let evidence = serde_json::json!({"folder":self.nav.path,"count":self.browser.entries.len(),"first":self.browser.entries[0].name});
         window.on_next_frame(move |_, _| {
             match std::fs::OpenOptions::new()
                 .write(true)
@@ -170,32 +170,6 @@ impl FileManager {
 }
 
 impl FileManager {
-    pub(super) fn single_selected_entry(&self) -> Option<&FileEntry> {
-        let path = self.selected.first().filter(|_| self.selected.len() == 1)?;
-        self.cursor
-            .and_then(|index| self.entries.get(index))
-            .filter(|entry| entry.path == *path)
-            .or_else(|| {
-                self.entries
-                    .index(path)
-                    .and_then(|index| self.entries.get(index))
-            })
-    }
-
-    pub(super) fn first_selected_row(&self) -> Option<usize> {
-        self.selected
-            .iter()
-            .filter_map(|path| self.entries.index(path))
-            .min()
-    }
-
-    pub(crate) fn reconcile_listing_selection(&mut self) {
-        self.selected
-            .retain(|path| self.entries.index(path).is_some());
-        self.cursor = self.first_selected_row();
-        self.anchor = self.cursor;
-    }
-
     pub(super) fn select(
         &mut self,
         index: usize,
@@ -204,47 +178,20 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_trash() {
+        if self.nav.is_trash() {
             self.select_trash(index, extend, toggle, window, cx);
             return;
         }
-        let Some(entry) = self.entries.get(index) else {
+        let Some(scroll) = self.browser.select(index, extend, toggle) else {
             return;
         };
         self.focus.focus(window);
-        if extend {
-            let anchor = self.anchor.unwrap_or(index).min(self.entries.len() - 1);
-            if !toggle {
-                self.selected.clear();
-            }
-            for e in &self.entries[index.min(anchor)..=index.max(anchor)] {
-                self.selected.insert(e.path.clone());
-            }
-        } else if toggle {
-            if !self.selected.remove(&entry.path) {
-                self.selected.insert(entry.path.clone());
-            }
-            self.anchor = Some(index);
-        } else {
-            self.selected.clear();
-            self.selected.insert(entry.path.clone());
-            self.anchor = Some(index);
-        }
-        let old = self.cursor;
-        self.cursor = Some(index);
         if self.chat.tab == chat::PanelTab::History {
             self.show_history(cx);
         }
         self.refresh_item_info(cx);
         let columns = self.columns(window);
-        self.scroll.scroll_to_item(
-            index / columns,
-            if old.is_some_and(|v| index < v) {
-                ScrollStrategy::Top
-            } else {
-                ScrollStrategy::Bottom
-            },
-        );
+        self.browser.scroll.scroll_to_item(index / columns, scroll);
         cx.notify();
     }
     pub(super) fn step(
@@ -254,8 +201,8 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_trash() {
-            let next = self.trash.next(delta);
+        if self.nav.is_trash() {
+            let next = self.browser.trash.next(delta);
             self.select_trash(next, extend, false, window, cx);
             return;
         }
@@ -268,17 +215,20 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.entries.is_empty() {
+        if self.browser.entries.is_empty() {
             return;
         }
-        let last = self.entries.len() - 1;
-        let next = self.cursor.map_or(if delta < 0 { last } else { 0 }, |i| {
-            i.saturating_add_signed(delta).min(last)
-        });
+        let last = self.browser.entries.len() - 1;
+        let next = self
+            .browser
+            .cursor
+            .map_or(if delta < 0 { last } else { 0 }, |i| {
+                i.saturating_add_signed(delta).min(last)
+            });
         self.select(next, extend, false, window, cx)
     }
     pub fn columns(&self, window: &Window) -> usize {
-        if self.mode == ViewMode::List {
+        if self.browser.mode == ViewMode::List {
             return 1;
         }
         FileTile::columns(self.contents_width(window))
@@ -287,7 +237,7 @@ impl FileManager {
     pub(super) fn contents_width(&self, window: &Window) -> Pixels {
         window.viewport_size().width
             - Pixels::from(self.side_width(window))
-            - if self.panel {
+            - if self.inspector.visible {
                 Pixels::from(self.panel_width(window))
             } else {
                 Pixels::ZERO
@@ -319,7 +269,7 @@ impl FileManager {
     fn header(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let ui = crate::appearance::ui();
         let header = ColumnHeader::bar(ui, rgb(Color::Border));
-        let header = if self.special == Some(SpecialPlace::Recents) {
+        let header = if self.nav.special == Some(SpecialPlace::Recents) {
             header
                 .child(recent_heading(ui, "Name", 0).flex_1())
                 .child(ResultColumns::detail(recent_heading(
@@ -353,13 +303,13 @@ impl FileManager {
                 Description::new(("file-column", i), Role::ColumnHeader, title)
                     .properties(|node| {
                         node.set_column_index(i);
-                        if sort == self.sort {
-                            node.set_sort_direction(if self.descending {
+                        if sort == self.browser.sort {
+                            node.set_sort_direction(if self.browser.descending {
                                 SortDirection::Descending
                             } else {
                                 SortDirection::Ascending
                             });
-                            node.set_description(if self.descending {
+                            node.set_description(if self.browser.descending {
                                 "Descending"
                             } else {
                                 "Ascending"
@@ -372,10 +322,12 @@ impl FileManager {
                             .control_feedback()
                             .when(sort == Sort::Name, |cell| cell.flex_1())
                             .when(sort != Sort::Name, |cell| cell.w(width).flex_shrink_0())
-                            .when(sort == self.sort, |cell| cell.text_color(ui.palette.text))
-                            .when(sort == self.sort, |header| {
+                            .when(sort == self.browser.sort, |cell| {
+                                cell.text_color(ui.palette.text)
+                            })
+                            .when(sort == self.browser.sort, |header| {
                                 header.child(icons::glyph(
-                                    if self.descending {
+                                    if self.browser.descending {
                                         "chevron-down"
                                     } else {
                                         "chevron-up"
@@ -390,23 +342,23 @@ impl FileManager {
         header
     }
     pub(super) fn settle_file_contents(&mut self) {
-        self.folder_slide = Some((motion::FolderSlide::Settle, None));
+        self.browser.slide = Some((motion::FolderSlide::Settle, None));
     }
 
     pub(super) fn paint_file_contents(&mut self, window: &Window, contents: Div) -> Div {
-        let Some((direction, started)) = &mut self.folder_slide else {
+        let Some((direction, started)) = &mut self.browser.slide else {
             return contents;
         };
         if crate::appearance::reduce_motion() {
-            self.folder_slide = None;
+            self.browser.slide = None;
             return contents;
         }
-        if self.loading && *direction != motion::FolderSlide::Settle {
+        if self.nav.loading && *direction != motion::FolderSlide::Settle {
             return contents;
         }
         let start = *started.get_or_insert_with(std::time::Instant::now);
         if start.elapsed() >= std::time::Duration::from_millis(220) {
-            self.folder_slide = None;
+            self.browser.slide = None;
             return contents;
         }
         direction.apply(start, window, contents)
@@ -414,25 +366,25 @@ impl FileManager {
 
     pub(super) fn files(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let dragging = cx.has_active_drag();
-        if self.file_dragging && !dragging {
-            self.file_drop_ended = Some(std::time::Instant::now());
+        if self.browser.dragging && !dragging {
+            self.browser.drop_ended = Some(std::time::Instant::now());
         }
-        self.file_dragging = dragging;
-        if self.file_drop_ended.is_some_and(|ended| {
+        self.browser.dragging = dragging;
+        if self.browser.drop_ended.is_some_and(|ended| {
             ended.elapsed().as_millis() >= 140 || crate::appearance::reduce_motion()
         }) {
-            self.file_drop_ended = None;
+            self.browser.drop_ended = None;
         }
-        let drop_feedback = dragging || self.file_drop_ended.is_some();
+        let drop_feedback = dragging || self.browser.drop_ended.is_some();
         let columns = self.columns(window);
-        let grid = self.mode == ViewMode::Icons && self.special.is_none();
+        let grid = self.browser.mode == ViewMode::Icons && self.nav.special.is_none();
         let frame = column()
             .flex_1()
             .min_w_0()
             .h_full()
             .child(self.toolbar(window, cx))
-            .children(self.folder_tabs.clone());
-        if self.is_trash() {
+            .children(self.nav.tab_strip.clone());
+        if self.nav.is_trash() {
             return self.trash_files(frame, window, cx);
         }
         if self.search.has_query {
@@ -449,7 +401,7 @@ impl FileManager {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
                 let key = &event.keystroke;
-                if this.special.is_some() {
+                if this.nav.special.is_some() {
                     return;
                 }
                 if !key.modifiers.modified()
@@ -458,7 +410,8 @@ impl FileManager {
                         && !key.modifiers.alt
                         && !key.modifiers.platform
                 {
-                    if this.mode == ViewMode::Icons && matches!(key.key.as_str(), "left" | "right")
+                    if this.browser.mode == ViewMode::Icons
+                        && matches!(key.key.as_str(), "left" | "right")
                     {
                         let delta = if key.key == "left" { -1 } else { 1 };
                         this.step_entries(delta, key.modifiers.shift, w, cx);
@@ -472,11 +425,11 @@ impl FileManager {
                         && !typed.is_whitespace()
                         && !typed.is_control()
                     {
-                        let index = this.type_select.typed(
+                        let index = this.browser.type_select.typed(
                             typed,
                             std::time::Instant::now(),
-                            this.cursor,
-                            this.entries.iter().map(|entry| entry.name.as_str()),
+                            this.browser.cursor,
+                            this.browser.entries.iter().map(|entry| entry.name.as_str()),
                         );
                         if let Some(index) = index {
                             this.select(index, false, false, w, cx);
@@ -490,9 +443,10 @@ impl FileManager {
                     return;
                 }
                 if let Some((index, entry)) = this
+                    .browser
                     .cursor
-                    .and_then(|index| this.entries.get(index).map(|entry| (index, entry)))
-                    .filter(|(_, entry)| this.selected.contains(&entry.path))
+                    .and_then(|index| this.browser.entries.get(index).map(|entry| (index, entry)))
+                    .filter(|(_, entry)| this.browser.selected.contains(&entry.path))
                 {
                     let position = this
                         .accessibility
@@ -526,7 +480,7 @@ impl FileManager {
                 list.border_t(tokens::BORDER)
                     .border_color(rgb(Color::Border))
             });
-        if self.special.is_none() {
+        if self.nav.special.is_none() {
             if drop_feedback {
                 // Keep the outline's state out of the virtual list's element IDs.
                 // The folder targets paint above this absolute background layer.
@@ -545,22 +499,23 @@ impl FileManager {
                     });
                 list = list.relative().child(outline);
             }
-            list = crate::transfers::destination(list, self.path.clone(), cx).on_mouse_down(
+            list = crate::transfers::destination(list, self.nav.path.clone(), cx).on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(|this, event: &gpui::MouseDownEvent, w, cx| {
                     this.open_background_menu(event.position, w, cx);
                 }),
             );
         }
-        let unavailable = self.special.is_none() && self.folder_unavailable;
-        if self.entries.is_empty() {
-            let message: SharedString = if self.loading {
+        let unavailable = self.nav.special.is_none() && self.nav.unavailable;
+        if self.browser.entries.is_empty() {
+            let message: SharedString = if self.nav.loading {
                 "Loading…".into()
             } else if unavailable {
-                self.error
+                self.chrome
+                    .error
                     .clone()
                     .map_or_else(|| "Couldn’t load this folder.".into(), Into::into)
-            } else if self.special == Some(SpecialPlace::Recents) {
+            } else if self.nav.special == Some(SpecialPlace::Recents) {
                 "Nothing has changed in the last 30 days.".into()
             } else {
                 "This folder is empty.".into()
@@ -568,7 +523,7 @@ impl FileManager {
             list = list.child(
                 EmptyFiles::layout(crate::appearance::ui())
                     .child(message)
-                    .when(unavailable && !self.loading, |body| {
+                    .when(unavailable && !self.nav.loading, |body| {
                         body.child(
                             Description::new("retry-folder", Role::Button, "Try Again").press(
                                 text_button("retry-folder", "Try Again"),
@@ -576,7 +531,7 @@ impl FileManager {
                             ),
                         )
                         .when_some(
-                            self.path.parent().map(Path::to_owned),
+                            self.nav.path.parent().map(Path::to_owned),
                             |body, parent| {
                                 body.child(
                                     Description::new(
@@ -595,7 +550,7 @@ impl FileManager {
                         )
                     })
                     .when(
-                        !self.loading && !unavailable && self.special.is_none(),
+                        !self.nav.loading && !unavailable && self.nav.special.is_none(),
                         |empty| {
                             empty.child(
                                 Description::new("empty-new-folder", Role::Button, "New Folder…")
@@ -611,7 +566,7 @@ impl FileManager {
             list = list.child(
                 uniform_list(
                     "files",
-                    self.entries.len().div_ceil(columns),
+                    self.browser.entries.len().div_ceil(columns),
                     cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
                         if (grid && !range.is_empty()) || range.contains(&0) {
                             this.first_row_frame(w);
@@ -623,7 +578,7 @@ impl FileManager {
                             dragging,
                             drop_feedback,
                             accessible,
-                            focused: (this.focus.is_focused(w) || this.preview.is_some())
+                            focused: (this.focus.is_focused(w) || this.inspector.preview.is_some())
                                 && !crate::dialog::active(w, cx)
                                 && w.is_window_active(),
                             tile_stride: FileTile::stride(this.contents_width(w), columns),
@@ -635,7 +590,7 @@ impl FileManager {
                         range
                             .map(|line| {
                                 let start = line * columns;
-                                let end = (start + columns).min(this.entries.len());
+                                let end = (start + columns).min(this.browser.entries.len());
                                 let row = row()
                                     .w_full()
                                     .when(grid, |row| {
@@ -656,7 +611,7 @@ impl FileManager {
                                             if lines.x != 0. || lines.y.abs() != 3. {
                                                 return;
                                             }
-                                            let scroll = this.scroll.0.borrow();
+                                            let scroll = this.browser.scroll.0.borrow();
                                             let Some(sizes) = scroll.last_item_size else {
                                                 return;
                                             };
@@ -695,38 +650,41 @@ impl FileManager {
                         tokens::FILE_TILE_STRIDE,
                     ))
                 })
-                .track_scroll(self.scroll.clone())
+                .track_scroll(self.browser.scroll.clone())
                 .flex_1(),
             );
         }
-        let name = if self.special == Some(SpecialPlace::Recents) {
+        let name = if self.nav.special == Some(SpecialPlace::Recents) {
             "Recent files".into()
         } else {
-            format!("{} contents", self.place_name())
+            format!("{} contents", self.nav.place_name())
         };
         let listing = list
             .relative()
-            .when(self.special.is_none() && !self.entries.is_empty(), |list| {
-                list.capture_any_mouse_down(cx.listener(move |this, event, w, cx| {
-                    this.start_rectangle(columns, event, w, cx);
-                }))
-                // A move or release can follow the press before the next
-                // paint. Keep the capture handlers in the current scene.
-                .child(self.rectangle_overlay(cx))
-            })
+            .when(
+                self.nav.special.is_none() && !self.browser.entries.is_empty(),
+                |list| {
+                    list.capture_any_mouse_down(cx.listener(move |this, event, w, cx| {
+                        this.start_rectangle(columns, event, w, cx);
+                    }))
+                    // A move or release can follow the press before the next
+                    // paint. Keep the capture handlers in the current scene.
+                    .child(self.rectangle_overlay(cx))
+                },
+            )
             .child(crate::controls::scrollbar(
                 "file-scrollbar",
-                &self.scroll,
+                &self.browser.scroll,
                 self.focus.clone(),
             ));
         let clip = column().flex_1().min_h_0().overflow_hidden();
-        area = area.child(if self.folder_slide.is_some() {
+        area = area.child(if self.browser.slide.is_some() {
             let moving = column().flex_1().min_h_0().child(listing);
             clip.child(self.paint_file_contents(window, moving))
         } else {
             clip.child(listing)
         });
-        if self.entries.truncated {
+        if self.browser.entries.truncated {
             let note = "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once.";
             area = area.child(
                 Description::new("listing-limit", Role::Status, note)
@@ -738,11 +696,11 @@ impl FileManager {
             .properties(|node| {
                 node.set_multiselectable();
                 if grid {
-                    node.set_row_count(self.entries.len().div_ceil(columns));
+                    node.set_row_count(self.browser.entries.len().div_ceil(columns));
                     node.set_column_count(columns);
                 } else {
-                    node.set_row_count(self.entries.len() + 1);
-                    let count = if self.special == Some(SpecialPlace::Recents) {
+                    node.set_row_count(self.browser.entries.len() + 1);
+                    let count = if self.nav.special == Some(SpecialPlace::Recents) {
                         3
                     } else {
                         1 + self
@@ -753,14 +711,18 @@ impl FileManager {
                     };
                     node.set_column_count(count);
                 }
-                if let Some(entry) = self.cursor.and_then(|index| self.entries.get(index)) {
+                if let Some(entry) = self
+                    .browser
+                    .cursor
+                    .and_then(|index| self.browser.entries.get(index))
+                {
                     node.set_active_descendant(row_id(&entry.path));
                 }
             })
             .actions(
                 &[Action::ScrollDown, Action::ScrollUp],
                 Rc::new(cx.listener(|this, request: &ActionRequest, _, cx| {
-                    let scroll = this.scroll.0.borrow();
+                    let scroll = this.browser.scroll.0.borrow();
                     let Some(size) = scroll.last_item_size else {
                         return;
                     };
@@ -904,5 +866,159 @@ mod measured_size_tests {
             }),
             "≥ 3.0 KB"
         );
+    }
+}
+
+/// The listing and its selection, display options and transient file interactions.
+pub(super) struct FileBrowser {
+    pub(crate) entries: file_list::Listing,
+    pub(crate) icons: file_icons::EntryIcons,
+    pub(crate) selected: BTreeSet<PathBuf>,
+    pub(crate) rectangle: Option<file_list::SelectionRectangle>,
+    pub(crate) background_menu: file_menu_popup::FileMenuPopup,
+    pub(crate) item_menu: file_menu_popup::FileMenuPopup,
+    pub(crate) cursor: Option<usize>,
+    pub(crate) anchor: Option<usize>,
+    pub(crate) last_click: Option<PathBuf>,
+    pub(crate) trash: trash::TrashState,
+    pub(crate) scroll: UniformListScrollHandle,
+    pub(crate) hidden: bool,
+    pub(crate) mode: ViewMode,
+    pub(crate) sort: Sort,
+    pub(crate) descending: bool,
+    pub(crate) type_select: file_list::TypeSelect,
+    pub(crate) name_editor: file_actions::NameEditor,
+    pub(crate) slide: Option<(motion::FolderSlide, Option<std::time::Instant>)>,
+    pub(crate) drop_ended: Option<std::time::Instant>,
+    pub(crate) dragging: bool,
+}
+
+impl FileBrowser {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<FileManager>) -> Self {
+        Self {
+            entries: Default::default(),
+            icons: Default::default(),
+            selected: BTreeSet::new(),
+            rectangle: None,
+            background_menu: Default::default(),
+            item_menu: Default::default(),
+            cursor: None,
+            anchor: None,
+            last_click: None,
+            trash: Default::default(),
+            scroll: Default::default(),
+            hidden: false,
+            mode: ViewMode::List,
+            sort: Sort::Name,
+            descending: false,
+            type_select: Default::default(),
+            name_editor: file_actions::NameEditor::new(window, cx),
+            slide: None,
+            drop_ended: None,
+            dragging: false,
+        }
+    }
+}
+
+impl FileManager {
+    pub(crate) fn open_entry(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(e) = self.browser.entries.get(index) else {
+            return;
+        };
+        match e.kind {
+            amplefile_core::EntryKind::Folder => self.go(e.path.clone(), window, cx),
+            amplefile_core::EntryKind::Symlink => self.open_link(e.path.clone(), false, window, cx),
+            _ => cx.open_with_system(&e.path),
+        }
+    }
+    pub(crate) fn sort_by(&mut self, sort: Sort, window: &Window, cx: &mut Context<Self>) {
+        self.browser.descending = sort.next_descending(self.browser.sort, self.browser.descending);
+        self.browser.sort = sort;
+        self.save_view(cx);
+        self.load(window, cx);
+        self.browser.cursor = self.browser.first_selected_row();
+        self.browser.anchor = self.browser.cursor;
+        cx.notify()
+    }
+}
+
+impl FileBrowser {
+    pub(super) fn single_selected_entry(&self) -> Option<&FileEntry> {
+        let path = self.selected.first().filter(|_| self.selected.len() == 1)?;
+        self.cursor
+            .and_then(|index| self.entries.get(index))
+            .filter(|entry| entry.path == *path)
+            .or_else(|| {
+                self.entries
+                    .index(path)
+                    .and_then(|index| self.entries.get(index))
+            })
+    }
+
+    pub(super) fn first_selected_row(&self) -> Option<usize> {
+        self.selected
+            .iter()
+            .filter_map(|path| self.entries.index(path))
+            .min()
+    }
+
+    pub(crate) fn reconcile_listing_selection(&mut self) {
+        self.selected
+            .retain(|path| self.entries.index(path).is_some());
+        self.cursor = self.first_selected_row();
+        self.anchor = self.cursor;
+    }
+
+    fn select(&mut self, index: usize, extend: bool, toggle: bool) -> Option<ScrollStrategy> {
+        let entry = self.entries.get(index)?;
+        if extend {
+            let anchor = self.anchor.unwrap_or(index).min(self.entries.len() - 1);
+            if !toggle {
+                self.selected.clear();
+            }
+            for e in &self.entries[index.min(anchor)..=index.max(anchor)] {
+                self.selected.insert(e.path.clone());
+            }
+        } else if toggle {
+            if !self.selected.remove(&entry.path) {
+                self.selected.insert(entry.path.clone());
+            }
+            self.anchor = Some(index);
+        } else {
+            self.selected.clear();
+            self.selected.insert(entry.path.clone());
+            self.anchor = Some(index);
+        }
+        let old = self.cursor;
+        self.cursor = Some(index);
+        Some(if old.is_some_and(|row| index < row) {
+            ScrollStrategy::Top
+        } else {
+            ScrollStrategy::Bottom
+        })
+    }
+
+    pub(crate) fn show_folder_listing(&mut self, entries: Listing, view: preferences::FolderView) {
+        self.icons.clear();
+        self.entries = entries;
+        self.mode = view.mode;
+        self.sort = view.sort;
+        self.descending = view.descending;
+    }
+
+    pub(crate) fn close_menus(&mut self) {
+        self.background_menu = Default::default();
+        self.item_menu = Default::default();
+    }
+
+    pub(crate) fn clear_folder(&mut self) {
+        self.entries.clear();
+        self.icons.clear();
+        self.selected.clear();
+        self.cursor = None;
+        self.anchor = None;
+        self.type_select = Default::default();
+        self.scroll = Default::default();
+        self.rectangle = None;
     }
 }

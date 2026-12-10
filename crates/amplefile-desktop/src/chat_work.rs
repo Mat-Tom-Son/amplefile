@@ -392,6 +392,7 @@ impl FileManager {
 
     pub(super) fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {
         let Some(folder) = self
+            .sidebar
             .folders
             .iter()
             .find(|f| f.id == file.connected_folder_id)

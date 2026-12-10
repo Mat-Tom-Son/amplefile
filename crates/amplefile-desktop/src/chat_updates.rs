@@ -125,6 +125,7 @@ impl FileManager {
                     Ok(turns) => {
                         if opening {
                             view.chat.turns = turns;
+                            view.invalidate_composer_hint(cx);
                         } else {
                             view.merge_turns(turns, cx);
                         }
@@ -259,7 +260,7 @@ impl FileManager {
         let mut changed = false;
         let mut settled = false;
         for turn in turns {
-            self.sync_native_children(&turn);
+            self.sync_native_children(&turn, cx);
             let id = turn.request.id;
             let done = turn.status.is_terminal();
             if let Some(old) = self.chat.turns.iter_mut().find(|r| r.request.id == id) {
@@ -298,6 +299,7 @@ impl FileManager {
         if changed {
             self.chat.turns.sort_by_key(|turn| turn.started_at_ms);
             self.chat.transcript.update(&self.chat.turns, false);
+            self.invalidate_composer_hint(cx);
             if settled {
                 self.refresh_worker_receipt(true, cx);
                 self.refresh_chat_list(cx);

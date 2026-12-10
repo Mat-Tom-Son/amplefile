@@ -53,8 +53,8 @@ impl FileManager {
             return;
         }
         let owner = cx.weak_entity();
-        let base = self.path.clone();
-        let hidden = self.hidden;
+        let base = self.nav.path.clone();
+        let hidden = self.browser.hidden;
         let sheet = cx.new(|sc: &mut Context<PathSheet>| {
             let input = sc.new(|cx| {
                 let mut field = InputState::new(w, cx).placeholder("Type a path, like ~/Documents");

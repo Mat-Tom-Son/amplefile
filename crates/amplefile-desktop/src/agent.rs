@@ -140,8 +140,8 @@ pub fn open_draft(state: PathBuf, text: String, cx: &mut App) -> std::io::Result
     window
         .update(cx, move |_, w, cx| {
             view.update(cx, |s, cx| {
-                s.agent_state.pending_drafts.push(text);
-                if !s.agent_state.loading_chat {
+                s.chat.agent_state.pending_drafts.push(text);
+                if !s.chat.agent_state.loading_chat {
                     s.stage_agent_drafts(w, cx);
                 }
             })
@@ -160,16 +160,28 @@ pub struct State {
     drafts_present: std::collections::HashSet<String>,
     pending_references: Vec<session::PendingReferences>,
 }
+impl State {
+    fn has_unsaved_draft(&self, chats: &[amplefile_core::ChatSummary]) -> bool {
+        let Some(id) = &self.new_chat else {
+            return false;
+        };
+        if chats.iter().any(|chat| &chat.id == id) {
+            return false;
+        }
+        self.drafts_present.contains(id)
+    }
+}
+
 impl FileManager {
     fn stage_agent_drafts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.agent_state.sending || self.agent_state.pending_drafts.is_empty() {
+        if self.chat.agent_state.sending || self.chat.agent_state.pending_drafts.is_empty() {
             return;
         }
-        if let Some(history) = &mut self.agent_history {
+        if let Some(history) = &mut self.chat.agent_history {
             history.open = false;
         }
         self.chat.tab = chat::PanelTab::Chat;
-        let staged = std::mem::take(&mut self.agent_state.pending_drafts);
+        let staged = std::mem::take(&mut self.chat.agent_state.pending_drafts);
         self.chat.input.update(cx, |input, cx| {
             let mut text = input.value().to_string();
             for draft in staged {
@@ -187,21 +199,25 @@ impl FileManager {
         if self.agent {
             Some((self.state.join("management"), SCOPE.into()))
         } else {
-            self.folder.as_ref().map(|f| (f.root.clone(), f.id.clone()))
+            self.nav
+                .folder
+                .as_ref()
+                .map(|f| (f.root.clone(), f.id.clone()))
         }
     }
     pub(crate) fn agent_send_pending(&self) -> bool {
-        self.agent && self.agent_state.sending
+        self.agent && self.chat.agent_state.sending
     }
 
     pub(crate) fn new_agent_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.agent_state.loading_chat
-            || self.agent_state.load_error.is_some()
-            || self.agent_state.sending
+        if self.chat.agent_state.loading_chat
+            || self.chat.agent_state.load_error.is_some()
+            || self.chat.agent_state.sending
         {
             return;
         }
         let draft = self
+            .chat
             .agent_state
             .new_chat
             .as_ref()
@@ -212,48 +228,39 @@ impl FileManager {
             .cloned()
             .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
         let _ = preferences::write(&self.state.join("native-window/agent-draft.json"), &draft);
-        self.agent_state.new_chat = Some(draft.clone());
+        self.chat.agent_state.new_chat = Some(draft.clone());
         self.select_agent_chat(draft, w, cx);
     }
 
     pub(super) fn is_agent_new_draft(&self) -> bool {
-        self.agent && self.agent_state.new_chat.as_ref() == Some(&self.chat.id)
+        self.agent && self.chat.agent_state.new_chat.as_ref() == Some(&self.chat.id)
     }
 
-    fn agent_has_unsaved_draft(&self) -> bool {
-        let Some(id) = &self.agent_state.new_chat else {
-            return false;
-        };
-        if self.chat.chats.iter().any(|chat| &chat.id == id) {
-            return false;
-        }
-        self.agent_state.drafts_present.contains(id)
-    }
-
-    pub(super) fn update_agent_draft_presence(&mut self, cx: &App) {
+    pub(super) fn update_agent_draft_presence(&mut self, cx: &mut Context<Self>) {
         if self.agent && self.chat.child.is_none() && !self.chat.id.is_empty() {
             let present = !self.chat.input.read(cx).value().trim().is_empty()
                 || !self.chat.refs.items.is_empty();
             let changed = if present {
-                self.agent_state.drafts_present.insert(self.chat.id.clone())
+                self.chat
+                    .agent_state
+                    .drafts_present
+                    .insert(self.chat.id.clone())
             } else {
-                self.agent_state.drafts_present.remove(&self.chat.id)
+                self.chat.agent_state.drafts_present.remove(&self.chat.id)
             };
             if changed {
-                self.invalidate_agent_history();
+                self.invalidate_agent_history(cx);
             }
         }
     }
 
     pub fn load_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.read_sidebar_chats(true, cx);
-        self.agent_state.loading_chat = true;
-        self.agent_state.load_error = None;
+        self.chat.agent_state.loading_chat = true;
+        self.chat.agent_state.load_error = None;
         self.chat.tab = chat::PanelTab::Chat;
         self.chat.busy = true;
-        self.chat
-            .input
-            .update(cx, |s, cx| s.set_placeholder(MESSAGE_HINT, w, cx));
+        self.refresh_composer_hint(w, cx);
         let state = self.state.clone();
         let executor = cx.background_executor().clone();
         let work = executor.clone().spawn(async move {
@@ -304,15 +311,15 @@ impl FileManager {
             let result = work.await;
             let _ = this.update_in(w, |this, w, cx| {
                 this.chat.busy = false;
-                this.agent_state.loading_chat = false;
+                this.chat.agent_state.loading_chat = false;
                 match result {
                     Ok((id, saved_draft, chats, folders, drafts_present, session)) => {
-                        this.agent_state.load_error = None;
-                        this.agent_state.new_chat = saved_draft;
-                        this.agent_state.drafts_present = drafts_present;
+                        this.chat.agent_state.load_error = None;
+                        this.chat.agent_state.new_chat = saved_draft;
+                        this.chat.agent_state.drafts_present = drafts_present;
                         this.chat.chats = chats;
-                        this.invalidate_agent_history();
-                        this.folders = folders;
+                        this.invalidate_agent_history(cx);
+                        this.sidebar.folders = folders;
                         this.refresh_worker_registry(w, cx);
                         this.observe_agent_activity(cx);
                         if let Some(id) = id {
@@ -322,7 +329,7 @@ impl FileManager {
                         }
                         this.restore_agent_session(session, w, cx);
                     }
-                    Err(e) => this.agent_state.load_error = Some(e.to_string()),
+                    Err(e) => this.chat.agent_state.load_error = Some(e.to_string()),
                 }
                 this.stage_agent_drafts(w, cx);
                 cx.notify()

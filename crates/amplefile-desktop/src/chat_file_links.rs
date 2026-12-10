@@ -175,7 +175,7 @@ impl FileLinks {
             }
             let _ = manager.update_in(w, |v, w, cx| {
                 if v.chat.generation == generation
-                    && v.folder.as_ref().is_some_and(|f| f.id == folder_id)
+                    && v.nav.folder.as_ref().is_some_and(|f| f.id == folder_id)
                 {
                     v.reveal_inspected_file(&expected, w, cx);
                 }
@@ -189,7 +189,7 @@ impl FileManager {
         if self.agent {
             return None;
         }
-        let folder = self.folder.as_ref()?;
+        let folder = self.nav.folder.as_ref()?;
         if let Some(links) = &self.chat.file_links
             && links.read(cx).generation == self.chat.generation
             && links.read(cx).scope.id == folder.id

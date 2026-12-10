@@ -4,12 +4,15 @@ use gpui::{Pixels, Point};
 
 impl FileManager {
     pub(super) fn new_folder_here(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.special.is_some() || self.edits.busy || crate::dialog::active(w, cx) {
+        if self.nav.special.is_some()
+            || self.browser.name_editor.busy
+            || crate::dialog::active(w, cx)
+        {
             return;
         }
         self.name(
             file_actions::NameAction::Create {
-                parent: self.path.clone(),
+                parent: self.nav.path.clone(),
             },
             w,
             cx,
@@ -22,15 +25,12 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.selected.clear();
-        self.cursor =
-            path.and_then(|path| self.entries.iter().position(|entry| entry.path == path));
-        self.anchor = self.cursor;
-        self.selected.extend(path.map(Path::to_path_buf));
-        self.panel = true;
+        self.browser.selected.clear();
+        self.browser.cursor = path.and_then(|path| self.browser.entries.index(path));
+        self.browser.anchor = self.browser.cursor;
+        self.browser.selected.extend(path.map(Path::to_path_buf));
+        self.inspector.visible = true;
         self.show_folder_panel(false, w, cx);
-        self.refresh_item_info(cx);
-        cx.notify();
     }
 
     pub(super) fn open_background_menu(
@@ -39,30 +39,30 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.background_menu = Default::default();
-        self.item_menu = Default::default();
-        self.selected.clear();
-        self.cursor = None;
-        self.anchor = None;
+        self.browser.close_menus();
+        self.browser.selected.clear();
+        self.browser.cursor = None;
+        self.browser.anchor = None;
         self.refresh_item_info(cx);
         self.focus.focus(w);
         let read = crate::file_clipboard::read(cx);
-        let revision = self.revision;
-        self.background_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
+        let revision = self.nav.load_revision;
+        self.browser.background_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
             let can_paste = read
                 .await
                 .is_ok_and(|selection| !selection.paths.is_empty());
             let _ = view.update_in(cx, |this, w, cx| {
-                if !this.front_tab
-                    || revision != this.revision
+                if !this.nav.front_tab
+                    || revision != this.nav.load_revision
                     || this.search.has_query
-                    || this.special.is_some()
+                    || this.nav.special.is_some()
                 {
                     return;
                 }
-                let path = this.path.clone();
-                let connect = !this.loading
+                let path = this.nav.path.clone();
+                let connect = !this.nav.loading
                     && this
+                        .nav
                         .folder
                         .as_ref()
                         .is_none_or(|folder| folder.root != path);
@@ -73,7 +73,7 @@ impl FileManager {
                     kind: Kind::Folder,
                     name: "",
                     selection: None,
-                    connected: this.folder.is_some(),
+                    connected: this.nav.folder.is_some(),
                     locked: false,
                     paste: can_paste,
                     connect,
@@ -81,8 +81,11 @@ impl FileManager {
                 };
                 let menu =
                     crate::item_menu::build_popup(w, cx, focus, view, path, Vec::new(), &request);
-                this.background_menu
-                    .show(position, menu, w, cx, |view| &mut view.background_menu);
+                this.browser
+                    .background_menu
+                    .show(position, menu, w, cx, |view| {
+                        &mut view.browser.background_menu
+                    });
             });
         }));
         cx.notify();

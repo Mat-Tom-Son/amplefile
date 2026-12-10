@@ -60,11 +60,11 @@ impl FileManager {
         layout: &RowLayout,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let file = &self.entries[i];
+        let file = &self.browser.entries[i];
         let folder = file.kind == EntryKind::Folder;
-        let spotlighted = folder && self.tour.is_expected_folder(&file.path);
+        let spotlighted = folder && self.chrome.tour.is_expected_folder(&file.path);
         let changed = self.worker_changed(&file.path);
-        let selected = self.selected.contains(&file.path);
+        let selected = self.browser.selected.contains(&file.path);
         let cut = crate::file_clipboard::is_cut(&file.path, cx);
         let hidden = file.name.starts_with('.');
         let name_opacity = if cut {
@@ -83,22 +83,23 @@ impl FileManager {
             column_widths: [date_width, size_width, kind_width],
             ..
         } = *layout;
-        let link = self.entries.link_label(&file.path);
+        let link = self.browser.entries.link_label(&file.path);
         let is_link = link.is_some();
         let icon_opacity = (link == Some("Broken Link"))
             .then_some(0.5)
             .or(name_opacity);
-        let connected = self.entry_icons.contains_folder(&file.path);
-        let mut kind = (accessible || !grid && kind_width > Pixels::ZERO && self.special.is_none())
-            .then(|| {
-                link.map(str::to_owned).unwrap_or_else(|| {
-                    if folder && connected {
-                        "Connected Folder".into()
-                    } else {
-                        kind_label(file)
-                    }
-                })
-            });
+        let connected = self.browser.icons.contains_folder(&file.path);
+        let mut kind = (accessible
+            || !grid && kind_width > Pixels::ZERO && self.nav.special.is_none())
+        .then(|| {
+            link.map(str::to_owned).unwrap_or_else(|| {
+                if folder && connected {
+                    "Connected Folder".into()
+                } else {
+                    kind_label(file)
+                }
+            })
+        });
         let mut modified = file
             .modified
             .zip(layout.now)
@@ -106,7 +107,7 @@ impl FileManager {
         let mut size = if grid && !accessible {
             None
         } else if folder {
-            match self.measurement(&file.path) {
+            match self.inspector.item_info.measurement(&file.path) {
                 Some(item_info::Measurement::Ready(value)) => Some(measured_size_text(value)),
                 _ => None,
             }
@@ -115,13 +116,13 @@ impl FileManager {
         };
         let draggable = !connected;
         let picture = grid
-            .then(|| self.thumbs.get(&self.state, file, cx))
+            .then(|| self.inspector.thumbnails.get(&self.state, file, cx))
             .flatten();
-        let artwork = self.entry_icons.get(file);
+        let artwork = self.browser.icons.get(file);
         let glyph = |size, badge| {
             entry_glyph(
                 artwork,
-                &self.extras.styles,
+                &self.sidebar.styles,
                 size,
                 grid,
                 icon_opacity,
@@ -147,19 +148,20 @@ impl FileManager {
         let mut out = out
             .id(("entry", i))
             .when(selected && spotlighted, |d| {
-                d.relative().children(self.tour.mark(tour::Step::Open, cx))
+                d.relative()
+                    .children(self.chrome.tour.mark(tour::Step::Open, cx))
             })
             .when(!grid, |d| d.transition_feedback(110, None))
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 let mods = event.modifiers();
                 this.select(i, mods.shift, mods.control || mods.platform, w, cx);
-                if let Some(path) = this.entries.get(i).map(|entry| entry.path.clone()) {
+                if let Some(path) = this.browser.entries.get(i).map(|entry| entry.path.clone()) {
                     // Some X11 devices count clicks across top-level windows.
                     // A double-click opens only the row pressed in this view.
-                    let previous = this.last_entry_click.replace(path.clone());
+                    let previous = this.browser.last_click.replace(path.clone());
                     if event.click_count() == 2 && previous.as_ref() == Some(&path) {
-                        this.last_entry_click = None;
-                        if this.entries[i].kind == EntryKind::Folder
+                        this.browser.last_click = None;
+                        if this.browser.entries[i].kind == EntryKind::Folder
                             && (mods.control || mods.platform)
                         {
                             cx.emit(tabs::TabEvent::Open(path));
@@ -196,7 +198,7 @@ impl FileManager {
                 caption.into_any_element()
             };
             out = out.child(artwork).child(caption);
-        } else if self.special == Some(SpecialPlace::Recents) {
+        } else if self.nav.special == Some(SpecialPlace::Recents) {
             let date = cell_text(&mut modified, "--");
             let icon = glyph(ui.metrics.file_icon(), false);
             let location: SharedString = self.recent_location(&file.path).into();
@@ -282,7 +284,7 @@ impl FileManager {
                 ));
             }
         }
-        if (grid || self.special.is_some()) && draggable {
+        if (grid || self.nav.special.is_some()) && draggable {
             let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
             out = out.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
         }
@@ -305,6 +307,7 @@ impl FileManager {
                 gpui::MouseButton::Middle,
                 cx.listener(move |this, _, _, cx| {
                     if let Some(entry) = this
+                        .browser
                         .entries
                         .get(i)
                         .filter(|entry| entry.kind == EntryKind::Folder)
@@ -326,7 +329,7 @@ impl FileManager {
             }),
         );
         let out = if selected && spotlighted {
-            self.tour.opening_folder(out)
+            self.chrome.tour.opening_folder(out)
         } else {
             out.into_any_element()
         };
@@ -352,7 +355,7 @@ impl FileManager {
             if cut {
                 detail.push("Cut".into());
             }
-            if self.special == Some(SpecialPlace::Recents)
+            if self.nav.special == Some(SpecialPlace::Recents)
                 && let Some(parent) = position.parent()
             {
                 detail.push(parent.display().to_string());
@@ -360,7 +363,7 @@ impl FileManager {
             node.set_description(detail.join(", "));
             node.set_selected(selected);
             node.set_position_in_set(i + 1);
-            node.set_size_of_set(self.entries.len());
+            node.set_size_of_set(self.browser.entries.len());
             if grid {
                 node.set_row_index(i / columns);
                 node.set_column_index(i % columns);
@@ -373,12 +376,12 @@ impl FileManager {
         .actions(
             &[Action::Focus, Action::Click, Action::ScrollIntoView],
             Rc::new(cx.listener(move |this, request: &ActionRequest, w, cx| {
-                let Some(index) = this.entries.index(&position) else {
+                let Some(index) = this.browser.entries.index(&position) else {
                     return;
                 };
                 if request.action == Action::Click
-                    && this.tour.is_expected_folder(&position)
-                    && this.entries[index].kind == EntryKind::Folder
+                    && this.chrome.tour.is_expected_folder(&position)
+                    && this.browser.entries[index].kind == EntryKind::Folder
                 {
                     this.open_entry(index, w, cx);
                     return;
@@ -390,15 +393,21 @@ impl FileManager {
                 let row = index / this.columns(w);
                 match request.data {
                     Some(ActionData::ScrollHint(ScrollHint::TopEdge | ScrollHint::TopLeft)) => {
-                        this.scroll.scroll_to_item_strict(row, ScrollStrategy::Top);
+                        this.browser
+                            .scroll
+                            .scroll_to_item_strict(row, ScrollStrategy::Top);
                     }
                     Some(ActionData::ScrollHint(
                         ScrollHint::BottomEdge | ScrollHint::BottomRight,
                     )) => {
-                        this.scroll
+                        this.browser
+                            .scroll
                             .scroll_to_item_strict(row, ScrollStrategy::Bottom);
                     }
-                    _ => this.scroll.scroll_to_item(row, ScrollStrategy::Center),
+                    _ => this
+                        .browser
+                        .scroll
+                        .scroll_to_item(row, ScrollStrategy::Center),
                 }
                 cx.notify();
             })),

@@ -129,8 +129,8 @@ impl Notices {
 
 impl FileManager {
     pub(super) fn has_inline_folder_error(&self) -> bool {
-        self.is_trash() && self.trash.list.is_none()
-            || self.special.is_none() && self.folder_unavailable && !self.search.has_query
+        self.nav.is_trash() && self.browser.trash.list.is_none()
+            || self.nav.special.is_none() && self.nav.unavailable && !self.search.has_query
     }
 
     pub(super) fn report_folder_warning(
@@ -141,7 +141,11 @@ impl FileManager {
         if warning.is_none() {
             self.clear_folder_warning();
         }
-        if let Some(warning) = self.notices.new_folder_warning(&self.path, warning) {
+        if let Some(warning) = self
+            .chrome
+            .notices
+            .new_folder_warning(&self.nav.path, warning)
+        {
             self.clear_folder_warning();
             self.push_notice(
                 Source::FolderWarning,
@@ -153,7 +157,8 @@ impl FileManager {
     }
 
     pub(super) fn clear_folder_warning(&mut self) {
-        self.notices
+        self.chrome
+            .notices
             .cards
             .retain(|notice| notice.source != Source::FolderWarning);
     }
@@ -189,8 +194,8 @@ impl FileManager {
             OperationNotice::Success(text) => (text, Kind::Success),
             OperationNotice::Error(text) => (text, Kind::Error),
         };
-        let id = self.notices.next_id;
-        self.notices.next_id += 1;
+        let id = self.chrome.notices.next_id;
+        self.chrome.notices.next_id += 1;
         let mut notice = Notice {
             id,
             text,
@@ -202,32 +207,42 @@ impl FileManager {
             paint: PaintCapture::default(),
         };
         Self::start_notice_timer(&mut notice, cx);
-        self.notices.cards.push(notice);
-        if self.notices.cards.len() > 4 {
+        self.chrome.notices.cards.push(notice);
+        if self.chrome.notices.cards.len() > 4 {
             // Preserve a live action when ordinary notices fill the stack.
             let oldest = self
+                .chrome
                 .notices
                 .cards
                 .iter()
                 .find(|notice| notice.reveal.is_none())
-                .unwrap_or(&self.notices.cards[0])
+                .unwrap_or(&self.chrome.notices.cards[0])
                 .id;
             self.dismiss_notice(oldest, cx);
         }
     }
 
     fn dismiss_notice(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(index) = self.notices.cards.iter().position(|notice| notice.id == id) else {
+        let Some(index) = self
+            .chrome
+            .notices
+            .cards
+            .iter()
+            .position(|notice| notice.id == id)
+        else {
             return;
         };
-        let notice = self.notices.cards.remove(index);
+        let notice = self.chrome.notices.cards.remove(index);
         if !crate::appearance::reduce_motion() {
-            self.notices
+            self.chrome
+                .notices
                 .pending_exits
                 .push((id, Instant::now(), notice.paint));
         }
-        if notice.source == Source::Error && self.error.as_deref() == Some(notice.text.as_str()) {
-            self.error = None;
+        if notice.source == Source::Error
+            && self.chrome.error.as_deref() == Some(notice.text.as_str())
+        {
+            self.chrome.error = None;
         }
         cx.notify();
     }
@@ -243,7 +258,13 @@ impl FileManager {
     }
 
     fn hover_notice(&mut self, id: u64, hovered: bool, cx: &mut Context<Self>) {
-        let Some(notice) = self.notices.cards.iter_mut().find(|notice| notice.id == id) else {
+        let Some(notice) = self
+            .chrome
+            .notices
+            .cards
+            .iter_mut()
+            .find(|notice| notice.id == id)
+        else {
             return;
         };
         if hovered {
@@ -255,10 +276,12 @@ impl FileManager {
 
     fn sync_notice_error(&mut self, cx: &mut Context<Self>) {
         let error = self
+            .chrome
             .error
             .as_ref()
             .filter(|_| !self.has_inline_folder_error());
         if self
+            .chrome
             .notices
             .cards
             .iter()
@@ -266,7 +289,8 @@ impl FileManager {
         {
             return;
         }
-        self.notices
+        self.chrome
+            .notices
             .cards
             .retain(|notice| notice.source != Source::Error);
         if let Some(error) = error.cloned() {
@@ -275,49 +299,50 @@ impl FileManager {
     }
 
     pub(super) fn notice_cards(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
-        if let Some(notice) = self.operation_notice.take() {
+        if let Some(notice) = self.chrome.operation_notice.take() {
             self.push_notice(Source::Operation, notice, None, cx);
         }
         self.sync_notice_error(cx);
         let now = Instant::now();
         let reduced = crate::appearance::reduce_motion();
-        self.notices
-            .outgoing
-            .extend(
-                self.notices
-                    .pending_exits
-                    .drain(..)
-                    .filter_map(|(id, started, capture)| {
-                        if reduced || now.duration_since(started) >= crate::motion::TOAST_EXIT {
-                            return None;
-                        }
-                        let paint = capture.snapshot(window)?;
-                        Some(OutgoingNotice { id, started, paint })
-                    }),
-            );
-        self.notices.outgoing.retain(|notice| {
+        self.chrome.notices.outgoing.extend(
+            self.chrome
+                .notices
+                .pending_exits
+                .drain(..)
+                .filter_map(|(id, started, capture)| {
+                    if reduced || now.duration_since(started) >= crate::motion::TOAST_EXIT {
+                        return None;
+                    }
+                    let paint = capture.snapshot(window)?;
+                    Some(OutgoingNotice { id, started, paint })
+                }),
+        );
+        self.chrome.notices.outgoing.retain(|notice| {
             !reduced && now.duration_since(notice.started) < crate::motion::TOAST_EXIT
         });
-        if !self.notices.outgoing.is_empty() {
+        if !self.chrome.notices.outgoing.is_empty() {
             window.request_animation_frame();
         }
-        if self.notices.cards.is_empty() && self.notices.outgoing.is_empty() {
+        if self.chrome.notices.cards.is_empty() && self.chrome.notices.outgoing.is_empty() {
             return None;
         }
         let mut cards = self
+            .chrome
             .notices
             .cards
             .iter()
             .map(|notice| (notice.id, self.notice_card(notice, cx).into_any_element()))
             .chain(
-                self.notices
+                self.chrome
+                    .notices
                     .outgoing
                     .iter()
                     .map(|notice| (notice.id, notice.element(now))),
             )
             .collect::<Vec<_>>();
         cards.sort_by_key(|(id, _)| *id);
-        let inspector = if self.panel {
+        let inspector = if self.inspector.visible {
             self.panel_width(window)
         } else {
             0.

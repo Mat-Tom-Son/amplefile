@@ -18,17 +18,24 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.edits.busy || crate::dialog::active(window, cx) {
+        if self.browser.name_editor.busy || crate::dialog::active(window, cx) {
             return;
         }
-        paths.retain(|path| !self.folders.iter().any(|folder| folder.root == *path));
+        paths.retain(|path| {
+            !self
+                .sidebar
+                .folders
+                .iter()
+                .any(|folder| folder.root == *path)
+        });
         if paths.is_empty() {
             return;
         }
         let action = WindowAction::Trash {
             paths: paths.clone(),
         };
-        let Some(question) = confirmation(&paths, &self.folders, &self.entries) else {
+        let Some(question) = confirmation(&paths, &self.sidebar.folders, &self.browser.entries)
+        else {
             self.window_action(action, window, cx);
             return;
         };

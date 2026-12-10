@@ -30,12 +30,12 @@ impl FileManager {
             cx.notify();
             return;
         }
-        self.agent_state.sending = true;
+        self.chat.agent_state.sending = true;
         self.chat.busy = true;
         self.chat.error = None;
         self.chat.models.open = false;
         self.chat.draft_write = None;
-        self.drafts.remove(&key);
+        self.chat.drafts.by_chat.remove(&key);
         self.chat.refs.items.clear();
         self.chat.load_text(String::new(), w, cx);
         self.update_agent_draft_presence(cx);
@@ -67,7 +67,7 @@ impl FileManager {
             let _ = this.update_in(w, |this, w, cx| {
                 if !reconciled {
                     this.finish_agent_send();
-                    this.agent_state.load_error =
+                    this.chat.agent_state.load_error =
                         Some("The previous AmpleFile Agent send could not be confirmed.".into());
                     cx.notify();
                     return;
@@ -104,7 +104,7 @@ impl FileManager {
     }
 
     fn finish_agent_send(&mut self) {
-        self.agent_state.sending = false;
+        self.chat.agent_state.sending = false;
         self.chat.busy = false;
     }
 

@@ -292,52 +292,76 @@ impl Guide {
         actions
     }
 }
+impl Guide {
+    pub(super) fn observe_listing(&mut self, path: &Path, entries: &file_list::Listing) {
+        const MISSING_FOLDER: &str = "AmpleFile couldn’t find the folder in Documents.";
+        if self.step == Some(Open)
+            && let Some(target) = &self.target
+            && target.parent() == Some(path)
+            && entries.index(target).is_none()
+            && self.error.as_deref() != Some(MISSING_FOLDER)
+        {
+            self.error = Some(MISSING_FOLDER.into());
+        }
+    }
+}
+
 impl FileManager {
     pub(super) fn tour_copy(&self, step: Step) -> (&'static str, String) {
-        if step == Chats && self.extras.chats.is_empty() {
+        if step == Chats && self.sidebar.chats.is_empty() {
             (
                 "Chats",
                 "Your Chats will appear here when you message a Worker.".into(),
             )
         } else {
-            self.tour.copy(step)
+            self.chrome.tour.copy(step)
         }
     }
 
     pub fn visible_tour(&self) -> Option<Step> {
-        self.tour.step.filter(|_| !self.tour.creating)
+        self.chrome.tour.step.filter(|_| !self.chrome.tour.creating)
     }
     pub fn begin_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        cx.global_mut::<Session>().owner = Some(cx.weak_entity());
-        self.extras.suggestion_read = None;
-        self.tour.first = self.folders.is_empty();
-        self.tour.target = None;
-        self.tour.catalog = None;
+        let owner = cx.weak_entity();
+        let previous = cx.global_mut::<Session>().owner.replace(owner);
+        if let Some(previous) = previous.filter(|owner| owner.entity_id() != cx.entity_id()) {
+            let _ = previous.update(cx, |view, cx| {
+                view.chrome.tour.step = None;
+                view.chrome.tour.motion = Default::default();
+                view.refresh_folder_suggestions(cx);
+                cx.notify();
+            });
+        }
+        self.inspector.folder_panel.suggestion_read = None;
+        self.chrome.tour.first = self.sidebar.folders.is_empty();
+        self.chrome.tour.target = None;
+        self.chrome.tour.catalog = None;
         self.tour_step(Opening, w, cx);
         w.refresh();
     }
     fn tour_documents(&self) -> Option<&Path> {
-        self.standard
+        self.sidebar
+            .standard
             .iter()
             .find_map(|(path, _, kind)| (*kind == "documents").then_some(path.as_path()))
     }
     fn tour_step(&mut self, step: Step, w: &mut Window, cx: &mut Context<Self>) {
-        if self.tour.step != Some(step) {
-            self.tour.motion.change_step(w);
+        if self.chrome.tour.step != Some(step) {
+            self.chrome.tour.motion.change_step(w);
         }
-        self.tour.step = Some(step);
-        self.tour.serial += 1;
-        self.tour.error = None;
-        self.tour.busy = false;
-        self.tour.selected = 0;
-        self.tour.picker = false;
-        self.tour.choosing = false;
-        self.tour.creating = false;
-        self.tour.keyboard = false;
-        self.tour.measured.set(None);
+        self.chrome.tour.step = Some(step);
+        self.chrome.tour.serial += 1;
+        self.chrome.tour.error = None;
+        self.chrome.tour.busy = false;
+        self.chrome.tour.selected = 0;
+        self.chrome.tour.picker = false;
+        self.chrome.tour.choosing = false;
+        self.chrome.tour.creating = false;
+        self.chrome.tour.keyboard = false;
+        self.chrome.tour.measured.set(None);
         if step == Folders
-            && self.folder.is_none()
-            && let Some(first) = self.folders.first()
+            && self.nav.folder.is_none()
+            && let Some(first) = self.sidebar.folders.first()
         {
             self.go(first.root.clone(), w, cx);
         }
@@ -347,7 +371,7 @@ impl FileManager {
             self.go(documents.to_path_buf(), w, cx);
         }
         if matches!(step, Connect | Model | Message | History) {
-            self.panel = true;
+            self.inspector.visible = true;
         }
         if step == Connect {
             self.show_folder_panel(false, w, cx);
@@ -356,19 +380,20 @@ impl FileManager {
             self.show_folder_panel(true, w, cx);
         }
         if step == Message {
-            self.tour.prompts = self.tour_prompts(cx);
+            self.chrome.tour.prompts = self.tour_prompts(cx);
         }
         if step == Model {
-            if self.tour.setup.codes.is_empty() {
-                self.tour.setup = harness_setup::Controls::new(w, cx);
+            if self.chrome.tour.setup.codes.is_empty() {
+                self.chrome.tour.setup = harness_setup::Controls::new(w, cx);
             }
-            if self.tour.filter.is_none() {
+            if self.chrome.tour.filter.is_none() {
                 let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Models"));
                 cx.subscribe(&input, |s, input, ev, cx| match ev {
                     InputEvent::Change => cx.notify(),
-                    InputEvent::PressEnter { secondary: false } if s.tour.picker => {
+                    InputEvent::PressEnter { secondary: false } if s.chrome.tour.picker => {
                         let q = input.read(cx).value().trim().to_lowercase();
                         if let Some(model) = s
+                            .chrome
                             .tour
                             .catalog
                             .as_ref()
@@ -392,74 +417,76 @@ impl FileManager {
                     _ => {}
                 })
                 .detach();
-                self.tour.filter = Some(input);
+                self.chrome.tour.filter = Some(input);
             }
             self.read_setup_states(cx);
             self.read_updates(false, cx);
             self.read_tour_apps(cx);
         }
-        self.tour.focus.focus(w);
+        self.chrome.tour.focus.focus(w);
         cx.notify();
     }
     fn finish_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = preferences::write(&marker(&self.state), &true) {
-            self.tour.error = Some(e.to_string());
+            self.chrome.tour.error = Some(e.to_string());
             cx.notify();
             return;
         }
         let session = cx.global_mut::<Session>();
         session.done = true;
         session.owner = None;
-        self.tour.step = None;
-        self.tour.motion = Default::default();
-        self.tour.serial += 1;
+        self.chrome.tour.step = None;
+        self.chrome.tour.motion = Default::default();
+        self.chrome.tour.serial += 1;
         self.focus.focus(w);
+        self.refresh_folder_suggestions(cx);
         cx.notify();
     }
-    pub fn sync_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.agent || !self.front_tab || self.loading {
+    pub(super) fn advance_tour_for_location(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.agent || !self.nav.front_tab || self.nav.loading {
             return;
         }
         let Some(s) = cx.try_global::<Session>() else {
             return;
         };
         let owner = s.owner.as_ref().and_then(WeakEntity::upgrade);
-        if self.tour.step.is_some()
+        if self.chrome.tour.step.is_some()
             && !owner
                 .as_ref()
                 .is_some_and(|e| e.entity_id() == cx.entity_id())
         {
-            self.tour.step = None;
-            self.tour.motion = Default::default();
+            self.chrome.tour.step = None;
+            self.chrome.tour.motion = Default::default();
             return;
         }
-        if self.tour.step.is_none() && !s.done && owner.is_none() && w.is_window_active() {
+        if self.chrome.tour.step.is_none() && !s.done && owner.is_none() && w.is_window_active() {
             self.begin_tour(w, cx);
         }
-        if self.tour.creating && !self.edits.is_open() && !self.edits.busy {
-            self.tour.creating = false;
-            if let Some(f) = self.folder.as_ref() {
-                self.tour.target = Some(f.root.clone());
+        if self.chrome.tour.creating
+            && !self.browser.name_editor.is_open()
+            && !self.browser.name_editor.busy
+        {
+            self.chrome.tour.creating = false;
+            if let Some(f) = self.nav.folder.as_ref() {
+                self.chrome.tour.target = Some(f.root.clone());
                 self.tour_step(Storage, w, cx);
             } else {
-                self.tour.focus.focus(w);
+                self.chrome.tour.focus.focus(w);
                 cx.notify();
             }
         }
-        if let Some(target) = self.tour.target.as_ref() {
-            if self.tour.step == Some(Open) && self.path == *target {
+        if let Some(target) = self.chrome.tour.target.as_ref() {
+            if self.chrome.tour.step == Some(Open) && self.nav.path == *target {
                 self.tour_step(Connect, w, cx);
-            } else if self.tour.step == Some(Open)
-                && target.parent().is_some_and(|parent| parent == self.path)
-                && !self.entries.iter().any(|entry| &entry.path == target)
-            {
-                self.tour.error = Some("AmpleFile couldn’t find the folder in Documents.".into());
-            } else if self.tour.step == Some(Connect)
-                && self.folder.as_ref().is_some_and(|f| f.root == *target)
+            } else if self.chrome.tour.step == Some(Connect)
+                && self.nav.folder.as_ref().is_some_and(|f| f.root == *target)
             {
                 self.tour_step(Storage, w, cx);
             }
         }
+        self.chrome
+            .tour
+            .observe_listing(&self.nav.path, &self.browser.entries);
     }
     pub fn tour_command(
         &mut self,
@@ -468,15 +495,18 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tour.step != Some(step) {
+        if self.chrome.tour.step != Some(step) {
             return;
         }
         use Command as C;
         match action {
             C::Skip => self.finish_tour(w, cx),
-            C::Advance if step == Model && self.tour.checking && self.tour.catalog.is_none() => {}
+            C::Advance
+                if step == Model
+                    && self.chrome.tour.checking
+                    && self.chrome.tour.catalog.is_none() => {}
             C::Advance => {
-                let seq = self.tour.sequence();
+                let seq = self.chrome.tour.sequence();
                 if let Some(next) = seq
                     .iter()
                     .position(|&v| v == step)
@@ -487,16 +517,16 @@ impl FileManager {
                     self.finish_tour(w, cx);
                 }
             }
-            C::Create if !self.tour.busy => {
+            C::Create if !self.chrome.tour.busy => {
                 let documents = self.tour_documents().map(Path::to_path_buf);
                 let Some(documents) = documents else {
-                    self.tour.error = Some("AmpleFile couldn’t open Documents.".into());
+                    self.chrome.tour.error = Some("AmpleFile couldn’t open Documents.".into());
                     cx.notify();
                     return;
                 };
                 let state = self.state.clone();
-                let ticket = self.tour.serial;
-                self.tour.busy = true;
+                let ticket = self.chrome.tour.serial;
+                self.chrome.tour.busy = true;
                 cx.notify();
                 let task=cx.background_executor().spawn(async move{
                     let target=documents.join("AmpleFile");
@@ -510,18 +540,18 @@ impl FileManager {
                 cx.spawn_in(w, async move |v, w| {
                     let result = task.await;
                     let _ = v.update_in(w, |v, w, cx| {
-                        if v.tour.serial != ticket {
+                        if v.chrome.tour.serial != ticket {
                             return;
                         }
-                        v.tour.busy = false;
+                        v.chrome.tour.busy = false;
                         match result {
                             Ok(target) => {
                                 let Some(parent) = target.parent().map(Path::to_path_buf) else {
                                     return;
                                 };
-                                v.tour.target = Some(target.clone());
-                                v.reveal_on_load = Some(target);
-                                if v.path == parent {
+                                v.chrome.tour.target = Some(target.clone());
+                                v.nav.reveal_on_load = Some(target);
+                                if v.nav.path == parent {
                                     v.load(w, cx);
                                 } else {
                                     v.go(parent, w, cx);
@@ -529,7 +559,7 @@ impl FileManager {
                                 v.tour_step(Open, w, cx);
                             }
                             Err(_) => {
-                                v.tour.error =
+                                v.chrome.tour.error =
                                     Some("AmpleFile couldn’t make the folder in Documents.".into());
                                 cx.notify();
                             }
@@ -539,31 +569,33 @@ impl FileManager {
                 .detach();
             }
             C::Choose => {
-                self.tour.choosing = !self.tour.choosing;
+                self.chrome.tour.choosing = !self.chrome.tour.choosing;
                 cx.notify();
             }
             C::NewFolder => {
-                self.tour.creating = true;
+                self.chrome.tour.creating = true;
                 self.name(file_actions::NameAction::NewConnectedFolder, w, cx);
+                self.advance_tour_for_location(w, cx);
             }
             C::Browse => {
-                let ticket = self.tour.serial;
+                let ticket = self.chrome.tour.serial;
                 let pick =
                     crate::folder_prompt::choose(&self.state, "Choose a Folder", "Choose", w, cx);
                 cx.spawn_in(w, async move |v, w| {
                     let result = pick.await;
                     let _ = v.update_in(w, |v, w, cx| {
-                        if v.tour.serial != ticket {
+                        if v.chrome.tour.serial != ticket {
                             return;
                         }
                         match result {
                             Ok(Some(path)) => {
-                                v.tour.target = Some(path.clone());
+                                v.chrome.tour.target = Some(path.clone());
                                 v.go(path, w, cx);
                                 v.tour_step(Connect, w, cx);
                             }
                             Err(_) => {
-                                v.tour.error = Some("AmpleFile couldn’t open that folder.".into());
+                                v.chrome.tour.error =
+                                    Some("AmpleFile couldn’t open that folder.".into());
                                 cx.notify();
                             }
                             _ => {}
@@ -573,9 +605,9 @@ impl FileManager {
                 .detach();
             }
             C::Models => {
-                self.tour.picker = !self.tour.picker;
-                if self.tour.picker
-                    && let Some(field) = &self.tour.filter
+                self.chrome.tour.picker = !self.chrome.tour.picker;
+                if self.chrome.tour.picker
+                    && let Some(field) = &self.chrome.tour.filter
                 {
                     field.update(cx, |f, cx| {
                         f.set_value("", w, cx);
@@ -584,7 +616,10 @@ impl FileManager {
                     let filter = field.clone();
                     let owner = cx.weak_entity();
                     w.on_next_frame(move |w, cx| {
-                        if owner.upgrade().is_some_and(|v| v.read(cx).tour.picker) {
+                        if owner
+                            .upgrade()
+                            .is_some_and(|v| v.read(cx).chrome.tour.picker)
+                        {
                             filter.update(cx, |field, cx| field.focus(w, cx));
                         }
                     });
@@ -595,6 +630,7 @@ impl FileManager {
             C::OtherApps => self.toggle_other_apps(cx),
             C::Setup(h) => {
                 if let Some((_, act)) = self
+                    .chrome
                     .tour
                     .catalog
                     .as_ref()
@@ -625,9 +661,9 @@ impl FileManager {
             }
             C::SubmitCode(h, id) => self.submit_provider_code(h, id, w, cx),
             C::Suggest(index)
-                if self.folder.is_some()
-                    && self.tour.has_ready()
-                    && let Some(prompt) = self.tour.prompts.get(index).cloned() =>
+                if self.nav.folder.is_some()
+                    && self.chrome.tour.has_ready()
+                    && let Some(prompt) = self.chrome.tour.prompts.get(index).cloned() =>
             {
                 self.send_suggestion(prompt, w, cx);
                 self.tour_step(Chats, w, cx);
@@ -645,22 +681,22 @@ impl FileManager {
         self.suggested_requests()
     }
     fn tour_folder(&mut self, p: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        self.tour.target = Some(p.clone());
+        self.chrome.tour.target = Some(p.clone());
         self.go(p, w, cx);
         self.tour_step(Connect, w, cx);
     }
     fn tour_cycle(&mut self, step: Step, delta: isize, w: &mut Window, cx: &mut Context<Self>) {
-        let len = self.tour.controls(step).len();
-        self.tour.selected =
-            (self.tour.selected as isize + delta).rem_euclid(len as isize) as usize;
-        self.tour.keyboard = true;
-        self.tour.focus.focus(w);
+        let len = self.chrome.tour.controls(step).len();
+        self.chrome.tour.selected =
+            (self.chrome.tour.selected as isize + delta).rem_euclid(len as isize) as usize;
+        self.chrome.tour.keyboard = true;
+        self.chrome.tour.focus.focus(w);
         cx.notify();
     }
     fn close_tour_or_picker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.tour.picker {
-            self.tour.picker = false;
-            self.tour.focus.focus(w);
+        if self.chrome.tour.picker {
+            self.chrome.tour.picker = false;
+            self.chrome.tour.focus.focus(w);
             cx.notify();
         } else {
             self.finish_tour(w, cx);
@@ -670,8 +706,8 @@ impl FileManager {
         let Some(step) = self.visible_tour() else {
             return;
         };
-        let actions = self.tour.controls(step);
-        if step == Model && self.tour.picker {
+        let actions = self.chrome.tour.controls(step);
+        if step == Model && self.chrome.tour.picker {
             match e.keystroke.key.as_str() {
                 "escape" => self.close_tour_or_picker(w, cx),
                 "enter" => self.tour_pick_first(w, cx),
@@ -695,18 +731,18 @@ impl FileManager {
             "escape" => self.close_tour_or_picker(w, cx),
             "tab" => {
                 let n = actions.len();
-                self.tour.selected = (self.tour.selected
+                self.chrome.tour.selected = (self.chrome.tour.selected
                     + if e.keystroke.modifiers.shift {
                         n - 1
                     } else {
                         1
                     })
                     % n;
-                self.tour.focus.focus(w);
+                self.chrome.tour.focus.focus(w);
                 cx.notify();
             }
-            "enter" | "space" if self.tour.focus.is_focused(w) => {
-                self.tour_command(step, actions[self.tour.selected].0, w, cx)
+            "enter" | "space" if self.chrome.tour.focus.is_focused(w) => {
+                self.tour_command(step, actions[self.chrome.tour.selected].0, w, cx)
             }
             _ => return,
         }

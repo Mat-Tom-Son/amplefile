@@ -26,6 +26,7 @@ impl FileManager {
         let detail = entry.detail.clone();
         let selected = self.chat.id == id && self.chat.child.is_none();
         let hovered = self
+            .chat
             .agent_history
             .as_ref()
             .and_then(|history| history.hovered_chat.as_ref())
@@ -51,7 +52,7 @@ impl FileManager {
                         .on_hover(cx.listener({
                             let id = id.clone();
                             move |this, hovered, _, cx| {
-                                let Some(history) = &mut this.agent_history else { return };
+                                let Some(history) = &mut this.chat.agent_history else { return };
                                 if *hovered {
                                     if history.hovered_chat.as_ref() == Some(&id) {
                                         return;
@@ -98,12 +99,12 @@ impl FileManager {
                         .tooltip(format!("Actions for {label}"))
                         .accessible_as(Role::Button, format!("Actions for {label}"))
                         .accessible_properties({
-                            let open = matches!(self.agent_history.as_ref().and_then(|h| h.editing.as_ref()), Some(Edit::Menu(open)) if open == &id);
+                            let open = matches!(self.chat.agent_history.as_ref().and_then(|h| h.editing.as_ref()), Some(Edit::Menu(open)) if open == &id);
                             move |node| node.set_expanded(open)
                         })
                         .disabled(
                             status == Some("Working")
-                                || self.agent_history.as_ref().is_some_and(|h| h.busy),
+                                || self.chat.agent_history.as_ref().is_some_and(|h| h.busy),
                         )
                         .on_click(cx.listener({
                             let id = id.clone();
@@ -111,7 +112,7 @@ impl FileManager {
                         })),
                 ),
         );
-        if let Some(history) = &self.agent_history {
+        if let Some(history) = &self.chat.agent_history {
             match &history.editing {
                 Some(Edit::Menu(open)) if open == &id => {
                     let rename = id.clone();
@@ -180,7 +181,7 @@ impl FileManager {
                                     .accessible()
                                     .disabled(history.busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(history) = &mut this.agent_history {
+                                        if let Some(history) = &mut this.chat.agent_history {
                                             history.editing = None;
                                             cx.notify();
                                         }
@@ -193,12 +194,12 @@ impl FileManager {
         }
         let mut rows = Vec::new();
         if self
-            .extras
+            .chat
             .branches
             .expanded
             .contains(&(SCOPE.into(), id.clone()))
         {
-            for (depth, child) in self.extras.branches.visible(SCOPE, &id) {
+            for (depth, child) in self.chat.branches.visible(SCOPE, &id) {
                 let child_id = child.chat.clone();
                 let row = row()
                     .ml(ICON_GUTTER * depth as f32)
@@ -234,7 +235,7 @@ impl FileManager {
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<Div> {
-        let history = self.agent_history.as_ref()?;
+        let history = self.chat.agent_history.as_ref()?;
         if !history.open {
             *history.child_fades.borrow_mut() = Default::default();
             return None;
@@ -319,6 +320,7 @@ impl FileManager {
 
     pub(crate) fn agent_background_work(&self, cx: &Context<Self>) -> Option<Button> {
         let background = self
+            .chat
             .agent_history
             .as_ref()?
             .projection

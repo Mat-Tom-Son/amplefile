@@ -875,6 +875,17 @@ pub struct PanelMotion {
 
 impl PanelMotion {
     pub fn sample(&mut self, tab: Option<PanelTab>, window: &Window) -> PanelFrame {
+        if self.initialized
+            && self.page == tab
+            && self.entry.is_none()
+            && self.arriving.is_none()
+            && self.thumb.travel.is_none()
+        {
+            return PanelFrame {
+                thumb: f32::from(tab == Some(PanelTab::History)),
+                ..PanelFrame::default()
+            };
+        }
         let now = Instant::now();
         let animate = !appearance::reduce_motion() && self.initialized;
         if !animate || tab.is_none() {

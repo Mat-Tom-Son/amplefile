@@ -106,7 +106,8 @@ impl FileManager {
         } else if self.agent {
             "AmpleFile"
         } else {
-            self.folder
+            self.nav
+                .folder
                 .as_ref()
                 .map_or("Worker", |folder| folder.name.as_str())
         }

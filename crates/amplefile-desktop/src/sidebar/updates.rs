@@ -185,7 +185,7 @@ fn request(view: &mut FileManager, harness: Harness, row: Update, cx: &mut Conte
         });
         if let Err(error) = result {
             let _ = this.update(cx, |view, cx| {
-                view.error = Some(error.to_string());
+                view.chrome.error = Some(error.to_string());
                 cx.notify();
             });
         }
@@ -352,7 +352,7 @@ pub(super) fn footer(
                         .when(focused_inside, |hide| hide.opacity(1.)),
                     cx.listener(move |view, _, _, cx| {
                         if let Err(error) = Updates::dismiss(harness, &version, &view.state, cx) {
-                            view.error = Some(error.to_string());
+                            view.chrome.error = Some(error.to_string());
                             cx.notify();
                         }
                     }),

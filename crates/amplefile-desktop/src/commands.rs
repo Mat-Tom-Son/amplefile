@@ -19,10 +19,11 @@ pub(super) enum PlaceAction {
 }
 impl FileManager {
     fn selected_path(&self) -> PathBuf {
-        self.cursor
-            .and_then(|i| self.entries.get(i))
-            .filter(|f| self.selected.contains(&f.path))
-            .map_or_else(|| self.path.clone(), |f| f.path.clone())
+        self.browser
+            .cursor
+            .and_then(|i| self.browser.entries.get(i))
+            .filter(|f| self.browser.selected.contains(&f.path))
+            .map_or_else(|| self.nav.path.clone(), |f| f.path.clone())
     }
     pub(super) fn place_action(
         &mut self,
@@ -58,7 +59,8 @@ impl FileManager {
                 cx.spawn(async move |this, cx| {
                     if let Err(e) = run.await {
                         let _ = this.update(cx, |this, cx| {
-                            this.operation_notice = Some(OperationNotice::Error(e.to_string()));
+                            this.chrome.operation_notice =
+                                Some(OperationNotice::Error(e.to_string()));
                             cx.notify()
                         });
                     }
@@ -76,7 +78,7 @@ impl FileManager {
         self.place_action(PlaceAction::Terminal, path, window, cx);
     }
     pub fn bind_places(&self, ui: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        if self.is_trash() {
+        if self.nav.is_trash() {
             return ui;
         }
         ui.on_action(cx.listener(|this, _: &OpenInNewTab, w, cx| {
@@ -89,8 +91,8 @@ impl FileManager {
             this.place_action(PlaceAction::Reveal, this.selected_path(), w, cx)
         }))
         .on_action(cx.listener(|this, _: &Terminal, w, cx| {
-            if this.special.is_none() {
-                this.terminal_here(this.path.clone(), w, cx)
+            if this.nav.special.is_none() {
+                this.terminal_here(this.nav.path.clone(), w, cx)
             }
         }))
         .on_action(cx.listener(|this, _: &CopyPath, w, cx| {

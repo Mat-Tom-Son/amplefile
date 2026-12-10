@@ -17,6 +17,7 @@ impl FileManager {
     ) -> gpui::AnyElement {
         let accent = appearance::accent_roles();
         let index = self
+            .chrome
             .tour
             .controls(step)
             .iter()
@@ -26,7 +27,7 @@ impl FileManager {
                 _ => 999,
             });
         let example = matches!(action, Command::Suggest(_));
-        let enabled = !example || self.tour.has_ready();
+        let enabled = !example || self.chrome.tour.has_ready();
         let label = label.into();
         let click = cx.listener(move |s, _, w, cx| s.tour_command(step, action, w, cx));
         let ui = appearance::overlay_ui();
@@ -48,7 +49,7 @@ impl FileManager {
                 .into_element()
         }
         .when(
-            self.tour.selected == index && self.tour.keyboard,
+            self.chrome.tour.selected == index && self.chrome.tour.keyboard,
             |button| button.inset_outline(BORDER, gpui::rgb(accent.focus)),
         );
         let spoken = match action {
@@ -72,7 +73,7 @@ impl FileManager {
         let step = self.visible_tour()?;
         let (title, body) = self.tour_copy(step);
         let ui = appearance::overlay_ui();
-        let bounds = self.tour.container.get();
+        let bounds = self.chrome.tour.container.get();
         let size = w.viewport_size();
         let width = TourCard::width(
             match step {
@@ -83,6 +84,7 @@ impl FileManager {
             size.width,
         );
         let anchor = self
+            .chrome
             .tour
             .measured
             .get()
@@ -93,13 +95,14 @@ impl FileManager {
             })
             .map(|(_, target)| target);
         let height = self
+            .chrome
             .tour
             .card
             .get()
             .filter(|(measured, _)| *measured == step)
             .map_or(TourCard::ESTIMATED_HEIGHT, |(_, height)| height);
         let placement = TourPlacement::new(size, width, height, anchor);
-        let sequence = self.tour.sequence();
+        let sequence = self.chrome.tour.sequence();
         let current = sequence.iter().position(|item| *item == step).unwrap_or(0);
         let dots = TourCard::progress(ui, sequence.len(), current);
         let mut content = TourCard::content(ui);
@@ -133,12 +136,15 @@ impl FileManager {
                     false,
                     cx,
                 ));
-            if self.tour.choosing {
-                for (i, (path, label, _)) in self
-                    .standard
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (path, _, _))| !self.folders.iter().any(|f| f.root == *path))
+            if self.chrome.tour.choosing {
+                for (i, (path, label, _)) in
+                    self.sidebar
+                        .standard
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (path, _, _))| {
+                            !self.sidebar.folders.iter().any(|f| f.root == *path)
+                        })
                 {
                     let p = path.clone();
                     choices = choices.child(
@@ -170,7 +176,7 @@ impl FileManager {
         }
         if step == Message {
             let mut options = TourCard::options();
-            for (index, label) in self.tour.prompts.iter().cloned().enumerate() {
+            for (index, label) in self.chrome.tour.prompts.iter().cloned().enumerate() {
                 options = options.child(self.tour_button(
                     step,
                     Command::Suggest(index),
@@ -181,15 +187,15 @@ impl FileManager {
             }
             content = content.child(options);
         }
-        let at_documents = self.tour_documents() == Some(self.path.as_path());
-        let listing_failed = !self.loading && self.folder_unavailable;
+        let at_documents = self.tour_documents() == Some(self.nav.path.as_path());
+        let listing_failed = !self.nav.loading && self.nav.unavailable;
         let problem = if listing_failed && at_documents {
             Some("AmpleFile couldn’t open Documents.")
         } else if step == Connect && listing_failed {
             Some("AmpleFile couldn’t open that folder.")
         } else {
-            self.tour.error.as_deref().or_else(|| {
-                (step == Connect && self.error.is_some())
+            self.chrome.tour.error.as_deref().or_else(|| {
+                (step == Connect && self.chrome.error.is_some())
                     .then_some("AmpleFile couldn’t connect this folder.")
             })
         };
@@ -203,26 +209,33 @@ impl FileManager {
             );
         }
         let mut footer = TourCard::footer()
-            .child(div().flex_1().child(
-                Description::new("tour-progress", Role::Image, self.tour.progress(step)).wrap(dots),
-            ))
+            .child(
+                div().flex_1().child(
+                    Description::new(
+                        "tour-progress",
+                        Role::Image,
+                        self.chrome.tour.progress(step),
+                    )
+                    .wrap(dots),
+                ),
+            )
             .child(self.tour_button(step, Command::Skip, "Skip", false, cx));
         if !matches!(step, Open | Connect | Make) {
             footer = footer.child(self.tour_button(
                 step,
                 Command::Advance,
-                self.tour.controls(step)[0].1.clone(),
+                self.chrome.tour.controls(step)[0].1.clone(),
                 true,
                 cx,
             ));
         }
         let view = cx.entity_id();
-        let card_size = self.tour.card.clone();
+        let card_size = self.chrome.tour.card.clone();
         content = content
             .relative()
             .child(footer)
             .when(!ui.reduce_motion, |body| {
-                body.capture_paint(self.tour.motion.body.clone())
+                body.capture_paint(self.chrome.tour.motion.body.clone())
             })
             .when(anchor.is_some(), |body| {
                 body.child(
@@ -239,7 +252,7 @@ impl FileManager {
                     .inset_0(),
                 )
             });
-        let outgoing = self.tour.motion.outgoing(w);
+        let outgoing = self.chrome.tour.motion.outgoing(w);
         let focus = match appearance::settings().accent {
             appearance::Accent::Hex(color) => color,
             appearance::Accent::System if appearance::is_light() => {
@@ -251,7 +264,7 @@ impl FileManager {
             .id("tour-card")
             .relative()
             .occlude()
-            .track_focus(&self.tour.focus)
+            .track_focus(&self.chrome.tour.focus)
             .key_context("ProductTour")
             .on_action(
                 cx.listener(move |s, _: &ForwardControl, w, cx| s.tour_cycle(step, 1, w, cx)),
@@ -260,12 +273,12 @@ impl FileManager {
                 cx.listener(move |s, _: &BackwardControl, w, cx| s.tour_cycle(step, -1, w, cx)),
             )
             .on_action(cx.listener(move |s, _: &ActivateControl, w, cx| {
-                if s.tour.picker {
+                if s.chrome.tour.picker {
                     s.tour_pick_first(w, cx);
                     return;
                 }
-                let a = s.tour.controls(step);
-                s.tour_command(step, a[s.tour.selected.min(a.len() - 1)].0, w, cx);
+                let a = s.chrome.tour.controls(step);
+                s.tour_command(step, a[s.chrome.tour.selected.min(a.len() - 1)].0, w, cx);
             }))
             .on_action(cx.listener(|s, _: &Dismiss, w, cx| s.close_tour_or_picker(w, cx)))
             .child(TourCard::scrolling_content(content, placement.max_height))
@@ -273,16 +286,16 @@ impl FileManager {
                 card.child(TourCard::outgoing_content(outgoing))
             })
             .when(
-                self.tour.focus.is_focused(w)
-                    && (self.tour.keyboard || step == Opening && self.tour.first),
+                self.chrome.tour.focus.is_focused(w)
+                    && (self.chrome.tour.keyboard || step == Opening && self.chrome.tour.first),
                 |card| card.child(TourCard::focus_outline(gpui::rgb(focus))),
             );
         let card = Description::new("tour-dialog", Role::Dialog, title)
             .identified_by(dialog_id())
             .modal()
-            .focused_with(self.tour.focus.clone())
+            .focused_with(self.chrome.tour.focus.clone())
             .wrap(card);
-        let measure = self.tour.container.clone();
+        let measure = self.chrome.tour.container.clone();
         let measuring = gpui::canvas(
             move |b, w, _| {
                 if measure.get() != b {
@@ -294,7 +307,7 @@ impl FileManager {
         )
         .absolute()
         .inset_0();
-        let opacity = self.tour.motion.outline(w, anchor.is_some());
+        let opacity = self.chrome.tour.motion.outline(w, anchor.is_some());
         let accent = match appearance::settings().accent {
             appearance::Accent::System => appearance::theme::ACCENT,
             appearance::Accent::Hex(color) => color,
@@ -312,7 +325,7 @@ impl FileManager {
             ..gpui::rgb(accent)
         };
         let live = matches!(step, Open | Connect | Chats | History | Settings)
-            || (step == Message && self.tour.has_ready());
+            || (step == Message && self.chrome.tour.has_ready());
         let overlay = div()
             .absolute()
             .left(-bounds.origin.x)

@@ -23,6 +23,8 @@ pub(super) fn read(state: &Path, key: &(String, String)) -> Option<Draft> {
 impl FileManager {
     pub(super) fn schedule_draft_write(&mut self, cx: &mut Context<Self>) {
         self.update_agent_draft_presence(cx);
+        self.refresh_folder_suggestions(cx);
+        self.invalidate_composer_hint(cx);
         if self.agent_send_pending()
             || self.chat.id.is_empty()
             || self.chat.child.is_some()
@@ -66,4 +68,12 @@ impl FileManager {
             eprintln!("Could not save the Chat draft: {error}");
         }
     }
+}
+
+/// Drafts and the last open Chat are retained separately for each folder.
+#[derive(Default)]
+pub(super) struct Drafts {
+    pub(crate) folder_ids: HashMap<PathBuf, String>,
+    pub(crate) by_chat: HashMap<(String, String), attachments::Draft>,
+    pub(crate) last_chat: HashMap<String, String>,
 }

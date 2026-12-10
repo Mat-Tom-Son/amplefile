@@ -13,16 +13,16 @@ pub struct Draft {
 pub struct References {
     pub items: Vec<String>,
     pub checking: usize,
-    pub placeholder: String,
 }
 impl FileManager {
     pub(super) fn drop_worker_files(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone().filter(|_| !self.agent) else {
+        let Some(folder) = self.nav.folder.clone().filter(|_| !self.agent) else {
             return;
         };
         let state = self.state.clone();
         let generation = self.chat.generation;
         self.chat.refs.checking += 1;
+        self.invalidate_composer_hint(cx);
         let folder_id = folder.id.clone();
         let job = cx.background_executor().spawn(async move {
             let inputs = paths
@@ -45,6 +45,7 @@ impl FileManager {
             let result = job.await;
             let _ = view.update(cx, |this, cx| {
                 let Some(folder) = this
+                    .nav
                     .folder
                     .as_ref()
                     .filter(|f| f.id == folder_id && this.chat.generation == generation)
@@ -76,7 +77,7 @@ impl FileManager {
     }
     fn inspector_references(&self) -> &[(String, amplefile_core::EntryKind)] {
         if self.chat.tab != crate::chat::PanelTab::Chat && !self.agent {
-            &self.item_info.selection_refs
+            &self.inspector.item_info.selection_refs
         } else {
             &[]
         }
@@ -86,9 +87,10 @@ impl FileManager {
         self.chat.refs.items.iter().filter(move |path| {
             !contextual
                 || self
+                    .nav
                     .folder
                     .as_ref()
-                    .is_none_or(|folder| !self.selected.contains(&folder.root.join(path)))
+                    .is_none_or(|folder| !self.browser.selected.contains(&folder.root.join(path)))
         })
     }
     pub(super) fn has_references(&self) -> bool {
@@ -110,20 +112,21 @@ impl FileManager {
             .map(|(p, k)| (p.as_str(), *k == amplefile_core::EntryKind::Folder))
             .or_else(|| {
                 let path = self.explicit_references().next()?;
-                let folder = self.folder.as_ref().is_some_and(|root| {
-                    self.entries.iter().any(|e| {
-                        e.path == root.root.join(path)
-                            && e.kind == amplefile_core::EntryKind::Folder
-                    })
+                let folder = self.nav.folder.as_ref().is_some_and(|root| {
+                    self.browser
+                        .entries
+                        .index(&root.root.join(path))
+                        .and_then(|index| self.browser.entries.get(index))
+                        .is_some_and(|entry| entry.kind == amplefile_core::EntryKind::Folder)
                 });
                 Some((path.as_str(), folder))
             });
         (selected.len() + self.explicit_references().count(), first)
     }
     pub(super) fn remove_info_reference(&mut self, path: &str, cx: &mut Context<Self>) {
-        if let Some(folder) = &self.folder {
+        if let Some(folder) = &self.nav.folder {
             let full = folder.root.join(path);
-            self.selected.remove(&full);
+            self.browser.selected.remove(&full);
             self.chat.refs.items.retain(|v| folder.root.join(v) != full);
         }
         self.refresh_item_info(cx);
@@ -311,7 +314,7 @@ impl FileManager {
     }
 
     fn reveal_sent_attachment(&mut self, target: String, window: &Window, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone() else {
+        let Some(folder) = self.nav.folder.clone() else {
             return;
         };
         let state = self.state.clone();

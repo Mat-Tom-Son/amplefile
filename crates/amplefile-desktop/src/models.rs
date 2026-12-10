@@ -208,6 +208,7 @@ impl ModelPicker {
     pub fn reset(&mut self) {
         self.revision += 1;
         self.open = false;
+        self.focus_when_ready = false;
         self.context_open = false;
         self.loading = false;
         self.selected = None;
@@ -265,7 +266,8 @@ impl FileManager {
     pub fn read_saved_model(&mut self, force: bool, cx: &mut Context<Self>) {
         if force {
             // The Engine may now have a saved choice even when the resolved model is the same.
-            self.extras.suggestion_read = None;
+            self.inspector.folder_panel.suggestion_read = None;
+            self.refresh_folder_suggestions(cx);
         }
         self.load_models(force, false, cx);
     }
@@ -282,6 +284,7 @@ impl FileManager {
         picker.saved_key = Some(key.clone());
         picker.revision += 1;
         let revision = picker.revision;
+        let window = self.window;
         picker.loading = true;
         let state = self.state.clone();
         let read = cx.background_executor().spawn(async move {
@@ -299,27 +302,30 @@ impl FileManager {
         });
         cx.spawn(async move |this, cx| {
             let result = read.await;
-            let _ = this.update(cx, |this, cx| {
-                let p = &mut this.chat.models;
-                if p.revision != revision {
-                    return;
-                }
-                p.loading = false;
-                p.error = None;
-                match result {
-                    Ok((catalog, choice, folder_choice, overridden)) => {
-                        p.folder_choice = folder_choice;
-                        let filtered = p.filterable();
-                        p.catalog = catalog;
-                        if p.open && filtered != p.filterable() {
-                            p.focus_when_ready = true;
-                        }
-                        p.selected = choice.map_err(|e| p.error = Some(e.to_string())).ok();
-                        p.overridden = overridden;
+            let _ = window.update(cx, |_, w, cx| {
+                this.update(cx, |this, cx| {
+                    let p = &mut this.chat.models;
+                    if p.revision != revision {
+                        return;
                     }
-                    Err(e) => p.error = Some(e.to_string()),
-                }
-                cx.notify()
+                    p.loading = false;
+                    p.error = None;
+                    match result {
+                        Ok((catalog, choice, folder_choice, overridden)) => {
+                            p.folder_choice = folder_choice;
+                            let filtered = p.filterable();
+                            p.catalog = catalog;
+                            if p.open && filtered != p.filterable() {
+                                p.focus_when_ready = true;
+                            }
+                            p.selected = choice.map_err(|e| p.error = Some(e.to_string())).ok();
+                            p.overridden = overridden;
+                        }
+                        Err(e) => p.error = Some(e.to_string()),
+                    }
+                    this.schedule_model_menu_focus(w, cx);
+                    cx.notify()
+                })
             });
         })
         .detach();
@@ -347,22 +353,25 @@ impl FileManager {
             self.chat.models.cursor = None;
             self.chat.models.focus_when_ready = true;
             self.load_models(true, refresh, cx);
+            self.schedule_model_menu_focus(w, cx);
         }
         cx.notify()
     }
-    pub fn focus_model_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+
+    fn schedule_model_menu_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let picker = &mut self.chat.models;
         if !picker.open || !picker.focus_when_ready || (picker.loading && picker.catalog.is_empty())
         {
             return;
         }
         picker.focus_when_ready = false;
+        let revision = picker.revision;
         let owner = cx.weak_entity();
         w.on_next_frame(move |w, cx| {
             if let Some(view) = owner.upgrade() {
                 view.update(cx, |v, cx| {
                     let picker = &v.chat.models;
-                    if !picker.open {
+                    if !picker.open || picker.revision != revision {
                         return;
                     }
                     if picker.filterable() {

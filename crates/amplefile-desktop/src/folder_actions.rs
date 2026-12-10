@@ -124,10 +124,91 @@ fn remove(folder: ConnectedFolder, state: PathBuf, owner: WeakEntity<FileManager
                 Err(error) => OperationNotice::Error(error.to_string()),
             };
             let _ = owner.update(cx, |v, cx| {
-                v.operation_notice = Some(notice);
+                v.chrome.operation_notice = Some(notice);
                 cx.notify();
             });
         });
     })
     .detach();
+}
+
+impl FileManager {
+    pub(crate) fn pick(&mut self, connect: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let title = if connect {
+            "Connect Folder"
+        } else {
+            "Open Folder"
+        };
+        let label = if connect { "Connect" } else { "Open" };
+        let prompt = folder_prompt::choose(&self.state, title, label, window, cx);
+        cx.spawn_in(window, async move |this, window| match prompt.await {
+            Ok(Some(path)) => {
+                let _ = this.update_in(window, |this, w, cx| {
+                    if connect {
+                        this.connect_at(path, w, cx);
+                    } else {
+                        this.go(path, w, cx);
+                    }
+                });
+            }
+            Err(err) => {
+                let _ = this.update(window, |this, cx| {
+                    this.chrome.error = Some(err.to_string());
+                    cx.notify()
+                });
+            }
+            _ => {}
+        })
+        .detach();
+    }
+    pub(crate) fn connect(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.nav.special.is_some() || self.nav.folder.is_some() || self.nav.loading {
+            return;
+        }
+        self.connect_at(self.nav.path.clone(), window, cx);
+    }
+    pub(crate) fn connect_at(&mut self, path: PathBuf, window: &Window, cx: &mut Context<Self>) {
+        self.connect_at_in(path, None, window, cx);
+    }
+
+    pub(crate) fn connect_at_in(
+        &mut self,
+        path: PathBuf,
+        container: Option<String>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (state, revision) = (self.state.clone(), self.nav.load_revision);
+        self.nav.loading = true;
+        let read = cx.background_executor().spawn(async move {
+            let client = amplefile_host::HostClient::launch(&state)?;
+            let id = Uuid::new_v4();
+            if let Some(container) = container {
+                client.register_nested(id, container, &path)?;
+            } else {
+                client.register(id, &path, amplefile_host::Surface::MainWindow)?;
+            }
+            Ok::<_, std::io::Error>(path)
+        });
+        cx.spawn_in(window, async move |this, window| {
+            let result = read.await;
+            let _ = this.update_in(window, |this, window, cx| {
+                if this.nav.load_revision != revision {
+                    return;
+                }
+                match result {
+                    Ok(path) if this.nav.path != path => this.go(path, window, cx),
+                    Ok(_) => this.load(window, cx),
+                    Err(err) => {
+                        this.finish_location_load();
+                        this.chrome.error = Some(err.to_string());
+                        this.advance_tour_for_location(window, cx);
+                        cx.notify()
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify()
+    }
 }

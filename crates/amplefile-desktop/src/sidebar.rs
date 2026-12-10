@@ -1,5 +1,6 @@
 //! The file window’s places, Drives, and Chats.
 use super::*;
+use crate::folder_panel::{FolderStyle, SidebarChat};
 use crate::menus::{PopupMenu, PopupMenuItem};
 mod activity;
 mod drive_list;
@@ -247,7 +248,11 @@ impl FileManager {
             };
             let _ = this.update_in(window, |this, window, cx| {
                 if let Err(error) = result.and_then(|path| {
-                    if !this.standard.iter().any(|(root, _, _)| root == &path)
+                    if !this
+                        .sidebar
+                        .standard
+                        .iter()
+                        .any(|(root, _, _)| root == &path)
                         && let Some(places) =
                             cx.global::<AddedFolders>().add(&this.state, path.clone())?
                     {
@@ -256,7 +261,7 @@ impl FileManager {
                     this.go(path, window, cx);
                     Ok(())
                 }) {
-                    this.error = Some(error.to_string());
+                    this.chrome.error = Some(error.to_string());
                     cx.notify();
                 }
             });
@@ -269,7 +274,7 @@ impl FileManager {
             Ok(next) => {
                 cx.set_global(next);
                 let removed = path.to_owned();
-                let registrations = self.folders.clone();
+                let registrations = self.sidebar.folders.clone();
                 let owner = cx.weak_entity();
                 let notice = format!(
                     "{} was removed from the sidebar. The folder is still on your computer.",
@@ -278,12 +283,12 @@ impl FileManager {
                 cx.defer(move |cx| {
                     crate::window_book::sidebar_folder_removed(&removed, &registrations, cx);
                     let _ = owner.update(cx, |view, cx| {
-                        view.operation_notice = Some(OperationNotice::Notice(notice));
+                        view.chrome.operation_notice = Some(OperationNotice::Notice(notice));
                         cx.notify();
                     });
                 });
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.chrome.error = Some(error.to_string()),
         }
         cx.notify();
     }
@@ -300,20 +305,21 @@ impl FileManager {
         let ui = crate::appearance::ui();
         let (active, glyph, depth, activity, parent) = match kind {
             PlaceKind::Standard { icon: glyph, .. } => (
-                self.path == path,
+                self.nav.path == path,
                 place_icon(glyph).into_any_element(),
                 0,
                 None,
                 None,
             ),
             PlaceKind::Connected { item, activity } => (
-                self.folder
+                self.nav
+                    .folder
                     .as_ref()
                     .is_some_and(|folder| folder.root == path),
                 styled_glyph(
                     true,
                     true,
-                    self.extras.styles.get(&item.folder.id),
+                    self.sidebar.styles.get(&item.folder.id),
                     f32::from(ui.metrics.sidebar_folder_icon()),
                 )
                 .into_any_element(),
@@ -322,7 +328,7 @@ impl FileManager {
                 item.parent.then(|| (item.folder.id.clone(), item.open)),
             ),
         };
-        let active = self.special.is_none() && active;
+        let active = self.nav.special.is_none() && active;
         let target = path.clone();
         let drop_target = path.clone();
         let view = cx.weak_entity();
@@ -343,12 +349,12 @@ impl FileManager {
                     ..
                 }
             ),
-            |d| d.children(self.tour.mark(tour::Step::Make, cx)),
+            |d| d.children(self.chrome.tour.mark(tour::Step::Make, cx)),
         )
         .when(matches!(kind, PlaceKind::Connected { .. }) && active, |d| {
-            d.children(self.tour.mark(tour::Step::Storage, cx))
+            d.children(self.chrome.tour.mark(tour::Step::Storage, cx))
         })
-        .children(self.sidebar_activity.dot(&path, id, activity, window));
+        .children(self.sidebar.activity.dot(&path, id, activity, window));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                 if let Some(next) = disclosure_key(
@@ -378,7 +384,7 @@ impl FileManager {
             Location::Folder(path.clone()),
             move |this, w, cx| {
                 if let Some((id, open)) = &parent {
-                    let at_top = this.special.is_none() && this.path == path;
+                    let at_top = this.nav.special.is_none() && this.nav.path == path;
                     this.expand_sidebar_folder(id, !(at_top && *open), cx);
                 }
                 this.go(path.clone(), w, cx);
@@ -398,9 +404,10 @@ impl FileManager {
             };
             let current = view_entity.read(cx);
             let Some(folder) = current
-                .sidebar_tree
+                .sidebar
+                .tree
                 .index(&target)
-                .and_then(|index| current.folders.get(index))
+                .and_then(|index| current.sidebar.folders.get(index))
             else {
                 return menu;
             };
@@ -412,7 +419,7 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let frame_time = self.extras.branches.motion.update(window);
+        let frame_time = self.chat.branches.motion.update(window);
         let sidebar_time = self.sync_sidebar_motion(window, cx);
         let capture_rows = !crate::appearance::reduce_motion();
         let sidebar_width = gpui::Pixels::from(self.side_width(window));
@@ -429,7 +436,7 @@ impl FileManager {
                     ui,
                     "recent-place",
                     NavRowKind::Place { depth: 0 },
-                    self.special == Some(SpecialPlace::Recents),
+                    self.nav.special == Some(SpecialPlace::Recents),
                     place_icon("history"),
                     ui.ellipsis("Recents", tokens::Text::Body),
                 )
@@ -437,7 +444,7 @@ impl FileManager {
                 .map(|row| {
                     sidebar_navigation(
                         Description::new("recents", Role::Button, "Recents").properties(|node| {
-                            node.set_selected(self.special == Some(SpecialPlace::Recents));
+                            node.set_selected(self.nav.special == Some(SpecialPlace::Recents));
                         }),
                         row,
                         Location::Special(SpecialPlace::Recents),
@@ -468,14 +475,14 @@ impl FileManager {
                     ui,
                     "trash-place",
                     NavRowKind::Place { depth: 0 },
-                    self.is_trash(),
+                    self.nav.is_trash(),
                     place_icon("trash"),
                     ui.ellipsis("Trash", tokens::Text::Body),
                 )
                 .map(|row| {
                     sidebar_navigation(
                         Description::new("system-trash", Role::Button, "Trash")
-                            .properties(|node| node.set_selected(self.is_trash())),
+                            .properties(|node| node.set_selected(self.nav.is_trash())),
                         row,
                         Location::Special(SpecialPlace::Trash),
                         |this, w, cx| this.go_special(SpecialPlace::Trash, w, cx),
@@ -500,8 +507,8 @@ impl FileManager {
                     .inset_focus(),
             ),
         ));
-        for (index, (path, label, icon)) in self.standard.iter().enumerate() {
-            if self.sidebar_tree.contains(path) {
+        for (index, (path, label, icon)) in self.sidebar.standard.iter().enumerate() {
+            if self.sidebar.tree.contains(path) {
                 continue;
             }
             standard = standard.child(self.place(
@@ -514,9 +521,9 @@ impl FileManager {
             ));
         }
         let added = Self::added_places(cx);
-        let mut next_id = self.standard.len();
+        let mut next_id = self.sidebar.standard.len();
         for path in added {
-            if self.sidebar_tree.contains(path) {
+            if self.sidebar.tree.contains(path) {
                 continue;
             }
             standard = standard.child(self.place(
@@ -559,15 +566,15 @@ impl FileManager {
             if running == Some(folder) {
                 Some(Activity::Working)
             } else {
-                self.sidebar_activity.get(folder)
+                self.sidebar.activity.get(folder)
             }
         };
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
-            folders = folders.children(self.sidebar_motion.exits(Some(&f.id), sidebar_time));
-            let arrival = self.sidebar_motion.arrival(&f.id, sidebar_time);
+            folders = folders.children(self.sidebar.motion.exits(Some(&f.id), sidebar_time));
+            let arrival = self.sidebar.motion.arrival(&f.id, sidebar_time);
             let gutter = if item.parent
-                && let Some(focus) = self.sidebar_focus.get(&f.id)
+                && let Some(focus) = self.sidebar.folder_focus.get(&f.id)
             {
                 let id = f.id.clone();
                 let key_id = id.clone();
@@ -589,7 +596,7 @@ impl FileManager {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(if f.root == self.path {
+                    .text_color(rgb(if f.root == self.nav.path {
                         Color::TextMuted
                     } else {
                         Color::TextSubtle
@@ -609,7 +616,7 @@ impl FileManager {
                         "caret-right",
                         tokens::CARET_ICON,
                         std::f32::consts::FRAC_PI_2
-                            * self.sidebar_motion.caret(&f.id, open, sidebar_time),
+                            * self.sidebar.motion.caret(&f.id, open, sidebar_time),
                     ))
                     .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
@@ -649,7 +656,7 @@ impl FileManager {
                 f.name.clone(),
                 PlaceKind::Connected {
                     item: &item,
-                    activity: item.activity(&self.folders, &activity),
+                    activity: item.activity(&self.sidebar.folders, &activity),
                 },
                 window,
                 cx,
@@ -678,14 +685,14 @@ impl FileManager {
                 })
                 .when_some(
                     capture_rows
-                        .then(|| self.sidebar_motion.capture(&f.id))
+                        .then(|| self.sidebar.motion.capture(&f.id))
                         .flatten(),
                     |slot, paint| slot.capture_paint(paint),
                 )
                 .child(row);
             folders = folders.child(slot);
         }
-        folders = folders.children(self.sidebar_motion.exits(None, sidebar_time));
+        folders = folders.children(self.sidebar.motion.exits(None, sidebar_time));
         body = body
             .child(
                 Description::new("sidebar-standard", Role::Group, "Standard Folders")
@@ -693,13 +700,13 @@ impl FileManager {
             )
             .child(
                 Description::new("sidebar-connected", Role::Group, "Connected Folders")
-                    .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
+                    .wrap(folders.children(self.chrome.tour.mark(tour::Step::Folders, cx))),
             );
         body = body.child(self.sidebar_drives(content_width, cx));
         let chats = if let Some(chats) = self.sidebar_chats(frame_time, content_width, window, cx) {
             let section = chats
-                .children(self.tour.mark(tour::Step::Chats, cx))
-                .when_some(self.sidebar_chat_exit.mounted(), |section, paint| {
+                .children(self.chrome.tour.mark(tour::Step::Chats, cx))
+                .when_some(self.sidebar.chat_exit.mounted(), |section, paint| {
                     section.capture_paint(paint)
                 });
             Some(
@@ -708,7 +715,8 @@ impl FileManager {
                     .into_any_element(),
             )
         } else {
-            self.sidebar_chat_exit
+            self.sidebar
+                .chat_exit
                 .departing(window)
                 .map(IntoElement::into_any_element)
         };
@@ -727,7 +735,7 @@ impl FileManager {
                     .pb(tokens::SPACE_12)
                     .child(updates::footer(
                         f32::from(sidebar_width),
-                        &mut self.sidebar_updates,
+                        &mut self.sidebar.updates,
                         window,
                         cx,
                     ))
@@ -743,11 +751,11 @@ impl FileManager {
                                     ui.ellipsis("Settings", tokens::Text::Body),
                                 )
                                 .relative()
-                                .children(self.tour.mark(tour::Step::Settings, cx)),
+                                .children(self.chrome.tour.mark(tour::Step::Settings, cx)),
                                 cx.listener(|this, _, _, cx| {
                                     crate::settings::open(
                                         this.state.clone(),
-                                        this.folder.clone(),
+                                        this.nav.folder.clone(),
                                         crate::settings::Page::Appearance,
                                         cx,
                                     )
@@ -845,6 +853,115 @@ fn folder_item(
     PopupMenuItem::new(label).on_click(move |_, w, cx| {
         let _ = view.update(cx, |this, cx| run(this, path.clone(), w, cx));
     })
+}
+
+/// The folder tree and per-window sidebar interaction state.
+pub(super) struct SidebarState {
+    pub(crate) chats_list: crate::sidebar_chats::ChatList,
+    pub(crate) styles: std::collections::HashMap<String, FolderStyle>,
+    pub(crate) chat_roots: Vec<(String, PathBuf)>,
+    pub(crate) chat_watches: std::collections::HashMap<PathBuf, gpui::Task<()>>,
+    pub(crate) chat_scan: u64,
+    pub(crate) chats_read: Option<std::time::Instant>,
+    pub(crate) chats: Vec<SidebarChat>,
+    pub(crate) standard: Vec<(PathBuf, String, &'static str)>,
+    pub(crate) tree: sidebar::FolderTree,
+    pub(crate) activity: sidebar::FolderActivity,
+    pub(crate) motion: motion::FolderSidebarMotion,
+    pub(crate) updates: sidebar::UpdateCards,
+    pub(crate) chat_exit: motion::CollapsingPaint,
+    pub(crate) folder_focus: HashMap<String, FocusHandle>,
+    pub(crate) location: Option<PathBuf>,
+    pub(crate) folders: Vec<ConnectedFolder>,
+    pub(crate) pending_drives: BTreeSet<String>,
+}
+
+impl SidebarState {
+    pub(super) fn new(state: &Path) -> Self {
+        Self {
+            chats_list: crate::sidebar_chats::ChatList::load(state),
+            styles: Default::default(),
+            chat_roots: Default::default(),
+            chat_watches: Default::default(),
+            chat_scan: Default::default(),
+            chats_read: Default::default(),
+            chats: Default::default(),
+            standard: standard_folders(),
+            tree: Default::default(),
+            activity: Default::default(),
+            motion: Default::default(),
+            updates: Default::default(),
+            chat_exit: Default::default(),
+            folder_focus: HashMap::new(),
+            location: None,
+            folders: Vec::new(),
+            pending_drives: Default::default(),
+        }
+    }
+}
+
+impl FileManager {
+    pub(crate) fn replace_folders(
+        &mut self,
+        folders: Vec<ConnectedFolder>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sidebar.replace_folders(folders, cx) {
+            self.browser.icons.set_membership(&self.sidebar.folders);
+        }
+    }
+}
+
+impl SidebarState {
+    fn replace_folders(&mut self, folders: Vec<ConnectedFolder>, cx: &mut App) -> bool {
+        let same_tree = self.folders.len() == folders.len()
+            && self.folders.iter().zip(&folders).all(|(before, after)| {
+                before.id == after.id && before.root == after.root && before.name == after.name
+            });
+        if !same_tree {
+            self.tree = FolderTree::new(&folders);
+            self.folder_focus = self
+                .tree
+                .parent_indices()
+                .map(|index| {
+                    let id = &folders[index].id;
+                    let focus = self
+                        .folder_focus
+                        .remove(id)
+                        .unwrap_or_else(|| cx.focus_handle());
+                    (id.clone(), focus)
+                })
+                .collect();
+        }
+        self.folders = folders;
+        !same_tree
+    }
+}
+
+pub(crate) fn standard_folders() -> Vec<(PathBuf, String, &'static str)> {
+    let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
+        return vec![];
+    };
+    let mut places = Vec::new();
+    #[cfg(target_os = "linux")]
+    let mut configured = amplefile_platform::linux_user_directories(&home);
+    for (label, icon) in [
+        ("Desktop", "desktop"),
+        ("Documents", "documents"),
+        ("Downloads", "downloads"),
+        ("Pictures", "pictures"),
+    ] {
+        #[cfg(target_os = "linux")]
+        let path = configured.remove(icon).unwrap_or_else(|| home.join(label));
+        #[cfg(not(target_os = "linux"))]
+        let path = home.join(label);
+        if path != home && std::fs::symlink_metadata(&path).is_ok_and(|entry| entry.is_dir()) {
+            let name = places::folder_name(&path);
+            places.push((path, name, icon));
+        }
+    }
+    places.push((home.clone(), places::folder_name(&home), "home"));
+    places
 }
 
 #[cfg(test)]

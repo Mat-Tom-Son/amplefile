@@ -58,7 +58,7 @@ pub(crate) fn seed(state: &Path, session: &Path, slot: u32) {
     };
     let panel = storage("folder-panel").and_then(|value| value.as_bool());
     let registry = amplefile_core::Registry::load(state).ok();
-    let standard = crate::standard_folders();
+    let standard = crate::sidebar::standard_folders();
     let resolve = |location: &Value| {
         let relative = location["path"].as_str()?;
         if relative.len() > 4096 || relative.contains('\0') {

@@ -69,7 +69,7 @@ impl FileManager {
     fn path_bar_width(&self, window: &Window) -> f32 {
         f32::from(window.viewport_size().width)
             - self.pane_width(panes::Pane::Sidebar, window)
-            - if self.panel {
+            - if self.inspector.visible {
                 self.pane_width(panes::Pane::Inspector, window)
             } else {
                 0.
@@ -86,10 +86,14 @@ impl FileManager {
             4
         };
 
-        let selected = (self.selected.len() == 1)
-            .then(|| self.cursor.and_then(|i| self.entries.get(i)))
+        let selected = (self.browser.selected.len() == 1)
+            .then(|| {
+                self.browser
+                    .cursor
+                    .and_then(|i| self.browser.entries.get(i))
+            })
             .flatten()
-            .filter(|f| self.selected.contains(&f.path));
+            .filter(|f| self.browser.selected.contains(&f.path));
         let (path, directory) = if self.search.has_query {
             return vec![];
         } else if let Some(file) = selected {
@@ -97,12 +101,12 @@ impl FileManager {
                 file.path.as_path(),
                 file.kind == amplefile_core::EntryKind::Folder,
             )
-        } else if self.special.is_some() {
+        } else if self.nav.special.is_some() {
             return vec![];
         } else {
-            (self.path.as_path(), true)
+            (self.nav.path.as_path(), true)
         };
-        let written = self.folder.as_ref().and_then(|folder| {
+        let written = self.nav.folder.as_ref().and_then(|folder| {
             folder
                 .relative_path(path)
                 .ok()
@@ -119,7 +123,7 @@ impl FileManager {
             .max_by_key(|(mount, _)| mount.components().count())
             .unwrap_or((Path::new("/"), "File System"));
         collapse(
-            segments(path, disk, label, directory, self.special.is_none()),
+            segments(path, disk, label, directory, self.nav.special.is_none()),
             retained,
         )
     }
@@ -142,12 +146,12 @@ impl FileManager {
         let pieces = self.path_segments(window, cx);
         let count = pieces.len();
         if pieces.is_empty() {
-            let label = if let Some(place) = self.special {
+            let label = if let Some(place) = self.nav.special {
                 place.name().to_owned()
             } else if self.search.scope == crate::search::Scope::AllConnectedFolders {
                 "Searching all Connected Folders".to_owned()
             } else {
-                format!("Searching “{}”", self.place_name())
+                format!("Searching “{}”", self.nav.place_name())
             };
             trail = trail.child(
                 Description::new("path-location", Role::Button, label.clone())
@@ -186,7 +190,7 @@ impl FileManager {
                 .on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if e.click_count() == 1 {
                         v.copy_path_segment(&copy, cx)
-                    } else if e.click_count() == 2 && opens && copy != v.path {
+                    } else if e.click_count() == 2 && opens && copy != v.nav.path {
                         v.go(copy.clone(), w, cx)
                     }
                 }));
@@ -235,7 +239,7 @@ impl FileManager {
             .child(start)
             .child(Description::new("path-bar", Role::Navigation, "Path").wrap(trail))
             .when_some(
-                status.filter(|_| !self.loading && self.error.is_none()),
+                status.filter(|_| !self.nav.loading && self.chrome.error.is_none()),
                 |d, status| {
                     d.child(
                         Description::new("path-status", Role::Status, status.clone()).wrap(
@@ -253,7 +257,7 @@ impl FileManager {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .children(self.edits.jobs.clone())
+            .children(self.browser.name_editor.jobs.clone())
             .child(bar)
     }
 }

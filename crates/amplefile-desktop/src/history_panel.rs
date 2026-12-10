@@ -161,10 +161,16 @@ pub(super) fn read(
 }
 impl FileManager {
     pub(super) fn restore_history(&mut self, target: Restore, w: &Window, cx: &mut Context<Self>) {
-        if self.chat.restoring || self.folder.as_ref().is_none_or(|f| f.id != target.scope()) {
+        if self.chat.restoring
+            || self
+                .nav
+                .folder
+                .as_ref()
+                .is_none_or(|f| f.id != target.scope())
+        {
             return;
         }
-        let jobs = self.edits.jobs.clone();
+        let jobs = self.browser.name_editor.jobs.clone();
         if let Some(j) = &jobs
             && !j.update(cx, |j, _| j.undo.begin())
         {
@@ -209,7 +215,7 @@ impl FileManager {
                 });
             }
             let _ = this.update_in(cx, |this, w, cx| {
-                if this.folder.as_ref().is_none_or(|f| f.id != scope) {
+                if this.nav.folder.as_ref().is_none_or(|f| f.id != scope) {
                     return;
                 }
                 this.chat.restoring = false;
@@ -323,9 +329,9 @@ impl super::chat::ChatPanel {
 impl FileManager {
     pub(super) fn history_file(&self) -> Option<&Path> {
         if let Some((path, kind)) = self.search.inspected_path() {
-            let folder = self.folder.as_ref()?;
+            let folder = self.nav.folder.as_ref()?;
             if kind != amplefile_core::EntryKind::File
-                || self.folders.iter().any(|other| {
+                || self.sidebar.folders.iter().any(|other| {
                     other.id != folder.id
                         && other.root.starts_with(&folder.root)
                         && path.starts_with(&other.root)
@@ -335,15 +341,19 @@ impl FileManager {
             }
             return path.strip_prefix(&folder.root).ok();
         }
-        if self.selected.len() != 1 {
+        if self.browser.selected.len() != 1 {
             return None;
         }
-        let path = self.selected.first()?;
+        let path = self.browser.selected.first()?;
         let entry = self
+            .browser
             .entries
             .iter()
             .find(|e| e.path == *path && e.kind == amplefile_core::EntryKind::File)?;
-        entry.path.strip_prefix(&self.folder.as_ref()?.root).ok()
+        entry
+            .path
+            .strip_prefix(&self.nav.folder.as_ref()?.root)
+            .ok()
     }
 
     pub(super) fn toggle_history(&mut self, cx: &mut Context<Self>) {
@@ -441,7 +451,7 @@ impl WorkerReceipt {
 impl FileManager {
     pub(super) fn visible_worker_receipt(&self) -> Option<&WorkerReceipt> {
         self.chat.worker_changes.as_ref().filter(|_| {
-            self.selected.is_empty()
+            self.browser.selected.is_empty()
                 && !self.search.has_query
                 && self.chat.other_workers.is_empty()
                 && self.chat.running().is_none()
@@ -449,13 +459,13 @@ impl FileManager {
     }
 
     pub(super) fn worker_changed(&self, path: &Path) -> bool {
-        if self.special.is_some() {
+        if self.nav.special.is_some() {
             return false;
         }
         self.chat
             .worker_changes
             .as_ref()
-            .zip(self.folder.as_ref())
+            .zip(self.nav.folder.as_ref())
             .is_some_and(|(receipt, folder)| {
                 path.strip_prefix(&folder.root)
                     .is_ok_and(|p| receipt.marked.contains(p))
@@ -468,9 +478,10 @@ impl FileManager {
     /// card. Load once when entering a folder and refresh after a settled turn.
     pub(super) fn refresh_worker_receipt(&mut self, force: bool, cx: &mut Context<Self>) {
         let scope = self
+            .nav
             .folder
             .as_ref()
-            .filter(|_| !self.agent && self.special.is_none())
+            .filter(|_| !self.agent && self.nav.special.is_none())
             .map(|f| f.id.clone());
         if self.chat.receipt_scope == scope {
             if !force {
@@ -507,7 +518,7 @@ impl FileManager {
         .detach();
     }
     pub(super) fn dismiss_worker_receipt(&mut self, cx: &mut Context<Self>) {
-        if let (Some(receipt), Some(folder)) = (&self.chat.worker_changes, &self.folder) {
+        if let (Some(receipt), Some(folder)) = (&self.chat.worker_changes, &self.nav.folder) {
             match crate::preferences::write(
                 &dismissed_path(&self.state, &folder.id),
                 &receipt.before_checkpoint_id,
@@ -533,16 +544,16 @@ impl FileManager {
         {
             return;
         }
-        let Some(folder) = self.folder.as_ref() else {
+        let Some(folder) = self.nav.folder.as_ref() else {
             return;
         };
         let path = folder.root.join(relative);
-        if path.parent() == Some(self.path.as_path()) {
-            if let Some(index) = self.entries.iter().position(|e| e.path == path) {
+        if path.parent() == Some(self.nav.path.as_path()) {
+            if let Some(index) = self.browser.entries.iter().position(|e| e.path == path) {
                 self.select(index, false, false, window, cx);
             }
         } else if let Some(parent) = path.parent().map(Path::to_path_buf) {
-            self.reveal_on_load = Some(path);
+            self.nav.reveal_on_load = Some(path);
             self.go(parent, window, cx);
         }
     }

@@ -18,6 +18,7 @@ impl FileManager {
 
     fn agent_header(&self, cx: &Context<Self>) -> gpui::Div {
         let history = self
+            .chat
             .agent_history
             .as_ref()
             .is_some_and(|history| history.open);
@@ -102,11 +103,12 @@ impl FileManager {
         };
 
         let branch_time = if self
+            .chat
             .agent_history
             .as_ref()
             .is_some_and(|history| history.open)
         {
-            self.extras.branches.motion.update(w)
+            self.chat.branches.motion.update(w)
         } else {
             std::time::Instant::now()
         };
@@ -116,7 +118,7 @@ impl FileManager {
             .key_context("AgentPopover")
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
                 if event.keystroke.key == "escape" && !this.agent_escape_in_composer(w, cx) {
-                    if this.agent_history.as_ref().is_some_and(|h| h.open) {
+                    if this.chat.agent_history.as_ref().is_some_and(|h| h.open) {
                         this.agent_history_escape(w, cx);
                     } else if this.selected_child().is_some() {
                         this.chat_back(w, cx);
@@ -137,7 +139,7 @@ impl FileManager {
             .font_family(crate::appearance::interface_family())
             .text_size(crate::appearance::ui().metrics.font(Text::Body))
             .child(self.agent_header(cx));
-        let pane = if let Some(error) = &self.agent_state.load_error {
+        let pane = if let Some(error) = &self.chat.agent_state.load_error {
             pane.child(
                 column()
                     .p(SPACE_12)
@@ -162,7 +164,7 @@ impl FileManager {
                             .on_click(cx.listener(|this, _, w, cx| this.load_agent(w, cx))),
                     ),
             )
-        } else if self.agent_state.loading_chat {
+        } else if self.chat.agent_state.loading_chat {
             pane.child(
                 column().p(SPACE_12).child(
                     Description::new("agent-loading-chat", Role::Status, "Loading Chat…")

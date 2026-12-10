@@ -64,13 +64,15 @@ impl FileManager {
             return String::new();
         };
         let connected = self
+            .sidebar
             .folders
             .iter()
             .filter(|folder| parent.starts_with(&folder.root))
             .max_by_key(|folder| folder.root.components().count())
             .map(|folder| folder.name.as_str());
         let place = connected.or_else(|| {
-            self.standard
+            self.sidebar
+                .standard
                 .iter()
                 .filter(|(path, _, _)| parent.starts_with(path))
                 .max_by_key(|(path, _, _)| path.components().count())
@@ -79,33 +81,15 @@ impl FileManager {
         place.map_or_else(|| parent.display().to_string(), str::to_owned)
     }
 
-    pub fn location(&self) -> Location {
-        self.special
-            .map_or_else(|| Location::Folder(self.path.clone()), Location::Special)
-    }
-    pub fn is_trash(&self) -> bool {
-        self.special == Some(SpecialPlace::Trash)
-    }
-    pub fn place_name(&self) -> String {
-        if let Some(place) = self.special {
-            place.name().into()
-        } else {
-            self.folder
-                .as_ref()
-                .filter(|f| f.root == self.path)
-                .map_or_else(|| places::folder_name(&self.path), |f| f.name.clone())
-        }
-    }
     pub fn go_recent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.go_special(SpecialPlace::Recents, w, cx)
     }
     pub fn go_special(&mut self, place: SpecialPlace, w: &mut Window, cx: &mut Context<Self>) {
-        if self.special == Some(place) {
+        if self.nav.special == Some(place) {
             self.load(w, cx);
             return;
         }
-        self.direction.push(self.location());
-        self.forward.clear();
+        self.nav.push_location();
         self.show_location(Location::Special(place), w, cx)
     }
     pub(super) fn show_location(
@@ -124,15 +108,17 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let from = self.location();
+        let from = self.nav.location();
         let same_place = match (&from, &place) {
             (Location::Folder(from), Location::Folder(to)) => {
                 let key = |path: &Path| {
                     let connected = self
+                        .sidebar
                         .folders
                         .iter()
                         .map(|folder| (folder.root.as_path(), true));
                     let standard = self
+                        .sidebar
                         .standard
                         .iter()
                         .map(|(root, _, _)| root.as_path())
@@ -145,36 +131,37 @@ impl FileManager {
             }
             _ => false,
         };
-        self.folder_slide =
+        self.browser.slide =
             navigation_slide(&from, &place, same_place, mode).map(|direction| (direction, None));
         let path = match place {
             Location::Folder(path) => {
-                self.special = None;
+                self.nav.special = None;
                 path
             }
             Location::Special(place) => {
-                self.special = Some(place);
-                self.sort = Sort::Modified;
-                self.descending = true;
-                self.mode = ViewMode::List;
-                self.path.clone()
+                self.nav.special = Some(place);
+                self.browser.sort = Sort::Modified;
+                self.browser.descending = true;
+                self.browser.mode = ViewMode::List;
+                self.nav.path.clone()
             }
         };
         self.show_path(path, w, cx)
     }
     pub fn read_recent(&mut self, w: &Window, cx: &mut Context<Self>) {
-        self.revision += 1;
-        let ticket = self.revision;
+        self.nav.load_revision += 1;
+        let ticket = self.nav.load_revision;
         let state = self.state.clone();
         let standard = self
+            .sidebar
             .standard
             .iter()
             .filter(|(_, _, kind)| matches!(*kind, "desktop" | "documents" | "downloads"))
             .map(|(p, _, _)| p.clone())
             .collect::<Vec<_>>();
-        self.loading = true;
-        self.error = None;
-        let (sort, descending) = (self.sort, self.descending);
+        self.nav.loading = true;
+        self.chrome.error = None;
+        let (sort, descending) = (self.browser.sort, self.browser.descending);
         let work = cx.background_executor().spawn(async move {
             let registry = amplefile_core::Registry::load(&state)?;
             let mut entries = amplefile_core::list_recents(&state, &standard)?;
@@ -187,34 +174,39 @@ impl FileManager {
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
             let _ = this.update_in(w, |this, w, cx| {
-                if this.special != Some(SpecialPlace::Recents) || this.revision != ticket {
+                if this.nav.special != Some(SpecialPlace::Recents)
+                    || this.nav.load_revision != ticket
+                {
                     return;
                 }
-                this.loading = false;
+                this.finish_location_load();
                 match result {
                     Ok((entries, folders)) => {
-                        let search_changed =
-                            this.search.has_query && !same_recent_rows(&this.entries, &entries);
-                        this.entry_icons.clear();
-                        this.entries = entries;
+                        let search_changed = this.search.has_query
+                            && !same_recent_rows(&this.browser.entries, &entries);
+                        this.browser.icons.clear();
+                        this.browser.entries = entries;
                         this.replace_folders(folders, cx);
-                        this.selected
-                            .retain(|path| this.entries.index(path).is_some());
-                        this.cursor = this.first_selected_row();
+                        this.browser
+                            .selected
+                            .retain(|path| this.browser.entries.index(path).is_some());
+                        this.browser.cursor = this.browser.first_selected_row();
                         if search_changed {
                             this.search_files(false, cx);
                         }
                     }
                     Err(e) => {
-                        let search_changed = this.search.has_query && !this.entries.is_empty();
-                        this.entries.clear();
-                        this.error = Some(e.to_string());
+                        let search_changed =
+                            this.search.has_query && !this.browser.entries.is_empty();
+                        this.browser.entries.clear();
+                        this.chrome.error = Some(e.to_string());
                         if search_changed {
                             this.search_files(false, cx);
                         }
                     }
                 }
                 this.restore_tab(w, cx);
+                this.advance_tour_for_location(w, cx);
                 cx.notify()
             });
         })

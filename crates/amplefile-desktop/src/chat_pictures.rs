@@ -130,6 +130,7 @@ impl FileManager {
         let state = self.state.clone();
         let lookup = id.clone();
         let scope = self
+            .nav
             .folder
             .as_ref()
             .filter(|_| !self.agent)
@@ -176,7 +177,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(folder) = self.folder.as_ref().filter(|_| !self.agent) else {
+        let Some(folder) = self.nav.folder.as_ref().filter(|_| !self.agent) else {
             return;
         };
         if !self.chat.pictures.ready(&id) || !self.chat.pictures.working.insert(id.clone()) {
@@ -214,14 +215,14 @@ impl FileManager {
                         if reveal && let Some(relative) = relative {
                             let file = root.join(relative);
                             if let Some(parent) = file.parent() {
-                                if v.path == parent
+                                if v.nav.path == parent
                                     && let Some(index) =
-                                        v.entries.iter().position(|e| e.path == file)
+                                        v.browser.entries.iter().position(|e| e.path == file)
                                 {
                                     v.select(index, false, false, w, cx);
                                 } else {
-                                    v.reveal_on_load = Some(file.clone());
-                                    if v.path == parent {
+                                    v.nav.reveal_on_load = Some(file.clone());
+                                    if v.nav.path == parent {
                                         v.load(w, cx);
                                     } else {
                                         v.go(parent.to_path_buf(), w, cx);
@@ -303,7 +304,7 @@ impl FileManager {
                                 v.copy_chat_picture(copy.clone(), w, cx)
                             })),
                     );
-                if self.folder.is_some() && !self.agent {
+                if self.nav.folder.is_some() && !self.agent {
                     let reveal = *placed;
                     let busy = state.working.contains(&key);
                     let action = if reveal {

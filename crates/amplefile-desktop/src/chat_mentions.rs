@@ -254,32 +254,35 @@ impl FileManager {
     }
 
     pub(super) fn addressed_workers(&self, text: &str) -> Vec<String> {
-        if !self.agent && self.folder.is_none() {
+        if !self.agent && self.nav.folder.is_none() {
             return Vec::new();
         }
-        addressed(text, &self.worker_registry.workers)
+        addressed(text, &self.chat.worker_registry.workers)
     }
 
     pub(super) fn refresh_worker_registry(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let source = self.folder.as_ref();
+        let source = self.nav.folder.as_ref();
         let version = (self.agent || source.is_some()).then(|| RegistryVersion {
             source: source.map_or_else(|| crate::agent::SCOPE.into(), |source| source.id.clone()),
             folders: self
+                .sidebar
                 .folders
                 .iter()
                 .map(|folder| (folder.id.clone(), folder.name.clone(), folder.root.clone()))
                 .collect(),
         });
-        if self.worker_registry.version == version {
+        if self.chat.worker_registry.version == version {
             return;
         }
-        self.worker_registry.version = version;
-        self.worker_registry.workers = if self.agent || source.is_some() {
-            workers(&self.folders, source)
+        self.chat.worker_registry.version = version;
+        self.chat.worker_registry.workers = if self.agent || source.is_some() {
+            workers(&self.sidebar.folders, source)
         } else {
             Vec::new()
         };
-        self.refresh_draft_addressing(cx);
+        if self.refresh_draft_addressing(cx) {
+            self.invalidate_composer_hint(cx);
+        }
         self.update_mention_options(cx);
         self.refresh_worker_mentions(window, cx);
     }
@@ -292,12 +295,13 @@ impl FileManager {
 
     pub(super) fn refresh_worker_mentions(&mut self, window: &Window, cx: &mut Context<Self>) {
         let input = self.chat.input.read(cx);
-        let mention =
-            if (self.agent || self.folder.is_some()) && input.focus_handle(cx).is_focused(window) {
-                Mention::at(&input.value(), input.cursor())
-            } else {
-                None
-            };
+        let mention = if (self.agent || self.nav.folder.is_some())
+            && input.focus_handle(cx).is_focused(window)
+        {
+            Mention::at(&input.value(), input.cursor())
+        } else {
+            None
+        };
         if self.chat.mentions.mention != mention {
             self.chat.mentions.mention = mention;
             self.chat.mentions.dismissed = false;
@@ -318,7 +322,7 @@ impl FileManager {
     fn update_mention_options(&mut self, cx: &mut Context<Self>) {
         let menu = &mut self.chat.mentions;
         menu.options = menu.mention.as_ref().map_or_else(Vec::new, |mention| {
-            matching(&self.worker_registry.workers, &mention.query)
+            matching(&self.chat.worker_registry.workers, &mention.query)
         });
         let targets: HashMap<_, _> = self
             .mention_options()
@@ -391,7 +395,7 @@ impl FileManager {
         };
         options
             .iter()
-            .map(|&index| &self.worker_registry.workers[index])
+            .map(|&index| &self.chat.worker_registry.workers[index])
     }
 
     pub(super) fn choose_worker(&mut self, window: &mut Window, cx: &mut Context<Self>) {

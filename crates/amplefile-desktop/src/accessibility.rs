@@ -46,10 +46,42 @@ struct WindowAccessibility {
     listening: bool,
     target: Option<WeakEntity<FileManager>>,
     components: super::semantics::ComponentActions,
-    pending: Option<TreeUpdate>,
+    root: RootTree,
     updates: super::semantics::Updates,
     frame: super::semantics::FrameCache,
+}
+
+#[derive(Default)]
+struct RootTree {
+    title: String,
+    tree: Option<TreeUpdate>,
     revision: u64,
+}
+
+impl RootTree {
+    fn set_title(&mut self, title: &str) {
+        if self.title == title {
+            return;
+        }
+        title.clone_into(&mut self.title);
+        if self.tree.is_some() {
+            self.start();
+        }
+    }
+
+    fn start(&mut self) {
+        let mut root = Node::new(Role::Window);
+        root.set_label(self.title.clone());
+        let mut tree = TreeInfo::new(ROOT);
+        tree.toolkit_name = Some("GPUI".into());
+        self.revision = self.revision.wrapping_add(1);
+        self.tree = Some(TreeUpdate {
+            nodes: vec![(ROOT, root)],
+            tree: Some(tree),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        });
+    }
 }
 
 thread_local! {
@@ -90,10 +122,9 @@ impl Accessibility {
             listening: false,
             target: None,
             components: Default::default(),
-            pending: None,
+            root: Default::default(),
             updates: Default::default(),
             frame: Default::default(),
-            revision: 0,
         }));
         WINDOWS.with(|w| {
             let mut w = w.borrow_mut();
@@ -119,8 +150,9 @@ impl Accessibility {
                     }
                 }
                 if matches!(event, Event::Deactivate) {
-                    shared.borrow_mut().pending = None;
+                    shared.borrow_mut().root.tree = None;
                 } else if matches!(event, Event::Activate) {
+                    shared.borrow_mut().root.start();
                     let target = shared.borrow().target.clone();
                     if let Some(target) = target {
                         let _ = target.update_in(cx, |_, w, cx| {
@@ -149,36 +181,10 @@ impl Accessibility {
             gpui::Pixels::from((row.y1 / scale) as f32),
         ))
     }
-    pub fn update(&self, view: &FileManager, cx: &Context<FileManager>) {
+    pub fn set_front_view(&self, title: &str, cx: &Context<FileManager>) {
         let mut shared = self.0.borrow_mut();
         shared.target = Some(cx.weak_entity());
-        if !shared.listening {
-            return;
-        }
-        let title = if view.agent {
-            "AmpleFile Agent".to_owned()
-        } else {
-            view.window_title().to_owned()
-        };
-        if shared
-            .pending
-            .as_ref()
-            .and_then(|tree| tree.nodes.first())
-            .is_some_and(|(_, root)| root.label() == Some(title.as_str()))
-        {
-            return;
-        }
-        let mut root = Node::new(Role::Window);
-        root.set_label(title);
-        let mut tree = TreeInfo::new(ROOT);
-        tree.toolkit_name = Some("GPUI".into());
-        shared.revision = shared.revision.wrapping_add(1);
-        shared.pending = Some(TreeUpdate {
-            nodes: vec![(ROOT, root)],
-            tree: Some(tree),
-            tree_id: TreeId::ROOT,
-            focus: ROOT,
-        });
+        shared.root.set_title(title);
     }
 }
 
@@ -188,7 +194,7 @@ pub(super) fn file_window(body: impl IntoElement) -> impl IntoElement {
             body.paint(w, cx);
             return;
         };
-        let capture = shared.borrow().pending.is_some();
+        let capture = shared.borrow().root.tree.is_some();
         if !capture {
             body.paint(w, cx);
             return;
@@ -202,15 +208,14 @@ pub(super) fn file_window(body: impl IntoElement) -> impl IntoElement {
             let mut shared = shared.borrow_mut();
             let WindowAccessibility {
                 adapter,
-                pending,
+                root,
                 components,
                 updates,
-                revision,
                 frame: cache,
                 ..
             } = &mut *shared;
-            if let (Some(adapter), Some(base)) = (adapter, pending.as_ref()) {
-                let tree = cache.update(frame, base, *revision, components);
+            if let (Some(adapter), Some(base)) = (adapter, root.tree.as_ref()) {
+                let tree = cache.update(frame, base, root.revision, components);
                 updates.publish_frame(adapter, w, tree);
             }
         });
@@ -248,4 +253,41 @@ pub(super) fn id(key: impl Hash) -> NodeId {
     let mut hash = DefaultHasher::new();
     key.hash(&mut hash);
     NodeId(hash.finish() | (1 << 63))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_activation_and_title_changes_rebuild_the_accessible_root() {
+        let mut root = RootTree::default();
+        root.set_title("AmpleFile");
+        assert!(root.tree.is_none());
+        assert_eq!(root.revision, 0);
+
+        root.start();
+        let initial = root.revision;
+        for _ in 0..120 {
+            root.set_title("AmpleFile");
+        }
+        assert_eq!(root.revision, initial);
+
+        root.set_title("Project");
+        assert_eq!(root.revision, initial + 1);
+        assert_eq!(
+            root.tree.as_ref().and_then(|tree| tree.nodes[0].1.label()),
+            Some("Project")
+        );
+
+        root.tree = None;
+        root.set_title("Another Project");
+        assert!(root.tree.is_none());
+        assert_eq!(root.revision, initial + 1);
+        root.start();
+        assert_eq!(
+            root.tree.as_ref().and_then(|tree| tree.nodes[0].1.label()),
+            Some("Another Project")
+        );
+    }
 }

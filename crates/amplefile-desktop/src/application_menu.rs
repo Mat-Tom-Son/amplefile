@@ -84,7 +84,9 @@ pub(super) fn bar(
     let edit = MenuButton::application("Edit", focus.clone(), edit_menu).preserve_command_focus();
     let owner = view.downgrade();
     let view = MenuButton::application("View", focus.clone(), move |menu, _, cx| {
-        let hidden = owner.upgrade().is_some_and(|view| view.read(cx).hidden);
+        let hidden = owner
+            .upgrade()
+            .is_some_and(|view| view.read(cx).browser.hidden);
         menu.command("Toggle AmpleFile Agent", Box::new(agent::ToggleAgent))
             .separator()
             .toggle("Show Hidden Files", Box::new(ShowHidden), hidden)
@@ -209,10 +211,11 @@ fn file_menu(
 ) -> PopupMenu {
     let view = owner.upgrade();
     let current = view.as_ref().map(|view| view.read(cx));
-    let terminal = current.is_some_and(|view| view.special.is_none());
-    let new_chat = current.is_some_and(|view| view.special.is_none() && view.folder.is_some());
+    let terminal = current.is_some_and(|view| view.nav.special.is_none());
+    let new_chat =
+        current.is_some_and(|view| view.nav.special.is_none() && view.nav.folder.is_some());
     let recent = current
-        .map(|view| recent_entries(&cx.global::<RecentFolders>().ids(), &view.folders))
+        .map(|view| recent_entries(&cx.global::<RecentFolders>().ids(), &view.sidebar.folders))
         .unwrap_or_default();
     let owner_for_items = owner.clone();
     let terminal_owner = owner.clone();
@@ -227,7 +230,7 @@ fn file_menu(
                 let owner = owner.clone();
                 menu = menu.entry(PopupMenuItem::new(label.clone()).on_click(move |_, w, cx| {
                     let _ = owner.update(cx, |view, cx| {
-                        let folder = view.folders.iter().find(|folder| folder.id == id);
+                        let folder = view.sidebar.folders.iter().find(|folder| folder.id == id);
                         if let Some(folder) = folder {
                             view.go(folder.root.clone(), w, cx);
                         }
@@ -250,7 +253,7 @@ fn file_menu(
                             cx.spawn(async move |cx| {
                                 if let Ok(Err(error)) = result.recv().await {
                                     let _ = owner.update(cx, |view, cx| {
-                                        view.error = Some(error.to_string());
+                                        view.chrome.error = Some(error.to_string());
                                         cx.notify();
                                     });
                                 }
@@ -264,8 +267,8 @@ fn file_menu(
                 .disabled(!terminal)
                 .on_click(move |_, w, cx| {
                     let _ = terminal_owner.update(cx, |view, cx| {
-                        if view.special.is_none() {
-                            view.terminal_here(view.path.clone(), w, cx);
+                        if view.nav.special.is_none() {
+                            view.terminal_here(view.nav.path.clone(), w, cx);
                         }
                     });
                 }),

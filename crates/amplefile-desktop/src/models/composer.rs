@@ -133,14 +133,14 @@ impl FileManager {
                 let scope = if self.agent {
                     Some(crate::agent::SCOPE.into())
                 } else {
-                    self.folder.as_ref().map(|folder| folder.id.clone())
+                    self.nav.folder.as_ref().map(|folder| folder.id.clone())
                 };
                 (settings::Page::Models, scope)
             };
             settings::open_from(
                 Some(w.window_handle()),
                 self.state.clone(),
-                self.folder.clone(),
+                self.nav.folder.clone(),
                 page,
                 scope,
                 cx,
@@ -466,7 +466,7 @@ impl FileManager {
         let generation = self.chat.generation;
         let state = self.state.clone();
         let chat = self.chat.id.clone();
-        let scope = self.folder.as_ref().map(|f| f.id.clone());
+        let scope = self.nav.folder.as_ref().map(|f| f.id.clone());
         let task = cx.background_executor().spawn(async move {
             HostClient::launch(&state)?.compact_chat(scope, chat, instructions)
         });
@@ -490,6 +490,7 @@ impl FileManager {
                         let id = turn.request.id;
                         v.chat.turns.retain(|t| t.request.id != id);
                         v.chat.turns.push(turn);
+                        v.invalidate_composer_hint(cx);
                         v.watch(id, cx);
                     }
                     Err(e) => v.chat.error = Some(e.to_string()),

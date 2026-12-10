@@ -16,13 +16,13 @@ impl FileManager {
         use crate::drives::DriveInventory;
         let ejecting = DriveInventory::ejecting(cx);
         let rows = DriveInventory::rows(cx);
-        let current = (self.special.is_none() && self.folder.is_none())
+        let current = (self.nav.special.is_none() && self.nav.folder.is_none())
             .then(|| {
                 rows.iter()
                     .filter_map(|drive| drive.mount_point.as_ref().map(|path| (drive, path)))
                     .filter(|(_, path)| {
-                        self.path.starts_with(path)
-                            && (path.as_path() != Path::new("/") || self.path == **path)
+                        self.nav.path.starts_with(path)
+                            && (path.as_path() != Path::new("/") || self.nav.path == **path)
                     })
                     .max_by_key(|(_, path)| path.components().count())
                     .map(|(drive, _)| drive.id.as_str())
@@ -30,7 +30,7 @@ impl FileManager {
             .flatten();
         for drive in rows.iter().cloned() {
             let mounted = drive.mount_point.is_some();
-            let pending = self.pending_drives.contains(&drive.id);
+            let pending = self.sidebar.pending_drives.contains(&drive.id);
             let active = current == Some(drive.id.as_str());
             let key = gpui::SharedString::from(format!("drive:{}", drive.id));
             let name = if !mounted && drive.mountable {

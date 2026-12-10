@@ -22,6 +22,52 @@ pub struct Questions {
     sending: BTreeSet<String>,
     observation: Option<gpui::Task<()>>,
 }
+impl Questions {
+    fn replace_rows(
+        &mut self,
+        rows: Vec<PersonQuestion>,
+        drafts: &mut std::collections::VecDeque<(String, Entity<InputState>)>,
+        w: &mut Window,
+        cx: &mut Context<FileManager>,
+    ) -> bool {
+        if self.rows == rows {
+            return false;
+        }
+        self.inputs
+            .retain(|id, _| rows.iter().any(|row| &row.question_id == id));
+        self.rows = rows;
+        for question in &self.rows {
+            let key = &question.question_id;
+            if question.saved_answer.is_some() || self.inputs.contains_key(key) {
+                continue;
+            }
+            if let Some(index) = drafts.iter().position(|(id, _)| id == key)
+                && let Some((id, input)) = drafts.remove(index)
+            {
+                self.inputs.insert(id, input);
+                continue;
+            }
+            let placeholder = if question.options.is_empty() {
+                "Your answer"
+            } else {
+                "Or write your own answer"
+            };
+            let input = cx.new(|cx| InputState::new(w, cx).placeholder(placeholder));
+            let id = key.clone();
+            cx.subscribe(&input, move |v, field, event, cx| match event {
+                InputEvent::PressEnter { secondary: false } => {
+                    v.answer_person_question(&id, field.read(cx).value().to_string(), cx);
+                }
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            })
+            .detach();
+            self.inputs.insert(key.clone(), input);
+        }
+        true
+    }
+}
+
 impl FileManager {
     pub fn observe_person_questions(
         &mut self,
@@ -31,6 +77,7 @@ impl FileManager {
     ) {
         self.chat.questions.notice = None;
         let generation = self.chat.generation;
+        let window = self.window;
         let state = self.state.clone();
         let setup = cx.background_executor().spawn(async move {
             let host = HostClient::launch(&state)?;
@@ -65,52 +112,57 @@ impl FileManager {
                         (rows, work)
                     })
                     .await;
-                let current = weak.update(cx, |view, cx| {
-                    if view.chat.generation != generation {
-                        return false;
-                    }
-                    let q = &mut view.chat.questions;
-                    if rows.is_ok() && work.is_ok() && q.notice.take().is_some() {
-                        cx.notify();
-                    }
-                    match work {
-                        Ok(work) if q.work != work => {
-                            if q.work.as_ref().map(|work| &work.request_id)
-                                != work.as_ref().map(|work| &work.request_id)
-                            {
-                                q.show_children = false;
+                let current = window.update(cx, |_, w, cx| {
+                    weak.update(cx, |view, cx| {
+                        if view.chat.generation != generation {
+                            return false;
+                        }
+                        let q = &mut view.chat.questions;
+                        if rows.is_ok() && work.is_ok() && q.notice.take().is_some() {
+                            cx.notify();
+                        }
+                        match work {
+                            Ok(work) if q.work != work => {
+                                if q.work.as_ref().map(|work| &work.request_id)
+                                    != work.as_ref().map(|work| &work.request_id)
+                                {
+                                    q.show_children = false;
+                                }
+                                if !work.as_ref().is_some_and(|work| work.can_stop)
+                                    && view.chat.running().is_none()
+                                {
+                                    view.chat.stopping = false;
+                                }
+                                view.chat.questions.work = work;
+                                view.invalidate_composer_hint(cx);
+                                cx.notify();
                             }
-                            if !work.as_ref().is_some_and(|work| work.can_stop)
-                                && view.chat.running().is_none()
-                            {
-                                view.chat.stopping = false;
+                            Ok(_) => {}
+                            Err(error) => {
+                                view.chat.questions.notice = Some(error.to_string());
+                                cx.notify();
                             }
-                            view.chat.questions.work = work;
-                            cx.notify();
                         }
-                        Ok(_) => {}
-                        Err(error) => {
-                            view.chat.questions.notice = Some(error.to_string());
-                            cx.notify();
+                        match rows {
+                            Ok(rows) => {
+                                if view.chat.questions.replace_rows(
+                                    rows,
+                                    &mut view.chat.question_drafts,
+                                    w,
+                                    cx,
+                                ) {
+                                    cx.notify();
+                                }
+                            }
+                            Err(e) => {
+                                view.chat.questions.notice = Some(e.to_string());
+                                cx.notify();
+                            }
                         }
-                    }
-                    let q = &mut view.chat.questions;
-                    match rows {
-                        Ok(rows) if rows != q.rows => {
-                            q.inputs
-                                .retain(|id, _| rows.iter().any(|r| &r.question_id == id));
-                            q.rows = rows;
-                            cx.notify();
-                        }
-                        Ok(_) => (),
-                        Err(e) => {
-                            q.notice = Some(e.to_string());
-                            cx.notify();
-                        }
-                    }
-                    true
+                        true
+                    })
                 });
-                if !matches!(current, Ok(true)) {
+                if !matches!(current, Ok(Ok(true))) {
                     return;
                 }
                 loop {
@@ -128,38 +180,6 @@ impl FileManager {
                 }
             }
         }));
-    }
-
-    pub fn prepare_question_inputs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        for question in &self.chat.questions.rows {
-            let key = &question.question_id;
-            if question.saved_answer.is_some() || self.chat.questions.inputs.contains_key(key) {
-                continue;
-            }
-            let drafts = &mut self.chat.question_drafts;
-            if let Some(index) = drafts.iter().position(|(id, _)| id == key)
-                && let Some((id, input)) = drafts.remove(index)
-            {
-                self.chat.questions.inputs.insert(id, input);
-                continue;
-            }
-            let placeholder = if question.options.is_empty() {
-                "Your answer"
-            } else {
-                "Or write your own answer"
-            };
-            let input = cx.new(|cx| InputState::new(w, cx).placeholder(placeholder));
-            let id = key.clone();
-            cx.subscribe(&input, move |v, field, event, cx| match event {
-                InputEvent::PressEnter { secondary: false } => {
-                    v.answer_person_question(&id, field.read(cx).value().to_string(), cx);
-                }
-                InputEvent::Change => cx.notify(),
-                _ => {}
-            })
-            .detach();
-            self.chat.questions.inputs.insert(key.clone(), input);
-        }
     }
 
     pub fn question_cards(&self, cx: &Context<Self>) -> Option<Div> {

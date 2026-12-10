@@ -39,17 +39,10 @@ impl FolderStyle {
 pub struct FolderPanel {
     pub setup_offer: bool,
     pub prompt_busy: bool,
-    pub chats: Vec<SidebarChat>,
-    pub sidebar_chats: crate::sidebar_chats::ChatList,
-    pub branches: crate::child_chats::Branches,
-    pub styles: std::collections::HashMap<String, FolderStyle>,
-    roots: Vec<(String, PathBuf)>,
-    transcript_watches: std::collections::HashMap<PathBuf, gpui::Task<()>>,
-    scan: u64,
-    last: Option<Instant>,
     pub pending: Option<(String, String)>,
     pub templates: Vec<Value>,
     pub(super) suggestion_read: Option<crate::folder_suggestions::Reading>,
+    pub(super) suggestion_update_queued: bool,
     template_scope: Option<String>,
     template_read: u64,
     pub(super) templates_loading: bool,
@@ -63,7 +56,6 @@ const AUTOMATIONS_COLLAPSED: &str = "native-window/automations-collapsed.json";
 impl FolderPanel {
     pub fn new(state: &Path) -> Self {
         Self {
-            sidebar_chats: crate::sidebar_chats::ChatList::load(state),
             templates_collapsed: preferences::read(&state.join(AUTOMATIONS_COLLAPSED))
                 .ok()
                 .flatten()
@@ -75,12 +67,13 @@ impl FolderPanel {
 
 impl FileManager {
     pub fn toggle_automation_list(&mut self, cx: &mut Context<Self>) {
-        self.extras.templates_collapsed = !self.extras.templates_collapsed;
+        self.inspector.folder_panel.templates_collapsed =
+            !self.inspector.folder_panel.templates_collapsed;
         if let Err(err) = preferences::write(
             &self.state.join(AUTOMATIONS_COLLAPSED),
-            &self.extras.templates_collapsed,
+            &self.inspector.folder_panel.templates_collapsed,
         ) {
-            self.error = Some(err.to_string());
+            self.chrome.error = Some(err.to_string());
         }
         cx.notify();
     }
@@ -89,38 +82,38 @@ impl FileManager {
         let folders = if self.agent {
             Vec::new()
         } else {
-            self.folders.clone()
+            self.sidebar.folders.clone()
         };
         let roots = folders
             .iter()
             .map(|f| (f.id.clone(), f.root.clone()))
             .collect::<Vec<_>>();
         if !force
-            && self.extras.roots == roots
+            && self.sidebar.chat_roots == roots
             && self
-                .extras
-                .last
+                .sidebar
+                .chats_read
                 .is_some_and(|t| t.elapsed() < Duration::from_secs(15))
         {
             return;
         }
-        self.extras
-            .transcript_watches
+        self.sidebar
+            .chat_watches
             .retain(|path, _| roots.iter().any(|(_, root)| root == path));
         let watched = self
-            .extras
-            .transcript_watches
+            .sidebar
+            .chat_watches
             .keys()
             .cloned()
             .collect::<std::collections::HashSet<_>>();
-        self.extras.roots = roots;
-        self.extras.last = Some(Instant::now());
-        self.extras.scan += 1;
-        let scan = self.extras.scan;
-        let current_folder = self.folder.as_ref().map(|f| f.id.clone());
+        self.sidebar.chat_roots = roots;
+        self.sidebar.chats_read = Some(Instant::now());
+        self.sidebar.chat_scan += 1;
+        let scan = self.sidebar.chat_scan;
+        let current_folder = self.nav.folder.as_ref().map(|f| f.id.clone());
         let state = self.state.clone();
         let agent = self.agent;
-        let need_watch = self.extras.branches.watcher.is_none();
+        let need_watch = self.chat.branches.watcher.is_none();
         let read = cx.background_executor().spawn(async move {
             let scopes = if agent {
                 vec![crate::agent::SCOPE.into()]
@@ -191,9 +184,9 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let (mut rows, styles, branches, watch, added, current_chats) = read.await;
             let _ = this.update(cx, |this, cx| {
-                if this.extras.scan == scan {
+                if this.sidebar.chat_scan == scan {
                     if let Some((scope, chats)) = current_chats
-                        && this.folder.as_ref().is_some_and(|f| f.id == scope)
+                        && this.nav.folder.as_ref().is_some_and(|f| f.id == scope)
                     {
                         this.chat.chats = chats;
                     }
@@ -213,7 +206,7 @@ impl FileManager {
                                 }
                             }
                         });
-                        this.extras.transcript_watches.insert(folder, watch);
+                        this.sidebar.chat_watches.insert(folder, watch);
                     }
                     if let Ok(mut branches) = branches {
                         for child in &mut branches {
@@ -225,23 +218,18 @@ impl FileManager {
                                 child.title = r.chat.title.clone();
                             }
                         }
-                        if this.extras.branches.rows != branches {
-                            this.extras.branches.rows = branches;
-                            this.invalidate_agent_history();
+                        if this.chat.branches.rows != branches {
+                            this.chat.branches.rows = branches;
+                            this.invalidate_agent_history(cx);
                         }
                     }
-                    rows.retain(|r| {
-                        this.extras
-                            .branches
-                            .find(&r.folder.id, &r.chat.id)
-                            .is_none()
-                    });
-                    this.extras.chats = rows;
+                    rows.retain(|r| this.chat.branches.find(&r.folder.id, &r.chat.id).is_none());
+                    this.sidebar.chats = rows;
                     this.mark_current_reply_seen();
                     this.refresh_folder_activity();
                     this.update_chat_order(cx);
                     if let Some(watch) = watch {
-                        this.extras.branches.watcher = Some(cx.spawn(async move |view, cx| {
+                        this.chat.branches.watcher = Some(cx.spawn(async move |view, cx| {
                             while let Ok(paths) = watch.changed_children().await {
                                 if paths.is_some_and(|p| {
                                     !p.iter().any(|v| {
@@ -265,7 +253,7 @@ impl FileManager {
                             }
                         }));
                     }
-                    this.extras.styles = styles;
+                    this.sidebar.styles = styles;
                     cx.notify()
                 }
             });
@@ -279,29 +267,29 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.folder.as_ref().is_some_and(|f| f.id == folder.id) {
+        if self.nav.folder.as_ref().is_some_and(|f| f.id == folder.id) {
             self.open_chat(id, w, cx)
         } else {
-            self.extras.pending = Some((folder.id, id));
+            self.inspector.folder_panel.pending = Some((folder.id, id));
             self.go(folder.root, w, cx)
         }
     }
     pub fn read_templates(&mut self, force: bool, cx: &mut Context<Self>) {
-        let scope = self.folder.as_ref().map(|f| f.id.clone());
-        let scope_changed = self.extras.template_scope != scope;
+        let scope = self.nav.folder.as_ref().map(|f| f.id.clone());
+        let scope_changed = self.inspector.folder_panel.template_scope != scope;
         if !force && !scope_changed {
             return;
         }
         // Keep this folder's switches mounted while refreshing their state.
         if scope_changed {
-            self.extras.templates.clear();
-            self.extras.changing = false;
+            self.inspector.folder_panel.templates.clear();
+            self.inspector.folder_panel.changing = false;
         }
-        self.extras.template_scope = scope.clone();
-        self.extras.template_read += 1;
-        let ticket = self.extras.template_read;
-        self.extras.templates_loading = scope.is_some();
-        self.extras.templates_error = None;
+        self.inspector.folder_panel.template_scope = scope.clone();
+        self.inspector.folder_panel.template_read += 1;
+        let ticket = self.inspector.folder_panel.template_read;
+        self.inspector.folder_panel.templates_loading = scope.is_some();
+        self.inspector.folder_panel.templates_error = None;
         let Some(scope) = scope else { return };
         let state = self.state.clone();
         let id = scope.clone();
@@ -315,18 +303,20 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |this, cx| {
-                if this.extras.template_read != ticket {
+                if this.inspector.folder_panel.template_read != ticket {
                     return;
                 }
-                this.extras.templates_loading = false;
+                this.inspector.folder_panel.templates_loading = false;
                 match result {
                     Ok(result) => {
-                        this.extras.templates = result["suggestions"]
+                        this.inspector.folder_panel.templates = result["suggestions"]
                             .as_array()
                             .cloned()
                             .unwrap_or_default();
                     }
-                    Err(error) => this.extras.templates_error = Some(error.to_string()),
+                    Err(error) => {
+                        this.inspector.folder_panel.templates_error = Some(error.to_string())
+                    }
                 }
                 cx.notify();
             });
@@ -334,12 +324,12 @@ impl FileManager {
         .detach()
     }
     pub fn toggle_template(&mut self, row: Value, enabled: bool, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.as_ref().map(|f| f.id.clone()) else {
+        let Some(folder) = self.nav.folder.as_ref().map(|f| f.id.clone()) else {
             return;
         };
-        if self.extras.changing
-            || self.extras.templates_loading
-            || self.extras.templates_error.is_some()
+        if self.inspector.folder_panel.changing
+            || self.inspector.folder_panel.templates_loading
+            || self.inspector.folder_panel.templates_error.is_some()
         {
             return;
         }
@@ -361,7 +351,7 @@ impl FileManager {
                 enabled,
             }
         };
-        self.extras.changing = true;
+        self.inspector.folder_panel.changing = true;
         let state = self.state.clone();
         let scope = folder.clone();
         let act = cx.background_executor().spawn(async move {
@@ -370,10 +360,10 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let result = act.await;
             let _ = this.update(cx, |this, cx| {
-                if this.folder.as_ref().is_some_and(|f| f.id == scope) {
-                    this.extras.changing = false;
+                if this.nav.folder.as_ref().is_some_and(|f| f.id == scope) {
+                    this.inspector.folder_panel.changing = false;
                     if let Err(e) = result {
-                        this.error = Some(e.to_string())
+                        this.chrome.error = Some(e.to_string())
                     } else {
                         this.read_templates(true, cx)
                     }
@@ -385,7 +375,7 @@ impl FileManager {
         cx.notify()
     }
     pub fn send_suggestion(&mut self, text: String, w: &mut Window, cx: &mut Context<Self>) {
-        if self.folder.is_none() || self.chat.running().is_some() || self.chat.busy {
+        if self.nav.folder.is_none() || self.chat.running().is_some() || self.chat.busy {
             return;
         }
         self.chat.input.update(cx, |s, cx| s.set_value(text, w, cx));

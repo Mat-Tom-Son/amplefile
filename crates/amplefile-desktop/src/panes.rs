@@ -80,7 +80,7 @@ impl Panes {
             cx.set_global::<Widths>(widths);
         }
         cx.observe_global::<Widths>(|v, cx| {
-            v.panes.widths = *cx.global::<Widths>();
+            v.chrome.panes.widths = *cx.global::<Widths>();
             cx.notify();
         })
         .detach();
@@ -115,14 +115,15 @@ impl Panes {
 
 impl FileManager {
     pub(super) fn side_width(&self, _: &Window) -> f32 {
-        self.panes.preferred(Pane::Sidebar)
+        self.chrome.panes.preferred(Pane::Sidebar)
     }
 
     pub(super) fn panel_width(&self, window: &Window) -> f32 {
         let room = f32::from(window.viewport_size().width)
             - self.side_width(window)
             - f32::from(tokens::FILE_PANE_MIN_WIDTH);
-        self.panes
+        self.chrome
+            .panes
             .preferred(Pane::Inspector)
             .min(room)
             .max(Pane::Inspector.limits().0)
@@ -137,7 +138,7 @@ impl FileManager {
 
     fn constrained_width(&self, pane: Pane, width: f32, w: &Window) -> f32 {
         let other = match pane {
-            Pane::Sidebar if self.panel => self.panel_width(w),
+            Pane::Sidebar if self.inspector.visible => self.panel_width(w),
             Pane::Sidebar => 0.,
             Pane::Inspector => self.side_width(w),
         };
@@ -159,7 +160,7 @@ impl FileManager {
         if let Err(err) =
             preferences::write(&self.state.join("native-window/pane-widths.json"), &widths)
         {
-            self.error = Some(err.to_string());
+            self.chrome.error = Some(err.to_string());
         }
         cx.set_global(widths);
         cx.notify();
@@ -201,8 +202,8 @@ impl FileManager {
     pub(super) fn divider(&self, pane: Pane, w: &Window, cx: &Context<Self>) -> impl IntoElement {
         let current = self.pane_width(pane, w);
         let width = gpui::Pixels::from(current) - tokens::SPACE_4;
-        let showing = self.panes.focus(pane).is_focused(w)
-            || self.panes.drag.is_some_and(|drag| drag.pane == pane);
+        let showing = self.chrome.panes.focus(pane).is_focused(w)
+            || self.chrome.panes.drag.is_some_and(|drag| drag.pane == pane);
         let mut line = div()
             .id(("pane-divider-line", pane as usize))
             .absolute()
@@ -230,17 +231,17 @@ impl FileManager {
             .occlude()
             .cursor_col_resize()
             .tab_index(0)
-            .track_focus(self.panes.focus(pane))
+            .track_focus(self.chrome.panes.focus(pane))
             .on_key_down(cx.listener(move |v, e, w, cx| v.divider_key(pane, e, w, cx)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, event: &gpui::MouseDownEvent, w, cx| {
-                    v.panes.focus(pane).focus(w);
+                    v.chrome.panes.focus(pane).focus(w);
                     if event.click_count == 2 {
                         v.save_pane_width(pane, pane.limits().1, cx);
                     } else {
                         let width = v.pane_width(pane, w);
-                        v.panes.drag = Some(Drag {
+                        v.chrome.panes.drag = Some(Drag {
                             pane,
                             start_width: width,
                             width,
@@ -260,7 +261,7 @@ impl FileManager {
                 cx.listener(|v, e, w, cx| v.finish_resize(e, w, cx)),
             );
         Description::new(pane.label(), Role::Splitter, pane.label())
-            .focused_with(self.panes.focus(pane).clone())
+            .focused_with(self.chrome.panes.focus(pane).clone())
             .properties(|node| {
                 let (min, _, max) = pane.limits();
                 node.set_orientation(Orientation::Vertical);
@@ -299,7 +300,7 @@ impl FileManager {
     }
 
     pub(super) fn drag_surface(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
-        let drag = self.panes.drag?;
+        let drag = self.chrome.panes.drag?;
         Some(
             div()
                 .id("drag-pane")
@@ -309,12 +310,12 @@ impl FileManager {
                 .cursor_col_resize()
                 .on_mouse_move(cx.listener(move |v, event: &gpui::MouseMoveEvent, w, cx| {
                     if event.pressed_button != Some(MouseButton::Left) {
-                        v.panes.drag = None;
+                        v.chrome.panes.drag = None;
                         cx.notify();
                         return;
                     }
                     let width = v.drag_width(drag, event.position.x.into(), w);
-                    v.panes.drag = Some(Drag { width, ..drag });
+                    v.chrome.panes.drag = Some(Drag { width, ..drag });
                     cx.notify();
                 }))
                 .on_mouse_up(
@@ -340,7 +341,7 @@ impl FileManager {
     }
 
     fn finish_resize(&mut self, e: &gpui::MouseUpEvent, w: &Window, cx: &mut Context<Self>) {
-        if let Some(drag) = self.panes.drag.take() {
+        if let Some(drag) = self.chrome.panes.drag.take() {
             let width = self.drag_width(drag, e.position.x.into(), w);
             if width != drag.start_width {
                 self.save_pane_width(drag.pane, width, cx);

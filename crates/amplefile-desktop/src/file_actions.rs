@@ -142,13 +142,13 @@ fn take_submitted_form<T>(
 
 impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.busy
-            || (self.special.is_some() && matches!(action, NameAction::Create { .. }))
+        if self.browser.name_editor.busy
+            || (self.nav.special.is_some() && matches!(action, NameAction::Create { .. }))
             || crate::dialog::active(w, cx)
         {
             return;
         }
-        let connected = self.folder.is_some();
+        let connected = self.nav.folder.is_some();
         let text = match &action {
             NameAction::Rename(path) => super::places::folder_name(path),
             NameAction::Create { .. } if !connected => "untitled folder".into(),
@@ -165,7 +165,7 @@ impl FileManager {
         let connected_create = connected && matches!(action, NameAction::Create { .. });
         let description = match &action {
             NameAction::Create { parent } if connected_create => {
-                let destination = self.folder.as_ref().map_or_else(
+                let destination = self.nav.folder.as_ref().map_or_else(
                     || places::folder_name(parent),
                     |folder| {
                         parent
@@ -219,8 +219,8 @@ impl FileManager {
                 error: None,
             }
         });
-        self.edits.form = Some(form.clone());
-        self.error = None;
+        self.browser.name_editor.form = Some(form.clone());
+        self.chrome.error = None;
         let owner = cx.weak_entity();
         let cancel_owner = owner.clone();
         let input = form.read(cx).input.clone();
@@ -236,12 +236,14 @@ impl FileManager {
             .block_while(move || working.get())
             .on_close(move |cx| {
                 let _ = cancel_owner.update(cx, |v, cx| {
-                    if v.edits
+                    if v.browser
+                        .name_editor
                         .form
                         .as_ref()
                         .is_some_and(|form| form.entity_id() == id)
                     {
-                        v.edits.form = None;
+                        v.browser.name_editor.form = None;
+                        v.resume_tour_after_name_dialog(cx);
                         cx.notify();
                     }
                 });
@@ -251,10 +253,10 @@ impl FileManager {
     }
 
     fn submit_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.busy {
+        if self.browser.name_editor.busy {
             return;
         }
-        let Some(form) = self.edits.form.clone() else {
+        let Some(form) = self.browser.name_editor.form.clone() else {
             return;
         };
         let row = form.read(cx);
@@ -295,7 +297,7 @@ impl FileManager {
         });
         crate::dialog::refresh(w, cx);
         self.run_window_action(action, None, Some(form.entity_id()), w, cx);
-        if !self.edits.busy {
+        if !self.browser.name_editor.busy {
             self.name_error(
                 form.entity_id(),
                 "Wait for the current file operation to finish.".into(),
@@ -305,9 +307,23 @@ impl FileManager {
         }
     }
 
+    fn resume_tour_after_name_dialog(&self, cx: &mut Context<Self>) {
+        if self.visible_tour() == self.chrome.tour.step {
+            return;
+        }
+        let window = self.window;
+        let view = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |view, cx| view.advance_tour_for_location(w, cx));
+            });
+        });
+    }
+
     pub(super) fn name_error(&mut self, id: EntityId, error: String, cx: &mut Context<Self>) {
         if let Some(form) = self
-            .edits
+            .browser
+            .name_editor
             .form
             .as_ref()
             .filter(|form| form.entity_id() == id)
@@ -321,22 +337,23 @@ impl FileManager {
     }
 
     pub(super) fn finish_name(&mut self, id: EntityId, w: &mut Window, cx: &mut Context<Self>) {
-        if take_submitted_form(&mut self.edits.form, id, Entity::entity_id).is_some() {
+        if take_submitted_form(&mut self.browser.name_editor.form, id, Entity::entity_id).is_some()
+        {
             crate::dialog::close_owned(id, w, cx);
         }
     }
 
     pub(super) fn clear_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(form) = self.edits.form.as_ref() {
+        if let Some(form) = self.browser.name_editor.form.as_ref() {
             self.finish_name(form.entity_id(), w, cx);
         }
     }
 
     fn reverse_file_change(&mut self, redo: bool, window: &Window, cx: &mut Context<Self>) {
-        let Some(jobs) = self.edits.jobs.clone() else {
+        let Some(jobs) = self.browser.name_editor.jobs.clone() else {
             return;
         };
-        self.error = None;
+        self.chrome.error = None;
         let work = jobs.update(cx, |jobs, cx| jobs.reverse(redo, cx));
         cx.spawn_in(window, async move |view, w| {
             let outcome = work.await;
@@ -344,16 +361,18 @@ impl FileManager {
                 v.load(w, cx);
                 match outcome {
                     Ok(result) if result["error"].is_string() => {
-                        v.error = result["error"].as_str().map(str::to_owned)
+                        v.chrome.error = result["error"].as_str().map(str::to_owned)
                     }
                     Ok(result) => {
-                        v.operation_notice = Some(OperationNotice::Notice(format!(
+                        v.chrome.operation_notice = Some(OperationNotice::Notice(format!(
                             "{} {}",
                             if redo { "Redid" } else { "Undid" },
                             result["performedLabel"].as_str().unwrap_or("file change")
                         )))
                     }
-                    Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
+                    Err(e) => {
+                        v.chrome.operation_notice = Some(OperationNotice::Error(e.to_string()))
+                    }
                 }
                 cx.notify();
             });
@@ -382,26 +401,26 @@ impl FileManager {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if self.edits.busy {
+        if self.browser.name_editor.busy {
             return;
         }
         let changes_trash = matches!(action, WindowAction::Trash { .. });
         let group = matches!(action, WindowAction::NewFolderWithSelection { .. });
-        let jobs = self.edits.jobs.clone();
+        let jobs = self.browser.name_editor.jobs.clone();
         if let Some(j) = &jobs
             && !j.update(cx, |j, _| j.undo.begin())
         {
-            self.operation_notice = Some(OperationNotice::Notice(
+            self.chrome.operation_notice = Some(OperationNotice::Notice(
                 "A file change is being undone.".into(),
             ));
             cx.notify();
             return;
         }
-        self.edits.busy = true;
-        self.operation_notice = None;
-        self.error = None;
+        self.browser.name_editor.busy = true;
+        self.chrome.operation_notice = None;
+        self.chrome.error = None;
         let state = self.state.clone();
-        let path = self.path.clone();
+        let path = self.nav.path.clone();
         let selection = match &action {
             WindowAction::Create { parent, name, .. } => Some(parent.join(name)),
             WindowAction::Rename { path, name } => path.parent().map(|p| p.join(name)),
@@ -415,7 +434,7 @@ impl FileManager {
             }
             _ => None,
         };
-        let work = if let Some((jobs, title)) = self.edits.jobs.as_ref().zip(job) {
+        let work = if let Some((jobs, title)) = self.browser.name_editor.jobs.as_ref().zip(job) {
             jobs.update(cx, |jobs, cx| jobs.run(title, action, cx))
         } else {
             cx.background_executor()
@@ -436,7 +455,7 @@ impl FileManager {
                 let _ = w.update(|_, cx| crate::file_clipboard::consumed(&selection, cx));
             }
             let _ = this.update_in(w, |this, window, cx| {
-                this.edits.busy = false;
+                this.browser.name_editor.busy = false;
                 match result {
                     Ok(outcome) => {
                         let mut notices = Vec::new();
@@ -472,9 +491,10 @@ impl FileManager {
                         }
                         if !notices.is_empty() {
                             notices.extend(warnings);
-                            this.operation_notice = Some(OperationNotice::Error(notices.join(" ")));
+                            this.chrome.operation_notice =
+                                Some(OperationNotice::Error(notices.join(" ")));
                         } else if !warnings.is_empty() {
-                            this.operation_notice =
+                            this.chrome.operation_notice =
                                 Some(OperationNotice::Notice(warnings.join(" ")));
                         }
                         if changes_trash {
@@ -483,14 +503,14 @@ impl FileManager {
                         if let Some(form) = name_form {
                             this.finish_name(form, window, cx);
                         }
-                        if this.path == path && this.special.is_none() {
+                        if this.nav.path == path && this.nav.special.is_none() {
                             if let Some(target) =
                                 selection.or_else(|| outcome["path"].as_str().map(PathBuf::from))
                             {
-                                this.reveal_on_load = Some(target.clone());
-                                this.selected.clear();
-                                this.selected.insert(target.clone());
-                                if group && this.front_tab && outcome["partial"] != true {
+                                this.nav.reveal_on_load = Some(target.clone());
+                                this.browser.selected.clear();
+                                this.browser.selected.insert(target.clone());
+                                if group && this.nav.front_tab && outcome["partial"] != true {
                                     this.name(NameAction::Rename(target), window, cx);
                                 }
                             }
@@ -498,6 +518,8 @@ impl FileManager {
                                 this.focus.focus(window);
                             }
                             this.load(window, cx)
+                        } else {
+                            this.advance_tour_for_location(window, cx);
                         }
                     }
                     Err(e) => {
@@ -505,7 +527,7 @@ impl FileManager {
                             this.name_error(form, e.to_string(), cx);
                             crate::dialog::refresh(window, cx);
                         } else {
-                            this.error = Some(e.to_string());
+                            this.chrome.error = Some(e.to_string());
                         }
                     }
                 }
@@ -520,7 +542,7 @@ impl FileManager {
             return;
         }
         if let Err(e) = crate::file_clipboard::write(paths, cut, cx) {
-            self.error = Some(e.to_string());
+            self.chrome.error = Some(e.to_string());
         }
         cx.notify()
     }
@@ -528,7 +550,7 @@ impl FileManager {
         self.paste_as(false, w, cx)
     }
     fn paste_as(&mut self, move_items: bool, w: &Window, cx: &mut Context<Self>) {
-        self.paste_into(self.path.clone(), move_items, w, cx);
+        self.paste_into(self.nav.path.clone(), move_items, w, cx);
     }
     pub(super) fn paste_into(
         &mut self,
@@ -537,23 +559,25 @@ impl FileManager {
         w: &Window,
         cx: &mut Context<Self>,
     ) {
-        if self.special.is_some() || self.edits.busy {
+        if self.nav.special.is_some() || self.browser.name_editor.busy {
             return;
         }
-        let origin = self.path.clone();
-        self.edits.busy = true;
+        let origin = self.nav.path.clone();
+        self.browser.name_editor.busy = true;
         let read = crate::file_clipboard::read(cx);
         cx.spawn_in(w, async move |view, w| {
             let result = read.await;
             let _ = view.update_in(w, |v, w, cx| {
-                v.edits.busy = false;
-                if v.path == origin && v.special.is_none() {
+                v.browser.name_editor.busy = false;
+                if v.nav.path == origin && v.nav.special.is_none() {
                     match result {
                         Ok(files) if !files.paths.is_empty() => {
                             v.review_paste(files, destination, move_items, w, cx)
                         }
-                        Ok(_) => v.error = Some("Copy files or folders before pasting.".into()),
-                        Err(e) => v.error = Some(e.to_string()),
+                        Ok(_) => {
+                            v.chrome.error = Some("Copy files or folders before pasting.".into())
+                        }
+                        Err(e) => v.chrome.error = Some(e.to_string()),
                     }
                 }
                 cx.notify()
@@ -576,7 +600,7 @@ impl FileManager {
         }
     }
     pub fn save_checkpoint(&mut self, w: &Window, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.as_ref() else {
+        let Some(folder) = self.nav.folder.as_ref() else {
             return;
         };
         let id = folder.id.clone();
@@ -589,16 +613,16 @@ impl FileManager {
                 amplefile_host::Surface::MainWindow,
             )
         });
-        let generation = self.revision;
+        let generation = self.nav.load_revision;
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
             let _ = this.update_in(w, |this, _, cx| {
-                if this.revision != generation {
+                if this.nav.load_revision != generation {
                     return;
                 }
                 match result {
                     Ok(_) => this.show_history(cx),
-                    Err(e) => this.error = Some(e.to_string()),
+                    Err(e) => this.chrome.error = Some(e.to_string()),
                 }
                 cx.notify()
             });
@@ -606,21 +630,21 @@ impl FileManager {
         .detach()
     }
     fn rename_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.form.is_none()
-            && self.selected.len() == 1
-            && let Some(path) = self.selected.iter().next()
+        if self.browser.name_editor.form.is_none()
+            && self.browser.selected.len() == 1
+            && let Some(path) = self.browser.selected.iter().next()
         {
             self.name(NameAction::Rename(path.clone()), w, cx)
         }
     }
     pub fn bind_file_actions(&self, div: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        if self.is_trash() {
+        if self.nav.is_trash() {
             return div
                 .on_action(cx.listener(|v, _: &crate::trash::DeleteFromTrash, w, cx| {
                     v.confirm_trash_delete(w, cx)
                 }))
                 .on_action(cx.listener(|v, _: &ClearSelection, _, cx| {
-                    v.trash.clear_selection();
+                    v.browser.trash.clear_selection();
                     cx.notify();
                 }));
         }
@@ -628,8 +652,8 @@ impl FileManager {
             .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
             .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.new_folder_here(w, cx)))
             .on_action(cx.listener(|this, _: &RenameFile, w, cx| {
-                if this.special == Some(SpecialPlace::Recents) {
-                    if let Some(index) = this.cursor {
+                if this.nav.special == Some(SpecialPlace::Recents) {
+                    if let Some(index) = this.browser.cursor {
                         this.open_entry(index, w, cx);
                     }
                 } else {
@@ -637,36 +661,37 @@ impl FileManager {
                 }
             }))
             .on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
-                this.transfer(this.selected.iter().cloned().collect(), false, cx)
+                this.transfer(this.browser.selected.iter().cloned().collect(), false, cx)
             }))
             .on_action(cx.listener(|this, _: &CutFiles, _, cx| {
-                this.transfer(this.selected.iter().cloned().collect(), true, cx)
+                this.transfer(this.browser.selected.iter().cloned().collect(), true, cx)
             }))
             .on_action(cx.listener(|this, _: &DuplicateFiles, w, cx| {
-                this.duplicate(this.selected.iter().cloned().collect(), w, cx);
+                this.duplicate(this.browser.selected.iter().cloned().collect(), w, cx);
             }))
             .on_action(cx.listener(|this, _: &MoveClipboard, w, cx| this.paste_as(true, w, cx)))
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
-                if !this.selected.is_empty() {
-                    this.selected.clear();
-                    this.anchor = None;
-                    this.cursor = None;
+                if !this.browser.selected.is_empty() {
+                    this.browser.selected.clear();
+                    this.browser.anchor = None;
+                    this.browser.cursor = None;
                     this.refresh_item_info(cx);
                     cx.notify();
                 } else if crate::file_clipboard::has_cut(cx)
                     && this
+                        .browser
                         .entries
                         .iter()
                         .any(|row| crate::file_clipboard::is_cut(&row.path, cx))
                     && let Err(error) = crate::file_clipboard::cancel(None, cx)
                 {
-                    this.error = Some(error.to_string());
+                    this.chrome.error = Some(error.to_string());
                     cx.notify();
                 }
             }))
             .on_action(cx.listener(|this, _: &PasteFiles, w, cx| this.paste(w, cx)))
             .on_action(cx.listener(|this, _: &TrashFiles, w, cx| {
-                this.request_trash(this.selected.iter().cloned().collect(), w, cx)
+                this.request_trash(this.browser.selected.iter().cloned().collect(), w, cx)
             }))
             .on_action(cx.listener(|this, _: &SaveCheckpoint, w, cx| this.save_checkpoint(w, cx)))
     }

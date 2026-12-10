@@ -19,7 +19,7 @@ pub(super) fn observe_dismissal(wayland: bool, w: &mut Window, cx: &mut Context<
         return;
     }
     cx.observe_window_activation(w, move |agent, w, cx| {
-        let dismissal = &mut agent.agent_state.dismissal;
+        let dismissal = &mut agent.chat.agent_state.dismissal;
         if w.is_window_active() {
             dismissal.focused_once = true;
             dismissal.pending = None;
@@ -34,7 +34,7 @@ pub(super) fn observe_dismissal(wayland: bool, w: &mut Window, cx: &mut Context<
         let agent = cx.weak_entity();
         w.on_external_drag_target_changed(cx, move |targeted, w, cx| {
             let _ = agent.update(cx, |agent, cx| {
-                let dismissal = &mut agent.agent_state.dismissal;
+                let dismissal = &mut agent.chat.agent_state.dismissal;
                 dismissal.receiving_drag = targeted;
                 dismissal.pending = None;
                 if !targeted && dismissal.focused_once && !w.is_window_active() {
@@ -47,7 +47,7 @@ pub(super) fn observe_dismissal(wayland: bool, w: &mut Window, cx: &mut Context<
 
 impl FileManager {
     fn dismiss_after_drag_grace(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let dismissal = &mut self.agent_state.dismissal;
+        let dismissal = &mut self.chat.agent_state.dismissal;
         dismissal.pending = None;
         if w.is_window_active() || !dismissal.focused_once || dismissal.receiving_drag {
             return;
@@ -56,7 +56,7 @@ impl FileManager {
         dismissal.pending = Some(cx.spawn_in(w, async move |agent, w| {
             delay.await;
             let _ = agent.update_in(w, |agent, w, cx| {
-                if !w.is_window_active() && !agent.agent_state.dismissal.receiving_drag {
+                if !w.is_window_active() && !agent.chat.agent_state.dismissal.receiving_drag {
                     agent.dismiss_agent(w, cx);
                 }
             });

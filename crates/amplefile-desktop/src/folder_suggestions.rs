@@ -61,8 +61,8 @@ impl Drop for Reading {
 
 impl FileManager {
     fn suggestion_scope(&self) -> Option<(&ConnectedFolder, &Path)> {
-        let folder = self.folder.as_ref()?;
-        Some((folder, self.path.strip_prefix(&folder.root).ok()?))
+        let folder = self.nav.folder.as_ref()?;
+        Some((folder, self.nav.path.strip_prefix(&folder.root).ok()?))
     }
 
     pub(super) fn completed_suggestions<'a>(&self, cx: &'a App) -> Option<&'a FolderSuggestions> {
@@ -71,23 +71,40 @@ impl FileManager {
             .get(folder, relative)
     }
 
-    pub(super) fn sync_folder_suggestions(&mut self, cx: &mut Context<Self>) {
-        let eligible = self.front_tab
-            && self.panel
-            && self.special.is_none()
-            && !self.agent
+    pub(super) fn refresh_folder_suggestions(&mut self, cx: &mut Context<Self>) {
+        let panel = &mut self.inspector.folder_panel;
+        if self.agent
+            || (self.chat.tab != PanelTab::Info && panel.suggestion_read.is_none())
+            || std::mem::replace(&mut panel.suggestion_update_queued, true)
+        {
+            return;
+        }
+        let view = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = view.update(cx, |view, cx| {
+                view.inspector.folder_panel.suggestion_update_queued = false;
+                view.update_folder_suggestions(cx);
+            });
+        });
+    }
+
+    fn update_folder_suggestions(&mut self, cx: &mut Context<Self>) {
+        let eligible = self.nav.front_tab
+            && self.inspector.visible
+            && self.nav.special.is_none()
             && self.chat.tab == PanelTab::Info
-            && self.selected.is_empty()
+            && self.browser.selected.is_empty()
             && self.chat.refs.items.is_empty()
             && !self.chat.has_message
             && !self.search.has_query
-            && self.tour.step.is_none();
+            && self.chrome.tour.step.is_none();
         let Some((folder, relative)) = eligible.then(|| self.suggestion_scope()).flatten() else {
-            self.extras.suggestion_read = None;
+            self.inspector.folder_panel.suggestion_read = None;
             return;
         };
         if self
-            .extras
+            .inspector
+            .folder_panel
             .suggestion_read
             .as_ref()
             .is_some_and(|s| s.location.matches(folder, relative))
@@ -99,7 +116,7 @@ impl FileManager {
         let folder_id = folder.id.clone();
         let relative = relative.to_owned();
         let cancel = Arc::new(AtomicBool::new(false));
-        self.extras.suggestion_read = Some(Reading {
+        self.inspector.folder_panel.suggestion_read = Some(Reading {
             location: Location {
                 folder: folder_id.clone(),
                 root: folder.root.clone(),
@@ -124,7 +141,7 @@ impl FileManager {
                 })
                 .await;
             let _ = manager.update(cx, |view, cx| {
-                if let Some(read) = view.extras.suggestion_read.as_mut()
+                if let Some(read) = view.inspector.folder_panel.suggestion_read.as_mut()
                     && Arc::ptr_eq(&cancel, &read.cancel)
                     && let Ok(answer) = result
                     && (!answer.suggestions.is_empty() || answer.template_ids.is_some())
@@ -152,8 +169,8 @@ impl FileManager {
                 vec!["Summarize".into(), "Suggest a name".into()]
             };
         }
-        if self.selected.is_empty()
-            && let Some(read) = &self.extras.suggestion_read
+        if self.browser.selected.is_empty()
+            && let Some(read) = &self.inspector.folder_panel.suggestion_read
             && !read.answer.suggestions.is_empty()
         {
             return read.answer.suggestions.clone();
@@ -162,10 +179,11 @@ impl FileManager {
     }
 
     pub(super) fn suggested_automations(&self) -> Vec<&Value> {
-        let rows = &self.extras.templates;
+        let rows = &self.inspector.folder_panel.templates;
         let mut shown: Vec<_> = rows.iter().filter(|t| t["existing"] == true).collect();
         if let Some(ids) = self
-            .extras
+            .inspector
+            .folder_panel
             .suggestion_read
             .as_ref()
             .and_then(|s| s.answer.template_ids.as_ref())
