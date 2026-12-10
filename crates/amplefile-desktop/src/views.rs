@@ -112,13 +112,14 @@ pub(super) fn styled_glyph(
     style: Option<&crate::folder_panel::FolderStyle>,
     n: f32,
 ) -> Div {
-    let shell = div().relative().w(px(n)).h(px(n * 0.82)).flex_shrink_0();
+    let width = px(n);
+    let shell = div().relative().w(width).flex_shrink_0();
     if !folder {
-        return shell.flex().justify_center().child(
+        return shell.h(width * 0.82).flex().justify_center().child(
             div()
-                .w(px(n * 0.60))
-                .h(px(n * 0.8))
-                .rounded(px(n * 0.06))
+                .w(width * 0.60)
+                .h(width * 0.8)
+                .rounded(width * 0.06)
                 .bg(rgb(Color::DocumentPaper))
                 .flex()
                 .flex_col()
@@ -129,49 +130,59 @@ pub(super) fn styled_glyph(
                 .child(div().h(px(n * 0.09)).bg(rgb(Color::DocumentInk))),
         );
     }
-    let (back, edge, front) = if let Some(s) = style {
-        (
-            s.color,
-            tint(s.color, crate::appearance::theme::ON_ACCENT, 68),
-            tint(s.color, crate::appearance::theme::ON_ACCENT, 23),
-        )
-    } else if connected {
-        crate::appearance::theme::CONNECTED_FOLDER_ART
-    } else {
-        crate::appearance::theme::FOLDER_ART
+    use crate::appearance::{Accent, selection_color, settings, theme};
+    let base = match style {
+        Some(style) => Some(style.color),
+        None if connected => Some(theme::CONNECTED_FOLDER_ART),
+        None if settings().accent != Accent::System => Some(selection_color(true)),
+        None => None,
     };
+    let (tab, front) = base.map_or(theme::FOLDER_ART, |color| {
+        (
+            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.80),
+            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.62),
+        )
+    });
+    // The released .fm-ic-folder is 1.16em wide with a tab
+    // extending 0.10em above the body and a front inset by 0.13em.
+    let em = width / 1.16;
     shell
+        .h(em * 0.94)
         .child(
             div()
                 .absolute()
                 .top_0()
                 .left_0()
-                .w(px(n * 0.38))
-                .h(px(n * 0.26))
-                .rounded(px(n * 0.05))
-                .bg(gpui::rgb(back)),
+                .w(em * 0.44)
+                .h(em * 0.16)
+                .rounded_tl(em * 0.07)
+                .rounded_tr(em * 0.07)
+                .bg(gpui::rgb(tab)),
         )
         .child(
             div()
                 .absolute()
-                .top(px(n * 0.08))
+                .top(em * 0.10)
                 .left_0()
+                .bottom_0()
                 .w_full()
-                .h(px(n * 0.62))
-                .rounded(px(n * 0.065))
-                .bg(gpui::rgb(back)),
+                .rounded(em * 0.08)
+                .bg(gpui::rgb(tab)),
         )
         .child(
             div()
                 .absolute()
+                .top(em * 0.23)
                 .bottom_0()
                 .left_0()
                 .w_full()
-                .h(px(n * 0.62))
-                .rounded(px(n * 0.065))
+                .rounded(em * 0.08)
                 .bg(gpui::rgb(front))
-                .border_t(px((n * 0.026).max(1.)))
-                .border_color(gpui::rgb(edge))
+                .border_t(em * 0.03)
+                .border_color(gpui::Rgba {
+                    a: 0.35,
+                    ..gpui::rgb(theme::ON_ACCENT)
+                })
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
                     d.flex().items_center().justify_center().child(
                         crate::connected_folder_icons::glyph(

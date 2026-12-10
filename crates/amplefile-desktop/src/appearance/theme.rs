@@ -132,8 +132,8 @@ pub(super) fn question_color(light: bool, foreground: u32, badge: bool) -> u32 {
     })
 }
 
-pub const CONNECTED_FOLDER_ART: (u32, u32, u32) = (0xef6586, 0xffc5d0, 0xf685a0);
-pub const FOLDER_ART: (u32, u32, u32) = (0x368acf, 0xacddff, 0x67b6ef);
+pub const CONNECTED_FOLDER_ART: u32 = 0xef6586;
+pub const FOLDER_ART: (u32, u32) = (0x4a9de6, 0x62b3f4);
 pub const DOCUMENT_PAPER: u32 = 0xf2f3fa;
 pub const DOCUMENT_RULE: u32 = 0xc2c5d3;
 pub const DOCUMENT_INK: u32 = 0x787b91;
