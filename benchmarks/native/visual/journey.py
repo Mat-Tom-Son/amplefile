@@ -198,13 +198,18 @@ class Journey:
         chat = self.find(title + r" — Research Atlas.*", "button", sidebar)
         action = self.find("Actions for " + title + " in Research Atlas", "button", sidebar)
         x, y, w, h = chat.box
-        self.xdo("mousemove", x + w // 2, y + h // 2)
+        pointer_x, pointer_y = x + w // 2, y + h // 2
+        self.xdo("mousemove", pointer_x, pointer_y)
         capture = self.output / "sidebar-hover.png"
 
         def hover_painted():
             subprocess.run(["import", "-window", "root", capture], check=True, timeout=10)
             with Image.open(capture) as frame:
-                return chat_actions_visible(frame, action.box)
+                if chat_actions_visible(frame, action.box):
+                    return True
+            # A newly settled window can consume the first motion update.
+            self.xdo("mousemove", pointer_x + 1, pointer_y, "mousemove", pointer_x, pointer_y)
+            return False
 
         wait("the hovered Chat Actions glyph to paint", hover_painted)
         left, top, width, height = action.box
