@@ -11,11 +11,11 @@ fn limits() -> Value {
         "maxDiffCells": 16000000
     })
 }
-fn checkpoint(history: &OwnedFd, id: &str) -> io::Result<Checkpoint> {
+fn checkpoint(history: &OwnedFd, id: &str) -> crate::CoreResult<Checkpoint> {
     if !id.strip_prefix("cp-").is_some_and(|p| {
         (10..=80).contains(&p.len()) && p.bytes().all(|b| b == b'-' || b.is_ascii_alphanumeric())
     }) {
-        return Err(invalid("Invalid History checkpoint id."));
+        return Err(invalid("Invalid History checkpoint id.").into());
     }
     let cp: Checkpoint = json_at(
         &child_dir(history, "checkpoints")?,
@@ -23,7 +23,7 @@ fn checkpoint(history: &OwnedFd, id: &str) -> io::Result<Checkpoint> {
         128 * 1024 * 1024,
     )?;
     if cp.summary.checkpoint_id != id || cp.schema_version != "0.2.0" {
-        return Err(invalid("Invalid History checkpoint."));
+        return Err(invalid("Invalid History checkpoint.").into());
     }
     Ok(cp)
 }
@@ -31,7 +31,7 @@ pub fn checkpoint_skipped_reasons(
     state: &Path,
     folder: &ConnectedFolder,
     id: &str,
-) -> io::Result<BTreeMap<String, usize>> {
+) -> crate::CoreResult<BTreeMap<String, usize>> {
     let scope = Scope::new(state, folder, false)?;
     let history = scope
         .history(false)?
@@ -42,20 +42,20 @@ pub fn checkpoint_skipped_reasons(
     }
     Ok(counts)
 }
-fn check_path(scope: &Scope, path: &Path) -> io::Result<()> {
+fn check_path(scope: &Scope, path: &Path) -> crate::CoreResult<()> {
     let txt = relative(path)?;
     if txt.len() > 1024 || txt.chars().any(char::is_control) || txt.as_bytes().get(1) == Some(&b':')
     {
-        return Err(invalid(
-            "History requires a bounded relative filename without controls.",
-        ));
+        return Err(
+            invalid("History requires a bounded relative filename without controls.").into(),
+        );
     }
     scope.check_read_path(path)?;
     if let Ok((dir, name)) = scope.parent(path)
         && let Ok(st) = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
         && DiskType::from_raw_mode(st.st_mode) == DiskType::Symlink
     {
-        return Err(invalid("History cannot review a symbolic link."));
+        return Err(invalid("History cannot review a symbolic link.").into());
     }
     Ok(())
 }
@@ -80,7 +80,11 @@ fn classify(base: Value, bytes: Vec<u8>) -> Value {
         }
     }
 }
-fn released_status(base: Value, document: &RecordedFile, history: &OwnedFd) -> io::Result<Value> {
+fn released_status(
+    base: Value,
+    document: &RecordedFile,
+    history: &OwnedFd,
+) -> crate::CoreResult<Value> {
     let mut base = base;
     base["sizeBytes"] = json!(document.size_bytes);
     base["hashSha256"] = json!(document.hash_sha256);
@@ -116,7 +120,7 @@ fn released_status(base: Value, document: &RecordedFile, history: &OwnedFd) -> i
     base["hashVerified"] = json!(true);
     Ok(classify(base, bytes))
 }
-fn observation(history: &OwnedFd, id: &str, path: &Path) -> io::Result<Value> {
+fn observation(history: &OwnedFd, id: &str, path: &Path) -> crate::CoreResult<Value> {
     let cp = checkpoint(history, id)?;
     let mut base = json!({"source":"checkpoint","checkpointId":id});
     let safe = |p: &str| relative(Path::new(p)).is_ok();
@@ -176,7 +180,7 @@ fn observation(history: &OwnedFd, id: &str, path: &Path) -> io::Result<Value> {
         Ok(set(base, "uncaptured", Some("outside_capture")))
     }
 }
-fn live(scope: &Scope, path: &Path) -> io::Result<Value> {
+fn live(scope: &Scope, path: &Path) -> crate::CoreResult<Value> {
     let mut base = json!({"source":"current","observedAt":date(SystemTime::now())});
     let mut file = match scope
         .parent(path)
@@ -205,7 +209,7 @@ fn live(scope: &Scope, path: &Path) -> io::Result<Value> {
     (&mut file).take(MAX + 1).read_to_end(&mut bytes)?;
     let current = scope
         .parent(path)
-        .and_then(|(dir, name)| file_at(&dir, &name)?.metadata());
+        .and_then(|(dir, name)| file_at(&dir, &name)?.metadata().map_err(Into::into));
     if current.is_err()
         || !same(&before, &current?)
         || !same(&before, &file.metadata()?)
@@ -224,9 +228,14 @@ pub struct HistoryRange<'a> {
     pub length: Option<usize>,
     pub expected_sha256: Option<&'a str>,
 }
-fn page(history: &OwnedFd, obs: &Value, offset: u64, length: usize) -> io::Result<Option<Value>> {
+fn page(
+    history: &OwnedFd,
+    obs: &Value,
+    offset: u64,
+    length: usize,
+) -> crate::CoreResult<Option<Value>> {
     if !(4..=MAX as usize).contains(&length) {
-        return Err(invalid("Choose a byte range between 4 bytes and 4 MiB."));
+        return Err(invalid("Choose a byte range between 4 bytes and 4 MiB.").into());
     }
     let (Some(hash), Some(total)) = (obs["hashSha256"].as_str(), obs["sizeBytes"].as_u64()) else {
         return Ok(None);
@@ -238,7 +247,7 @@ fn page(history: &OwnedFd, obs: &Value, offset: u64, length: usize) -> io::Resul
         return Ok(None);
     }
     if offset > total {
-        return Err(invalid("Byte offset is beyond the saved file."));
+        return Err(invalid("Byte offset is beyond the saved file.").into());
     }
     let mut base = json!({
         "offsetBytes": offset,
@@ -299,7 +308,7 @@ fn page(history: &OwnedFd, obs: &Value, offset: u64, length: usize) -> io::Resul
     }
     if !same(&before, &file.metadata()?)
         || !object(history, hash)
-            .and_then(|f| f.metadata())
+            .and_then(|f| f.metadata().map_err(Into::into))
             .is_ok_and(|m| same(&before, &m))
     {
         return Ok(Some(set(base, "unavailable", Some("changed_during_read"))));
@@ -312,9 +321,7 @@ fn page(history: &OwnedFd, obs: &Value, offset: u64, length: usize) -> io::Resul
         return Ok(Some(set(base, "binary", Some(reason))));
     }
     if chosen.first().is_some_and(|b| b & 0xc0 == 0x80) {
-        return Err(invalid(
-            "Byte offset must start at a UTF-8 character boundary.",
-        ));
+        return Err(invalid("Byte offset must start at a UTF-8 character boundary.").into());
     }
     let mut n = length.min(chosen.len());
     while n > 0 && chosen.get(n).is_some_and(|b| b & 0xc0 == 0x80) {
@@ -333,7 +340,7 @@ pub fn read_history_file(
     path: &Path,
     id: &str,
     range: HistoryRange,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let scope = Scope::new(state, folder, false)?;
     check_path(&scope, path)?;
     let history = scope
@@ -344,9 +351,7 @@ pub fn read_history_file(
     if let Some(h) = range.expected_sha256
         && (!valid_hash(h) || obs["hashSha256"] != h)
     {
-        return Err(invalid(
-            "The saved file does not match the expected digest.",
-        ));
+        return Err(invalid("The saved file does not match the expected digest.").into());
     }
     let mut output = json!({"schemaVersion":1,"path":path,"observation":obs,"limits":limits()});
     if (range.offset.is_some() || range.length.is_some())
@@ -369,7 +374,7 @@ pub fn compare_history_file(
     path: &Path,
     from: &str,
     to: Option<&str>,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let scope = Scope::new(state, folder, false)?;
     check_path(&scope, path)?;
     let history = scope

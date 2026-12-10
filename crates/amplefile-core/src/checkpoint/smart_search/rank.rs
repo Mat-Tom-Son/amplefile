@@ -74,7 +74,7 @@ impl Term {
         }
     }
 }
-fn ranking_terms(db: &Connection, query: &str, total: usize) -> io::Result<Vec<Term>> {
+fn ranking_terms(db: &Connection, query: &str, total: usize) -> crate::CoreResult<Vec<Term>> {
     let threshold = (total.div_ceil(2)).max(3);
     let rare_limit = total.div_ceil(50).max(3);
     let mut seen = HashSet::new();
@@ -179,9 +179,9 @@ fn recency(now: f64, at: f64) -> f64 {
         1.
     }
 }
-pub(super) fn inflate(bytes: &[u8]) -> io::Result<String> {
+pub(super) fn inflate(bytes: &[u8]) -> crate::CoreResult<String> {
     if bytes.len() > 128 * 1024 {
-        return Err(invalid("Invalid Smart Search excerpt."));
+        return Err(invalid("Invalid Smart Search excerpt.").into());
     }
     let mut body = String::new();
     if DeflateDecoder::new(bytes)
@@ -189,7 +189,7 @@ pub(super) fn inflate(bytes: &[u8]) -> io::Result<String> {
         .read_to_string(&mut body)?
         > 128 * 1024
     {
-        return Err(invalid("Invalid Smart Search excerpt."));
+        return Err(invalid("Invalid Smart Search excerpt.").into());
     }
     Ok(body)
 }
@@ -209,7 +209,7 @@ fn chat_fresh(
     msg: &str,
     sha: &str,
     version: Option<String>,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     if !crate::valid_chat_id(id) {
         return Ok(false);
     }
@@ -250,7 +250,7 @@ pub fn smart_search(
     folder: &ConnectedFolder,
     query: &str,
     limit: usize,
-) -> io::Result<RecallResult> {
+) -> crate::CoreResult<RecallResult> {
     smart_search_scoped(
         state,
         folder,
@@ -285,7 +285,7 @@ pub fn smart_search_scoped(
     folder: &ConnectedFolder,
     query: &str,
     options: &RecallOptions,
-) -> io::Result<RecallResult> {
+) -> crate::CoreResult<RecallResult> {
     let scope = Scope::new(state, folder, false)?;
     rank(state, &scope, query, options, None, None)
 }
@@ -296,7 +296,7 @@ pub fn related_files(
     folder: &ConnectedFolder,
     source: &Path,
     limit: usize,
-) -> io::Result<Vec<RecallHit>> {
+) -> crate::CoreResult<Vec<RecallHit>> {
     let options = RecallOptions {
         files: true,
         chats: false,
@@ -318,7 +318,7 @@ fn read_source(
     tx: &Connection,
     policy: &Policy<'_>,
     path: &Path,
-) -> io::Result<Option<RelatedSource>> {
+) -> crate::CoreResult<Option<RelatedSource>> {
     let rel = relative(path)?;
     let row:Option<(String,String)>=tx.query_row(
         "SELECT sha256,identity FROM files WHERE path=? AND status='indexed' AND sha256 IS NOT NULL AND identity IS NOT NULL",
@@ -328,7 +328,7 @@ fn read_source(
     };
     if !policy
         .file(path)
-        .and_then(|file| file.metadata())
+        .and_then(|file| file.metadata().map_err(Into::into))
         .is_ok_and(|md| identity(&md) == id)
     {
         return Ok(None);
@@ -389,7 +389,7 @@ pub fn smart_search_agent_chats(
     query: &str,
     limit: usize,
     exclude: Option<ChatExclusion<'_>>,
-) -> io::Result<RecallResult> {
+) -> crate::CoreResult<RecallResult> {
     let Some(scope) = agent_index_scope(state, false)? else {
         return Ok(RecallResult {
             query: query.into(),
@@ -412,7 +412,7 @@ fn rank(
     options: &RecallOptions,
     similar_to: Option<&Path>,
     exclude_chat: Option<ChatExclusion<'_>>,
-) -> io::Result<RecallResult> {
+) -> crate::CoreResult<RecallResult> {
     let path = options
         .path
         .as_deref()
@@ -421,11 +421,11 @@ fn rank(
         .transpose()?
         .unwrap_or("");
     if !options.files && (!options.chats || !path.is_empty()) {
-        return Err(invalid("Choose files or Chats to search."));
+        return Err(invalid("Choose files or Chats to search.").into());
     }
     let query = query.trim();
     if (query.is_empty() && similar_to.is_none()) || query.len() > 16 * 1024 {
-        return Err(invalid("Enter a search query of up to 16 KiB."));
+        return Err(invalid("Enter a search query of up to 16 KiB.").into());
     }
     let refreshed = if scope.agent_chats && mode(scope)? == "on" {
         sync::refresh_agent_for_recall(state)?
@@ -528,14 +528,14 @@ fn rank(
     if let Some(source) = &source
         && !Policy::new(scope)?
             .file(&source.path)
-            .and_then(|file| file.metadata())
+            .and_then(|file| file.metadata().map_err(Into::into))
             .is_ok_and(|md| identity(&md) == source.identity)
     {
         return Ok(result);
     }
     scope.verify_root()?;
     if mode(scope)? == "off" {
-        return Err(invalid("Smart Search was turned off during this query."));
+        return Err(invalid("Smart Search was turned off during this query.").into());
     }
     result.hits = best.into_values().collect();
     result.hits.sort_by(better);
@@ -555,7 +555,7 @@ struct IndexCoverage {
     running: bool,
 }
 
-fn rank_coverage(tx: &Connection, running: bool) -> io::Result<(Value, IndexCoverage)> {
+fn rank_coverage(tx: &Connection, running: bool) -> crate::CoreResult<(Value, IndexCoverage)> {
     let mut files: BTreeMap<String, i64> = tx
         .prepare("SELECT status,count(*) FROM files GROUP BY status")
         .map_err(sql)?
@@ -651,7 +651,7 @@ fn rank_candidates(
     expression: String,
     index: &IndexCoverage,
     coverage: &mut Value,
-) -> io::Result<BTreeMap<i64, Ranks>> {
+) -> crate::CoreResult<BTreeMap<i64, Ranks>> {
     let RankScope {
         options,
         path,
@@ -754,7 +754,7 @@ fn collect_hits(
     ids: BTreeMap<i64, Ranks>,
     evidence_input: MatchEvidence<'_>,
     policy: &Policy<'_>,
-) -> io::Result<BTreeMap<String, RecallHit>> {
+) -> crate::CoreResult<BTreeMap<String, RecallHit>> {
     let RankScope {
         options,
         path,
@@ -975,14 +975,14 @@ pub fn smart_search_everywhere(
     state: &Path,
     query: &str,
     options: &RecallOptions,
-) -> io::Result<AcrossRecallResult> {
+) -> crate::CoreResult<AcrossRecallResult> {
     if query.trim().is_empty() || query.len() > 16384 {
-        return Err(invalid("Enter a search query of up to 16 KiB."));
+        return Err(invalid("Enter a search query of up to 16 KiB.").into());
     }
     if options.path.is_some() || (!options.files && !options.chats) {
-        return Err(invalid(
-            "Everywhere searches all enabled folders. Choose files or Chats.",
-        ));
+        return Err(
+            invalid("Everywhere searches all enabled folders. Choose files or Chats.").into(),
+        );
     }
     let registry = Registry::load(state)?;
     let mut working_copies = state.canonicalize()?.into_os_string();

@@ -49,7 +49,7 @@ pub(super) fn apply(command: &mut Command) {
     }));
 }
 
-fn probe(shell: &Path, timeout: Duration) -> io::Result<Environment> {
+fn probe(shell: &Path, timeout: Duration) -> crate::HostResult<Environment> {
     let marker = format!("AmpleFileShell-{}", uuid::Uuid::new_v4());
     let script = format!("printf '%s' '{marker}'; /usr/bin/env -0; printf '%s' '{marker}'");
     let flags = match shell.file_name().and_then(OsStr::to_str) {
@@ -110,6 +110,7 @@ fn probe(shell: &Path, timeout: Duration) -> io::Result<Environment> {
     }
     parse(&output?, marker.as_bytes())
         .ok_or_else(|| io::Error::other("The login shell did not report its environment."))
+        .map_err(Into::into)
 }
 
 fn parse(output: &[u8], marker: &[u8]) -> Option<Environment> {

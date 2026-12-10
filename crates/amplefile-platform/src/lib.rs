@@ -1,5 +1,7 @@
 //! Ordinary desktop file operations. Callers hold AmpleFile's ownership and
 //! active-work reservation. Entries are identified without following the leaf.
+mod error;
+pub use error::{PlatformError, PlatformResult};
 use rustix::fs::{self as unix, AtFlags, Mode, OFlags};
 use std::{
     ffi::{CString, OsStr, OsString},
@@ -26,19 +28,19 @@ pub mod terminal;
 pub mod unix_socket;
 pub use open_target::OpenTarget;
 
-pub fn checked_name(name: &OsStr) -> io::Result<()> {
+pub fn checked_name(name: &OsStr) -> crate::PlatformResult<()> {
     let mut parts = Path::new(name).components();
     if !matches!((parts.next(),parts.next()),(Some(Component::Normal(v)),None) if v==name)
         || name.is_empty()
     {
-        return Err(io::Error::new(
+        return Err(crate::PlatformError::with_kind(
             io::ErrorKind::InvalidInput,
             "Choose a filename without a path separator.",
         ));
     }
     Ok(())
 }
-pub fn directory(path: &Path) -> io::Result<OwnedFd> {
+pub fn directory(path: &Path) -> crate::PlatformResult<OwnedFd> {
     Ok(unix::open(
         path,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
@@ -62,7 +64,7 @@ impl Entry {
     pub fn identity(&self) -> (u64, u64) {
         (self.dev, self.ino)
     }
-    pub fn open(path: &Path) -> io::Result<Self> {
+    pub fn open(path: &Path) -> crate::PlatformResult<Self> {
         let name = path
             .file_name()
             .ok_or_else(|| {
@@ -84,18 +86,23 @@ impl Entry {
             ino: stat.st_ino as u64,
         })
     }
-    pub fn check(&self) -> io::Result<()> {
+    pub fn check(&self) -> crate::PlatformResult<()> {
         let held = unix::fstat(&self.parent)?;
         let current = fs::metadata(self.path.parent().ok_or_else(changed)?)?;
         let leaf = unix::statat(&self.parent, &self.name, AtFlags::SYMLINK_NOFOLLOW)?;
         if (held.st_dev as u64, held.st_ino as u64) != (current.dev(), current.ino())
             || (leaf.st_dev as u64, leaf.st_ino as u64) != (self.dev, self.ino)
         {
-            return Err(changed());
+            return Err(changed().into());
         }
         Ok(())
     }
-    pub fn move_into(&self, state: &Path, parent: &Path, name: &OsStr) -> io::Result<PathBuf> {
+    pub fn move_into(
+        &self,
+        state: &Path,
+        parent: &Path,
+        name: &OsStr,
+    ) -> crate::PlatformResult<PathBuf> {
         checked_name(name)?;
         let to = parent.canonicalize()?;
         let dest = directory(&to)?;
@@ -111,19 +118,19 @@ impl Entry {
             &CString::new(self.name.as_bytes())?,
             &dest,
             &CString::new(name.as_bytes())?,
-            || self.check_destination(&to, &dest),
+            || self.check_destination(&to, &dest).map_err(Into::into),
         )?;
         unix::fsync(&dest)?;
         unix::fsync(&self.parent)?;
         Ok(target)
     }
 
-    fn check_destination(&self, to: &Path, dest: &OwnedFd) -> io::Result<()> {
+    fn check_destination(&self, to: &Path, dest: &OwnedFd) -> crate::PlatformResult<()> {
         self.check()?;
         let held = unix::fstat(dest)?;
         let live = fs::metadata(to)?;
         if (held.st_dev as u64, held.st_ino as u64) != (live.dev(), live.ino()) {
-            return Err(changed());
+            return Err(changed().into());
         }
         Ok(())
     }
@@ -132,7 +139,7 @@ impl Entry {
         &self.name
     }
 }
-pub fn create(parent: &Path, name: &OsStr, folder: bool) -> io::Result<PathBuf> {
+pub fn create(parent: &Path, name: &OsStr, folder: bool) -> crate::PlatformResult<PathBuf> {
     checked_name(name)?;
     let path = parent.canonicalize()?;
     let dir = directory(&path)?;
@@ -156,8 +163,8 @@ pub use drives::{Drive, DriveMount, EjectPlan, drives, mount_drive};
 
 /// Remove only the named Trash member and directories on the same mount. An
 /// open parent anchors each unlink, so a link in the tree never redirects it.
-fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
-    fn same_mount(parent: &OwnedFd, child: &OwnedFd) -> io::Result<bool> {
+fn remove_selected_tree(entry: &Entry) -> crate::PlatformResult<()> {
+    fn same_mount(parent: &OwnedFd, child: &OwnedFd) -> crate::PlatformResult<bool> {
         #[cfg(target_os = "linux")]
         {
             let mount = |fd: &OwnedFd| -> io::Result<u64> {
@@ -182,9 +189,9 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
         name: &OsStr,
         expected: (u64, u64),
         depth: usize,
-    ) -> io::Result<()> {
+    ) -> crate::PlatformResult<()> {
         if depth > 512 {
-            return Err(io::Error::other(
+            return Err(crate::PlatformError::failure(
                 "Trash item exceeds the directory depth limit.",
             ));
         }
@@ -201,7 +208,7 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
             }
         };
         if key(&first) != expected {
-            return Err(changed());
+            return Err(changed().into());
         }
         let mut flag = AtFlags::empty();
         if unix::FileType::from_raw_mode(first.st_mode) == unix::FileType::Directory {
@@ -212,7 +219,7 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
                 Mode::empty(),
             )?;
             if key(&unix::fstat(&dir)?) != expected || !same_mount(parent, &dir)? {
-                return Err(changed());
+                return Err(changed().into());
             }
             for child in unix::Dir::read_from(&dir)? {
                 let child = child?;
@@ -227,7 +234,7 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
             flag = AtFlags::REMOVEDIR;
         }
         if key(&stat()?) != expected {
-            return Err(changed());
+            return Err(changed().into());
         }
         unix::unlinkat(parent, name, flag)?;
         Ok(())

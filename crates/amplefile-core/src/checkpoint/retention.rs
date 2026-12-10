@@ -3,12 +3,7 @@
 use super::{Checkpoint, child_dir, file_at, filenames, optional, valid_hash};
 use chrono::{DateTime, NaiveDateTime, SecondsFormat};
 use rustix::fs::{self, AtFlags, FileType};
-use std::{
-    collections::HashSet,
-    env,
-    io::{self, Read},
-    os::fd::OwnedFd,
-};
+use std::{collections::HashSet, env, io::Read, os::fd::OwnedFd};
 
 fn limit() -> usize {
     env::var("AMPLEFILE_HISTORY_MAX_CHECKPOINTS")
@@ -71,7 +66,7 @@ fn entry(dir: &OwnedFd, name: String) -> Entry {
     }
 }
 
-pub(super) fn prune(history: &OwnedFd, dir: &OwnedFd, published: &str) -> io::Result<()> {
+pub(super) fn prune(history: &OwnedFd, dir: &OwnedFd, published: &str) -> crate::CoreResult<()> {
     let names: Vec<_> = filenames(dir)?
         .into_iter()
         .filter(|name| name.ends_with(".json"))

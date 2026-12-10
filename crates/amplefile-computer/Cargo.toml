@@ -6,6 +6,7 @@ publish=false
 license="MIT"
 
 [dependencies]
+amplefile-sync = { path = "../amplefile-sync" }
 serde_json="1"
 uuid={version="1",features=["v4"]}
 chrono={version="0.4",default-features=false,features=["clock"]}
@@ -29,3 +30,6 @@ core-graphics="0.24"
 objc2="0.6"
 objc2-foundation={version="0.3",features=["NSString","NSArray","NSProcessInfo"]}
 objc2-app-kit={version="0.3",default-features=false,features=["std","NSWorkspace","NSRunningApplication","libc"]}
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 //! RPM executables resolve their companions relative to their own release folder.
 use crate::identity::{INSTALL_PREFIX, INSTALLED_DESKTOP, LINUX_RPM_RELEASE, VERSION};
 use std::{
-    env, fs, io,
+    env, fs,
     path::{Path, PathBuf},
 };
 
@@ -20,18 +20,18 @@ pub fn running() -> Option<PathBuf> {
     (env::current_exe().ok()?.parent()? == bundle).then_some(bundle)
 }
 
-pub fn require_current() -> io::Result<()> {
+pub fn require_current() -> crate::CoreResult<()> {
     if let Some(running) = running() {
         check_current(&running, Path::new(INSTALLED_DESKTOP))?;
     }
     Ok(())
 }
 
-fn check_current(running: &Path, launcher: &Path) -> io::Result<()> {
+fn check_current(running: &Path, launcher: &Path) -> crate::CoreResult<()> {
     if fs::canonicalize(launcher).is_ok_and(|path| path.parent() == Some(running)) {
         Ok(())
     } else {
-        Err(io::Error::other(RESTART_REQUIRED))
+        Err(crate::CoreError::failure(RESTART_REQUIRED))
     }
 }
 
@@ -41,7 +41,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     #[test]
-    fn switched_launcher_does_not_readmit_work_to_the_old_bundle() -> io::Result<()> {
+    fn switched_launcher_does_not_readmit_work_to_the_old_bundle() -> std::io::Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path().canonicalize()?;
         let old = root.join("releases/0.4.2-1");

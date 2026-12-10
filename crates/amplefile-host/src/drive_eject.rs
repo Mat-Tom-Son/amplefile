@@ -4,7 +4,7 @@ use amplefile_platform::{DriveMount, EjectPlan};
 use std::time::Duration;
 
 impl Server {
-    pub(super) fn eject_drive(&self, id: &str, registry: &Registry) -> io::Result<Value> {
+    pub(super) fn eject_drive(&self, id: &str, registry: &Registry) -> crate::HostResult<Value> {
         // window_action holds the work fence through the eject.
         let plan = EjectPlan::prepare(id)?;
         let mount = plan.mount_path().ok_or_else(|| {
@@ -42,7 +42,7 @@ impl Server {
                         plan.name()
                     ))
                 })?;
-                plan.eject()
+                plan.eject().map_err(Into::into)
             },
         )?;
         Ok(json!({"ejected":true}))
@@ -113,10 +113,10 @@ fn check_work(
     mount: &Path,
     affected: &[Affected<'_>],
     busy: impl Fn(&str) -> Option<Busy>,
-) -> io::Result<()> {
+) -> crate::HostResult<()> {
     for folder in affected {
         if let Some(reason) = busy(&folder.folder.id) {
-            return Err(folder.refusal(drive, mount, reason));
+            return Err(folder.refusal(drive, mount, reason).into());
         }
     }
     Ok(())
@@ -188,6 +188,6 @@ mod tests {
                 assert_eq!(error.to_string(), format!("{expected}{tail}"));
             }
         }
-        check_work("Camera", &mounts[0].path, &affected, |_| None)
+        check_work("Camera", &mounts[0].path, &affected, |_| None).map_err(Into::into)
     }
 }

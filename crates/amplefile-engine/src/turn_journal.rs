@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
+    io::{BufRead, BufReader, Seek, SeekFrom, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -49,7 +49,7 @@ struct DigestInput<'a> {
     continued_from_ample_file_agent_task_id: Option<crate::Uuid>,
     ample_file_agent_attachments: Vec<AttachmentRef<'a>>,
 }
-fn digest(r: &TurnRecord) -> io::Result<String> {
+fn digest(r: &TurnRecord) -> crate::EngineResult<String> {
     let mut input = DigestInput {
         content: &r.request.prompt,
         context_paths: vec![],
@@ -79,7 +79,7 @@ fn terminal(status: TurnStatus) -> &'static str {
         TurnStatus::Stopped => "aborted",
     }
 }
-fn row(r: &TurnRecord, status: &str) -> io::Result<Value> {
+fn row(r: &TurnRecord, status: &str) -> crate::EngineResult<Value> {
     let mut row = json!({
         "schema": "amplefile.turn.v1",
         "turnId": r.request.id,
@@ -113,14 +113,14 @@ fn row(r: &TurnRecord, status: &str) -> io::Result<Value> {
     Ok(row)
 }
 impl Journal {
-    pub(super) fn open(base: &Path) -> io::Result<Self> {
+    pub(super) fn open(base: &Path) -> crate::EngineResult<Self> {
         let dir = base.join("turns");
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&dir)?;
         if !dir.symlink_metadata()?.is_dir() {
-            return Err(crate::invalid("Expected the profile's turns directory."));
+            return Err(crate::invalid("Expected the profile's turns directory.").into());
         }
         let path = dir.join("turns.jsonl");
         let mut file = OpenOptions::new()
@@ -131,7 +131,7 @@ impl Journal {
             .mode(0o600)
             .open(&path)?;
         if !file.metadata()?.is_file() {
-            return Err(crate::invalid("Expected a regular turn journal."));
+            return Err(crate::invalid("Expected a regular turn journal.").into());
         }
         let len = file.metadata()?.len();
         if len > 0 {
@@ -171,7 +171,7 @@ impl Journal {
             compact_after: Mutex::new(COMPACT),
         })
     }
-    pub(super) fn write(&self, r: &TurnRecord, status: &str) -> io::Result<()> {
+    pub(super) fn write(&self, r: &TurnRecord, status: &str) -> crate::EngineResult<()> {
         if r.compaction || (!r.is_agent && r.connected_folder_id.is_none()) {
             return Ok(());
         }
@@ -190,10 +190,10 @@ impl Journal {
         }
         Ok(())
     }
-    pub(super) fn terminal(&self, r: &TurnRecord) -> io::Result<()> {
+    pub(super) fn terminal(&self, r: &TurnRecord) -> crate::EngineResult<()> {
         self.write(r, terminal(r.status))
     }
-    pub(super) fn backfill(&self, r: &TurnRecord) -> io::Result<()> {
+    pub(super) fn backfill(&self, r: &TurnRecord) -> crate::EngineResult<()> {
         // Pre-journal native records predate the persistence flag. A
         // successful settled turn has durably delivered its user message.
         let mut record = r.clone();
@@ -205,7 +205,7 @@ impl Journal {
     pub(super) fn latest_for(
         &self,
         ids: &std::collections::HashSet<&str>,
-    ) -> io::Result<HashMap<String, ReleasedTurn>> {
+    ) -> crate::EngineResult<HashMap<String, ReleasedTurn>> {
         let mut latest = HashMap::new();
         if ids.is_empty() {
             return Ok(latest);
@@ -221,7 +221,7 @@ impl Journal {
         }
         Ok(latest)
     }
-    fn compact(&self) -> io::Result<u64> {
+    fn compact(&self) -> crate::EngineResult<u64> {
         let mut latest = HashMap::new();
         for line in BufReader::new(File::open(&self.path)?).lines() {
             let line = line?;
@@ -258,6 +258,7 @@ impl Journal {
             }
             Ok(out.metadata()?.len())
         })
+        .map_err(Into::into)
     }
 }
 
@@ -268,7 +269,7 @@ impl crate::Engine {
         &self,
         owner: &str,
         wanted: Option<(&str, &str)>,
-    ) -> io::Result<Option<(String, String, String)>> {
+    ) -> crate::EngineResult<Option<(String, String, String)>> {
         let journal = &self.inner.store.journal;
         let _reading = lock(&journal.compact_after);
         let mut latest: Option<(String, String, String)> = None;

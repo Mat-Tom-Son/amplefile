@@ -45,20 +45,20 @@ const DIRECT: &[(&str, &str, &str)] = &[
         "Nano Banana (Gemini 2.5 Flash Image)",
     ),
 ];
-fn provider_name(id: &str) -> io::Result<&'static str> {
+fn provider_name(id: &str) -> crate::EngineResult<&'static str> {
     match id {
         "openai" => Ok("OpenAI"),
         "google" => Ok("Google"),
-        _ => Err(invalid("Choose Google or OpenAI.")),
+        _ => Err(invalid("Choose Google or OpenAI.").into()),
     }
 }
-fn configured(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
+fn configured(state: &Path, provider: &str) -> crate::EngineResult<(bool, bool)> {
     match image_keyring::configured(state, provider)? {
         Some(status) => Ok(status),
         None => crate::image_key_migration::status(state, provider),
     }
 }
-fn selected(state: &Path) -> io::Result<Option<ImageModelChoice>> {
+fn selected(state: &Path) -> crate::EngineResult<Option<ImageModelChoice>> {
     match fs::read(state.join("image-model.json")) {
         Ok(bytes) => {
             let record = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
@@ -67,16 +67,15 @@ fn selected(state: &Path) -> io::Result<Option<ImageModelChoice>> {
                 .flatten())
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 impl Engine {
-    pub fn image_settings(&self) -> io::Result<Value> {
+    pub fn image_settings(&self) -> crate::EngineResult<Value> {
         let codex = self
             .model_catalog(false)
             .iter()
             .any(|h| h.status.harness == Harness::Codex && h.ready());
-        let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         let mut providers = Vec::new();
         let mut models = Vec::new();
@@ -130,7 +129,7 @@ impl Engine {
             "automatic": auto
         }))
     }
-    pub fn set_image_model(&self, model: Option<ImageModelChoice>) -> io::Result<()> {
+    pub fn set_image_model(&self, model: Option<ImageModelChoice>) -> crate::EngineResult<()> {
         if let Some(choice) = model.as_ref()
             && !self.image_settings()?["models"]
                 .as_array()
@@ -139,9 +138,8 @@ impl Engine {
                         .any(|m| m["id"] == choice.id && m["provider"] == choice.provider)
                 })
         {
-            return Err(invalid("Choose an available image model."));
+            return Err(invalid("Choose an available image model.").into());
         }
-        let _write = lock(&self.inner.image_keys);
         let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let mut doc = json!({"version":1,"updatedAt":now});
@@ -152,8 +150,9 @@ impl Engine {
             &self.inner.store.base.join("image-model.json"),
             &serde_json::to_vec(&doc)?,
         )
+        .map_err(Into::into)
     }
-    pub fn migrate_image_provider_key(&self, provider: &str) -> io::Result<bool> {
+    pub fn migrate_image_provider_key(&self, provider: &str) -> crate::EngineResult<bool> {
         provider_name(provider)?;
         if amplefile_core::identity::RELEASED_LINUX {
             return Ok(false);
@@ -175,7 +174,7 @@ impl Engine {
     pub(super) fn key_for_picture(
         &self,
         provider: &str,
-    ) -> io::Result<Option<zeroize::Zeroizing<String>>> {
+    ) -> crate::EngineResult<Option<zeroize::Zeroizing<String>>> {
         let _io = lock(&self.inner.image_key_io);
         let state = &self.inner.store.base;
         if let Some(key) = lock(&self.inner.image_keys).get(provider).cloned() {
@@ -195,7 +194,11 @@ impl Engine {
         Ok(key)
     }
 
-    pub fn set_image_provider_key(&self, provider: &str, key: Option<&str>) -> io::Result<()> {
+    pub fn set_image_provider_key(
+        &self,
+        provider: &str,
+        key: Option<&str>,
+    ) -> crate::EngineResult<()> {
         self.change_image_provider_key(provider, key, None)
             .map(|_| ())
     }
@@ -205,11 +208,11 @@ impl Engine {
         provider: &str,
         key: Option<&str>,
         expected_revision: Option<&str>,
-    ) -> io::Result<bool> {
+    ) -> crate::EngineResult<bool> {
         provider_name(provider)?;
         let key = key.map(str::trim);
         if key.is_some_and(|v| v.is_empty() || v.len() > 8192 || v.chars().any(char::is_control)) {
-            return Err(invalid("Enter a valid API key."));
+            return Err(invalid("Enter a valid API key.").into());
         }
         let _io = lock(&self.inner.image_key_io);
         let base = &self.inner.store.base;
@@ -227,7 +230,7 @@ impl Engine {
         lock(&self.inner.image_keys).remove(provider);
         Ok(true)
     }
-    pub(super) fn picture_model(&self, requested: &Value) -> io::Result<Value> {
+    pub(super) fn picture_model(&self, requested: &Value) -> crate::EngineResult<Value> {
         let settings = self.image_settings()?;
         let choice = if requested.is_object() {
             requested
@@ -246,18 +249,18 @@ impl Engine {
         if requested["provider"] == "codex" && requested["id"] == "codex" {
             return Err(invalid(
                 "Codex is not ready to make pictures. Leave the model out to use another, or ask the person to sign in to Codex in Settings → AI Providers.",
-            ));
+            ).into());
         }
         if let (Some(provider), Some(id)) =
             (requested["provider"].as_str(), requested["id"].as_str())
         {
             return Err(invalid(format!(
                 "{id} ({provider}) is not an available image model. Leave the model out to use one that is, or add its provider's API key in Settings → AI Providers."
-            )));
+            )).into());
         }
         Err(invalid(
             "No picture maker is set up. If you have a picture tool of your own, make the picture with that. Otherwise tell the person that pictures need Codex signed in (Settings → AI Providers → AI Agent Apps) or an OpenAI or Google API key (Settings → AI Providers → Image Providers).",
-        ))
+        ).into())
     }
     pub(super) fn direct_picture(
         &self,
@@ -265,7 +268,7 @@ impl Engine {
         model: &Value,
         prompt: &str,
         shape: &str,
-    ) -> io::Result<Vec<u8>> {
+    ) -> crate::EngineResult<Vec<u8>> {
         let provider = model["provider"].as_str().unwrap_or("");
         provider_name(provider)?;
         let endpoint = if provider == "google" {
@@ -295,7 +298,7 @@ impl Engine {
         )
     }
 }
-fn save_migrated_key(state: &Path, provider: &str, key: &str) -> io::Result<()> {
+fn save_migrated_key(state: &Path, provider: &str, key: &str) -> crate::EngineResult<()> {
     image_keyring::set(state, provider, Some(key))
 }
 
@@ -304,7 +307,7 @@ struct ImageTransport {
     http: zed_reqwest::Client,
 }
 
-fn image_transport() -> io::Result<&'static ImageTransport> {
+fn image_transport() -> crate::EngineResult<&'static ImageTransport> {
     static TRANSPORT: OnceLock<io::Result<ImageTransport>> = OnceLock::new();
     TRANSPORT
         .get_or_init(|| {
@@ -327,6 +330,7 @@ fn image_transport() -> io::Result<&'static ImageTransport> {
         })
         .as_ref()
         .map_err(|error| io::Error::new(error.kind(), error.to_string()))
+        .map_err(Into::into)
 }
 
 fn generate(
@@ -337,7 +341,7 @@ fn generate(
     shape: &str,
     key: &str,
     cancelled: Option<&std::sync::atomic::AtomicBool>,
-) -> io::Result<Vec<u8>> {
+) -> crate::EngineResult<Vec<u8>> {
     use std::sync::atomic::Ordering;
     let transport = image_transport()?;
     transport.runtime.block_on(async {
@@ -359,7 +363,7 @@ fn generate(
             }
         };
         tokio::select! {biased;
-            _=stopped=>Err(io::Error::new(io::ErrorKind::Interrupted,"Image generation stopped.")),
+            _=stopped=>Err(crate::EngineError::with_kind(io::ErrorKind::Interrupted,"Image generation stopped.")),
             result=transaction=>result,
         }
     })
@@ -372,7 +376,7 @@ async fn generate_http(
     prompt: &str,
     shape: &str,
     key: &str,
-) -> io::Result<Vec<u8>> {
+) -> crate::EngineResult<Vec<u8>> {
     let req = http
         .post(endpoint)
         .header("Content-Type", "application/json");
@@ -429,7 +433,7 @@ async fn generate_http(
             .iter()
             .find(|&&(p, id, _)| (p, id) == (provider, model))
             .map_or(model, |&(_, _, name)| name);
-        return Err(io::Error::other(format!(
+        return Err(crate::EngineError::failure(format!(
             "{model_name} refused the request (HTTP {status}). {recovery}"
         )));
     }
@@ -441,7 +445,7 @@ async fn generate_http(
         .map_err(|_| io::Error::other("The image provider connection closed."))?
     {
         if data.len().saturating_add(part.len()) > LIMIT {
-            return Err(invalid("The picture response exceeds the size limit."));
+            return Err(invalid("The picture response exceeds the size limit.").into());
         }
         data.extend_from_slice(&part);
     }
@@ -468,6 +472,7 @@ async fn generate_http(
     STANDARD
         .decode(image)
         .map_err(|_| invalid("The provider returned an unreadable picture."))
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

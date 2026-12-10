@@ -6,9 +6,9 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-fn check(cancel: &AtomicBool) -> io::Result<()> {
+fn check(cancel: &AtomicBool) -> crate::CoreResult<()> {
     if cancel.load(Ordering::Acquire) {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::Interrupted,
             "Left the folder.",
         ));
@@ -19,7 +19,7 @@ fn clipped(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
-fn items(policy: &Policy<'_>, path: &Path, cancel: &AtomicBool) -> io::Result<Vec<Value>> {
+fn items(policy: &Policy<'_>, path: &Path, cancel: &AtomicBool) -> crate::CoreResult<Vec<Value>> {
     let mut dir = rustix::io::dup(&policy.scope.root)?;
     let mut relative_dir = PathBuf::new();
     let mut git = Vec::new();
@@ -37,7 +37,7 @@ fn items(policy: &Policy<'_>, path: &Path, cancel: &AtomicBool) -> io::Result<Ve
             .ok_or_else(|| invalid("Invalid folder."))?;
         relative_dir.push(name);
         if name.starts_with('.') || policy.excluded(&relative_dir, true, &git) {
-            return Err(invalid("Excluded folder."));
+            return Err(invalid("Excluded folder.").into());
         }
         dir = policy.child(&dir, name)?;
     }
@@ -104,7 +104,7 @@ fn items(policy: &Policy<'_>, path: &Path, cancel: &AtomicBool) -> io::Result<Ve
     Ok(entries)
 }
 
-fn recent_chats(metadata: &OwnedFd, cancel: &AtomicBool) -> io::Result<Vec<Value>> {
+fn recent_chats(metadata: &OwnedFd, cancel: &AtomicBool) -> crate::CoreResult<Vec<Value>> {
     let Some(dir) = optional(child_dir(metadata, "conversations"))? else {
         return Ok(vec![]);
     };
@@ -181,7 +181,7 @@ pub fn folder_suggestion_context(
     folder: &ConnectedFolder,
     path: &Path,
     cancel: &AtomicBool,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let scope = Scope::new(state, folder, false)?;
     let rows = items(&Policy::new(&scope)?, path, cancel)?;
     let metadata = child_dir(&scope.root, ".amplefile")?;

@@ -59,6 +59,7 @@ impl Helper {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         // The Engine owns this helper even if the Engine itself crashes.
+        // SAFETY: The pre-exec closure uses only syscalls and constructs errors from errno or a kind.
         unsafe {
             command.as_std_mut().pre_exec(move || {
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {

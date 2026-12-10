@@ -3,7 +3,7 @@ use crate::{Engine, Uuid};
 use amplefile_core::RecoverPoison;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{io, path::PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(
@@ -99,7 +99,7 @@ impl Engine {
         owner: Option<&str>,
         chat: &str,
         instructions: Option<&str>,
-    ) -> io::Result<crate::TurnRecord> {
+    ) -> crate::EngineResult<crate::TurnRecord> {
         let last = self
             .list(Some(chat))?
             .into_iter()
@@ -119,7 +119,7 @@ impl Engine {
         if req.harness != crate::Harness::Pi && !custom.is_empty() {
             return Err(crate::invalid(
                 "This harness takes no compaction instructions. Compact the Chat without instructions.",
-            ));
+            ).into());
         }
         req.id = receipt;
         req.prompt = if custom.is_empty() {
@@ -133,7 +133,7 @@ impl Engine {
         &self,
         owner: Option<&str>,
         op: &EngineOperation,
-    ) -> io::Result<Option<String>> {
+    ) -> crate::EngineResult<Option<String>> {
         if let EngineOperation::Worktree {
             action: crate::WorktreeAction::Archive,
             id: Some(id),
@@ -150,7 +150,7 @@ impl Engine {
         receipt: Uuid,
         owner: Option<&str>,
         op: EngineOperation,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         match op {
             EngineOperation::Worktree {
                 task,
@@ -175,7 +175,7 @@ impl Engine {
                 drop(state);
                 let r = self.get(r.request.id)?;
                 if r.status != crate::TurnStatus::Succeeded {
-                    return Err(io::Error::other(
+                    return Err(crate::EngineError::failure(
                         r.error.unwrap_or_else(|| "Compaction stopped.".into()),
                     ));
                 }

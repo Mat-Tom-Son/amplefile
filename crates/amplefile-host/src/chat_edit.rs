@@ -45,7 +45,7 @@ impl Server {
         id: Uuid,
         folder: &ConnectedFolder,
         edit: ChatEdit,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let reservation = self
             .work_fence
             .write()
@@ -76,7 +76,7 @@ impl Server {
             if self.engine.list(Some(&chat))?.iter().any(|r| {
                 r.connected_folder_id.as_ref() == Some(&folder.id) && !r.status.is_terminal()
             }) {
-                return Err(io::Error::new(
+                return Err(crate::HostError::with_kind(
                     io::ErrorKind::WouldBlock,
                     "Wait for the current turn to finish.",
                 ));
@@ -95,7 +95,7 @@ impl Server {
                     Ok(result)
                 });
                 drop(reservation);
-                return change?.finish();
+                return change?.finish().map_err(Into::into);
             }
             match edit {
                 ChatEdit::Rename { title, .. } => {
@@ -110,7 +110,7 @@ impl Server {
                             (json!({"archived":true}), "Chat archived.".into())
                         }
                         ChatEdit::Archive(_) => {
-                            return Err(io::Error::new(
+                            return Err(crate::HostError::with_kind(
                                 io::ErrorKind::WouldBlock,
                                 "This Chat is already archived.",
                             ));
@@ -119,7 +119,7 @@ impl Server {
                             (json!({"archived":false}), "Chat restored.".into())
                         }
                         ChatEdit::Resume(_) => {
-                            return Err(io::Error::new(
+                            return Err(crate::HostError::with_kind(
                                 io::ErrorKind::WouldBlock,
                                 "This Chat is already active.",
                             ));
@@ -148,7 +148,7 @@ impl Server {
     }
 }
 
-fn normalized_title(title: &str) -> io::Result<String> {
+fn normalized_title(title: &str) -> crate::HostResult<String> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut length = 0;
     let title: String = title
@@ -159,7 +159,7 @@ fn normalized_title(title: &str) -> io::Result<String> {
         })
         .collect();
     if title.is_empty() {
-        return Err(io::Error::new(
+        return Err(crate::HostError::with_kind(
             io::ErrorKind::InvalidInput,
             "Chat title is required.",
         ));
@@ -168,7 +168,12 @@ fn normalized_title(title: &str) -> io::Result<String> {
 }
 
 impl Server {
-    pub(crate) fn rename_agent_chat(&self, id: Uuid, chat: &str, title: &str) -> io::Result<Value> {
+    pub(crate) fn rename_agent_chat(
+        &self,
+        id: Uuid,
+        chat: &str,
+        title: &str,
+    ) -> crate::HostResult<Value> {
         let title = normalized_title(title)?;
         let _reservation = self
             .work_fence
@@ -182,7 +187,7 @@ impl Server {
             .iter()
             .any(|turn| turn.is_agent && turn.request.chat_id == chat && !turn.status.is_terminal())
         {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "Wait for the current turn to finish.",
             ));
@@ -199,7 +204,7 @@ impl Server {
         Ok(json!({"conversation": chat_summary(&root, chat)?, "priorTitle": prior.title}))
     }
 
-    pub(crate) fn delete_agent_chat(&self, id: Uuid, chat: &str) -> io::Result<Value> {
+    pub(crate) fn delete_agent_chat(&self, id: Uuid, chat: &str) -> crate::HostResult<Value> {
         let reservation = self
             .work_fence
             .write()
@@ -216,6 +221,6 @@ impl Server {
             Ok(result)
         });
         drop(reservation);
-        change?.finish()
+        change?.finish().map_err(Into::into)
     }
 }

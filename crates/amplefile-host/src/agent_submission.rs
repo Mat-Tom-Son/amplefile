@@ -21,7 +21,7 @@ pub fn agent_submission_path(root: &Path) -> PathBuf {
 }
 
 impl AgentSubmission {
-    pub fn restore_unsent(&self, root: &Path) -> io::Result<()> {
+    pub fn restore_unsent(&self, root: &Path) -> crate::HostResult<()> {
         let path = desktop_chat_draft_path(root, "amplefile-agent", &self.chat);
         let parent = path
             .parent()
@@ -34,24 +34,24 @@ impl AgentSubmission {
         serde_json::to_writer(file.as_file(), &self.draft)?;
         match file.persist_noclobber(path) {
             Err(error) if error.error.kind() != io::ErrorKind::AlreadyExists => {
-                return Err(error.error);
+                return Err(error.error.into());
             }
             _ => {}
         }
-        fs::remove_file(agent_submission_path(root))
+        fs::remove_file(agent_submission_path(root)).map_err(Into::into)
     }
 }
 
 pub struct AgentSendReply(UnixStream);
 
 impl AgentSendReply {
-    pub fn wait(self) -> io::Result<TurnRecord> {
+    pub fn wait(self) -> crate::HostResult<TurnRecord> {
         wire::read_response(&self.0)?.into_result()
     }
 }
 
 impl HostClient {
-    pub fn submit_agent_draft(root: &Path, id: Uuid) -> io::Result<AgentSendReply> {
+    pub fn submit_agent_draft(root: &Path, id: Uuid) -> crate::HostResult<AgentSendReply> {
         let client = Self::client_for(root, "session")?;
         let mut stream = client.socket.connect()?;
         stream.set_read_timeout(Some(Duration::from_secs(120)))?;
@@ -73,18 +73,18 @@ impl HostClient {
     }
 }
 
-fn read(root: &Path) -> io::Result<AgentSubmission> {
+fn read(root: &Path) -> crate::HostResult<AgentSubmission> {
     let file = fs::File::open(agent_submission_path(root))?;
     let submission: AgentSubmission = serde_json::from_reader(file)?;
     if !amplefile_core::valid_chat_id(&submission.chat) {
-        return Err(io::Error::other("Invalid AmpleFile Agent Chat."));
+        return Err(crate::HostError::failure("Invalid AmpleFile Agent Chat."));
     }
     Ok(submission)
 }
 
 /// Only the profile's new host, after taking the owner lock, can reconcile
 /// an interrupted submission. It never replays the send.
-pub(super) fn recover(root: &Path, engine: &Engine) -> io::Result<()> {
+pub(super) fn recover(root: &Path, engine: &Engine) -> crate::HostResult<()> {
     let submission = match read(root) {
         Ok(value) => value,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -93,7 +93,7 @@ pub(super) fn recover(root: &Path, engine: &Engine) -> io::Result<()> {
     let delivered = match engine.get(submission.id) {
         Ok(turn) => turn.user_message_persisted,
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     let message_id = format!("{}-user", submission.id);
     let saved = if delivered {
@@ -102,11 +102,11 @@ pub(super) fn recover(root: &Path, engine: &Engine) -> io::Result<()> {
         match amplefile_core::read_chat(&root.join("management"), &submission.chat) {
             Ok(messages) => messages.iter().any(|message| message.id == message_id),
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         }
     };
     if saved {
-        fs::remove_file(agent_submission_path(root))
+        fs::remove_file(agent_submission_path(root)).map_err(Into::into)
     } else {
         submission.restore_unsent(root)
     }
@@ -117,7 +117,9 @@ impl Server {
         let submission = match read(&self.root) {
             Ok(value) if value.id == id => value,
             Ok(_) => {
-                return Response::from_result::<()>(Err(io::Error::other("The draft changed.")));
+                return Response::from_result::<()>(Err(crate::HostError::failure(
+                    "The draft changed.",
+                )));
             }
             Err(error) => return Response::from_result::<()>(Err(error)),
         };
@@ -137,13 +139,15 @@ impl Server {
                 model: Some(choice.model.clone()),
                 prompt: submission.draft.text.trim().to_owned(),
             };
-            self.engine.start_agent_message(
-                request,
-                Surface::Popover.label(),
-                None,
-                &submission.draft.items,
-                &submission.addressed_connected_folder_ids,
-            )
+            self.engine
+                .start_agent_message(
+                    request,
+                    Surface::Popover.label(),
+                    None,
+                    &submission.draft.items,
+                    &submission.addressed_connected_folder_ids,
+                )
+                .map_err(Into::into)
         });
         if let Err(error) = recover(&self.root, &self.engine) {
             eprintln!("Could not reconcile the AmpleFile Agent draft: {error}");

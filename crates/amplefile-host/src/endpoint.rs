@@ -26,11 +26,15 @@ fn uid() -> libc::uid_t {
     unsafe { libc::geteuid() }
 }
 
-fn private_owner(metadata: &fs::Metadata, expected: libc::uid_t, path: &Path) -> io::Result<()> {
+fn private_owner(
+    metadata: &fs::Metadata,
+    expected: libc::uid_t,
+    path: &Path,
+) -> crate::HostResult<()> {
     if metadata.is_dir() && metadata.uid() == expected && metadata.mode() & 0o077 == 0 {
         Ok(())
     } else {
-        Err(io::Error::new(
+        Err(crate::HostError::with_kind(
             io::ErrorKind::PermissionDenied,
             format!(
                 "Engine state needs a private directory owned by this user: {}",
@@ -40,7 +44,7 @@ fn private_owner(metadata: &fs::Metadata, expected: libc::uid_t, path: &Path) ->
     }
 }
 
-fn open_private(path: &Path) -> io::Result<File> {
+fn open_private(path: &Path) -> crate::HostResult<File> {
     let dir = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
@@ -49,16 +53,16 @@ fn open_private(path: &Path) -> io::Result<File> {
     Ok(dir)
 }
 
-pub(super) fn private_directory(path: &Path) -> io::Result<()> {
+pub(super) fn private_directory(path: &Path) -> crate::HostResult<()> {
     match fs::DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     }
     open_private(path).map(|_| ())
 }
 
-pub(super) fn state_directory(root: &Path) -> io::Result<PathBuf> {
+pub(super) fn state_directory(root: &Path) -> crate::HostResult<PathBuf> {
     Ok(root.canonicalize()?.join("native-host"))
 }
 
@@ -80,7 +84,7 @@ pub(super) struct Endpoint {
 }
 
 impl Endpoint {
-    pub(super) fn listen(state: &Path) -> io::Result<(Self, UnixListener)> {
+    pub(super) fn listen(state: &Path) -> crate::HostResult<(Self, UnixListener)> {
         #[cfg(target_os = "linux")]
         let runtime = env::var_os("XDG_RUNTIME_DIR");
         #[cfg(target_os = "macos")]
@@ -117,7 +121,7 @@ impl Endpoint {
         }
     }
 
-    pub(super) fn prefer_window(self) -> io::Result<Self> {
+    pub(super) fn prefer_window(self) -> crate::HostResult<Self> {
         let window = self.window();
         match window.at_address(|address| fs::symlink_metadata(address)) {
             Ok(_) => Ok(window),
@@ -127,7 +131,7 @@ impl Endpoint {
         }
     }
 
-    pub(super) fn bind(&self) -> io::Result<UnixListener> {
+    pub(super) fn bind(&self) -> crate::HostResult<UnixListener> {
         self.at_address(|address| {
             match fs::symlink_metadata(address) {
                 Ok(meta) if !meta.file_type().is_socket() => {
@@ -143,7 +147,7 @@ impl Endpoint {
         })
     }
 
-    pub(super) fn publish(&self, state: &Path) -> io::Result<()> {
+    pub(super) fn publish(&self, state: &Path) -> crate::HostResult<()> {
         let temporary = state.join(format!("socket-{}", uuid::Uuid::new_v4()));
         let mut file = OpenOptions::new()
             .create_new(true)
@@ -157,10 +161,10 @@ impl Endpoint {
         if result.is_err() {
             let _ = fs::remove_file(temporary);
         }
-        result
+        result.map_err(Into::into)
     }
 
-    pub(super) fn locate(state: &Path) -> io::Result<Self> {
+    pub(super) fn locate(state: &Path) -> crate::HostResult<Self> {
         let dir = open_private(state)?;
         let actual = descriptor_path(&dir, state).join(LOCATION);
         let mut bytes = Vec::new();
@@ -172,7 +176,7 @@ impl Endpoint {
             .read_to_end(&mut bytes)?;
         let path = PathBuf::from(OsString::from_vec(bytes));
         if !path.is_absolute() || path.as_os_str().as_bytes().len() > 4096 {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::InvalidData,
                 "Invalid Engine socket location",
             ));
@@ -180,7 +184,10 @@ impl Endpoint {
         Ok(Self { path })
     }
 
-    fn at_address<T>(&self, use_address: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+    fn at_address<T>(
+        &self,
+        use_address: impl FnOnce(&Path) -> io::Result<T>,
+    ) -> crate::HostResult<T> {
         let parent = self
             .path
             .parent()
@@ -196,10 +203,10 @@ impl Endpoint {
             open_private(runtime)?;
         }
         let dir = open_private(parent)?;
-        use_address(&descriptor_path(&dir, parent).join(name))
+        use_address(&descriptor_path(&dir, parent).join(name)).map_err(Into::into)
     }
 
-    pub(super) fn connect(&self) -> io::Result<UnixStream> {
+    pub(super) fn connect(&self) -> crate::HostResult<UnixStream> {
         self.at_address(|address| {
             let stream = amplefile_platform::unix_socket::try_connect(address)?;
             verify_peer(&stream, uid())?;
@@ -217,11 +224,11 @@ impl Endpoint {
     }
 }
 
-fn verify_peer(stream: &UnixStream, expected: libc::uid_t) -> io::Result<()> {
+fn verify_peer(stream: &UnixStream, expected: libc::uid_t) -> crate::HostResult<()> {
     if peer_uid(stream)? == expected {
         Ok(())
     } else {
-        Err(io::Error::new(
+        Err(crate::HostError::with_kind(
             io::ErrorKind::PermissionDenied,
             "Engine socket peer belongs to another user",
         ))
@@ -229,7 +236,7 @@ fn verify_peer(stream: &UnixStream, expected: libc::uid_t) -> io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn peer_uid(stream: &UnixStream) -> io::Result<libc::uid_t> {
+fn peer_uid(stream: &UnixStream) -> crate::HostResult<libc::uid_t> {
     let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
     let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: the live socket and output buffer are valid for getsockopt.
@@ -243,10 +250,10 @@ fn peer_uid(stream: &UnixStream) -> io::Result<libc::uid_t> {
         )
     };
     if result != 0 {
-        return Err(io::Error::last_os_error());
+        return Err(io::Error::last_os_error().into());
     }
     if length as usize != std::mem::size_of::<libc::ucred>() {
-        return Err(io::Error::new(
+        return Err(crate::HostError::with_kind(
             io::ErrorKind::InvalidData,
             "Invalid Engine peer credentials",
         ));
@@ -256,7 +263,7 @@ fn peer_uid(stream: &UnixStream) -> io::Result<libc::uid_t> {
 }
 
 #[cfg(target_os = "macos")]
-fn peer_uid(stream: &UnixStream) -> io::Result<libc::uid_t> {
+fn peer_uid(stream: &UnixStream) -> crate::HostResult<libc::uid_t> {
     let (mut user, mut group) = (0, 0);
     // SAFETY: the live socket and both output pointers are valid for getpeereid.
     if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut user, &mut group) } == 0 {

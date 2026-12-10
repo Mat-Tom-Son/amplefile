@@ -167,7 +167,7 @@ fn coverage(v: &Value, empty: bool) -> String {
     }
     notes.join(" ")
 }
-pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value> {
+pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> crate::EngineResult<Value> {
     let mut a: Input = serde_json::from_value(args.clone())?;
     let q = a.query.trim();
     if q.is_empty()
@@ -175,9 +175,9 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
         || a.limit == Some(0)
         || a.kinds.iter().any(|k| k != "files" && k != "chats")
     {
-        return Err(invalid(
-            "Provide a query up to 1,000 characters and choose files or chats.",
-        ));
+        return Err(
+            invalid("Provide a query up to 1,000 characters and choose files or chats.").into(),
+        );
     }
     let limit = a.limit.unwrap_or(8).min(20);
     let base = &e.inner.store.base;
@@ -191,9 +191,7 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
         p.components()
             .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
     }) {
-        return Err(invalid(
-            "Search a relative path inside this Connected Folder.",
-        ));
+        return Err(invalid("Search a relative path inside this Connected Folder.").into());
     }
     let opts = RecallOptions {
         limit,
@@ -221,12 +219,10 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
                 || a.include_this_chat && scope != "my-chats"
                 || !matches!(scope, "my-chats" | "everywhere" | "connected-folder"))
     {
-        return Err(invalid(
-            "The recall scope or arguments do not match this Chat.",
-        ));
+        return Err(invalid("The recall scope or arguments do not match this Chat.").into());
     }
     if scope == "my-chats" && !a.kinds.is_empty() {
-        return Err(invalid("Choose my-chats without kinds."));
+        return Err(invalid("Choose my-chats without kinds.").into());
     }
     if !amplefile_core::smart_search_master_enabled(base)? {
         let coverage = "Smart Search is turned off in Settings → Search.";
@@ -345,7 +341,7 @@ fn recall_folders(
     opts: &RecallOptions,
     q: &str,
     scope: &str,
-) -> io::Result<Value> {
+) -> crate::EngineResult<Value> {
     let mut refs = std::collections::BTreeMap::new();
     let mut hits = vec![];
     let mut disabled = vec![];
@@ -489,7 +485,7 @@ fn agent_chats(
     query: &str,
     include: bool,
     limit: usize,
-) -> io::Result<Value> {
+) -> crate::EngineResult<Value> {
     let from = (include && turn.user_message_persisted).then(|| crate::stamp(turn.started_at_ms));
     let result = amplefile_core::smart_search_agent_chats(
         base,

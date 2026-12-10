@@ -19,7 +19,7 @@ const RENAME: &str = "native-folder-rename.json";
 pub(crate) fn now() -> String {
     DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Millis, true)
 }
-fn name(text: &str) -> io::Result<String> {
+fn name(text: &str) -> crate::CoreResult<String> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut length = 0;
     let text: String = text
@@ -30,31 +30,31 @@ fn name(text: &str) -> io::Result<String> {
         })
         .collect();
     if text.is_empty() {
-        return Err(invalid("Connected Folder name is required."));
+        return Err(invalid("Connected Folder name is required.").into());
     }
     Ok(text)
 }
-pub(crate) fn managed_base(state: &Path) -> io::Result<PathBuf> {
+pub(crate) fn managed_base(state: &Path) -> crate::CoreResult<PathBuf> {
     let dir = env::var_os("AMPLEFILE_CONTENT_DIR")
         .filter(|v| !v.is_empty())
         .map_or_else(|| state.join("spaces"), PathBuf::from);
-    std::path::absolute(dir)
+    std::path::absolute(dir).map_err(Into::into)
 }
-pub(crate) fn locked(state: &Path) -> io::Result<OwnedFd> {
+pub(crate) fn locked(state: &Path) -> crate::CoreResult<OwnedFd> {
     let dir = root_dir_no_link(state)?;
     unix::flock(&dir, FlockOperation::LockExclusive)?;
     recover_rename(state, &dir)?;
     recover_unregistrations(state, &dir)?;
     Ok(dir)
 }
-fn registered_index(raw: &Value, folder: &ConnectedFolder) -> io::Result<usize> {
+fn registered_index(raw: &Value, folder: &ConnectedFolder) -> crate::CoreResult<usize> {
     if raw["pendingRemovals"]
         .as_array()
         .into_iter()
         .flatten()
         .any(|v| v["connectedFolderId"] == folder.id)
     {
-        return Err(invalid("A Connected Folder removal is in progress."));
+        return Err(invalid("A Connected Folder removal is in progress.").into());
     }
     raw["connectedFolders"]
         .as_array()
@@ -71,19 +71,22 @@ fn registered_index(raw: &Value, folder: &ConnectedFolder) -> io::Result<usize> 
                 "The Connected Folder registration changed.",
             )
         })
+        .map_err(Into::into)
 }
-pub(crate) fn pinned(folder: &ConnectedFolder) -> io::Result<(OwnedFd, FolderIdentity, Value)> {
+pub(crate) fn pinned(
+    folder: &ConnectedFolder,
+) -> crate::CoreResult<(OwnedFd, FolderIdentity, Value)> {
     let root = root_dir_no_link(&folder.root)?;
     folder.verify_open_root(&root)?;
     let dir = child_dir(&root, ".amplefile")?;
     let manifest: Value = json_at(&dir, MANIFEST, 1024 * 1024)?;
     let id = identity_from(manifest.clone())?;
     if id.id != folder.id {
-        return Err(invalid("The portable Connected Folder identity changed."));
+        return Err(invalid("The portable Connected Folder identity changed.").into());
     }
     Ok((dir, id, manifest))
 }
-fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+fn recover_rename(state: &Path, lease: &OwnedFd) -> crate::CoreResult<()> {
     let Some(tx) = optional(json_at::<Value>(lease, RENAME, 128 * 1024))? else {
         return Ok(());
     };
@@ -97,7 +100,7 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
         .filter(|s| DateTime::parse_from_rfc3339(s).is_ok())
         .ok_or_else(|| invalid("Invalid saved update time."))?;
     if !valid_id(&expected.id) || name(&label)? != label {
-        return Err(invalid("Invalid saved rename intent."));
+        return Err(invalid("Invalid saved rename intent.").into());
     }
     let (mut raw, _) = registry_data(state)?;
     let i = registered_index(&raw, &expected)?;
@@ -107,9 +110,7 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
         || (raw["connectedFolders"][i]["name"] != *previous
             && raw["connectedFolders"][i]["name"] != label)
     {
-        return Err(invalid(
-            "The Connected Folder changed after the rename was accepted.",
-        ));
+        return Err(invalid("The Connected Folder changed after the rename was accepted.").into());
     }
     raw["connectedFolders"][i]["name"] = json!(label);
     raw["connectedFolders"][i]["updatedAt"] = json!(time);
@@ -124,7 +125,7 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     unix::fsync(lease)?;
     Ok(())
 }
-pub fn recover_folder_edits(state: &Path) -> io::Result<()> {
+pub fn recover_folder_edits(state: &Path) -> crate::CoreResult<()> {
     let lease = locked(state)?;
     crate::connect::recover_relocation(state, &lease)?;
     crate::connect::bind_existing_roots(state, &lease)?;
@@ -142,7 +143,7 @@ pub fn recover_folder_edits(state: &Path) -> io::Result<()> {
 
 /// Refresh both timestamps after an act changed a registered folder's contents.
 /// The effect has already happened, so callers treat this as maintenance.
-pub fn touch_connected_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+pub fn touch_connected_folder(state: &Path, folder: &ConnectedFolder) -> crate::CoreResult<()> {
     let lease = locked(state)?;
     let (mut raw, _) = registry_data(state)?;
     let index = registered_index(&raw, folder)?;
@@ -172,7 +173,7 @@ pub fn rename_connected_folder(
     state: &Path,
     folder: &ConnectedFolder,
     label: &str,
-) -> io::Result<ConnectedFolder> {
+) -> crate::CoreResult<ConnectedFolder> {
     let label = name(label)?;
     let lease = locked(state)?;
     let (raw, data) = registry_data(state)?;
@@ -216,7 +217,7 @@ fn segment(label: &str) -> String {
         v.to_owned()
     }
 }
-pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedFolder> {
+pub fn create_managed_folder(state: &Path, label: &str) -> crate::CoreResult<ConnectedFolder> {
     let label = name(label)?;
     let lease = locked(state)?;
     let (mut raw, data) = registry_data(state)?;
@@ -278,18 +279,18 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
         let _ = crate::appearance::give_starting_accent(state, &lease, &f.id);
         return Ok(f);
     }
-    Err(invalid("Choose a different Connected Folder name."))
+    Err(invalid("Choose a different Connected Folder name.").into())
 }
-pub fn disconnect_linked_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+pub fn disconnect_linked_folder(state: &Path, folder: &ConnectedFolder) -> crate::CoreResult<()> {
     if folder.location.storage != crate::FolderStorage::Linked {
-        return Err(invalid("A linked Connected Folder is required."));
+        return Err(invalid("A linked Connected Folder is required.").into());
     }
     unregister_folder(state, folder).map(|_| ())
 }
 
 /// A pending registry record revokes folder ownership before removing its
 /// machine-local cache. The content tree is never opened for removal.
-pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<bool> {
+pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> crate::CoreResult<bool> {
     let lease = locked(state)?;
     let (mut registry, _) = registry_data(state)?;
     registered_index(&registry, folder)?;
@@ -324,7 +325,7 @@ fn cleanup_cache(
     lease: &OwnedFd,
     folder: &ConnectedFolder,
     transaction: &str,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let Some(bucket) =
         optional(child_dir(lease, "state").and_then(|s| child_dir(&s, "connected-folders")))?
     else {
@@ -335,13 +336,11 @@ fn cleanup_cache(
     let before = optional(child_dir(&bucket, &key))?;
     let staged = optional(child_dir(&bucket, &claim))?;
     if before.is_some() && staged.is_some() {
-        return Err(invalid(
-            "The Connected Folder cache changed while disconnecting.",
-        ));
+        return Err(invalid("The Connected Folder cache changed while disconnecting.").into());
     }
     let held = if let Some(live) = before {
         if !same_mount(&bucket, &live)? {
-            return Err(invalid("The Connected Folder cache is mounted."));
+            return Err(invalid("The Connected Folder cache is mounted.").into());
         }
         unix::renameat_with(
             &bucket,
@@ -387,7 +386,7 @@ fn preserve_intent(intent: &Value) -> bool {
             Some("requested" | "app-state-removed")
         )
 }
-fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::Result<()> {
+fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> crate::CoreResult<()> {
     let (mut registry, data) = registry_data(state)?;
     let transaction = intent["transactionId"]
         .as_str()
@@ -410,7 +409,7 @@ fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::R
             .as_array()
             .is_some_and(|p| p.iter().any(|v| v == intent))
     {
-        return Err(invalid("Invalid pending disconnect."));
+        return Err(invalid("Invalid pending disconnect.").into());
     }
     crate::checkpoint::restore_recovery::recover_content(state, f)?;
     cleanup_cache(state, lease, f, transaction)?;
@@ -425,7 +424,7 @@ fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::R
         .retain(|v| v != intent);
     atomic_json(lease, REGISTRY, &registry, true)
 }
-pub(crate) fn recover_unregistrations(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+pub(crate) fn recover_unregistrations(state: &Path, lease: &OwnedFd) -> crate::CoreResult<()> {
     let (raw, _) = registry_data(state)?;
     for intent in raw["pendingRemovals"]
         .as_array()

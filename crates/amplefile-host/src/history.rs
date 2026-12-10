@@ -64,10 +64,10 @@ impl Server {
         items: &[T],
         opts: Page,
         field: &str,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let limit = opts.limit.unwrap_or(50);
         if !(1..=1000).contains(&limit) {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::InvalidInput,
                 "History page limit must be between 1 and 1000.",
             ));
@@ -90,7 +90,7 @@ impl Server {
             let (raw, _) = cursor.split_once('.').ok_or_else(conflict)?;
             let offset = raw.parse().map_err(|_| conflict())?;
             if cursor != tag(offset) || offset > items.len() {
-                return Err(conflict());
+                return Err(conflict().into());
             }
             offset
         } else {
@@ -109,7 +109,7 @@ impl Server {
         f: &ConnectedFolder,
         act: HistoryAct,
         parent: Option<uuid::Uuid>,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         match &act {
             HistoryAct::Read { path, .. }
             | HistoryAct::Diff { path, .. }
@@ -145,8 +145,9 @@ impl Server {
                 Ok(json!({"comparison":comparison}))
             }
             HistoryAct::Restore(id) => {
-                let r = self
-                    .with_settled(f, || amplefile_core::restore_checkpoint(&self.root, f, &id))?;
+                let r = self.with_settled(f, || {
+                    amplefile_core::restore_checkpoint(&self.root, f, &id).map_err(Into::into)
+                })?;
                 let paths = r
                     .restored_files
                     .iter()
@@ -217,6 +218,7 @@ impl Server {
             HistoryAct::RestoreFile { path, version } => {
                 let value = self.with_settled(f, || {
                     amplefile_core::restore_file_version(&self.root, f, &path, &version)
+                        .map_err(Into::into)
                 })?;
                 self.automations
                     .note_placed_files(Some(&f.id), parent, &[f.root.join(path)]);
@@ -228,16 +230,24 @@ impl Server {
         &self,
         folder: &ConnectedFolder,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
-        self.with_settled_check(folder, || self.assert_settled(folder), effect)
+    ) -> crate::HostResult<T> {
+        self.with_settled_check(
+            folder,
+            || self.assert_settled(folder).map_err(Into::into),
+            effect,
+        )
     }
 
     pub(crate) fn with_settled_deletion<T>(
         &self,
         folder: &ConnectedFolder,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
-        self.with_settled_check(folder, || self.assert_settled_to_delete(folder), effect)
+    ) -> crate::HostResult<T> {
+        self.with_settled_check(
+            folder,
+            || self.assert_settled_to_delete(folder).map_err(Into::into),
+            effect,
+        )
     }
 
     fn with_settled_check<T>(
@@ -245,25 +255,33 @@ impl Server {
         folder: &ConnectedFolder,
         check: impl Fn() -> io::Result<()>,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::HostResult<T> {
         let _fence = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
         check()?;
-        self.automations.while_folder_idle(&folder.id, || {
-            check()?;
-            effect()
-        })
+        self.automations
+            .while_folder_idle(&folder.id, || {
+                check()?;
+                effect()
+            })
+            .map_err(Into::into)
     }
 
-    pub(crate) fn assert_settled_to_delete(&self, folder: &ConnectedFolder) -> io::Result<()> {
+    pub(crate) fn assert_settled_to_delete(
+        &self,
+        folder: &ConnectedFolder,
+    ) -> crate::HostResult<()> {
         self.assert_settled_with(folder, || {
             "Finish or stop this Connected Folder's outstanding work before deleting.".into()
         })
     }
 
-    pub(crate) fn assert_settled_to_move_out(&self, folder: &ConnectedFolder) -> io::Result<()> {
+    pub(crate) fn assert_settled_to_move_out(
+        &self,
+        folder: &ConnectedFolder,
+    ) -> crate::HostResult<()> {
         self.assert_settled_with(folder, || {
             format!(
                 "Finish or stop {}’s outstanding work before moving items out of it.",
@@ -276,7 +294,7 @@ impl Server {
         &self,
         folder: &ConnectedFolder,
         effect: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::HostResult<T> {
         // An already-busy request refuses removal before Automation
         // cancellation. Recheck after the drain with the host work fence.
         self.assert_settled(folder)?;
@@ -293,9 +311,9 @@ impl Server {
         if let Some(stop) = stop {
             stop();
         }
-        result
+        result.map_err(Into::into)
     }
-    pub(crate) fn assert_settled(&self, folder: &ConnectedFolder) -> io::Result<()> {
+    pub(crate) fn assert_settled(&self, folder: &ConnectedFolder) -> crate::HostResult<()> {
         self.assert_settled_with(folder, || {
             "This Connected Folder has unfinished work.".into()
         })
@@ -305,7 +323,7 @@ impl Server {
         &self,
         folder: &ConnectedFolder,
         wording: impl FnOnce() -> String,
-    ) -> io::Result<()> {
+    ) -> crate::HostResult<()> {
         check_settled(
             || self.engine.has_unsettled_requests(&folder.id),
             || self.engine.background_job_blocker(&folder.id),
@@ -318,7 +336,7 @@ fn check_settled(
     has_requests: impl Fn() -> bool,
     blocker: impl FnOnce() -> Option<String>,
     wording: impl FnOnce() -> String,
-) -> io::Result<()> {
+) -> crate::HostResult<()> {
     let message = if has_requests() {
         Some(wording())
     } else if let Some(blocker) = blocker() {
@@ -327,7 +345,10 @@ fn check_settled(
         has_requests().then(wording)
     };
     match message {
-        Some(message) => Err(io::Error::new(io::ErrorKind::WouldBlock, message)),
+        Some(message) => Err(crate::HostError::with_kind(
+            io::ErrorKind::WouldBlock,
+            message,
+        )),
         None => Ok(()),
     }
 }

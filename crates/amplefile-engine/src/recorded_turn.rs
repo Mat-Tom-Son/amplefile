@@ -7,12 +7,12 @@ use std::{
 };
 
 impl Engine {
-    pub fn recorded_turn(&self, task_id: &str, owner: Option<&str>) -> io::Result<Value> {
+    pub fn recorded_turn(&self, task_id: &str, owner: Option<&str>) -> crate::EngineResult<Value> {
         let scope = owner.unwrap_or("amplefile-agent");
         let mut row = if let Ok(id) = task_id.parse::<Uuid>() {
             let turn = self.get(id)?;
             if turn.connected_folder_id.as_deref() != owner || (owner.is_none() && !turn.is_agent) {
-                return Err(missing());
+                return Err(missing().into());
             }
             let state = match turn.status {
                 TurnStatus::Running => "running",
@@ -39,7 +39,7 @@ impl Engine {
                 .strip_prefix("turn-")
                 .is_some_and(|s| Uuid::parse_str(s).is_ok())
             {
-                return Err(missing());
+                return Err(missing().into());
             }
             let file = File::open(self.inner.store.base.join("turns/turns.jsonl"))?;
             let mut latest = None;
@@ -63,7 +63,7 @@ impl Engine {
                 Some("interrupted") => ("failed", r["error"].clone()),
                 Some(s @ ("succeeded" | "failed" | "aborted")) => (s, r["error"].clone()),
                 _ => {
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         io::ErrorKind::InvalidData,
                         "Unknown recorded turn outcome.",
                     ));

@@ -8,21 +8,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn field<'a>(v: &'a Value, key: &str) -> io::Result<&'a str> {
-    v[key].as_str().filter(|v| !v.is_empty()).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("The harness did not supply {key}."),
-        )
-    })
+fn field<'a>(v: &'a Value, key: &str) -> crate::EngineResult<&'a str> {
+    v[key]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("The harness did not supply {key}."),
+            )
+        })
+        .map_err(Into::into)
 }
 use crate::turn_failure::{self, harness as fail};
 
-pub fn codex_init(wire: &mut Wire) -> io::Result<Value> {
+pub fn codex_init(wire: &mut Wire) -> crate::EngineResult<Value> {
     codex_initialize(wire, false)
 }
 
-fn codex_initialize(wire: &mut Wire, experimental: bool) -> io::Result<Value> {
+fn codex_initialize(wire: &mut Wire, experimental: bool) -> crate::EngineResult<Value> {
     let info = wire.call("initialize", json!({
         "clientInfo": {"name": "amplefile", "title": "AmpleFile", "version": amplefile_core::identity::VERSION},
         "capabilities": {"experimentalApi": experimental}
@@ -37,7 +41,7 @@ pub fn codex(
     standing: &str,
     pictures: &[crate::attachments::Picture],
     amplefile_tools: bool,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     // Codex gates its granular approval policy behind this capability.
     codex_initialize(wire, true)?;
     let mut params = json!({"cwd":record.request.cwd});
@@ -91,7 +95,8 @@ pub fn codex(
                     &event["params"]["turn"]["error"],
                     record.request.model.as_deref(),
                     "Codex could not compact the Chat.",
-                ));
+                )
+                .into());
             }
         }
     }
@@ -134,7 +139,7 @@ pub fn codex(
         if event.get("id").is_none() && event["params"]["threadId"] == thread_id {
             pending_bytes += event.to_string().len();
             if pending_bytes > process::MAX_REPLY || pending.len() >= 1024 {
-                return Err(io::Error::other(
+                return Err(crate::EngineError::failure(
                     "Too many events arrived before turn admission.",
                 ));
             }
@@ -322,7 +327,8 @@ pub fn codex(
                         &params["turn"]["error"],
                         model.as_deref(),
                         "Codex did not complete the turn.",
-                    ))
+                    )
+                    .into())
                 };
             }
             _ => {}
@@ -388,12 +394,14 @@ impl CodexMessages {
         text: &str,
         replace: bool,
         sink: &mut Sink<'_>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let index = self.items.iter().position(|(k, _)| k == id);
         let new = index.is_none();
         if new {
             if self.items.len() >= 2048 || id.len() > 1024 {
-                return Err(io::Error::other("Codex sent too many message items."));
+                return Err(crate::EngineError::failure(
+                    "Codex sent too many message items.",
+                ));
             }
             self.items.push((id.to_owned(), String::new()));
         }
@@ -408,7 +416,7 @@ impl CodexMessages {
             .saturating_sub(if replace { previous.len() } else { 0 })
             + text.len();
         if self.size > process::MAX_REPLY {
-            return Err(io::Error::other("The reply exceeds 8 MiB."));
+            return Err(crate::EngineError::failure("The reply exceeds 8 MiB."));
         }
         if replace {
             previous.clear();
@@ -435,7 +443,7 @@ pub fn claude(
     sink: &mut Sink<'_>,
     record: &TurnRecord,
     pictures: &[crate::attachments::Picture],
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     let content = if pictures.is_empty() {
         json!(record.request.prompt)
     } else {
@@ -516,7 +524,7 @@ pub fn claude(
                 return if compacted && message["is_error"] != true {
                     Ok(())
                 } else {
-                    Err(io::Error::other(
+                    Err(crate::EngineError::failure(
                         "Claude did not confirm the compaction boundary.",
                     ))
                 };
@@ -649,10 +657,9 @@ pub fn claude(
                     continue;
                 }
                 if message["subtype"] != "success" || message["is_error"] == true {
-                    return Err(turn_failure::claude_result(
-                        &message["result"],
-                        model.as_deref(),
-                    ));
+                    return Err(
+                        turn_failure::claude_result(&message["result"], model.as_deref()).into(),
+                    );
                 }
                 if !finalizing {
                     sink.claude_usage(&message, model.as_deref(), record.session_id.is_some())?;
@@ -681,7 +688,7 @@ pub fn claude(
     }
 }
 
-pub fn acp_init(wire: &mut Wire) -> io::Result<Value> {
+pub fn acp_init(wire: &mut Wire) -> crate::EngineResult<Value> {
     let info = wire.call(
         "initialize",
         json!({
@@ -694,13 +701,17 @@ pub fn acp_init(wire: &mut Wire) -> io::Result<Value> {
         }),
     )?;
     if info["protocolVersion"] != 1 {
-        return Err(io::Error::other(
+        return Err(crate::EngineError::failure(
             "The agent does not support ACP version 1.",
         ));
     }
     Ok(info)
 }
-pub(super) fn authenticate_acp(wire: &mut Wire, info: &Value, h: crate::Harness) -> io::Result<()> {
+pub(super) fn authenticate_acp(
+    wire: &mut Wire,
+    info: &Value,
+    h: crate::Harness,
+) -> crate::EngineResult<()> {
     if h == crate::Harness::Antigravity
         && info["authMethods"]
             .as_array()
@@ -723,7 +734,7 @@ pub(super) fn select_acp_model(
     session: &str,
     settings: &Value,
     model: &str,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     if let Some(config) = settings["configOptions"].as_array().and_then(|list| {
         list.iter()
             .find(|v| v["category"] == "model" || v["id"] == "model")
@@ -738,7 +749,7 @@ pub(super) fn select_acp_model(
             json!({"sessionId":session,"modelId":model}),
         )?;
     } else {
-        return Err(io::Error::other(
+        return Err(crate::EngineError::failure(
             "This agent did not offer a model selector.",
         ));
     }
@@ -752,7 +763,7 @@ pub fn acp(
     tools: Option<&crate::tool_server::ToolServer>,
     standing: &str,
     pictures: &[crate::attachments::Picture],
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     let info = acp_init(wire)?;
     authenticate_acp(wire, &info, record.request.harness)?;
     let servers = tools
@@ -777,7 +788,9 @@ pub fn acp(
         } else if info["agentCapabilities"]["loadSession"] == true {
             "session/load"
         } else {
-            return Err(io::Error::other("This agent cannot resume its saved Chat."));
+            return Err(crate::EngineError::failure(
+                "This agent cannot resume its saved Chat.",
+            ));
         };
         let mut load = options;
         load["sessionId"] = json!(id);
@@ -826,7 +839,8 @@ pub fn acp(
             return Err(fail(
                 &result["stopReason"],
                 "This harness did not complete compaction.",
-            ));
+            )
+            .into());
         }
         if record.request.harness == crate::Harness::Copilot
             && let Err(error) = sink.remember_copilot_instructions(record, &session, "")
@@ -920,7 +934,8 @@ pub fn acp(
                     return Err(fail(
                         &result["stopReason"],
                         "The agent did not complete the turn.",
-                    ));
+                    )
+                    .into());
                 }
                 if record.request.harness == crate::Harness::Antigravity {
                     let model=record.request.model.as_deref().or_else(||settings["models"]["currentModelId"].as_str()).or_else(||settings["configOptions"].as_array()?.iter().find(|v|v["id"]=="model" || v["category"]=="model")?["currentValue"].as_str());
@@ -1000,7 +1015,7 @@ pub fn pi(
     sink: &mut Sink<'_>,
     record: &TurnRecord,
     pictures: &[crate::attachments::Picture],
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     if record.compaction {
         let extra = record
             .request
@@ -1020,7 +1035,7 @@ pub fn pi(
                 return if v["success"] == true {
                     Ok(())
                 } else {
-                    Err(fail(&v["error"], "Pi could not compact the Chat."))
+                    Err(fail(&v["error"], "Pi could not compact the Chat.").into())
                 };
             }
         }
@@ -1043,7 +1058,7 @@ pub fn pi(
         let event = wire.next(None)?;
         match event["type"].as_str() {
             Some("response") if event["success"] == false => {
-                return Err(fail(&event["error"], "Pi rejected the request."));
+                return Err(fail(&event["error"], "Pi rejected the request.").into());
             }
             Some("message_update") if event["assistantMessageEvent"]["type"] == "text_delta" => {
                 sink.finish_thought()?;
@@ -1113,13 +1128,13 @@ pub fn pi(
             Some("agent_settled") => {
                 sink.finish_thought()?;
                 if event["aborted"] == true {
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         io::ErrorKind::Interrupted,
                         "Pi aborted its run.",
                     ));
                 }
                 if let Some(error) = last_error {
-                    return Err(error);
+                    return Err(error.into());
                 }
                 return sink.usage(usage.finish(record.request.model.as_deref()));
             }
@@ -1158,7 +1173,7 @@ pub fn pi(
             }
             Some("extension_ui_request") if wire.interaction(&event)? => {}
             Some("extension_ui_request") => {
-                return Err(io::Error::other(
+                return Err(crate::EngineError::failure(
                     "Pi requested an Extension interaction this adapter cannot complete.",
                 ));
             }

@@ -72,7 +72,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", first])?;
     #[cfg(target_os = "linux")]
     let first_files = accessibility.find_when(
-        atspi::Role::ListBox,
+        atspi::Role::Table,
         "Setup Workshop contents",
         atspi::in_active_window,
     )?;
@@ -102,7 +102,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", second])?;
     #[cfg(target_os = "linux")]
     {
-        accessibility.find_when(atspi::Role::ListBox, "Setup Workshop contents", |proxy| {
+        accessibility.find_when(atspi::Role::Table, "Setup Workshop contents", |proxy| {
             Ok(proxy.path().as_str() != first_files.path.as_str()
                 && atspi::in_active_window(proxy)?)
         })?;
@@ -137,7 +137,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowactivate", "--sync", first])?;
     #[cfg(target_os = "linux")]
     {
-        accessibility.find_when(atspi::Role::ListBox, "Setup Workshop contents", |proxy| {
+        accessibility.find_when(atspi::Role::Table, "Setup Workshop contents", |proxy| {
             Ok(proxy.path().as_str() == first_files.path.as_str()
                 && atspi::in_active_window(proxy)?)
         })?;

@@ -1,12 +1,12 @@
 use super::{entries::Stage, recovery::archive_restore_stage};
 use crate::{ConnectedFolder, connect::state_key, portable::*};
 use rustix::fs::{self, AtFlags};
-use std::{io, os::fd::OwnedFd, path::Path};
+use std::{os::fd::OwnedFd, path::Path};
 
 const STAGING: &str = "restore-staging";
 const OWNER: &str = "restore-owner.json";
 
-pub(super) fn mark(stage: &Stage, folder_id: &str) -> io::Result<()> {
+pub(super) fn mark(stage: &Stage, folder_id: &str) -> crate::CoreResult<()> {
     atomic_json(&stage.dir, OWNER, &folder_id, false)?;
     stage.sync_parent()
 }
@@ -16,10 +16,15 @@ fn is_stage(name: &str) -> bool {
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
 }
 
-fn archive(state: &Path, folder: &ConnectedFolder, parent: &OwnedFd, name: &str) -> io::Result<()> {
+fn archive(
+    state: &Path,
+    folder: &ConnectedFolder,
+    parent: &OwnedFd,
+    name: &str,
+) -> crate::CoreResult<()> {
     let stage = child_dir(parent, name)?;
     if !same_mount(parent, &stage)? {
-        return Err(invalid("History restore staging is on a different mount."));
+        return Err(invalid("History restore staging is on a different mount.").into());
     }
     match fs::unlinkat(parent, name, AtFlags::REMOVEDIR) {
         Ok(()) => Ok(fs::fsync(parent)?),
@@ -37,7 +42,7 @@ pub(crate) fn recover_cache(
     state: &Path,
     folder: &ConnectedFolder,
     cache: &OwnedFd,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let Some(history) = optional(child_dir(cache, "history"))? else {
         return Ok(());
     };
@@ -45,7 +50,7 @@ pub(crate) fn recover_cache(
         return Ok(());
     };
     if !same_mount(cache, &parent)? {
-        return Err(invalid("History restore staging is on a different mount."));
+        return Err(invalid("History restore staging is on a different mount.").into());
     }
     for name in filenames(&parent)?.into_iter().filter(|n| is_stage(n)) {
         archive(state, folder, &parent, &name)?;
@@ -57,7 +62,7 @@ pub(crate) fn recover_cache(
 
 // When History lives on another volume, the stage stays on the content mount.
 // Only stages bearing the portable identity belong to restore recovery.
-pub(crate) fn recover_content(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+pub(crate) fn recover_content(state: &Path, folder: &ConnectedFolder) -> crate::CoreResult<()> {
     let Some(root) = optional(root_dir_no_link(&folder.root))? else {
         return Ok(());
     };
@@ -75,7 +80,11 @@ pub(crate) fn recover_content(state: &Path, folder: &ConnectedFolder) -> io::Res
     Ok(())
 }
 
-pub(crate) fn recover(state: &Path, lease: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
+pub(crate) fn recover(
+    state: &Path,
+    lease: &OwnedFd,
+    folder: &ConnectedFolder,
+) -> crate::CoreResult<()> {
     let cache = optional(child_dir(lease, "state").and_then(|s| {
         child_dir(&s, "connected-folders").and_then(|b| child_dir(&b, &state_key(&folder.root)))
     }))?;

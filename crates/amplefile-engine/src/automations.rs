@@ -64,17 +64,19 @@ pub(crate) fn millis(v: &Value) -> Option<u64> {
 fn not_found() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "Automation or run not found.")
 }
-fn record<'a>(file: &'a Value, id: &str) -> io::Result<&'a Value> {
+fn record<'a>(file: &'a Value, id: &str) -> crate::EngineResult<&'a Value> {
     file["automations"]
         .as_array()
         .and_then(|rows| rows.iter().find(|r| r["declaration"]["id"] == id))
         .ok_or_else(not_found)
+        .map_err(Into::into)
 }
-fn record_mut<'a>(file: &'a mut Value, id: &str) -> io::Result<&'a mut Value> {
+fn record_mut<'a>(file: &'a mut Value, id: &str) -> crate::EngineResult<&'a mut Value> {
     file["automations"]
         .as_array_mut()
         .and_then(|rows| rows.iter_mut().find(|r| r["declaration"]["id"] == id))
         .ok_or_else(not_found)
+        .map_err(Into::into)
 }
 fn referenced(v: &Value) -> BTreeSet<&str> {
     v["trigger"]["connectedFolder"]
@@ -195,7 +197,7 @@ pub struct Automations {
     inner: Arc<Inner>,
 }
 impl Automations {
-    pub fn open(root: impl AsRef<Path>, engine: Engine) -> io::Result<Self> {
+    pub fn open(root: impl AsRef<Path>, engine: Engine) -> crate::EngineResult<Self> {
         Self::open_with_capacity(root, engine, crate::limits::RUNNING_AUTOMATIONS)
     }
 
@@ -203,7 +205,7 @@ impl Automations {
         root: impl AsRef<Path>,
         engine: Engine,
         capacity: usize,
-    ) -> io::Result<Self> {
+    ) -> crate::EngineResult<Self> {
         let root = root.as_ref().canonicalize()?;
         let (file, damage_reason) = authority::load(&root.join("automations/automations.json"));
         let svc = Self {
@@ -269,7 +271,10 @@ impl Automations {
         svc.attach_observer();
         Ok(svc)
     }
-    fn recover_interrupted_runs(&self, unfinished: BTreeMap<String, Value>) -> io::Result<()> {
+    fn recover_interrupted_runs(
+        &self,
+        unfinished: BTreeMap<String, Value>,
+    ) -> crate::EngineResult<()> {
         let mut state = lock(&self.inner.state);
         for mut run in unfinished.into_values() {
             if run["outcome"] == "queued" {
@@ -311,9 +316,9 @@ impl Automations {
         }
         Ok(())
     }
-    fn ensure_operational(&self) -> io::Result<()> {
+    fn ensure_operational(&self) -> crate::EngineResult<()> {
         if let Some(reason) = &self.inner.damage_reason {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::NotConnected,
                 format!(
                     "AmpleFile disabled automations: {reason} Nothing is guessed from damaged authority state."
@@ -322,31 +327,32 @@ impl Automations {
         }
         Ok(())
     }
-    pub fn declaration(document: Value) -> io::Result<Value> {
+    pub fn declaration(document: Value) -> crate::EngineResult<Value> {
         let declaration = normalize(document)?;
         Ok(json!({"digest":digest(&declaration)?,"declaration":declaration}))
     }
     /// Settings previews normalized documents without granting authority.
-    pub fn review_declaration(root: &Path, declaration: &Value) -> io::Result<()> {
+    pub fn review_declaration(root: &Path, declaration: &Value) -> crate::EngineResult<()> {
         check_at_horizon(&declaration["trigger"], now())?;
         let registry = Registry::load(root)?;
         for id in referenced(declaration) {
             if !registry.folders().iter().any(|folder| folder.id == id) {
                 return Err(invalid(format!(
                     "The Automation references a Connected Folder that is not registered on this machine ({id})."
-                )));
+                )).into());
             }
         }
         Ok(())
     }
-    fn save(&self, file: &Value) -> io::Result<()> {
+    fn save(&self, file: &Value) -> crate::EngineResult<()> {
         self.ensure_operational()?;
         store::atomic(
             &self.inner.root.join("automations/automations.json"),
             &serde_json::to_vec_pretty(file)?,
         )
+        .map_err(Into::into)
     }
-    fn append(&self, mut r: Value) -> io::Result<Value> {
+    fn append(&self, mut r: Value) -> crate::EngineResult<Value> {
         let mut journal = self.inner.journal.write().recover_poison();
         r["v"] = 1.into();
         r["at"] = stamp(now()).into();
@@ -365,14 +371,18 @@ impl Automations {
         }
         Ok(r)
     }
-    fn visit_receipts(&self, id: Option<&str>, mut visit: impl FnMut(Value)) -> io::Result<usize> {
+    fn visit_receipts(
+        &self,
+        id: Option<&str>,
+        mut visit: impl FnMut(Value),
+    ) -> crate::EngineResult<usize> {
         let _journal = self.inner.journal.read().recover_poison();
         let mut damaged = 0;
         for name in ["receipts.1.jsonl", "receipts.jsonl"] {
             let file = match File::open(self.inner.root.join("automations").join(name)) {
                 Ok(file) => file,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             };
             file.lock_shared()?;
             for line in BufReader::new(file).split(b'\n') {
@@ -400,12 +410,12 @@ impl Automations {
         }
         Ok(damaged)
     }
-    pub fn receipts(&self, id: Option<&str>) -> io::Result<Vec<Value>> {
+    pub fn receipts(&self, id: Option<&str>) -> crate::EngineResult<Vec<Value>> {
         let mut rows = Vec::new();
         self.visit_receipts(id, |row| rows.push(row))?;
         Ok(rows)
     }
-    pub fn receipt_projection(&self, id: Option<&str>) -> io::Result<Value> {
+    pub fn receipt_projection(&self, id: Option<&str>) -> crate::EngineResult<Value> {
         const MAX: usize = 500;
         let mut rows = std::collections::VecDeque::with_capacity(MAX);
         let mut truncated = false;
@@ -422,29 +432,27 @@ impl Automations {
             "damagedLineCount": damaged
         }))
     }
-    pub fn list(&self) -> io::Result<Vec<Value>> {
+    pub fn list(&self) -> crate::EngineResult<Vec<Value>> {
         self.ensure_operational()?;
         Ok(lock(&self.inner.state).file["automations"]
             .as_array()
             .ok_or_else(|| invalid("Invalid Automation registry."))?
             .clone())
     }
-    pub fn show(&self, id: &str) -> io::Result<Value> {
+    pub fn show(&self, id: &str) -> crate::EngineResult<Value> {
         self.ensure_operational()?;
         Ok(record(&lock(&self.inner.state).file, id)?.clone())
     }
-    fn folder(&self, id: &str) -> io::Result<ConnectedFolder> {
+    fn folder(&self, id: &str) -> crate::EngineResult<ConnectedFolder> {
         let registry = Registry::load(&self.inner.root)?;
         let f = registry.select(id)?;
         let _ = Registry::repair_identity(&self.inner.root, f);
         if f.id != id || amplefile_core::read_identity(&f.root)?.is_none_or(|m| m.id != f.id) {
-            return Err(invalid(
-                "The declared Connected Folder identity has changed.",
-            ));
+            return Err(invalid("The declared Connected Folder identity has changed.").into());
         }
         Ok(f.clone())
     }
-    fn check_targets(&self, v: &Value) -> io::Result<()> {
+    fn check_targets(&self, v: &Value) -> crate::EngineResult<()> {
         for id in referenced(v) {
             self.folder(id)?;
         }
@@ -465,7 +473,7 @@ impl Automations {
             .flatten()
             .filter_map(|step| step.get("model").map(|model| (step, model)))
     }
-    fn preflight_models(&self, declaration: &Value) -> io::Result<()> {
+    fn preflight_models(&self, declaration: &Value) -> crate::EngineResult<()> {
         if Self::pinned_models(declaration).next().is_none() {
             return Ok(());
         }
@@ -474,7 +482,7 @@ impl Automations {
     pub(super) fn check_models(
         declaration: &Value,
         catalog: &[crate::HarnessModels],
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         for (step, model) in Self::pinned_models(declaration) {
             let provider = field(model, "provider")?;
             let harness: Harness = provider.parse()?;
@@ -504,7 +512,8 @@ impl Automations {
             return Err(invalid(format!(
                 "Choose a Model. Step \"{}\": {detail}",
                 field(step, "id")?
-            )));
+            ))
+            .into());
         }
         Ok(())
     }
@@ -514,12 +523,12 @@ impl Automations {
         surface: &str,
         document: Value,
         expected_digest: &str,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         self.ensure_operational()?;
         let v = normalize(document)?;
         let sum = digest(&v)?;
         if sum != expected_digest {
-            return Err(invalid("Automation declaration digest changed."));
+            return Err(invalid("Automation declaration digest changed.").into());
         }
         self.check_targets(&v)?;
         self.preflight_models(&v)?;
@@ -610,7 +619,7 @@ impl Automations {
         }
         Ok(row)
     }
-    pub fn disable(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+    pub fn disable(&self, receipt: Uuid, surface: &str, id: &str) -> crate::EngineResult<Value> {
         self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let mut next = state.file.clone();
@@ -640,23 +649,21 @@ impl Automations {
         }
         Ok(result)
     }
-    fn exact(&self, row: &Value) -> io::Result<()> {
+    fn exact(&self, row: &Value) -> crate::EngineResult<()> {
         match row["health"].as_str() {
             Some("enabled") => {}
             Some("suspended") => {
                 return Err(invalid(
                     "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.",
-                ));
+                ).into());
             }
             Some("completed") => {
                 return Err(invalid(
                     "This one-time automation is completed; its scheduled occurrence has already been consumed.",
-                ));
+                ).into());
             }
             _ => {
-                return Err(invalid(
-                    "This automation is off; enable it again to run it.",
-                ));
+                return Err(invalid("This automation is off; enable it again to run it.").into());
             }
         }
         let d = normalize_stored(row["declaration"].clone())?;
@@ -667,16 +674,16 @@ impl Automations {
                 .and_then(|g| g.last())
                 .is_none_or(|g| g["digest"] != sum)
         {
-            return Err(invalid(
-                "Automation declaration no longer matches its enabled digest.",
-            ));
+            return Err(
+                invalid("Automation declaration no longer matches its enabled digest.").into(),
+            );
         }
         for id in referenced(&d) {
             self.folder(id)?;
         }
         Ok(())
     }
-    pub fn run(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+    pub fn run(&self, receipt: Uuid, surface: &str, id: &str) -> crate::EngineResult<Value> {
         self.ensure_operational()?;
         self.observe_resume(suspend_offset());
         let mut cause = json!({"kind":"run-now","requestId":receipt});
@@ -685,17 +692,17 @@ impl Automations {
         }
         self.admit(receipt, id, cause)
     }
-    fn admit(&self, key: Uuid, id: &str, cause: Value) -> io::Result<Value> {
+    fn admit(&self, key: Uuid, id: &str, cause: Value) -> crate::EngineResult<Value> {
         self.admit_locked(key, id, cause, lock(&self.inner.state))
     }
-    fn claim_slot(&self, state: &mut State, id: &str, run: &Value) -> io::Result<()> {
+    fn claim_slot(&self, state: &mut State, id: &str, run: &Value) -> crate::EngineResult<()> {
         let Some(slot) = run["cause"]["slotAt"].as_str() else {
             return Ok(());
         };
         let mut next = state.file.clone();
         let row = record_mut(&mut next, id)?;
         if row["digest"] != run["digest"] {
-            return Err(invalid("The scheduled Automation changed."));
+            return Err(invalid("The scheduled Automation changed.").into());
         }
         match row["declaration"]["trigger"]["kind"].as_str() {
             Some("at") => {
@@ -721,7 +728,7 @@ impl Automations {
         state.file = next;
         Ok(())
     }
-    fn skip_one_time(&self, state: &mut State, mut run: Value) -> io::Result<()> {
+    fn skip_one_time(&self, state: &mut State, mut run: Value) -> crate::EngineResult<()> {
         if let Some(existing) = self.run_record(field(&run, "runId")?)?
             && existing["outcome"] == "skipped"
             && existing["occurrenceId"].is_string()
@@ -739,7 +746,7 @@ impl Automations {
         let run = self.append(run)?;
         self.finish_skipped_once(state, &run)
     }
-    fn finish_skipped_once(&self, state: &mut State, run: &Value) -> io::Result<()> {
+    fn finish_skipped_once(&self, state: &mut State, run: &Value) -> crate::EngineResult<()> {
         let id = field(run, "automationId")?;
         let Ok(row) = record(&state.file, id) else {
             return Ok(());
@@ -769,7 +776,7 @@ impl Automations {
         id: &str,
         cause: Value,
         mut state: std::sync::MutexGuard<'a, State>,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let run_id = format!("run-{key}");
         let mut previous = self.run_record(&run_id)?;
         if state.queued.is_empty()
@@ -787,7 +794,7 @@ impl Automations {
                 }
                 return Ok(result);
             }
-            return Err(invalid("This run id belongs to another Automation."));
+            return Err(invalid("This run id belongs to another Automation.").into());
         }
         let row = record(&state.file, id)?.clone();
         Self::check_removing(&state, &row["declaration"])?;
@@ -812,10 +819,13 @@ impl Automations {
             }));
         }
         if state.suspended {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, suspended));
+            return Err(crate::EngineError::with_kind(
+                io::ErrorKind::WouldBlock,
+                suspended,
+            ));
         }
         if state.quitting || overlaps {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "This Automation is busy.",
             ));
@@ -836,7 +846,7 @@ impl Automations {
         id: &str,
         cause: Value,
         row: Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let digest = field(&row, "digest")?.to_owned();
         for watcher in state.file["automations"]
             .as_array()
@@ -850,7 +860,7 @@ impl Automations {
         {
             let id = field(&watcher["declaration"], "id")?;
             if !crate::automation_declaration::valid_id(id) {
-                return Err(invalid("Invalid stored Automation id."));
+                return Err(invalid("Invalid stored Automation id.").into());
             }
             let path = self
                 .inner
@@ -918,18 +928,20 @@ impl Automations {
                     service.execute(&ctx, &row, &cancel)
                 }))
                 .unwrap_or_else(|_| {
-                    Err(io::Error::other("Automation executor exited unexpectedly."))
+                    Err(crate::EngineError::failure(
+                        "Automation executor exited unexpectedly.",
+                    ))
                 });
-                service.finish(&run, ctx, success);
+                service.finish(&run, ctx, success.map_err(std::io::Error::from));
                 service.drain_queue();
             })
         {
-            self.finish(&run_id, accepted.clone(), Err(e));
+            self.finish(&run_id, accepted.clone(), Err(e.into()));
             return self.run_status(&run_id);
         }
         Ok(accepted)
     }
-    fn run_record(&self, run: &str) -> io::Result<Option<Value>> {
+    fn run_record(&self, run: &str) -> crate::EngineResult<Option<Value>> {
         if let Some(row) = lock(&self.inner.runs).records.get(run).cloned() {
             return Ok(Some(row));
         }
@@ -944,10 +956,12 @@ impl Automations {
         Ok(result)
     }
 
-    pub fn run_status(&self, run: &str) -> io::Result<Value> {
-        self.run_record(run)?.ok_or_else(not_found)
+    pub fn run_status(&self, run: &str) -> crate::EngineResult<Value> {
+        self.run_record(run)?
+            .ok_or_else(not_found)
+            .map_err(Into::into)
     }
-    pub fn stop(&self, _receipt: Uuid, _surface: &str, run: &str) -> io::Result<Value> {
+    pub fn stop(&self, _receipt: Uuid, _surface: &str, run: &str) -> crate::EngineResult<Value> {
         let mut state = lock(&self.inner.state);
         if let Some(active) = state.active.get_mut(run) {
             active.cancel.store(true, Ordering::Release);

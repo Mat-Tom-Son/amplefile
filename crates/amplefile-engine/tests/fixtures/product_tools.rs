@@ -160,9 +160,9 @@ pub(super) fn product_tools() {
         "This Chat runs on Codex: make the picture with your own image tool. It shows in the Chat under the step that made it."
     );
     assert!(
-        e.direct_children(parent.request.id, Some(&own.id)).unwrap()["children"]
-            .as_array()
+        e.direct_children(parent.request.id, Some(&own.id))
             .unwrap()
+            .children
             .is_empty()
     );
 

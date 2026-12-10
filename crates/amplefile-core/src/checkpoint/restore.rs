@@ -36,7 +36,7 @@ fn collapsed(paths: impl IntoIterator<Item = String>) -> Vec<String> {
     }
     result
 }
-fn file_kind(scope: &Scope, path: &Path) -> io::Result<Option<DiskType>> {
+fn file_kind(scope: &Scope, path: &Path) -> crate::CoreResult<Option<DiskType>> {
     let Some((dir, name)) = optional(scope.parent(path))? else {
         return Ok(None);
     };
@@ -46,11 +46,11 @@ fn file_kind(scope: &Scope, path: &Path) -> io::Result<Option<DiskType>> {
         Err(e) => Err(e.into()),
     }
 }
-fn current_stamp(scope: &Scope, path: &str) -> io::Result<Vec<u8>> {
+fn current_stamp(scope: &Scope, path: &str) -> crate::CoreResult<Vec<u8>> {
     let (dir, name) = scope.parent(Path::new(path))?;
     fingerprint(&dir, &CString::new(name)?)
 }
-fn check_ownership(scope: &Scope, path: &str, whole: bool) -> io::Result<()> {
+fn check_ownership(scope: &Scope, path: &str, whole: bool) -> crate::CoreResult<()> {
     let path = Path::new(path);
     relative(path)?;
     if scope
@@ -61,7 +61,7 @@ fn check_ownership(scope: &Scope, path: &str, whole: bool) -> io::Result<()> {
         return Err(invalid(&format!(
             "Restore refused: {} belongs to or contains another registered Connected Folder. No files were changed.",
             path.display()
-        )));
+        )).into());
     }
     scope.check_read_path(path)?;
     if file_kind(scope, path)? == Some(DiskType::Directory) {
@@ -76,7 +76,7 @@ pub(super) fn targeted(
     history: &OwnedFd,
     path: &str,
     capture: &mut Capture,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     capture_target(scope, Some(history), path, capture, false)
 }
 
@@ -85,7 +85,7 @@ pub(super) fn capture_deletion(
     history: &OwnedFd,
     path: &str,
     capture: &mut Capture,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     capture_target(scope, Some(history), path, capture, true)
 }
 
@@ -94,7 +94,7 @@ pub(super) fn deletion_metadata_is_plain(
     scope: &Scope,
     item: &File,
     mode: u32,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     let info = item.metadata()?;
     if info.mode() & 0o7777 != mode
         || info.uid() != rustix::process::geteuid().as_raw()
@@ -106,7 +106,7 @@ pub(super) fn deletion_metadata_is_plain(
     let attributes = match item.list_xattr() {
         Ok(attributes) => attributes,
         Err(error) if error.kind() == io::ErrorKind::Unsupported => return Ok(true),
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     for name in attributes {
         // The ordinary inherited label is recreated by the filesystem.
@@ -127,7 +127,7 @@ fn capture_target(
     path: &str,
     capture: &mut Capture,
     deleting: bool,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let absolute = Path::new(path);
     if absolute
         .components()
@@ -190,9 +190,7 @@ fn capture_target(
                 Err(e) => return Err(e),
             };
             if !crate::portable::same_mount(&scope.root, &child)? {
-                return Err(invalid(
-                    "A mounted folder cannot be withdrawn by a restore.",
-                ));
+                return Err(invalid("A mounted folder cannot be withdrawn by a restore.").into());
             }
             scope.assert_own_dir(&child)?;
             if deleting {
@@ -211,7 +209,7 @@ fn capture_target(
             }
             capture.dirs.push(path.into());
             if absolute.components().count() > 256 {
-                return Err(invalid("A directory is too deep to restore safely."));
+                return Err(invalid("A directory is too deep to restore safely.").into());
             }
             for e in fs::Dir::read_from(&child)? {
                 let e = e?;
@@ -239,7 +237,11 @@ struct Affected {
     delete: Vec<String>,
     inverse: Vec<Value>,
 }
-fn safety(scope: &Scope, history: Option<&OwnedFd>, cp: &Checkpoint) -> io::Result<Affected> {
+fn safety(
+    scope: &Scope,
+    history: Option<&OwnedFd>,
+    cp: &Checkpoint,
+) -> crate::CoreResult<Affected> {
     let mut capture = Capture::default();
     let mut roots = vec![];
     let mut delete = vec![];
@@ -289,12 +291,17 @@ fn safety(scope: &Scope, history: Option<&OwnedFd>, cp: &Checkpoint) -> io::Resu
     })
 }
 
-fn scoped_move(state: &Path, scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>>> {
+fn scoped_move(
+    state: &Path,
+    scope: &Scope,
+    from: &str,
+    to: &str,
+) -> crate::CoreResult<Option<Vec<u8>>> {
     let (a, old) = scope.parent(Path::new(from))?;
     let (b, new) = scope.parent(Path::new(to))?;
     let locations = || {
         check_parent(scope, &a, Path::new(from), &scope.id)?;
-        check_parent(scope, &b, Path::new(to), &scope.id)
+        check_parent(scope, &b, Path::new(to), &scope.id).map_err(io::Error::from)
     };
     let first = fs::statat(&a, old.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     let old = CString::new(old).map_err(io::Error::other)?;
@@ -316,7 +323,7 @@ fn scoped_move(state: &Path, scope: &Scope, from: &str, to: &str) -> io::Result<
         locations,
     )?;
     if !result.original_removed {
-        return Err(io::Error::other(format!(
+        return Err(crate::CoreError::failure(format!(
             "The copy is in place. A complete source removal could not be verified. {}",
             result.note.unwrap_or_default()
         )));
@@ -351,7 +358,7 @@ struct Changes<'a> {
     new_directory_mode: Mode,
 }
 impl Changes<'_> {
-    fn mkdirs(&mut self, path: &Path) -> io::Result<()> {
+    fn mkdirs(&mut self, path: &Path) -> crate::CoreResult<()> {
         let mut accumulated = PathBuf::new();
         for component in path.components() {
             accumulated.push(component);
@@ -367,9 +374,9 @@ impl Changes<'_> {
                     self.record_created(text, &dir, &name, true)?;
                 }
                 _ => {
-                    return Err(invalid(
-                        "A restore folder path is occupied by another item.",
-                    ));
+                    return Err(
+                        invalid("A restore folder path is occupied by another item.").into(),
+                    );
                 }
             }
         }
@@ -381,7 +388,7 @@ impl Changes<'_> {
         dir: &OwnedFd,
         name: &str,
         folder: bool,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         let info = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
         self.effects.push(Effect::Created {
             path: path.into(),
@@ -397,7 +404,7 @@ impl Changes<'_> {
         fs::fsync(dir)?;
         Ok(())
     }
-    fn withdraw(&mut self, path: &str, stamp: &[u8]) -> io::Result<()> {
+    fn withdraw(&mut self, path: &str, stamp: &[u8]) -> crate::CoreResult<()> {
         let (dir, name) = self.scope.parent(Path::new(path))?;
         let slot = format!("withdrawn-{}", self.effects.len());
         atomic_json(
@@ -420,7 +427,7 @@ impl Changes<'_> {
         });
         self.stage.preserve = true;
         if fingerprint(&self.stage.dir, &CString::new(slot)?)? != stamp {
-            return Err(invalid("An item changed during restore."));
+            return Err(invalid("An item changed during restore.").into());
         }
         fs::fsync(&dir)?;
         fs::fsync(&self.stage.dir)?;
@@ -435,7 +442,7 @@ impl Changes<'_> {
         name: &CStr,
         slot: &CStr,
         stamp: &[u8],
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         let check = || {
             check_parent(self.scope, dir, Path::new(path), &self.scope.id)?;
             if fingerprint(dir, name)? != stamp {
@@ -459,7 +466,7 @@ impl Changes<'_> {
         name: &CStr,
         slot: &CStr,
         stamp: &[u8],
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         let check = || {
             check_parent(self.scope, dir, Path::new(path), &self.scope.id)?;
             if fingerprint(&self.stage.dir, slot)? != stamp {
@@ -474,16 +481,16 @@ impl Changes<'_> {
         })
     }
 
-    fn publish(&mut self, path: &str, slot: &str) -> io::Result<()> {
+    fn publish(&mut self, path: &str, slot: &str) -> crate::CoreResult<()> {
         let (dir, name) = self.scope.parent(Path::new(path))?;
         let slot = CString::new(slot)?;
         let stamp = fingerprint(&self.stage.dir, &slot)?;
         self.rename_from_stage(&dir, path, &CString::new(name.as_str())?, &slot, &stamp)?;
         self.record_created(path, &dir, &name, false)
     }
-    fn moved(&mut self, from: &str, to: &str, stamp: &[u8]) -> io::Result<()> {
+    fn moved(&mut self, from: &str, to: &str, stamp: &[u8]) -> crate::CoreResult<()> {
         if current_stamp(self.scope, from)? != stamp {
-            return Err(invalid("An item changed before its move."));
+            return Err(invalid("An item changed before its move.").into());
         }
         self.mkdirs(
             Path::new(to)
@@ -498,7 +505,7 @@ impl Changes<'_> {
             stamp: expected.clone(),
         });
         if current_stamp(self.scope, to)? != expected {
-            return Err(invalid("An item changed during its move."));
+            return Err(invalid("An item changed during its move.").into());
         }
         let (a, _) = self.scope.parent(Path::new(from))?;
         let (b, _) = self.scope.parent(Path::new(to))?;
@@ -506,13 +513,13 @@ impl Changes<'_> {
         fs::fsync(b)?;
         Ok(())
     }
-    fn rollback(&mut self) -> io::Result<()> {
+    fn rollback(&mut self) -> crate::CoreResult<()> {
         self.stage.preserve = true;
         for effect in self.effects.iter().rev() {
             match effect {
                 Effect::Moved { from, to, stamp } => {
                     if current_stamp(self.scope, to)? != *stamp {
-                        return Err(invalid("A moved item changed during rollback."));
+                        return Err(invalid("A moved item changed during rollback.").into());
                     }
                     scoped_move(self.state, self.scope, to, from)?;
                 }
@@ -537,12 +544,12 @@ impl Changes<'_> {
                     let (dir, name) = self.scope.parent(Path::new(path))?;
                     let info = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
                     if crate::portable::device(&info) != *dev || info.st_ino != *ino {
-                        return Err(invalid("A restored item changed during rollback."));
+                        return Err(invalid("A restored item changed during rollback.").into());
                     }
                     if let Some(stamp) = stamp
                         && current_stamp(self.scope, path)? != *stamp
                     {
-                        return Err(invalid("A restored file was edited during rollback."));
+                        return Err(invalid("A restored file was edited during rollback.").into());
                     }
                     // Keep a changed file intact; moving to private staging
                     // also avoids removing a replacement at this name.
@@ -570,13 +577,13 @@ pub(super) fn prepare_file(
     slot: &str,
     f: &RecordedFile,
     mode: u32,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     if !valid_hash(&f.hash_sha256) {
-        return Err(invalid("Invalid History object digest."));
+        return Err(invalid("Invalid History object digest.").into());
     }
     let mut file = object(history, &f.hash_sha256)?;
     if file.metadata()?.len() != f.size_bytes {
-        return Err(invalid("Invalid History object size."));
+        return Err(invalid("Invalid History object size.").into());
     }
     let mut output = File::from(fs::openat(
         stage,
@@ -594,13 +601,13 @@ pub(super) fn prepare_file(
         }
         bytes += n as u64;
         if bytes > f.size_bytes {
-            return Err(invalid("History object changed while opening it."));
+            return Err(invalid("History object changed while opening it.").into());
         }
         hash.update(&buffer[..n]);
         output.write_all(&buffer[..n])?;
     }
     if bytes != f.size_bytes || format!("{:x}", hash.finalize()) != f.hash_sha256 {
-        return Err(invalid("History object failed its integrity check."));
+        return Err(invalid("History object failed its integrity check.").into());
     }
     output.set_permissions(std::fs::Permissions::from_mode(mode & 0o777))?;
     output.sync_all()?;
@@ -672,9 +679,9 @@ fn full_digest(capture: &Capture) -> ([u8; 32], usize) {
     }
     (hash.finalize().into(), files.len())
 }
-fn pins(scope: &Scope, cp: &Checkpoint) -> io::Result<BTreeMap<String, Option<Vec<u8>>>> {
+fn pins(scope: &Scope, cp: &Checkpoint) -> crate::CoreResult<BTreeMap<String, Option<Vec<u8>>>> {
     if cp.summary.scope != "targeted" {
-        return Err(invalid("A window change needs a targeted restore point."));
+        return Err(invalid("A window change needs a targeted restore point.").into());
     }
     let mut roots: Vec<String> = cp
         .capture_roots
@@ -715,7 +722,7 @@ pub fn checkpoint_guard(
     state: &Path,
     f: &ConnectedFolder,
     id: &str,
-) -> io::Result<CheckpointGuard> {
+) -> crate::CoreResult<CheckpointGuard> {
     checkpoint_guard_except_recovery(state, f, id, Vec::new())
 }
 
@@ -726,7 +733,7 @@ pub fn checkpoint_guard_except_recovery(
     f: &ConnectedFolder,
     id: &str,
     recovery_roots: Vec<String>,
-) -> io::Result<CheckpointGuard> {
+) -> crate::CoreResult<CheckpointGuard> {
     let scope = Scope::new(state, f, false)?;
     let history = scope
         .history(false)?
@@ -758,7 +765,7 @@ pub fn restore_guarded_checkpoint(
     state: &Path,
     f: &ConnectedFolder,
     guard: &CheckpointGuard,
-) -> io::Result<RestoredCheckpoint> {
+) -> crate::CoreResult<RestoredCheckpoint> {
     let scope = Scope::new(state, f, false)?;
     let history = scope
         .history(false)?
@@ -772,7 +779,7 @@ pub fn restore_guarded_checkpoint(
     apply_checkpoint(state, &scope, &history, &cp, None, Some(guard))
 }
 
-fn exclude_recovery_roots(cp: &mut Checkpoint, roots: &[String]) -> io::Result<()> {
+fn exclude_recovery_roots(cp: &mut Checkpoint, roots: &[String]) -> crate::CoreResult<()> {
     if roots.is_empty() {
         return Ok(());
     }
@@ -780,9 +787,9 @@ fn exclude_recovery_roots(cp: &mut Checkpoint, roots: &[String]) -> io::Result<(
         || cp.summary.scope != "targeted"
         || roots.iter().any(|path| !cp.capture_roots.contains(path))
     {
-        return Err(invalid(
-            "The Recently Deleted rows do not belong to this restore point.",
-        ));
+        return Err(
+            invalid("The Recently Deleted rows do not belong to this restore point.").into(),
+        );
     }
     let retained = |path: &str| !roots.iter().any(|root| covers(root, path));
     cp.capture_roots.retain(|path| retained(path));
@@ -798,7 +805,7 @@ pub fn restore_checkpoint(
     state: &Path,
     folder: &ConnectedFolder,
     id: &str,
-) -> io::Result<RestoredCheckpoint> {
+) -> crate::CoreResult<RestoredCheckpoint> {
     let scope = Scope::new(state, folder, false)?;
     let history = scope
         .history(false)?
@@ -811,15 +818,18 @@ pub fn restore_checkpoint(
     apply_checkpoint(state, &scope, &history, &cp, None, None)
 }
 
-fn validate_restore_paths<'a>(scope: &Scope, cp: &'a Checkpoint) -> io::Result<BTreeSet<&'a str>> {
+fn validate_restore_paths<'a>(
+    scope: &Scope,
+    cp: &'a Checkpoint,
+) -> crate::CoreResult<BTreeSet<&'a str>> {
     if !matches!(cp.summary.scope.as_str(), "full" | "targeted") {
-        return Err(invalid("Invalid checkpoint scope."));
+        return Err(invalid("Invalid checkpoint scope.").into());
     }
     let mut files = BTreeSet::new();
     for f in &cp.files {
         check_ownership(scope, &f.path, false)?;
         if !files.insert(f.path.as_str()) || !valid_hash(&f.hash_sha256) {
-            return Err(invalid("Damaged checkpoint file table."));
+            return Err(invalid("Damaged checkpoint file table.").into());
         }
     }
     for d in &cp.directories {
@@ -838,7 +848,7 @@ fn validate_restore_paths<'a>(scope: &Scope, cp: &'a Checkpoint) -> io::Result<B
         check_ownership(scope, from, true)?;
         check_ownership(scope, to, true)?;
         if file_kind(scope, Path::new(to))?.is_some() {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::AlreadyExists,
                 "The undo destination already exists.",
             ));
@@ -846,13 +856,14 @@ fn validate_restore_paths<'a>(scope: &Scope, cp: &'a Checkpoint) -> io::Result<B
         if file_kind(scope, Path::new(from))?.is_none() {
             return Err(invalid(&format!(
                 "Cannot undo move because {from} no longer exists."
-            )));
+            ))
+            .into());
         }
     }
     Ok(files)
 }
 
-fn assert_restore_coverage(cp: &Checkpoint, capture: &Capture) -> io::Result<()> {
+fn assert_restore_coverage(cp: &Checkpoint, capture: &Capture) -> crate::CoreResult<()> {
     let uncovered = capture
         .skipped
         .iter()
@@ -870,7 +881,8 @@ fn assert_restore_coverage(cp: &Checkpoint, capture: &Capture) -> io::Result<()>
         return Err(invalid(&format!(
             "Restore refused: current content cannot be recovered: {}. No files were changed.",
             uncovered.join(", ")
-        )));
+        ))
+        .into());
     }
     Ok(())
 }
@@ -880,7 +892,7 @@ fn restore_removals(
     cp: &Checkpoint,
     files: &BTreeSet<&str>,
     current: &mut BTreeMap<String, String>,
-) -> io::Result<Vec<String>> {
+) -> crate::CoreResult<Vec<String>> {
     let full = cp.summary.scope == "full";
     // A case-insensitive volume can spell a saved file differently now. If
     // the saved spelling still opens the same inode, both names refer to the
@@ -941,7 +953,7 @@ pub fn preview_checkpoint_restore(
     state: &Path,
     folder: &ConnectedFolder,
     id: &str,
-) -> io::Result<RestorePreview> {
+) -> crate::CoreResult<RestorePreview> {
     let scope = Scope::open(state, folder, false, false)?;
     let history = scope
         .history(false)?
@@ -1023,7 +1035,7 @@ fn apply_checkpoint(
     cp: &Checkpoint,
     expected: Option<&BTreeMap<String, Option<String>>>,
     window_guard: Option<&CheckpointGuard>,
-) -> io::Result<RestoredCheckpoint> {
+) -> crate::CoreResult<RestoredCheckpoint> {
     let files = validate_restore_paths(scope, cp)?;
     let full = cp.summary.scope == "full";
     let id = cp.summary.checkpoint_id.as_str();
@@ -1049,9 +1061,9 @@ fn apply_checkpoint(
         && (guard.folder_root != (crate::portable::device(&root), root.st_ino)
             || (guard.full.is_none() && pins(scope, cp)? != guard.roots))
     {
-        return Err(invalid(
-            "The items changed after this operation. They were left in place.",
-        ));
+        return Err(
+            invalid("The items changed after this operation. They were left in place.").into(),
+        );
     }
     let affected = safety(scope, Some(history), cp)?;
     if let Some(expected) = window_guard.and_then(|g| g.full)
@@ -1059,7 +1071,8 @@ fn apply_checkpoint(
     {
         return Err(invalid(
             "The folder changed after this restore. Its newer contents were left in place.",
-        ));
+        )
+        .into());
     }
     assert_restore_coverage(cp, &affected.capture)?;
     let mut current: BTreeMap<_, _> = affected
@@ -1078,7 +1091,7 @@ fn apply_checkpoint(
                 None => kind.is_none(),
             };
             if !matches {
-                return Err(io::Error::other(format!(
+                return Err(crate::CoreError::failure(format!(
                     "{} changed again before undo.",
                     path
                 )));
@@ -1138,7 +1151,7 @@ fn apply_checkpoint(
                     f.path
                 )
             };
-            return Err(invalid(&message));
+            return Err(invalid(&message).into());
         }
         let mode = if cp.summary.reason == "pre_delete" {
             // A previous preview may have deleted a private file with only
@@ -1236,12 +1249,12 @@ fn apply_checkpoint(
     })();
     if let Err(error) = apply {
         if let Err(rollback) = changes.rollback() {
-            return Err(io::Error::other(format!(
+            return Err(crate::CoreError::failure(format!(
                 "{error}. Rollback needs attention: {rollback}. Original files were retained in {}.",
                 stage_parent.join(&changes.stage.name).display()
             )));
         }
-        return Err(error);
+        return Err(error.into());
     }
     changes.stage.preserve = false;
     Ok(result)

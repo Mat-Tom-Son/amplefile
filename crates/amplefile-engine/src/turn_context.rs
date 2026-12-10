@@ -7,7 +7,7 @@ use chrono::{DateTime, FixedOffset, Local, SecondsFormat};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{io, path::Path};
+use std::path::Path;
 
 const WORKER: &str = "You are this Connected Folder's Worker in AmpleFile, a local app on this computer. You help the person with general computer work in one ordinary folder — documents, research, data, files, and code — by reading files, running commands, and editing and writing files.";
 const AGENT: &str = "You are the AmpleFile Agent in AmpleFile, a local app on this computer. You sit above the person's Connected Folders and help with general computer work across them — documents, research, data, files, and code — by reading files, running commands, editing and writing files, and coordinating each Connected Folder's Worker.";
@@ -19,7 +19,7 @@ pub(crate) fn standing(
     state: &Path,
     record: &TurnRecord,
     automation_title: Option<&str>,
-) -> io::Result<String> {
+) -> crate::EngineResult<String> {
     if record.request_id.is_none() || record.picture_child {
         return Ok(String::new());
     }
@@ -223,7 +223,7 @@ pub(crate) fn turn(
     engine: &Engine,
     record: &TurnRecord,
     before: Option<&TurnCheckpointCoverage>,
-) -> io::Result<String> {
+) -> crate::EngineResult<String> {
     let Some(request_id) = &record.request_id else {
         return Ok(String::new());
     };
@@ -283,7 +283,7 @@ pub(crate) fn turn(
     })
 }
 
-fn render(context: Context<'_>) -> io::Result<String> {
+fn render(context: Context<'_>) -> crate::EngineResult<String> {
     let mut lines = vec![context.environment];
     let lineage = context.lineage;
     match context.owner {
@@ -396,7 +396,7 @@ mod tests {
     use std::{fs, os::unix::fs::symlink};
 
     #[test]
-    fn release_context_is_a_byte_for_byte_contract() -> io::Result<()> {
+    fn release_context_is_a_byte_for_byte_contract() -> std::io::Result<()> {
         let generated: Value = serde_json::from_str(include_str!(
             "../tests/fixtures/linux-0.4.1-turn-context.json"
         ))?;
@@ -488,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_registry_roots_resolve_under_the_canonical_worker_path() -> io::Result<()> {
+    fn nested_registry_roots_resolve_under_the_canonical_worker_path() -> std::io::Result<()> {
         let scratch = tempfile::tempdir()?;
         let state = scratch.path().join("state");
         let root = scratch.path().join("worker");

@@ -36,7 +36,7 @@ impl Asset {
         format!("{BASE}/rust-v{}/{}", self.version, self.name())
     }
 }
-fn pinned() -> io::Result<Asset> {
+fn pinned() -> crate::EngineResult<Asset> {
     let (target, sha, bytes) = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => (
             "x86_64-unknown-linux-musl",
@@ -53,7 +53,7 @@ fn pinned() -> io::Result<Asset> {
             "55a440cb579f970abe7c79ab181e54b0ea4c419be99f333bbd868eebac9c21f0",
             165_951_869,
         ),
-        _ => return Err(invalid("No managed Codex package for this platform.")),
+        _ => return Err(invalid("No managed Codex package for this platform.").into()),
     };
     Ok(Asset {
         version: Version::new(0, 166, 0),
@@ -80,21 +80,21 @@ struct Manifest {
     target: String,
     entrypoint: String,
 }
-fn read_bounded(mut r: impl Read, limit: usize) -> io::Result<Vec<u8>> {
+fn read_bounded(mut r: impl Read, limit: usize) -> crate::EngineResult<Vec<u8>> {
     let mut b = vec![];
     r.by_ref().take(limit as u64 + 1).read_to_end(&mut b)?;
     if b.len() > limit {
-        return Err(invalid("Codex metadata exceeds the size limit."));
+        return Err(invalid("Codex metadata exceeds the size limit.").into());
     }
     Ok(b)
 }
-fn json<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
+fn json<T: serde::de::DeserializeOwned>(path: &Path) -> crate::EngineResult<T> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     if !file.metadata()?.is_file() {
-        return Err(invalid("Invalid managed Codex metadata."));
+        return Err(invalid("Invalid managed Codex metadata.").into());
     }
     Ok(serde_json::from_slice(&read_bounded(file, 64 * 1024)?)?)
 }
@@ -111,25 +111,26 @@ fn client() -> ureq::Agent {
         .timeout_read(Duration::from_secs(15))
         .build()
 }
-fn fetch(http: &ureq::Agent, url: &str) -> io::Result<ureq::Response> {
+fn fetch(http: &ureq::Agent, url: &str) -> crate::EngineResult<ureq::Response> {
     http.get(url)
         .call()
-        .map_err(|e| io::Error::other(format!("Codex download failed: {e}")))
+        .map_err(|e| crate::error::EngineFailure::DownloadCodex(Box::new(e)))
+        .map_err(Into::into)
 }
-pub(super) fn latest_version() -> io::Result<Version> {
+pub(super) fn latest_version() -> crate::EngineResult<Version> {
     Ok(newest(&client(), &pinned()?)?.version)
 }
 
-fn newest(http: &ureq::Agent, pin: &Asset) -> io::Result<Asset> {
+fn newest(http: &ureq::Agent, pin: &Asset) -> crate::EngineResult<Asset> {
     let version: Active = serde_json::from_slice(&read_bounded(
         fetch(http, LATEST)?.into_reader(),
         2 * 1024 * 1024,
     )?)?;
     let version = Version::parse(&version.version).map_err(io::Error::other)?;
     if !version.pre.is_empty() || !version.build.is_empty() || version < Version::new(0, 156, 0) {
-        return Err(invalid(
-            "The upstream version is outside the supported stable Codex range.",
-        ));
+        return Err(
+            invalid("The upstream version is outside the supported stable Codex range.").into(),
+        );
     }
     if version <= pin.version {
         return Ok(pin.clone());
@@ -148,7 +149,7 @@ fn newest(http: &ureq::Agent, pin: &Asset) -> io::Result<Asset> {
         .next()
         .ok_or_else(|| invalid("The release omitted the package checksum."))?;
     if matching.next().is_some() {
-        return Err(invalid("Duplicate Codex package checksums."));
+        return Err(invalid("Duplicate Codex package checksums.").into());
     }
     Ok(Asset {
         version,
@@ -157,21 +158,21 @@ fn newest(http: &ureq::Agent, pin: &Asset) -> io::Result<Asset> {
         ..pin.clone()
     })
 }
-fn private_child(root: &Path, name: &str) -> io::Result<PathBuf> {
+fn private_child(root: &Path, name: &str) -> crate::EngineResult<PathBuf> {
     let child = root.join(name);
     match fs::DirBuilder::new().mode(0o700).create(&child) {
         Ok(()) => File::open(root)?.sync_all()?,
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     }
     if !child.symlink_metadata()?.is_dir() {
-        return Err(invalid("Invalid managed Codex directory."));
+        return Err(invalid("Invalid managed Codex directory.").into());
     }
     Ok(child)
 }
-fn verify_layout(runtime: &Path, asset: &Asset) -> io::Result<()> {
+fn verify_layout(runtime: &Path, asset: &Asset) -> crate::EngineResult<()> {
     if !runtime.symlink_metadata()?.is_dir() {
-        return Err(invalid("Expected a managed package directory."));
+        return Err(invalid("Expected a managed package directory.").into());
     }
     let m: Manifest = json(&runtime.join("codex-package.json"))?;
     if m.layout_version != 1
@@ -181,7 +182,8 @@ fn verify_layout(runtime: &Path, asset: &Asset) -> io::Result<()> {
     {
         return Err(invalid(
             "The downloaded Codex package has the wrong version, platform or entrypoint.",
-        ));
+        )
+        .into());
     }
     for name in ["bin/codex", "bin/codex-code-mode-host", "codex-path/rg"] {
         let p = runtime.join(name);
@@ -191,9 +193,9 @@ fn verify_layout(runtime: &Path, asset: &Asset) -> io::Result<()> {
             || m.len() == 0
             || p.canonicalize()? != p
         {
-            return Err(invalid(
-                "The managed Codex package is missing a required executable.",
-            ));
+            return Err(
+                invalid("The managed Codex package is missing a required executable.").into(),
+            );
         }
     }
     Ok(())
@@ -202,7 +204,7 @@ fn verify_executable(
     runtime: &Path,
     version: &Version,
     check: &impl Fn() -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     let mut output = tempfile::tempfile()?;
     let mut child = Command::new(runtime.join("bin/codex"))
         .arg("--version")
@@ -225,7 +227,7 @@ fn verify_executable(
         }) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(e);
+            return Err(e.into());
         }
         if let Some(s) = child.try_wait()? {
             use std::io::Seek;
@@ -238,14 +240,16 @@ fn verify_executable(
             {
                 return Ok(());
             }
-            return Err(invalid(
-                "The managed Codex executable reported the wrong version.",
-            ));
+            return Err(invalid("The managed Codex executable reported the wrong version.").into());
         }
         std::thread::sleep(Duration::from_millis(35));
     }
 }
-fn extract(archive: File, runtime: &Path, check: &impl Fn() -> io::Result<()>) -> io::Result<()> {
+fn extract(
+    archive: File,
+    runtime: &Path,
+    check: &impl Fn() -> io::Result<()>,
+) -> crate::EngineResult<()> {
     let mut package = tar::Archive::new(GzDecoder::new(archive));
     let mut seen = HashSet::new();
     let mut total = 0u64;
@@ -265,7 +269,7 @@ fn extract(archive: File, runtime: &Path, check: &impl Fn() -> io::Result<()>) -
             || seen.len() >= 10_000
             || !seen.insert(raw.to_owned())
         {
-            return Err(invalid("Unsafe or repeated path in Codex archive."));
+            return Err(invalid("Unsafe or repeated path in Codex archive.").into());
         }
         let dst = runtime.join(raw);
         let ty = entry.header().entry_type();
@@ -274,7 +278,7 @@ fn extract(archive: File, runtime: &Path, check: &impl Fn() -> io::Result<()>) -
             continue;
         }
         if !ty.is_file() {
-            return Err(invalid("Unexpected entry type in Codex archive."));
+            return Err(invalid("Unexpected entry type in Codex archive.").into());
         }
         total = total
             .checked_add(entry.size())
@@ -302,7 +306,7 @@ fn extract(archive: File, runtime: &Path, check: &impl Fn() -> io::Result<()>) -
             written += n as u64;
         }
         if written != entry.size() {
-            return Err(invalid("Incomplete Codex package member."));
+            return Err(invalid("Incomplete Codex package member.").into());
         }
         out.sync_data()?;
     }
@@ -314,7 +318,7 @@ fn publish(
     mut body: impl Read,
     check: &impl Fn() -> io::Result<()>,
     progress: &impl Fn(u8),
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     let stage = tempfile::Builder::new()
         .prefix(".staging-")
         .tempdir_in(root)?;
@@ -332,7 +336,7 @@ fn publish(
         }
         bytes += n as u64;
         if bytes > asset.bytes.unwrap_or(MAX_ARCHIVE) {
-            return Err(invalid("Codex archive exceeded its declared size."));
+            return Err(invalid("Codex archive exceeded its declared size.").into());
         }
         f.write_all(&buf[..n])?;
         sha.update(&buf[..n]);
@@ -345,7 +349,7 @@ fn publish(
         }
     }
     if asset.bytes.is_some_and(|n| n != bytes) || format!("{:x}", sha.finalize()) != asset.sha256 {
-        return Err(invalid("Codex failed its size or SHA-256 check."));
+        return Err(invalid("Codex failed its size or SHA-256 check.").into());
     }
     drop(f);
     progress(90);
@@ -391,20 +395,20 @@ fn validate_complete(
     dest: &Path,
     asset: &Asset,
     check: &impl Fn() -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     let installed: Completed = json(&dest.join(".install-complete.json"))?;
     if installed.version != asset.version.to_string()
         || installed.target != asset.target
         || installed.sha256 != asset.sha256
     {
-        return Err(invalid(
-            "Existing managed Codex package does not match its verified release.",
-        ));
+        return Err(
+            invalid("Existing managed Codex package does not match its verified release.").into(),
+        );
     }
     verify_layout(dest, asset)?;
     verify_executable(dest, &asset.version, check)
 }
-pub(super) fn install(engine: &Engine, op: &Operation) -> io::Result<()> {
+pub(super) fn install(engine: &Engine, op: &Operation) -> crate::EngineResult<()> {
     let root = private_child(
         &private_child(&private_child(&engine.inner.store.base, "engine")?, "tools")?,
         "codex",
@@ -439,7 +443,7 @@ pub(super) fn install(engine: &Engine, op: &Operation) -> io::Result<()> {
         let dir = root.join(version.to_string());
         let record: Completed = json(&dir.join(".install-complete.json"))?;
         if !sha_text(&record.sha256) {
-            return Err(invalid("Invalid installed Codex checksum."));
+            return Err(invalid("Invalid installed Codex checksum.").into());
         }
         let installed = if version == asset.version {
             asset
@@ -450,7 +454,7 @@ pub(super) fn install(engine: &Engine, op: &Operation) -> io::Result<()> {
                 ..asset
             }
         };
-        validate_complete(&dir, &installed, &|| op.check())?;
+        validate_complete(&dir, &installed, &|| op.check().map_err(Into::into))?;
         return Ok(());
     }
     let response = fetch(&http, &asset.url())?;
@@ -458,7 +462,7 @@ pub(super) fn install(engine: &Engine, op: &Operation) -> io::Result<()> {
         &root,
         &asset,
         response.into_reader(),
-        &|| op.check(),
+        &|| op.check().map_err(Into::into),
         &|p| op.progress(p),
     )
 }

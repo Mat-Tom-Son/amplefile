@@ -7,14 +7,13 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs::File,
-    io,
     path::Path,
 };
 
 fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
-fn journal(path: &Path, mut f: impl FnMut(Value)) -> io::Result<()> {
+fn journal(path: &Path, mut f: impl FnMut(Value)) -> crate::EngineResult<()> {
     for row in crate::journal::open_rows(path)? {
         f(row?);
     }
@@ -78,7 +77,7 @@ fn markers(root: &Path) -> Value {
         .unwrap_or_else(|| json!({"version":1,"surfaces":{}}))
 }
 impl Engine {
-    pub fn mark_overview_seen(&self, surface: &str, cursor: &str) -> io::Result<Value> {
+    pub fn mark_overview_seen(&self, surface: &str, cursor: &str) -> crate::EngineResult<Value> {
         if !matches!(surface, "popover" | "main-window")
             || cursor.len() > 720
             || cursor.chars().any(char::is_control)
@@ -86,7 +85,7 @@ impl Engine {
                 chrono::DateTime::parse_from_rfc3339(at).is_err() || id.is_empty()
             })
         {
-            return Err(invalid("Invalid overview marker."));
+            return Err(invalid("Invalid overview marker.").into());
         }
         let _guard = lock(&self.inner.choice_writer);
         let root = &self.inner.store.base;
@@ -104,7 +103,7 @@ impl Engine {
         )?;
         Ok(json!({"advanced":true,"seenThrough":cursor}))
     }
-    pub fn overview(&self, _since: Option<&str>) -> io::Result<Value> {
+    pub fn overview(&self, _since: Option<&str>) -> crate::EngineResult<Value> {
         let root = &self.inner.store.base;
         let ms = now();
         let at = stamp(ms);
@@ -561,7 +560,7 @@ impl OverviewSections {
         }
     }
 
-    fn finish(self, root: &Path, at: &str) -> io::Result<Value> {
+    fn finish(self, root: &Path, at: &str) -> crate::EngineResult<Value> {
         let Self {
             running,
             needs,

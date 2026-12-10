@@ -23,10 +23,10 @@ impl Engine {
         choice: &ModelChoice,
         prompt: &str,
         cancelled: Arc<AtomicBool>,
-    ) -> io::Result<String> {
+    ) -> crate::EngineResult<String> {
         let _work = self.begin_work()?;
         if prompt.is_empty() || prompt.len() > LIMIT {
-            return Err(invalid("Invalid text generation input."));
+            return Err(invalid("Invalid text generation input.").into());
         }
         if cancelled.load(std::sync::atomic::Ordering::Acquire) {
             return Err(io::ErrorKind::Interrupted.into());
@@ -120,7 +120,7 @@ impl Engine {
                 if !empty_config(&config.join(name), key)? {
                     return Err(invalid(
                         "Antigravity text generation requires an empty hooks and MCP configuration.",
-                    ));
+                    ).into());
                 }
             }
             args = crate::setup::auth::antigravity_args(base, &program);
@@ -146,18 +146,18 @@ impl Engine {
             }
         };
         if result.len() > LIMIT || result.trim().is_empty() {
-            return Err(invalid("The provider returned no usable text."));
+            return Err(invalid("The provider returned no usable text.").into());
         }
         Ok(result)
     }
 }
 
-fn empty_config(path: &Path, key: &str) -> io::Result<bool> {
+fn empty_config(path: &Path, key: &str) -> crate::EngineResult<bool> {
     let data = match fs::metadata(path) {
         Ok(m) if m.is_file() && m.len() <= 64000 => fs::read_to_string(path)?,
         Ok(_) => return Ok(false),
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     if data.trim().is_empty() {
         return Ok(true);
@@ -169,7 +169,7 @@ fn empty_config(path: &Path, key: &str) -> io::Result<bool> {
             .as_object()
             .is_some_and(|m| m.is_empty()))
 }
-fn cli_reply(w: &mut Wire, harness: Harness) -> io::Result<String> {
+fn cli_reply(w: &mut Wire, harness: Harness) -> crate::EngineResult<String> {
     let mut text = String::new();
     loop {
         let event = w.next(None)?;
@@ -188,19 +188,19 @@ fn cli_reply(w: &mut Wire, harness: Harness) -> io::Result<String> {
                     Some("agent_message" | "reasoning" | "plan_update")
                 ) =>
             {
-                return Err(invalid(
-                    "The provider requested a tool during text generation.",
-                ));
+                return Err(
+                    invalid("The provider requested a tool during text generation.").into(),
+                );
             }
             (Harness::Codex, Some("turn.completed")) => return Ok(text),
             (_, Some("result" | "turn.failed" | "error")) => {
-                return Err(invalid("The provider could not generate text."));
+                return Err(invalid("The provider could not generate text.").into());
             }
             _ => {}
         }
     }
 }
-fn pi_reply(w: &mut Wire, prompt: &str) -> io::Result<String> {
+fn pi_reply(w: &mut Wire, prompt: &str) -> crate::EngineResult<String> {
     w.send(json!({"type":"prompt","id":"metadata","message":prompt}))?;
     let mut text = String::new();
     loop {
@@ -212,7 +212,7 @@ fn pi_reply(w: &mut Wire, prompt: &str) -> io::Result<String> {
                     m["stopReason"].as_str(),
                     Some("error" | "aborted" | "toolUse")
                 ) {
-                    return Err(invalid("Pi could not generate text."));
+                    return Err(invalid("Pi could not generate text.").into());
                 }
                 text = m["content"]
                     .as_array()
@@ -224,17 +224,22 @@ fn pi_reply(w: &mut Wire, prompt: &str) -> io::Result<String> {
                     .join("\n");
             }
             Some("tool_execution_start") => {
-                return Err(invalid("Pi requested a tool during text generation."));
+                return Err(invalid("Pi requested a tool during text generation.").into());
             }
             Some("response") if event["success"] == false => {
-                return Err(invalid("Pi rejected the text request."));
+                return Err(invalid("Pi rejected the text request.").into());
             }
             Some("agent_end" | "agent_settled") => return Ok(text),
             _ => {}
         }
     }
 }
-fn acp_reply(w: &mut Wire, cwd: &Path, choice: &ModelChoice, prompt: &str) -> io::Result<String> {
+fn acp_reply(
+    w: &mut Wire,
+    cwd: &Path,
+    choice: &ModelChoice,
+    prompt: &str,
+) -> crate::EngineResult<String> {
     let info = protocol::acp_init(w)?;
     protocol::authenticate_acp(w, &info, choice.id)?;
     let session = w.call("session/new", json!({"cwd":cwd,"mcpServers":[]}))?;
@@ -253,14 +258,14 @@ fn acp_reply(w: &mut Wire, cwd: &Path, choice: &ModelChoice, prompt: &str) -> io
         let event = w.next(None)?;
         if event["method"].is_string() && event["id"].is_number() {
             w.handle_server_request(&event)?;
-            return Err(invalid("Text generation requested a tool or user input."));
+            return Err(invalid("Text generation requested a tool or user input.").into());
         }
         if event["id"] == request && event.get("method").is_none() {
             let res = process::result(&event)?;
             return if res["stopReason"] == "end_turn" {
                 Ok(text)
             } else {
-                Err(invalid("Text generation was interrupted."))
+                Err(invalid("Text generation was interrupted.").into())
             };
         }
         if event["method"] != "session/update" || event["params"]["sessionId"] != id {
@@ -271,12 +276,12 @@ fn acp_reply(w: &mut Wire, cwd: &Path, choice: &ModelChoice, prompt: &str) -> io
             Some("agent_message_chunk") if update["content"]["type"] == "text" => {
                 let part = update["content"]["text"].as_str().unwrap_or_default();
                 if text.len() + part.len() > LIMIT {
-                    return Err(invalid("Text generation exceeded its output limit."));
+                    return Err(invalid("Text generation exceeded its output limit.").into());
                 }
                 text.push_str(part);
             }
             Some("tool_call" | "tool_call_update") => {
-                return Err(invalid("Text generation requested a tool."));
+                return Err(invalid("Text generation requested a tool.").into());
             }
             _ => {}
         }

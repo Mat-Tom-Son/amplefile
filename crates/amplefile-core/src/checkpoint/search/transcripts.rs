@@ -26,7 +26,7 @@ struct ChatPosition {
     summary: Option<crate::chats::SummaryBuilder>,
     title: Option<String>,
 }
-fn next_chat(logs: &OwnedFd, after: Option<&str>) -> io::Result<Option<String>> {
+fn next_chat(logs: &OwnedFd, after: Option<&str>) -> crate::CoreResult<Option<String>> {
     let mut next = None;
     for e in fs::Dir::read_from(logs)? {
         let e = e?;
@@ -52,9 +52,11 @@ pub(super) fn search_chats(
     options: &SearchOptions,
     cursor: &mut ChatCursor,
     page: &mut SearchPage,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let logs = optional(
-        child_dir(&scope.root, ".amplefile").and_then(|meta| child_dir(&meta, "conversations")),
+        child_dir(&scope.root, ".amplefile")
+            .and_then(|meta| child_dir(&meta, "conversations"))
+            .map_err(std::io::Error::from),
     )?;
     let Some(logs) = logs else {
         cursor.done = true;
@@ -75,7 +77,7 @@ pub(super) fn search_chats(
             break;
         };
         if !crate::valid_chat_id(&id) {
-            return Err(invalid("Invalid Chat search cursor."));
+            return Err(invalid("Invalid Chat search cursor.").into());
         }
         let Ok(file) = file_at(&logs, &format!("{id}.jsonl")) else {
             cursor.after = Some(id);
