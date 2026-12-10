@@ -651,6 +651,7 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                 .child(
                     ui.metrics
                         .text(div(), Text::Settings)
+                        .line_height(SPACE_20)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Smart Search"),
                 )
@@ -783,7 +784,8 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                             .wrap(
                                 settings_heading(folder.name)
                                     .px(gpui::Pixels::ZERO)
-                                    .min_h(gpui::Pixels::ZERO),
+                                    .min_h(gpui::Pixels::ZERO)
+                                    .line_height(gpui::relative(1.3)),
                             ),
                     )
                     .child(Description::new((key, 2), Role::Region, "Smart Search").wrap(card)),

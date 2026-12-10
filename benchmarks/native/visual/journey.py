@@ -577,19 +577,28 @@ class Journey:
             raise RuntimeError("The saved Field Notes Model should be selected in the picker")
 
     def search_settings(self):
-        heading = self.find("Research Atlas", "heading", (500, 1126))
-        card = self.find("Smart Search", "landmark", (500, 1126))
-        status = self.find("Search Is Up to Date", "status bar|static", (500, 1126))
-        details = self.find("Details", "button", (500, 1126))
-        cx, cy, cw, ch = card.box
-        sx, sy, _, sh = status.box
-        dx, dy, dw, dh = details.box
-        heading_bottom = heading.box[1] + heading.box[3]
-        if (abs(heading_bottom - cy) > 2 or not cy <= sy < cy + ch or sh > 24
-                or sx >= dx or not 20 <= cx + cw - (dx + dw) <= 36
-                or abs((sy + sh / 2) - (dy + dh / 2)) > 2):
-            raise RuntimeError("Search Settings should show a folder heading over one status and Details row")
-        activate(details)
+        def aligned_details():
+            rows = self.rows()
+            heading, card, status, details = (
+                get(rows, label, role, (500, 1126)) for label, role in (
+                    ("Research Atlas", "heading"),
+                    ("Smart Search", "landmark"),
+                    ("Search Is Up to Date", "status bar|static"),
+                    ("Details", "button"),
+                )
+            )
+            if not (heading and card and status and details):
+                return None
+            cx, cy, cw, ch = card[0].box
+            sx, sy, _, sh = status[0].box
+            dx, dy, dw, dh = details[0].box
+            heading_bottom = heading[0].box[1] + heading[0].box[3]
+            if (abs(heading_bottom - cy) <= 2 and cy <= sy < cy + ch and sh <= 24
+                    and sx < dx and 20 <= cx + cw - (dx + dw) <= 36
+                    and abs((sy + sh / 2) - (dy + dh / 2)) <= 2):
+                return details[0]
+
+        activate(wait("the Search status and Details aligned in their folder card", aligned_details))
         activate(self.find("Hide Details", "button", (500, 1126)))
         self.find("Details", "button", (500, 1126))
 
