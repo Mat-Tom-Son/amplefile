@@ -25,7 +25,9 @@ for (let i = 0; i < 80 && !target; i++) {
   try {
     const [port] = (await readFile(join(state, "DevToolsActivePort"), "utf8")).split("\n");
     assert.match(port, /^\d+$/);
-    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(1500),
+    })).json();
     target = pages.find(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"));
   } catch { /* The renderer is still starting. */ }
   if (!target) await delay(125);
@@ -33,7 +35,7 @@ for (let i = 0; i < 80 && !target; i++) {
 assert.ok(target, "The released renderer did not open");
 const socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(Error("Could not seed renderer preferences")), 5000);
+  const timer = setTimeout(() => reject(Error("Could not seed renderer preferences")), 12000);
   socket.addEventListener("open", () => socket.send(JSON.stringify({
     id: 1, method: "Runtime.evaluate", params: { returnByValue: true, expression:
       `Object.entries(${JSON.stringify(preferences)}).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));
@@ -50,3 +52,6 @@ await new Promise((resolve, reject) => {
   socket.addEventListener("error", reject);
 });
 socket.close();
+// The evaluation was acknowledged. The outer driver waits for Chromium
+// to flush localStorage and then closes the isolated release window.
+process.exit(0);

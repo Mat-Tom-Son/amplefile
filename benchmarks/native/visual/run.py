@@ -90,7 +90,7 @@ def inner(theme, build, phase, profile, source, output, only, text_size):
                 if build == "release" and phase in ("cold", "prepare"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
                                     HERE / "renderer.mjs", source, profile, theme,
-                                    "seed" if phase == "prepare" else "cold", text_size], check=True, timeout=23)
+                                    "seed" if phase == "prepare" else "cold", text_size], check=True, timeout=45)
                     time.sleep(1.2)
                 journey.maximize()
                 wait("a populated AmpleFile window", lambda: sum(
