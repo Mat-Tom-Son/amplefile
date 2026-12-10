@@ -619,7 +619,7 @@ for line in sys.stdin:
     app, win = launch(folder)
     try:
         keys("Control_L+comma")
-        click(284, 132 + 29 * PAGES.index("search"))
+        accessible_control("--activate", "page tab", "Search")
         settle(lambda: work("readingFiles", lambda s: 0 < s["done"] < s["total"] == 12),
                "The file reader did not report intermediate progress")
         accessible_control("--wait", "progress bar", "Reading Files")
