@@ -18,6 +18,13 @@ class ComparisonTest(unittest.TestCase):
                     description=f"Was in /home/{USER}/Documents/Project Notes, deleted Yesterday, 23 B")
         self.assertEqual(privacy_boxes([header, listing, item]), [(560, 173, 290, 26)])
 
+    def test_mounted_volume_labels_are_masked_in_both_sidebar_trees(self):
+        system = dict(node("File System", (10, 410, 207, 28)), path=[0, 1, 0, 0])
+        mounted = dict(node("Fixture volume", (10, 438, 207, 28)), path=[0, 1, 1, 0])
+        for role in ("list", "panel"):
+            drives = dict(node("Drives", (10, 410, 207, 56)), role=role, path=[0, 1])
+            self.assertEqual(privacy_boxes([drives, system, mounted]), [(10, 438, 207, 28)])
+
     def test_duplicate_assignment_has_the_minimum_total_delta(self):
         matrices = (
             [[4, 7, 8], [1, 2, 2], [1, 6, 9]],

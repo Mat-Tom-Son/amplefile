@@ -162,6 +162,8 @@ def privacy_boxes(nodes):
                   and key(node) == ("list box", "Trash contents")), None)
     location = next((node for node in nodes if visible(node)
                      and key(node) == ("column header", "Original Location")), None)
+    drive_lists = [node["path"] for node in nodes if visible(node)
+                   and node["name"] == "Drives" and node["role"] in ("list", "panel")]
     candidates = []
     for node in nodes:
         if not node["showing"] or not node["mapped"] or not on_screen(node["box"]):
@@ -177,6 +179,10 @@ def privacy_boxes(nodes):
             if public_text(description) != description:
                 left, _, column_width, _ = location["box"]
                 candidates.append((node["path"], (left, y, column_width, height)))
+        elif (node["role"] == "button" and node["name"] != "File System"
+              and not node["name"].startswith("Eject ") and any(
+                  node["path"][:len(path)] == path for path in drive_lists)):
+            candidates.append((node["path"], (x, y, width, height)))
     boxes = [box for path, box in candidates if not any(
         other[:len(path)] == path and len(other) > len(path) for other, _ in candidates)]
     # Go to Folder paints absolute paths alongside the names in Completions.
@@ -313,7 +319,7 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
         "one-sided rows. Pairing keeps controls within shared Sidebar and Path landmarks. A label without a name "
         "uses its AT-SPI Text. Anonymous boxes remain in the table. "
         "Font size is tested only when both nodes expose it. Pixel equality is exact RGB equality.", "",
-        "Compressed evidence masks local account names and full paths that contain them. Raw captures and scoring "
+        "Compressed evidence masks local account names, paths that contain them, and mounted volume labels. Raw captures and scoring "
         "use the original pixels.", "",
         f"Tolerance is ±{tolerance['position_px']} px position, ±{tolerance['size_px']} px size and "
         f"±{tolerance['font_size_pt']} pt font size.", "",
