@@ -2500,7 +2500,7 @@ def settings_controls(exe, folder, scratch):
             activate(named(f"Planning — {folder.name}", "button", chats))
             named("Plan the project", "paragraph")
             attachments = named("Attached files", "list")
-            item = named("Parity note.txt", "table row", attachments)
+            item = named("Parity note.txt", "list item", attachments)
             activate(named("Remove Parity note.txt", "button", item))
             eventually("removing an attachment clears the draft", lambda: not draft.exists())
             eventually("the empty attachment list is gone", lambda:
