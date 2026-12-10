@@ -21,21 +21,41 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
         },
         "private file window",
     )?;
-    let id = id.unwrap();
+    let id = id.ok_or("private file window unavailable")?;
     d.first_frame(id, "first file window paint")?;
     d.prepare(id)?;
     // A single tab-list rectangle avoids mixing separately sampled tab bounds
     // while the file window settles on its final layout.
-    let (x, y, width, _) = d.control_bounds(id, "page tab list", "Panel")?;
+    let (x, y, width, height) = d.control_bounds(id, "page tab list", "Panel")?;
     let (history_x, history_y) = d.control_center(id, "page tab", "History")?;
     const TRACK_INSET: i16 = 2;
     let distance = ((width - 2 * TRACK_INSET) / 2) as usize;
     let pixels = Display::open()?;
-    let thumb = || pixels.color_x(id, x, y + TRACK_INSET + 3, width as u16, [0x4c, 0x47, 0x47]);
+    let sample_y = y + height - 5;
+    let mut thumb_color = None;
+    // Read the two solid surfaces below the titles. Appearance can change
+    // their colors without changing the geometry or timing this probe checks.
     wait(
-        || Ok(thumb()?.is_some_and(|x| x < 60)),
+        || {
+            let selected = pixels.pixel(id, x + width / 4, sample_y)?;
+            let trough = pixels.pixel(id, x + width * 3 / 4, sample_y)?;
+            if selected == trough {
+                return Ok(false);
+            }
+            let [blue, green, red, _] = selected.to_le_bytes();
+            let color = [blue, green, red];
+            if pixels
+                .color_x(id, x, sample_y, width as u16, color)?
+                .is_some_and(|left| left < 16)
+            {
+                thumb_color = Some(color);
+            }
+            Ok(thumb_color.is_some())
+        },
         "Info thumb painted",
     )?;
+    let color = thumb_color.ok_or("Info thumb color unavailable")?;
+    let thumb = || pixels.color_x(id, x, sample_y, width as u16, color);
     d.point_at(id, history_x, history_y)?;
     d.press(true)?;
     control("--focused", "page tab", "History")?;

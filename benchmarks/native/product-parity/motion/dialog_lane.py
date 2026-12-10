@@ -63,7 +63,7 @@ def seed_picture(folder, state):
     chat.write_text("\n".join(map(json.dumps, records)) + "\n")
 
 
-def frames(window, region, action, seconds=.42, *, keep_baseline=False):
+def frames(window, region, action, seconds=.42, *, keep_baseline=False, followup=None):
     geometry = x11.attributes(window)
     x, y, width, height = region
     assert (0 <= x < x + width <= geometry.width
@@ -77,7 +77,15 @@ def frames(window, region, action, seconds=.42, *, keep_baseline=False):
     try:
         action()
         result = [(0., baseline)]
-        while recorder.next(started + seconds):
+        deadline = started + seconds
+        while time.monotonic() < deadline:
+            next_input = started + followup[0] if followup else deadline
+            if not recorder.next(min(deadline, next_input)):
+                if followup is None:
+                    break
+                followup[1]()
+                followup = None
+                continue
             elapsed = (time.monotonic() - started) * 1000.
             frame = read()
             if frame != result[-1][1] or (keep_baseline and len(result) == 1):

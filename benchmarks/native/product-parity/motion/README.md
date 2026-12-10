@@ -212,6 +212,10 @@ Automation through the real switch. The track and the 14 px knob slide fit
 and replayed the narrowing layout and its fade. The panel captures also
 qualified the heading hover, caret, inactive History tab hover and
 Customize tile press. [Info and sidebar readings](lane-frames.json)
+The segmented thumb qualified at 240 px and 237 px and returned from an
+interrupted slide without jumping to the far end. Panel Motion presented
+zero idle frames during each 1.6-second settled sample. Its probe reads
+the thumb and trough colors from the app's current appearance.
 
 ```sh
 bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --menu --warm
@@ -250,7 +254,7 @@ LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualif
 
 ## Remaining parity
 
-The inventory records 67 matched, 48 partial, 2 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
+The inventory records 68 matched, 47 partial, 2 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
 
 - Folder tabs and nested sidebar folders now shrink their layout slots while their captured paint leaves. Several other row and card departures still remove their layout slots immediately. [File-window qualification](window-qualification.md)
 - Chat swaps and transcript entry still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent on those surfaces.

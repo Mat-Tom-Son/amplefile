@@ -1,7 +1,7 @@
 """Presented pixel checks for the Info panel's Automations and tabs."""
 import time
 
-from capture import x11
+from capture import pixels, x11
 from dialog_lane import (EASE, EASE_OUT, SMOOTH, assert_progress, caret_progress,
                          crop_frames, extents, frames, paint_progress)
 
@@ -170,4 +170,65 @@ def inspect_panels(window, at, reduced):
                                distinguish_linear=True)
 
     check("automationBodyHeight", collapse)
+    check("segmentThumb", lambda: segment_thumb(window, at, reduced))
     return report
+
+
+
+def segment_thumb(window, at, reduced):
+    panel = at.named("Panel", "page tab list")
+    info = at.named("Info", "page tab", panel)
+    history = at.named("History", "page tab", panel)
+    x11.move(650, 720)
+    time.sleep(.3)
+
+    def trace():
+        x, y, width, height = extents(at, panel)
+        rect = (x, y + height - 5, width, 1)
+        baseline = pixels(window, *rect)
+        mid = width // 4 * 4
+        color = baseline[mid:mid + 3]
+
+        def position(image):
+            # Read the solid thumb strip below the titles. Its color stays
+            # fixed as it moves over the trough.
+            matches = [column for column in range(width)
+                       if max(abs(image[column * 4 + c] - color[c]) for c in range(3)) <= 2]
+            assert len(matches) >= width // 3, "segmented thumb paint is missing"
+            return (matches[0] + matches[-1]) / 2
+
+        samples = frames(window, rect, lambda: at.activate(history), seconds=.55)
+        start, end = position(samples[0][1]), position(samples[-1][1])
+        assert abs(end - start - (width - 4) / 2) <= 1., (width, start, end)
+        progress = [(round(ms, 2), round((position(image) - start) / (end - start), 4))
+                    for ms, image in samples]
+        result = assert_progress(progress, 260, SMOOTH, reduced, max_rms=.095,
+                                 distinguish_linear=True)
+        at.activate(info)
+        time.sleep(.45)
+        return {"width": width, "travelPx": end - start, **result}, rect, position, start, end
+
+    full, rect, position, start, end = trace()
+    interrupted = frames(window, rect, lambda: at.activate(history), seconds=.56,
+                         followup=(.11, lambda: at.activate(info)))
+    reversal = [(round(ms, 2), round((position(image) - start) / (end - start), 4))
+                for ms, image in interrupted]
+    maximum = max(value for _, value in reversal)
+    assert abs(reversal[-1][1]) < .03, reversal
+    if reduced:
+        assert maximum > .97 and all(min(abs(value), abs(1. - value)) < .03
+                                     for _, value in reversal), reversal
+    else:
+        assert .25 < maximum < .97, reversal
+        apex = next(i for i, (_, value) in enumerate(reversal) if value == maximum)
+        assert all(right[1] - left[1] <= .02
+                   for left, right in zip(reversal[apex:], reversal[apex + 1:])), reversal
+
+    x, y, width, height = extents(at, at.named("Resize the panel", "separator"))
+    handle = (x + width // 2, y + height // 2)
+    x11.drag(*handle, handle[0] + 100, handle[1])
+    at.eventually("narrower segmented control", lambda: extents(at, panel)[2] < full["width"])
+    x11.move(650, 720)
+    time.sleep(.3)
+    narrow, _, _, _, _ = trace()
+    return {"standard": full, "narrow": narrow, "reversal": reversal}
