@@ -158,6 +158,15 @@ had medians of 24.95 ms and 25.50 ms and a +0.49 ms median paired change.
 Four paired changes were smaller than 1 ms. One pair was 8.06 ms slower.
 [Fixed-size Icons pairs](performance-icons-fixed.json)
 
+A second five-pair run with the same binaries measured 25.13 ms and 38.19 ms
+and a +13.27 ms median paired change. The fixed-size hint reduced layout work
+but did not consistently remove the latency gap. On the same fixture, five
+pairs comparing the native artwork with the experimental cached raster were
+11.11 ms faster with the raster. The raster experiment also changed artwork
+and caption pixels at both text scales.
+[Fixed-size repeat](performance-icons-fixed-repeat.json) ·
+[Renderer experiment](performance-icons-render-ab.json)
+
 The earlier `99b237ce` run at load 2.51 to 4.92 had median paired changes
 of +0.72 ms for List and +0.09 ms for Icons. The first List pair was
 16.56 ms slower. Desktop idle increased by one tick and Engine idle stayed
