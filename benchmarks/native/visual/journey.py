@@ -507,7 +507,7 @@ class Journey:
         self.find("Compare the north and south plots", seconds=20)
 
     def sample_warm_suggestions(self):
-        if not (self.output / "message-suggestions.json").exists():
+        if not self.captured("message-suggestions"):
             return
         self.click("History", "page tab|button|toggle button", (1000, 1440))
         self.find(".*Before the field visit.*")
@@ -536,7 +536,8 @@ class Journey:
             raise RuntimeError(f"The warm Info return showed a fallback or missed a generated suggestion: {samples}")
 
     def refresh_warm_suggestions(self):
-        if self.build != "rust" or not (self.output / "warm-suggestions.json").is_file():
+        if (self.build != "rust" or not self.captured("message-suggestions")
+                or not (self.output / "warm-suggestions.json").is_file()):
             return
         tabs = "page tab|button|toggle button"
         self.click("History", tabs, (1000, 1440))
