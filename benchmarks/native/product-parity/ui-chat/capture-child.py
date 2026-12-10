@@ -28,7 +28,8 @@ def capture_rust(profile, path, settings, output):
     with tempfile.TemporaryDirectory(prefix="afchild.", dir="/tmp") as temporary:
         env = environment(profile, temporary, updated)
         env["PATH"] = f'{Path(settings["VISUAL_XDOTOOL"]).parent}:{env["PATH"]}'
-        command = [sys.executable, NATIVE / "journey-process.py", "dbus-run-session", "--",
+        command = [sys.executable, NATIVE / "journey-process.py", "dbus-run-session",
+                   f"--config-file={VISUAL / 'session-bus.conf'}", "--",
                    "xvfb-run", "-a", "-s", SCREEN, window_smoke, "--child-chats-display", output]
         with path.open("w") as log:
             subprocess.run(command, env=env, stdout=log, stderr=log, check=True, timeout=180)

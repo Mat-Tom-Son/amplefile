@@ -372,7 +372,17 @@ class Journey:
         self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
                    "button|list item|tree item", (0, 228), button=3)
 
-    def released_child(self):
+    def released_child(self, theme):
+        if theme == "dark" or self.text_size == "large":
+            self.click("Settings", "button|list item", (0, 228))
+            self.find("Appearance", "page tab")
+            if theme == "dark":
+                self.click("Color Mode", "combo box")
+                self.key("End", "Return")
+            if self.text_size == "large":
+                self.click("Text Size", "combo box")
+                self.key("End", "Return")
+            self.click("Close Settings", "button")
         self.find(r"Compare contractor estimates.*", "button", (0, 300), seconds=25)
         self.click(r"Compare contractor estimates.*", "button", (0, 300))
         expand = "Show Children of Compare contractor estimates"

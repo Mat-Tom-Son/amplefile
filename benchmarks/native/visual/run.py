@@ -104,7 +104,7 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
                 elif phase == "states":
                     journey.run()
                 elif phase == "child-chat":
-                    journey.released_child()
+                    journey.released_child(theme)
             except RuntimeError as error:
                 journey.failure("first-launch" if phase == "cold" else phase, error)
                 raise
