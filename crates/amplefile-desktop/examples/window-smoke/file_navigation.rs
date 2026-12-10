@@ -382,7 +382,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         &id,
         evidence,
         &["items", "were", "skipped"],
-        Some((229, 707, 939, 751)),
+        Some((229, 680, 939, 778)),
     )?;
     capture(&id, evidence, "cross-folder-search.png")?;
     xd(&["key", "Escape"])?;

@@ -1232,7 +1232,13 @@ fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         accessibility.activate(atspi::Role::CheckBox, "Workshop notes")?;
-        accessibility.activate(atspi::Role::Button, "Send Answer")?;
+        accessibility
+            .find_when(atspi::Role::Button, "Send Answer", |button| {
+                const ENABLED: u32 = 1 << 8;
+                let states: Vec<u32> = button.call("GetState", &())?;
+                Ok(states.first().is_some_and(|bits| bits & ENABLED != 0))
+            })?
+            .activate(&accessibility.bus)?;
     }
     let mut messages = vec![];
     let reply = wait_until(

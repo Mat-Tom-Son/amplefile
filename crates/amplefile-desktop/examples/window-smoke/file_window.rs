@@ -166,7 +166,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         }),
     )?;
     search("silver lighthouse")?;
-    find(&["Ask", "the", "Worker", "to", "find"], BOTTOM)?;
+    accessibility.find(
+        atspi::Role::Button,
+        "Ask the Worker to find “silver lighthouse”",
+    )?;
     xd(&["key", "Return"])?;
     let prompt = "Find this for me: “silver lighthouse”.";
     wait_until(
