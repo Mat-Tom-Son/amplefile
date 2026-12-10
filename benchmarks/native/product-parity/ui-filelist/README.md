@@ -35,47 +35,39 @@ for scale in 1.0 1.2; do
   benchmarks/native/visual/run.sh --text-scale "$scale" \
     --state list-selection --state icons-selection \
     --state info-file --state info-folder --state info-standard \
-    --state search --state trash --state recents \
+    --state search --state best-matches --state trash --state recents \
     --state folder-tabs --state preview --state connected-folder-kind \
-    --evidence-dir "benchmarks/native/product-parity/ui-filelist/$scale"
-
-  benchmarks/native/visual/run.sh --text-scale "$scale" \
-    --state search --state best-matches --state trash \
-    --evidence-dir "benchmarks/native/product-parity/ui-filelist/$scale"
-
-  benchmarks/native/visual/run.sh --text-scale "$scale" \
-    --state best-matches \
     --evidence-dir "benchmarks/native/product-parity/ui-filelist/$scale"
 done
 ```
 
 ## Before and after
 
-10 states have before and after captures. Best Matches and nested Connected Folder
-Kind have dedicated candidate captures. Each link opens the paired screenshot,
-with Linux 0.4.1 on the left.
+Ten states have before and after captures. Best Matches and nested Connected Folder
+Kind have dedicated candidate captures. Each linked pair shows Linux 0.4.1
+on the left and Rust on the right.
 
 | Text scale | Theme | Before | After | Outside tolerance or only in one app after |
 | --- | --- | ---: | ---: | ---: |
-| 1.0 | dark | 123 / 1554 (7.92%) | 445 / 1537 (28.95%) | 1092 |
-| 1.0 | light | 123 / 1554 (7.92%) | 375 / 1547 (24.24%) | 1172 |
-| 1.2 | dark | 44 / 1547 (2.84%) | 452 / 1537 (29.41%) | 1085 |
-| 1.2 | light | 44 / 1554 (2.83%) | 434 / 1532 (28.33%) | 1098 |
+| 1.0 | dark | 123 / 1554 (7.92%) | 380 / 1542 (24.64%) | 1162 |
+| 1.0 | light | 123 / 1554 (7.92%) | 469 / 1535 (30.55%) | 1066 |
+| 1.2 | dark | 44 / 1547 (2.84%) | 474 / 1535 (30.88%) | 1061 |
+| 1.2 | light | 44 / 1554 (2.83%) | 474 / 1535 (30.88%) | 1061 |
 
 ### Text scale 1.0
 
 | State | Dark before → after | Light before → after |
 | --- | ---: | ---: |
-| List selection | 7.4% → [33.5%](1.0/dark/list-selection-pair.png) | 7.4% → [27.9%](1.0/light/list-selection-pair.png) |
-| Icons selection | 11.5% → [32.1%](1.0/dark/icons-selection-pair.png) | 11.5% → [23.9%](1.0/light/icons-selection-pair.png) |
-| File Info | 7.4% → [34.5%](1.0/dark/info-file-pair.png) | 7.4% → [27.9%](1.0/light/info-file-pair.png) |
-| Folder Info | 7.3% → [33.5%](1.0/dark/info-folder-pair.png) | 7.3% → [27.9%](1.0/light/info-folder-pair.png) |
-| Standard Folder Info | 13.7% → [38.3%](1.0/dark/info-standard-pair.png) | 13.7% → [28.4%](1.0/light/info-standard-pair.png) |
-| Search | 11.9% → [19.7%](1.0/dark/search-pair.png) | 11.9% → [19.3%](1.0/light/search-pair.png) |
-| Best Matches | — → [25.5%](1.0/dark/best-matches-pair.png) | — → [25.0%](1.0/light/best-matches-pair.png) |
-| Trash | 12.5% → [23.4%](1.0/dark/trash-pair.png) | 12.5% → [22.8%](1.0/light/trash-pair.png) |
-| Recents | 11.6% → [31.9%](1.0/dark/recents-pair.png) | 11.6% → [20.8%](1.0/light/recents-pair.png) |
-| Folder tabs | 1.9% → [39.2%](1.0/dark/folder-tabs-pair.png) | 1.9% → [39.2%](1.0/light/folder-tabs-pair.png) |
+| List selection | 7.4% → [27.9%](1.0/dark/list-selection-pair.png) | 7.4% → [33.5%](1.0/light/list-selection-pair.png) |
+| Icons selection | 11.5% → [23.9%](1.0/dark/icons-selection-pair.png) | 11.5% → [32.1%](1.0/light/icons-selection-pair.png) |
+| File Info | 7.4% → [27.9%](1.0/dark/info-file-pair.png) | 7.4% → [34.0%](1.0/light/info-file-pair.png) |
+| Folder Info | 7.3% → [27.9%](1.0/dark/info-folder-pair.png) | 7.3% → [33.5%](1.0/light/info-folder-pair.png) |
+| Standard Folder Info | 13.7% → [28.4%](1.0/dark/info-standard-pair.png) | 13.7% → [38.3%](1.0/light/info-standard-pair.png) |
+| Search | 11.9% → [21.4%](1.0/dark/search-pair.png) | 11.9% → [31.0%](1.0/light/search-pair.png) |
+| Best Matches | — → [24.0%](1.0/dark/best-matches-pair.png) | — → [24.0%](1.0/light/best-matches-pair.png) |
+| Trash | 12.5% → [23.4%](1.0/dark/trash-pair.png) | 12.5% → [33.6%](1.0/light/trash-pair.png) |
+| Recents | 11.6% → [22.5%](1.0/dark/recents-pair.png) | 11.6% → [31.9%](1.0/light/recents-pair.png) |
+| Folder tabs | 1.9% → [39.9%](1.0/dark/folder-tabs-pair.png) | 1.9% → [39.9%](1.0/light/folder-tabs-pair.png) |
 | Preview | 0.6% → [2.3%](1.0/dark/preview-pair.png) | 0.6% → [2.3%](1.0/light/preview-pair.png) |
 | Nested Connected Folder Kind | — → [32.9%](1.0/dark/connected-folder-kind-pair.png) | — → [32.9%](1.0/light/connected-folder-kind-pair.png) |
 
@@ -85,36 +77,37 @@ with Linux 0.4.1 on the left.
 | --- | ---: | ---: |
 | List selection | 2.5% → [34.0%](1.2/dark/list-selection-pair.png) | 2.5% → [34.0%](1.2/light/list-selection-pair.png) |
 | Icons selection | 4.3% → [32.8%](1.2/dark/icons-selection-pair.png) | 4.3% → [32.8%](1.2/light/icons-selection-pair.png) |
-| File Info | 2.5% → [35.0%](1.2/dark/info-file-pair.png) | 2.5% → [34.0%](1.2/light/info-file-pair.png) |
+| File Info | 2.5% → [34.0%](1.2/dark/info-file-pair.png) | 2.5% → [34.0%](1.2/light/info-file-pair.png) |
 | Folder Info | 2.4% → [34.0%](1.2/dark/info-folder-pair.png) | 2.4% → [34.0%](1.2/light/info-folder-pair.png) |
 | Standard Folder Info | 5.2% → [39.1%](1.2/dark/info-standard-pair.png) | 5.1% → [39.1%](1.2/light/info-standard-pair.png) |
-| Search | 4.3% → [19.7%](1.2/dark/search-pair.png) | 4.2% → [18.5%](1.2/light/search-pair.png) |
-| Best Matches | — → [25.0%](1.2/dark/best-matches-pair.png) | — → [24.5%](1.2/light/best-matches-pair.png) |
-| Trash | 4.5% → [23.4%](1.2/dark/trash-pair.png) | 4.5% → [23.3%](1.2/light/trash-pair.png) |
-| Recents | 4.2% → [31.9%](1.2/dark/recents-pair.png) | 4.1% → [20.8%](1.2/light/recents-pair.png) |
+| Search | 4.3% → [31.0%](1.2/dark/search-pair.png) | 4.2% → [31.0%](1.2/light/search-pair.png) |
+| Best Matches | — → [24.0%](1.2/dark/best-matches-pair.png) | — → [24.0%](1.2/light/best-matches-pair.png) |
+| Trash | 4.5% → [33.6%](1.2/dark/trash-pair.png) | 4.5% → [33.6%](1.2/light/trash-pair.png) |
+| Recents | 4.2% → [31.9%](1.2/dark/recents-pair.png) | 4.1% → [31.9%](1.2/light/recents-pair.png) |
 | Folder tabs | 0.6% → [40.5%](1.2/dark/folder-tabs-pair.png) | 0.6% → [40.5%](1.2/light/folder-tabs-pair.png) |
 | Preview | 0.6% → [2.3%](1.2/dark/preview-pair.png) | 0.6% → [2.3%](1.2/light/preview-pair.png) |
 | Nested Connected Folder Kind | — → [34.1%](1.2/dark/connected-folder-kind-pair.png) | — → [34.1%](1.2/light/connected-folder-kind-pair.png) |
 
 ### Local run reports
 
-- **Text scale 1.0** — [baseline](../../../../target/visual/run-hecdonjz/report.md), [candidate](../../../../target/visual/run-e94kg28t/report.md), [light Recents recapture](../../../../target/visual/run-jeh2zzs2/report.md), [final Search and Trash](../../../../target/visual/run-k83byoc8/report.md), [final Best Matches](../../../../target/visual/run-eapbrsfa/report.md).
-- **Text scale 1.2** — [baseline](../../../../target/visual/run-wd0v0agl/report.md), [candidate](../../../../target/visual/run-bhkl306z/report.md), [light Recents recapture](../../../../target/visual/run-h6m8wldn/report.md), [final Search and Trash](../../../../target/visual/run-k275s4lf/report.md), [final Best Matches](../../../../target/visual/run-m_g9uc58/report.md).
+- **Text scale 1.0** — [baseline](../../../../target/visual/run-hecdonjz/report.md), [merged candidate](../../../../target/visual/run-6_7kd9u0/report.md).
+- **Text scale 1.2** — [baseline](../../../../target/visual/run-wd0v0agl/report.md), [merged candidate](../../../../target/visual/run-s_n9qrzl/report.md).
 
 ## Visual review
 
-All 48 pairs were visually reviewed. At Standard Text Size the selected PDF
-row sits 1 px higher in Rust, with the same height as 0.4.1. At Large Text
-Size it sits 1 px higher and is 1 px shorter. The Search excerpt now clips
-inside Match, the Ask the Worker row spans the results, and the Trash note
-stays above its column headers.
+All 48 pairs from the merged candidate were visually reviewed. The selected
+PDF row sits 1 px higher in Rust and has the same height in both apps,
+26 px at Standard Text Size and 31 px at Large Text Size. The Search excerpt
+clips inside Match, the Ask the Worker row spans the results, and the Trash
+note stays above its column headers. Preview retains the blue file selection,
+and the first line starts at the released text inset. The Info details card
+uses the released 20 px section gap and rounded thumbnail corners.
 
-The 2 px gate remains open. Remaining differences include the Path and
-toolbar accessibility bounds, Info thumbnail corners and card spacing,
-Preview text and accessibility tree, Recents ordering for equal displayed
-times, and the Best Matches ready note and excerpt highlighting. The
-release’s light Clear Search follow-up timed out in the focused runs after
-the Search images were captured.
+The 2 px gate remains open. Remaining differences include Path and toolbar
+accessibility bounds, the Info connection card, Preview font metrics and
+modal accessibility tree, and Recents ordering for equal displayed times.
+The release shows five ranked entries in the warmed Best Matches capture,
+while Rust shows two. The ordinary Match excerpt also differs in highlighting.
 
 Portable images mask the account details, Trash locations, and mounted
 volume labels. The harness measures the original captures.
