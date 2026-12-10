@@ -52,8 +52,6 @@ pub(crate) enum RequestError {
     ResultObject,
     ResultEnvelope,
     ResultSummary,
-    ResultSummaryLimit,
-    ResultDataLimit,
     ChecklistText,
     ChecklistItem,
     ChecklistSize,
@@ -132,8 +130,6 @@ impl fmt::Display for RequestError {
             Self::ResultFileOutside => f.write_str("The result belongs to another Connected Folder."),
             Self::Draining => f.write_str("This task is already draining."),
             Self::RecordedOutcome => f.write_str("Unknown recorded turn outcome."),
-            Self::ResultSummaryLimit => write!(f, "A result summary may be at most {} KB of text. Settings → Automations → Limits shows this number.", crate::limits::SUMMARY_BYTES / 1024),
-            Self::ResultDataLimit => write!(f, "Result details may be at most {} KB of JSON. Settings → Automations → Limits shows this number.", crate::limits::RESULT_DATA_BYTES / 1024),
             Self::Missing => f.write_str("The requested work was not found."),
             Self::DamagedField(key) => write!(f, "Damaged request field {key}."),
             Self::ProviderBudget(Some(cap)) => write!(
@@ -156,9 +152,6 @@ impl RequestError {
             RequestError::DamagedField(_) | RequestError::RecordedOutcome => {
                 io::ErrorKind::InvalidData
             }
-            RequestError::ProviderBudget(_)
-            | RequestError::ResultSummaryLimit
-            | RequestError::ResultDataLimit => io::ErrorKind::InvalidInput,
             _ => io::ErrorKind::InvalidInput,
         }
     }

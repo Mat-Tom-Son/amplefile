@@ -265,10 +265,7 @@ impl CommandLine {
                     continue;
                 }
                 if !owned_skill(existing) {
-                    return Err(crate::HostError::with_kind(
-                        io::ErrorKind::AlreadyExists,
-                        format!("A different Skill occupies {}.", path.display()),
-                    ));
+                    return Err(crate::error::HostProblem::SkillOccupied(path).into());
                 }
             }
             plans.push((path, existing));

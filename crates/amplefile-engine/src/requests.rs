@@ -906,29 +906,20 @@ impl Graph {
         if !matches!(respondent, "person" | "parent") {
             return Err(RequestError::UnknownRespondent.into());
         }
-        use crate::limits::{QUESTION_BYTES, QUESTION_CHOICE_BYTES, QUESTION_CHOICES, refusal};
+        use crate::limits::{
+            LimitProblem, QUESTION_BYTES, QUESTION_CHOICE_BYTES, QUESTION_CHOICES,
+        };
         if text.len() > QUESTION_BYTES {
-            return Err(refusal(format!(
-                "A question may be at most {} KB of text.",
-                QUESTION_BYTES / 1024
-            ))
-            .into());
+            return Err(LimitProblem::Question.into());
         }
         if options.len() > QUESTION_CHOICES {
-            return Err(refusal(format!(
-                "A question may offer at most {QUESTION_CHOICES} choices."
-            ))
-            .into());
+            return Err(LimitProblem::QuestionChoices.into());
         }
         if options
             .iter()
             .any(|choice| choice.len() > QUESTION_CHOICE_BYTES)
         {
-            return Err(refusal(format!(
-                "Each choice may be at most {} KB of text.",
-                QUESTION_CHOICE_BYTES / 1024
-            ))
-            .into());
+            return Err(LimitProblem::ChoiceText.into());
         }
         if text.trim().is_empty() {
             return Err(RequestError::EmptyQuestion.into());
@@ -1002,7 +993,7 @@ impl Graph {
     ) -> crate::EngineResult<ResultRecord> {
         let mut r = self.own(task, owner)?;
         let input = input.ok_or(RequestError::ResultObject)?;
-        use crate::limits::{RESULT_DATA_BYTES, SUMMARY_BYTES};
+        use crate::limits::{LimitProblem, RESULT_DATA_BYTES, SUMMARY_BYTES};
         let outcome = input
             .outcome
             .as_str()
@@ -1016,10 +1007,10 @@ impl Graph {
             .filter(|text| !text.trim().is_empty())
             .ok_or(RequestError::ResultSummary)?;
         if summary.len() > SUMMARY_BYTES {
-            return Err(RequestError::ResultSummaryLimit.into());
+            return Err(LimitProblem::ResultSummary.into());
         }
         if serde_json::to_vec(&input.data)?.len() > RESULT_DATA_BYTES {
-            return Err(RequestError::ResultDataLimit.into());
+            return Err(LimitProblem::ResultData.into());
         }
         let file_count = files.iter().len();
         let at = stamp(now());

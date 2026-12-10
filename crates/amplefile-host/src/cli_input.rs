@@ -1,4 +1,5 @@
 //! Bounded file-backed CLI input from the calling directory.
+use amplefile_engine::limits::LimitProblem;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -69,7 +70,7 @@ impl std::fmt::Display for CliFileProblem {
         match self {
             Self::TooLong(input) => {
                 let kb = input.limit() / 1024;
-                let label = match input {
+                let problem = match input {
                     CliFile::Message => {
                         return write!(f, "--message-file exceeds {} bytes.", input.limit());
                     }
@@ -84,14 +85,11 @@ impl std::fmt::Display for CliFileProblem {
                         return write!(f, "--command-file can be at most {kb} KiB.");
                     }
                     CliFile::Data => return f.write_str("Result data can be at most 16 MiB."),
-                    CliFile::Summary => "A result summary",
-                    CliFile::Question => "A question",
-                    CliFile::Answer => "An answer",
+                    CliFile::Summary => LimitProblem::ResultSummary,
+                    CliFile::Question => LimitProblem::Question,
+                    CliFile::Answer => LimitProblem::AnswerFile,
                 };
-                write!(
-                    f,
-                    "{label} may be at most {kb} KB of text. Settings → Automations → Limits shows this number."
-                )
+                problem.fmt(f)
             }
             Self::DataMissing(path) => write!(f, "--data @{}: file not found.", path.display()),
             Self::Unreadable {

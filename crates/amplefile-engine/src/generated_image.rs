@@ -350,6 +350,43 @@ fn name_from_prompt(prompt: &str) -> String {
     }
 }
 
+#[derive(Debug)]
+enum ReferenceProblem {
+    OutsideFolder(String),
+    NotRegular(String),
+    Missing(String),
+    TooLarge(String),
+    UnsupportedFormat(String),
+}
+
+impl std::fmt::Display for ReferenceProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OutsideFolder(raw) => write!(
+                f,
+                "The reference picture {raw} is not inside this folder. Use pictures in the folder."
+            ),
+            Self::NotRegular(raw) => write!(
+                f,
+                "The reference picture {raw} is not an ordinary file inside this folder."
+            ),
+            Self::Missing(raw) => write!(f, "There is no picture at {raw}."),
+            Self::TooLarge(raw) => write!(f, "The reference picture {raw} is larger than 20 MB."),
+            Self::UnsupportedFormat(raw) => {
+                write!(f, "{raw} is not a PNG, JPEG, WebP, or GIF picture.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ReferenceProblem {}
+
+impl From<ReferenceProblem> for crate::EngineError {
+    fn from(problem: ReferenceProblem) -> Self {
+        Self::Refused(Box::new(problem))
+    }
+}
+
 fn check_references(
     root: &Path,
     registry: &amplefile_core::Registry,
@@ -360,47 +397,35 @@ fn check_references(
     for raw in paths {
         let path = Path::new(raw.trim());
         let absolute = if path.is_absolute() {
-            let parent = path.parent().ok_or_else(|| invalid(format!("The reference picture {raw} is not inside this folder. Use pictures in the folder.")))?;
+            let parent = path
+                .parent()
+                .ok_or_else(|| ReferenceProblem::OutsideFolder(raw.clone()))?;
             let resolved = parent.canonicalize().unwrap_or_else(|_| parent.to_owned());
             resolved.join(path.file_name().unwrap_or_default())
         } else {
             root.join(path)
         };
-        let inside = absolute.strip_prefix(root).map_err(|_| {
-            invalid(format!(
-                "The reference picture {raw} is not inside this folder. Use pictures in the folder."
-            ))
-        })?;
+        let inside = absolute
+            .strip_prefix(root)
+            .map_err(|_| ReferenceProblem::OutsideFolder(raw.clone()))?;
         if registry.context(&absolute).map(|folder| folder.id.as_str()) != owner {
-            return Err(invalid(format!(
-                "The reference picture {raw} is not inside this folder. Use pictures in the folder."
-            ))
-            .into());
+            return Err(ReferenceProblem::OutsideFolder(raw.clone()).into());
         }
-        crate::automation_declaration::relative(&inside.to_string_lossy(), false).map_err(
-            |_| {
-                invalid(format!(
-                    "The reference picture {raw} is not an ordinary file inside this folder."
-                ))
-            },
-        )?;
+        crate::automation_declaration::relative(&inside.to_string_lossy(), false)
+            .map_err(|_| ReferenceProblem::NotRegular(raw.clone()))?;
         let file = crate::attachments::opened(&absolute).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
-                invalid(format!("There is no picture at {raw}."))
+                ReferenceProblem::Missing(raw.clone())
             } else {
-                invalid(format!(
-                    "The reference picture {raw} is not an ordinary file inside this folder."
-                ))
+                ReferenceProblem::NotRegular(raw.clone())
             }
         })?;
         let metadata = file.metadata()?;
         if !metadata.is_file() {
-            return Err(invalid(format!("There is no picture at {raw}.")).into());
+            return Err(ReferenceProblem::Missing(raw.clone()).into());
         }
         if metadata.len() > 20 * 1024 * 1024 {
-            return Err(
-                invalid(format!("The reference picture {raw} is larger than 20 MB.")).into(),
-            );
+            return Err(ReferenceProblem::TooLarge(raw.clone()).into());
         }
         let mut head = Vec::with_capacity(16);
         file.take(16).read_to_end(&mut head)?;
@@ -408,7 +433,7 @@ fn check_references(
             image::guess_format(&head),
             Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif)
         ) {
-            return Err(invalid(format!("{raw} is not a PNG, JPEG, WebP, or GIF picture.")).into());
+            return Err(ReferenceProblem::UnsupportedFormat(raw.clone()).into());
         }
         let path = absolute.to_string_lossy().into_owned();
         if !checked.contains(&path) {

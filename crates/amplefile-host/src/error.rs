@@ -34,7 +34,10 @@ impl From<tempfile::PersistError> for HostError {
 #[derive(Debug)]
 pub(crate) enum HostProblem {
     AmbiguousFolder(String),
-    MissingFolder { label: String, absolute: bool },
+    MissingFolder {
+        label: String,
+        absolute: bool,
+    },
     MissingFromChat(&'static str),
     MissingAgent,
     WaitingForAnswer,
@@ -54,6 +57,19 @@ pub(crate) enum HostProblem {
     WorkReservationUnavailable,
     RecordedTurnFailed,
     TurnFailed,
+    PrivateEngineState(std::path::PathBuf),
+    SkillOccupied(std::path::PathBuf),
+    DuplicateAct {
+        id: uuid::Uuid,
+        attempt: Option<PreviousAttempt>,
+    },
+}
+
+#[derive(Debug)]
+pub(crate) struct PreviousAttempt {
+    pub(crate) command: String,
+    pub(crate) timestamp: String,
+    pub(crate) outcome: Option<String>,
 }
 
 impl std::fmt::Display for HostProblem {
@@ -108,6 +124,29 @@ impl std::fmt::Display for HostProblem {
             WorkReservationUnavailable => f.write_str("Active work reservation unavailable"),
             RecordedTurnFailed => f.write_str("The recorded turn did not succeed."),
             TurnFailed => f.write_str("The turn failed."),
+            PrivateEngineState(path) => write!(
+                f,
+                "Engine state needs a private directory owned by this user: {}",
+                path.display()
+            ),
+            SkillOccupied(path) => write!(f, "A different Skill occupies {}.", path.display()),
+            DuplicateAct { id, attempt } => {
+                f.write_str("This act request id was already executed")?;
+                if let Some(attempt) = attempt {
+                    write!(
+                        f,
+                        " ({}, {} at {})",
+                        attempt.command.replace('.', " "),
+                        attempt.outcome.as_deref().unwrap_or("started"),
+                        attempt.timestamp
+                    )?;
+                }
+                write!(
+                    f,
+                    ", so it was not run again. '{} receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again.",
+                    amplefile_core::identity::CLI_COMMAND
+                )
+            }
         }
     }
 }
@@ -118,7 +157,9 @@ impl From<HostProblem> for HostError {
     fn from(problem: HostProblem) -> Self {
         use HostProblem::*;
         match problem {
-            AmbiguousFolder(_) => Self::Conflict(Box::new(problem)),
+            AmbiguousFolder(_) | SkillOccupied(_) | DuplicateAct { .. } => {
+                Self::Conflict(Box::new(problem))
+            }
             MissingFolder { .. } | MissingAgent | MissingFromChat(_) => {
                 Self::Missing(Box::new(problem))
             }
@@ -133,7 +174,9 @@ impl From<HostProblem> for HostError {
             | WorkReservationUnavailable
             | RecordedTurnFailed
             | TurnFailed => Self::Failure(Box::new(problem)),
-            RequestReadFromConnectedFolder => Self::Denied(Box::new(problem)),
+            RequestReadFromConnectedFolder | PrivateEngineState(_) => {
+                Self::Denied(Box::new(problem))
+            }
             CyclicRequest => Self::InvalidData(Box::new(problem)),
         }
     }

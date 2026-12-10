@@ -7,6 +7,7 @@ use super::{
     recovery_notes::Note,
 };
 use crate::DeletedEntry;
+use crate::error::EntryProblem;
 use crate::error::TransferProblem;
 use serde_json::{Value, json};
 use std::ffi::CString;
@@ -108,10 +109,9 @@ impl Staged {
                 Ok(v) => Some(v),
                 Err(err) => {
                     if child_pin(&stage.dir, c"item")?.is_some() {
-                        return Err(crate::CoreError::failure(format!(
-                            "{err}. The staged material was preserved at {}.",
-                            path.display()
-                        )));
+                        return Err(
+                            EntryProblem::StagedMaterialPreserved { source: err, path }.into()
+                        );
                     }
                     stage.preserve = false;
                     if let Some(note) = &journal {

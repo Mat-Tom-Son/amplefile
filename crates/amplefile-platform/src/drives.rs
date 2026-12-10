@@ -40,10 +40,7 @@ impl EjectPlan {
     pub fn prepare(id: &str) -> crate::PlatformResult<Self> {
         let volume = resolve(id)?;
         if !volume.drive.ejectable {
-            return Err(crate::PlatformError::with_kind(
-                io::ErrorKind::PermissionDenied,
-                format!("“{}” can’t be ejected.", volume.drive.name),
-            ));
+            return Err(DriveProblem::EjectDenied(volume.drive.name).into());
         }
         Ok(Self { volume })
     }

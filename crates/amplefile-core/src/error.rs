@@ -292,3 +292,100 @@ impl From<SearchRefreshProblem> for CoreError {
         Self::with_kind(error.kind(), error)
     }
 }
+
+mod history;
+pub(crate) use history::HistoryProblem;
+
+#[derive(Debug)]
+pub(crate) enum EntryProblem {
+    NameLength(usize),
+    NameNotAllowed,
+    NameReservedByWindows,
+    ImageNameOccupied(std::path::PathBuf),
+    RolledBackCopyChanged(io::Error),
+    RolledBackEditPreserved(io::Error),
+    StagedMaterialPreserved {
+        source: CoreError,
+        path: std::path::PathBuf,
+    },
+    OriginalPreserved {
+        partly_removed: bool,
+        note: Option<String>,
+    },
+}
+
+impl fmt::Display for EntryProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NameLength(length) => write!(
+                f,
+                "A name can be at most 240 characters long, and this one has {length}. Choose a shorter name."
+            ),
+            Self::NameNotAllowed => f.write_str("File name is not allowed."),
+            Self::NameReservedByWindows => f.write_str("File name is reserved by Windows."),
+            Self::ImageNameOccupied(path) => write!(
+                f,
+                "{} already exists. Choose a new image file name.",
+                path.display()
+            ),
+            Self::RolledBackCopyChanged(error) => write!(
+                f,
+                "{error}. A copied item changed before rollback and was preserved."
+            ),
+            Self::RolledBackEditPreserved(error) => write!(
+                f,
+                "{error}. A concurrent edit was preserved during rollback."
+            ),
+            Self::StagedMaterialPreserved { source, path } => write!(
+                f,
+                "{source}. The staged material was preserved at {}.",
+                path.display()
+            ),
+            Self::OriginalPreserved {
+                partly_removed,
+                note,
+            } => {
+                let removal = if *partly_removed {
+                    "was partly removed"
+                } else {
+                    "was retained"
+                };
+                write!(
+                    f,
+                    "The destination copy was preserved. The original {removal}. {}",
+                    note.as_deref().unwrap_or_default()
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for EntryProblem {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::RolledBackCopyChanged(error) | Self::RolledBackEditPreserved(error) => {
+                Some(error)
+            }
+            Self::StagedMaterialPreserved { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+impl From<EntryProblem> for CoreError {
+    fn from(problem: EntryProblem) -> Self {
+        match problem {
+            EntryProblem::NameLength(_)
+            | EntryProblem::NameNotAllowed
+            | EntryProblem::NameReservedByWindows
+            | EntryProblem::ImageNameOccupied(_) => Self::InvalidData(Box::new(problem)),
+            _ => Self::Failure(Box::new(problem)),
+        }
+    }
+}
+
+impl From<EntryProblem> for io::Error {
+    fn from(problem: EntryProblem) -> Self {
+        CoreError::from(problem).into()
+    }
+}
