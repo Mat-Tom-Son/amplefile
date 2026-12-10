@@ -1,5 +1,6 @@
 //! The sidebar shows the Engine's offers and operations. Dismissals belong to the preview profile.
 use super::*;
+use crate::appearance::theme::Color;
 use crate::views::row;
 use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, ButtonVariant, UpdateRow, tokens};
 #[cfg(target_os = "linux")]
@@ -316,7 +317,13 @@ pub(super) fn footer(
         let command = update.clone();
         let run = cx.listener(move |view, _, _, cx| request(view, harness, command.clone(), cx));
         let id = ("sidebar-update", harness as usize);
-        let main = UpdateRow::command(ui, id, label.clone(), ui.palette.link, disabled);
+        let main = UpdateRow::command(
+            ui,
+            id,
+            label.clone(),
+            appearance::rgb(Color::ActiveSelection),
+            disabled,
+        );
         let line = match update {
             Update::Available(version) => {
                 let version = version.clone();
