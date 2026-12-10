@@ -229,7 +229,7 @@ pub(super) fn control_glyph(
 }
 
 pub(super) fn sidebar_chat_entrance(
-    element: gpui::Div,
+    element: impl gpui::IntoElement + gpui::Styled,
     key: impl Into<gpui::ElementId>,
     badge: bool,
 ) -> gpui::AnyElement {
