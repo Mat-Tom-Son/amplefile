@@ -1,6 +1,7 @@
 //! Archives are decoded into an exclusive directory on the destination volume.
 //! Only a complete, rechecked selection can enter the shared placement path.
 use super::*;
+use amplefile_sync::RecoverPoison;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
@@ -24,16 +25,10 @@ pub struct FileOperationStatus {
 pub struct FileOperation(Arc<Mutex<FileOperationStatus>>);
 impl FileOperation {
     pub fn status(&self) -> FileOperationStatus {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.0.lock().recover_poison().clone()
     }
     pub fn stop(&self) -> bool {
-        let mut s = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut s = self.0.lock().recover_poison();
         if s.stage == "finishing" {
             return false;
         }
@@ -41,10 +36,7 @@ impl FileOperation {
         true
     }
     pub(crate) fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> crate::CoreResult<()> {
-        let mut s = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut s = self.0.lock().recover_poison();
         if s.stopping {
             return Err(crate::CoreError::with_kind(
                 io::ErrorKind::Interrupted,
@@ -55,10 +47,7 @@ impl FileOperation {
         Ok(())
     }
     pub(super) fn finish_completed_items(&self, done: usize) {
-        let mut status = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut status = self.0.lock().recover_poison();
         status.stage = "finishing".into();
         status.items_done = done as u64;
         status.stopping = false;
