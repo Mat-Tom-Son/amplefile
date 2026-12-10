@@ -2,6 +2,7 @@
 
 mod appearance;
 mod button;
+mod chrome;
 pub mod colors;
 mod ellipsis;
 mod file_artwork;
@@ -19,7 +20,10 @@ pub mod tokens;
 mod tour;
 
 pub use appearance::{AppearancePreview, PresetSwatch};
-pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
+pub use button::{
+    Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup,
+};
+pub use chrome::WindowBrand;
 pub use file_artwork::FileArtwork;
 pub use file_panels::{ItemInfo, PreviewFrame, TrashBar};
 pub use files::{ColumnHeader, EmptyFiles, FileRow, FileTile, PathBar, ResultColumns};
@@ -40,6 +44,17 @@ pub use tour::{TourCard, TourCardKind, TourPlacement};
 
 use gpui::{Div, Rgba, SharedString, div, prelude::*};
 use tokens::{Metrics, Text};
+
+pub const INTER_SEMIBOLD_FAMILY: &str = "AmpleFile Inter Semibold";
+
+pub fn load_interface_fonts(app: &gpui::App) -> gpui::Result<()> {
+    use std::borrow::Cow::Borrowed;
+    app.text_system().add_fonts(vec![
+        Borrowed(include_bytes!("../../assets/InterVariable.ttf")),
+        #[cfg(target_os = "linux")]
+        Borrowed(include_bytes!("../../assets/Inter-Semibold.ttf")),
+    ])
+}
 
 /// Colors resolved by Appearance for the window that owns the component.
 #[derive(Clone, Copy)]

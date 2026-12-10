@@ -105,6 +105,16 @@ pub fn issue() -> Option<String> {
 pub fn interface_family() -> SharedString {
     RESOLVED.with_borrow(|fonts| fonts.ui.clone())
 }
+
+pub(crate) fn interface_semibold_family() -> SharedString {
+    let family = interface_family();
+    if cfg!(target_os = "linux") && family.eq_ignore_ascii_case("Inter") {
+        // The Linux text system does not select Inter's variable weight axis.
+        amplefile_desktop::ui::INTER_SEMIBOLD_FAMILY.into()
+    } else {
+        family
+    }
+}
 pub fn reading_family() -> SharedString {
     RESOLVED.with_borrow(|fonts| fonts.reading.clone())
 }
@@ -463,8 +473,6 @@ fn resolve(role: theme::Color, p: Appearance, device: Device, colors: Colors) ->
         Color::DocumentPaper => theme::DOCUMENT_PAPER,
         Color::DocumentRule => theme::DOCUMENT_RULE,
         Color::DocumentInk => theme::DOCUMENT_INK,
-        Color::BrandManila => theme::BRAND_MANILA,
-        Color::BrandSignal => theme::BRAND_SIGNAL,
         Color::PreviewWorkshop => theme::PREVIEW_WORKSHOP,
         Color::PreviewGarden => theme::PREVIEW_GARDEN,
     };
@@ -714,12 +722,7 @@ pub fn refresh_saved(state: &Path, cx: &mut App) {
     }
 }
 pub fn load(state: &Path, cx: &mut App) {
-    if let Err(error) =
-        cx.text_system()
-            .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-                "../assets/InterVariable.ttf"
-            ))])
-    {
+    if let Err(error) = amplefile_desktop::ui::load_interface_fonts(cx) {
         eprintln!("Could not load the bundled interface font: {error}");
     }
     FILES.set([

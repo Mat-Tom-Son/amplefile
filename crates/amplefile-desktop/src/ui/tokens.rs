@@ -191,6 +191,7 @@ pub const TRASH_COMPACT_DATE: Pixels = px(140.);
 pub const INFO_THUMBNAIL_FRAME: Pixels = px(124.);
 pub const INFO_PLACE_ICON: Pixels = px(36.);
 pub const LINUX_TITLEBAR_HEIGHT: Pixels = px(39.);
+pub const WINDOW_BRAND_ICON: Pixels = SPACE_24;
 pub const WINDOW_BUTTON_SIZE: Pixels = px(24.);
 pub const FILE_WINDOW_WIDTH: Pixels = px(1280.);
 pub const FILE_WINDOW_HEIGHT: Pixels = px(800.);
@@ -303,6 +304,7 @@ pub enum Text {
     Settings,
     Description,
     DialogParagraph,
+    WindowBrand,
 }
 
 impl Text {
@@ -315,6 +317,7 @@ impl Text {
             | Self::Settings
             | Self::DialogParagraph
             | Self::TourBody => 13.,
+            Self::WindowBrand => 14.,
             Self::Title => 15.,
             Self::Heading | Self::TourTitle => 17.,
             Self::Display => 20.,
@@ -323,6 +326,7 @@ impl Text {
 
     const fn leading(self) -> f32 {
         match self {
+            Self::WindowBrand => 1.,
             Self::Display => 1.2,
             Self::Title | Self::TourTitle => TITLE_LEADING,
             Self::TourBody => 1.48,

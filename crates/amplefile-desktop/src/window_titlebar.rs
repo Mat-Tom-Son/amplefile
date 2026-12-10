@@ -1,17 +1,17 @@
 //! Window controls use the desktop's layout while the file window owns menus.
 use crate::appearance::theme::Color;
 use crate::{appearance, controls::ControlFeedback};
-use amplefile_desktop::ui::tokens::{LINUX_TITLEBAR_HEIGHT, SMALL_ICON, SPACE_8, WINDOW_BUTTON_SIZE};
-use amplefile_platform::WindowButton;
-use gpui::{
-    App, ClickEvent, Div, MouseButton, ParentElement, Styled, Window, div, prelude::*, svg,
+use amplefile_desktop::ui::{
+    WindowBrand,
+    tokens::{LINUX_TITLEBAR_HEIGHT, SMALL_ICON, SPACE_4, SPACE_8, SPACE_10, WINDOW_BUTTON_SIZE},
 };
+use amplefile_platform::WindowButton;
+use gpui::{App, ClickEvent, MouseButton, ParentElement, Styled, Window, div, prelude::*, svg};
 use gpui_component::InteractiveElementExt;
 
 pub(super) fn titlebar(
     window: &mut Window,
     cx: &mut App,
-    badge: Div,
     menus: impl IntoElement,
 ) -> impl IntoElement {
     let buttons = appearance::window_buttons();
@@ -22,7 +22,12 @@ pub(super) fn titlebar(
         .flex()
         .items_center()
         .h(LINUX_TITLEBAR_HEIGHT)
-        .px(SPACE_8)
+        .pl(if buttons.left.iter().any(Option::is_some) {
+            SPACE_4
+        } else {
+            SPACE_10
+        })
+        .pr(SPACE_4)
         .gap(SPACE_8)
         .flex_shrink_0()
         .bg(crate::appearance::rgb(Color::Chrome))
@@ -36,7 +41,13 @@ pub(super) fn titlebar(
                 .flatten()
                 .map(|button| control(button, maximized)),
         )
-        .child(badge)
+        .child(
+            crate::semantics::Description::new("window-brand", accesskit::Role::Label, "AmpleFile")
+                .wrap(
+                    WindowBrand::render(appearance::ui(), appearance::rgb(Color::ChromeText))
+                        .font_family(appearance::interface_semibold_family()),
+                ),
+        )
         .child(menus)
         .child(
             div()

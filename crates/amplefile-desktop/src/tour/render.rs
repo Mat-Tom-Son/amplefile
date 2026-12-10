@@ -320,6 +320,11 @@ impl FileManager {
             .w(size.width)
             .h(size.height)
             .child(TourCard::spotlight(
+                if cfg!(target_os = "linux") {
+                    amplefile_desktop::ui::tokens::LINUX_TITLEBAR_HEIGHT
+                } else {
+                    Pixels::ZERO
+                },
                 anchor,
                 appearance::theme::tour_backdrop(appearance::is_light()),
                 highlight,

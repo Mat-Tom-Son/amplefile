@@ -1619,6 +1619,9 @@ def file_window(exe, folder, scratch):
         try:
             focus_window("AmpleFile", (1100, 740))
             bar = named("Application Menu", "menu bar")
+            brand = named("AmpleFile", "label").queryComponent().getExtents(at.DESKTOP_COORDS)
+            menu_bounds = bar.queryComponent().getExtents(at.DESKTOP_COORDS)
+            assert brand.width > 24 and brand.x + brand.width <= menu_bounds.x, (brand, menu_bounds)
             for label in ("Back", "Forward"):
                 assert not named(label, "button").getState().contains(at.STATE_SENSITIVE)
             for label in ("File", "Edit", "View", "Help"):

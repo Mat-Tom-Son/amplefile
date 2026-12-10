@@ -69,8 +69,6 @@ pub enum Color {
     DocumentPaper,
     DocumentRule,
     DocumentInk,
-    BrandManila,
-    BrandSignal,
     PreviewWorkshop,
     PreviewGarden,
 }
@@ -135,8 +133,6 @@ pub const FOLDER_ART: (u32, u32) = (0x4a9de6, 0x62b3f4);
 pub const DOCUMENT_PAPER: u32 = 0xf2f3fa;
 pub const DOCUMENT_RULE: u32 = 0xc2c5d3;
 pub const DOCUMENT_INK: u32 = 0x787b91;
-pub const BRAND_MANILA: u32 = 0xeec165;
-pub const BRAND_SIGNAL: u32 = 0x376ec5;
 pub const PREVIEW_WORKSHOP: u32 = 0xb897d7;
 pub const PREVIEW_GARDEN: u32 = 0x76b39a;
 pub const PREVIEW_SYSTEM_ACCENT: u32 = ACCENT;

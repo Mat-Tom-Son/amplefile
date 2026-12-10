@@ -76,6 +76,7 @@ pub fn asset(path: &str) -> Option<&'static [u8]> {
         _ => path,
     };
     Some(match path {
+        "window-brand.png" => include_bytes!("../../../../desktop/assets/icon-32.png"),
         "agent-new-chat" => include_bytes!("../../assets/fluent/agent-new-chat.svg"),
         "appearance" => include_bytes!("../../assets/fluent/appearance.svg"),
         "arrow-down" => include_bytes!("../../assets/fluent/arrow-down.svg"),
