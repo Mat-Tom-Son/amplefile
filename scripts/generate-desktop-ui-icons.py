@@ -182,6 +182,13 @@ def main():
         else:
             path.write_text(svg + "\n")
     if args.check:
+        registry_path = ASSETS.parent.parent / "src" / "ui" / "icons.rs"
+        registry = dict(re.findall(
+            r'"([^"]+)" => include_bytes!\("\.\./\.\./assets/fluent/([^"]+)\.svg"\)',
+            registry_path.read_text(),
+        ))
+        if registry != {key: key for key in drawings}:
+            parser.error("ui/icons.rs does not register the complete drawing catalog")
         print(f"{len(drawings)} bundled glyphs match their release drawing.")
 
 
