@@ -90,13 +90,14 @@ def inner(theme, build, phase, profile, source, output, only):
                 if build == "release" and phase in ("cold", "prepare"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
                                     HERE / "renderer.mjs", source, profile, theme,
-                                    "seed" if phase == "prepare" else "cold"], check=True, timeout=23)
+                                    "seed" if phase == "prepare" else "cold",
+                                    os.environ["VISUAL_TEXT_SIZE"]], check=True, timeout=23)
                     time.sleep(1.2)
                 journey.maximize()
                 wait("a populated AmpleFile window", lambda: sum(
                     row.showing and on_screen(row.box) for row in journey.rows()) >= 3, seconds=18)
                 if phase == "cold":
-                    journey.capture("first-launch", "Start Tour", focus=False)
+                    journey.run_cold()
                 elif phase == "states":
                     journey.run()
             except RuntimeError as error:
@@ -152,6 +153,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--theme", choices=("dark", "light"), action="append")
     parser.add_argument("--state", choices=STATES, action="append")
+    parser.add_argument("--text-scale", choices=("1.0", "1.2"), default="1.0",
+                        help="Application Text Size (Standard or Large)")
     parser.add_argument("--tolerances", type=Path, default=HERE / "tolerances.json")
     parser.add_argument("--replay", type=Path, help="Regenerate comparisons from an existing target/visual run")
     parser.add_argument("--publish", action="store_true", help="Write compressed evidence to the source tree")
@@ -164,6 +167,7 @@ def main():
     for key, value in settings.items():
         if not os.access(value, os.X_OK):
             parser.error(f"Set {key} to an executable. {value} is unavailable.")
+    text_size = "large" if args.text_scale == "1.2" else "standard"
     if args.replay:
         work = args.replay.resolve()
         if not work.is_relative_to(TARGET) or not (work / "raw").is_dir():
@@ -173,6 +177,8 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="run-", dir=TARGET))
     print(f"Visual evidence: {work}", flush=True)
     provenance(work, settings)
+    settings["VISUAL_TEXT_SIZE"] = text_size
+    write_json(work / "text-scale.json", {"scale": args.text_scale, "textSize": text_size})
     source, profile = work / "release-source", work / "profile"
     export_reference(source)
     failures = []
@@ -180,16 +186,18 @@ def main():
     try:
         for theme in themes:
             capture_root = work / "raw" / theme
-            if not only or "first-launch" in only:
+            cold = {"first-launch", "connect-ai"}
+            if not only or only & cold:
                 for build in ("release", "rust"):
-                    prepare(profile, theme, seeded=False)
+                    prepare(profile, theme, seeded=False, text_size=text_size)
                     failures.append(session(profile, source, theme, build, "cold",
                                             capture_root / build, settings, only))
                     shutil.rmtree(profile)
-            if only == {"first-launch"}:
+            if only and only <= cold:
                 continue
-            prepare(profile, theme, seeded=True)
-            seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
+            prepare(profile, theme, seeded=True, text_size=text_size)
+            seed_release(profile, source, settings["VISUAL_NODE"],
+                         environment(profile, "/tmp", settings), only)
             failures.append(session(profile, source, theme, "release", "prepare",
                                     capture_root / "release", settings, only))
             snapshot = work / "seed"

@@ -293,10 +293,12 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
     output = work / "comparisons"
     provenance_path = work / "provenance.json"
     meta = json.loads(provenance_path.read_text()) if provenance_path.is_file() else provenance(work, settings)
+    scale_path = work / "text-scale.json"
+    scale = json.loads(scale_path.read_text())["scale"] if scale_path.is_file() else "1.0"
     lines = [
         "# Linux visual comparison", "",
         "0.4.1 is on the left. Rust is on the right. Both main windows use 1440 × 900 root pixels "
-        "at 96 DPI and 100% scale. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
+        f"at 96 DPI and Text Size scale {scale}. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
         f"Release source `{meta['reference_source'][:12]}`. Rust worktree `{meta['rust_worktree'][:12]}`.", "",
         "Match score = named on-screen AT-SPI pairs within tolerance divided by all named matched or "
         "one-sided rows. Pairing keeps controls within shared Sidebar and Path landmarks. A label without a name "

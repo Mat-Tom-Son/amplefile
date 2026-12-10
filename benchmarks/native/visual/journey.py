@@ -20,7 +20,8 @@ STATES = (
     "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs",
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
-    *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
+    *SETTINGS_STATES, "rename", "new-folder", "new-connected-folder", "delete", "go-to-folder",
+    "copy-conflict", "move-conflict", "connect-ai", "recently-deleted-confirmation", "context-menu",
     "action-menu", "search", "agent-popover", "trash", "recents", "tour",
 )
 
@@ -139,7 +140,13 @@ class Journey:
 
     def connected(self):
         self.place("Research Atlas(?: Working)?")
-        self.find(r"Field notes\.txt", x=(220, 1120))
+        listing = r"Field notes\.txt|Archives|Field Studies"
+        try:
+            self.find(listing, x=(228, 1120), seconds=2)
+        except RuntimeError:
+            # The first click can activate the file window after a popover closes.
+            self.place("Research Atlas(?: Working)?")
+            self.find(listing, x=(228, 1120))
 
     def view(self, label):
         self.click(label, "button|toggle button", (220, 1400))
@@ -187,6 +194,19 @@ class Journey:
         self.standard()
         self.click_at(500, 650, button=3)
         self.click(r"New Folder.*", "menu item|button")
+
+    def new_connected_folder(self):
+        self.standard()
+        self.key("ctrl+alt+n")
+
+    def transfer_conflict(self, move):
+        self.standard()
+        self.view("List")
+        self.select(r"Meeting Notes\.txt")
+        self.key("ctrl+c")
+        self.click("Drafts", r"table cell|table row|list item|button|static", (228, 1100), repeat=2)
+        self.find(r"Meeting Notes\.txt", x=(228, 1100))
+        self.key("ctrl+alt+v" if move else "ctrl+v")
 
     def delete(self):
         self.connected()
@@ -404,10 +424,15 @@ class Journey:
         self.key("Escape")
         self.stage("new-folder", self.new_folder, "New Folder")
         self.key("Escape")
+        self.stage("new-connected-folder", self.new_connected_folder, "Create Folder")
+        self.key("Escape")
         self.stage("delete", self.delete, r".*Delete.*Archives.*")
         self.key("Escape")
         self.stage("go-to-folder", lambda: self.key("ctrl+shift+g"), "Go to Folder")
         self.key("Escape")
+        for state, move in (("copy-conflict", False), ("move-conflict", True)):
+            self.stage(state, lambda: self.transfer_conflict(move), "Keep Both", "Replace", "Stop")
+            self.key("Escape")
         self.stage("context-menu", self.context_menu, "Rename.*")
         self.key("Escape")
         self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
@@ -445,7 +470,8 @@ class Journey:
         self.stage("agent-popover", agent, "AmpleFile Agent", "Message AmpleFile Agent")
         self.key("Escape")
 
-        settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour"))
+        settings_requested = not self.only or self.only.intersection(
+            (*SETTINGS_STATES, "tour", "recently-deleted-confirmation"))
         if settings_requested:
             self.standard()
             self.click("Settings", "button|list item", (0, 228))
@@ -464,7 +490,25 @@ class Journey:
                         self.step_retention()
                     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                         self.failure("step-retention", error)
+                if state == "settings-recently-deleted" and (
+                        not self.only or "recently-deleted-confirmation" in self.only):
+                    def review_deletion():
+                        pane(label)
+                        self.click("Delete (?:Retired Note.txt )?Now", "button")
+                    self.stage("recently-deleted-confirmation", review_deletion,
+                               r"Delete “Retired Note\.txt” for Good\?", "Cancel")
+                    self.key("Escape")
             def tour():
                 self.click("About", "page tab|button|list item|radio button|toggle button")
                 self.click("Take the Tour", "button")
             self.stage("tour", tour, "Start Tour|Connect Any Folder")
+
+    def run_cold(self):
+        self.capture("first-launch", "Start Tour", focus=False)
+
+        def connect_ai():
+            self.click("Skip", "button")
+            self.enter_info()
+            self.click("Set Up AI.*", "button")
+
+        self.stage("connect-ai", connect_ai, "Connect Your AI")

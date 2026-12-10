@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { releaseModules } from "../product-parity/identity/release-types.mjs";
 
 const [source, fixture] = process.argv.slice(2).map(path => resolve(path));
+const deletedFixture = process.argv[4] === "--recently-deleted";
 const state = join(fixture, "state");
 assert.equal(process.env.AMPLEFILE_DESKTOP_STATE_DIR, state);
 assert.equal(process.env.AMPLEFILE_STATE_DIR, state);
@@ -63,6 +64,16 @@ await appendMessage(parent, conversationId, {
   ],
 });
 await createConnectedFolderCheckpoint(parent, { label: "Before the field visit" });
+if (deletedFixture) {
+  const { AmpleFileRecentlyDeletedStore } = await legacy("src/local/recently-deleted-store.ts");
+  const deleted = await AmpleFileRecentlyDeletedStore.open({ rootPath: join(state, "recently-deleted") });
+  const note = join(parent, "Retired Note.txt");
+  await writeFile(note, "A disposable note for the permanent deletion review.\n");
+  await deleted.moveTreeToRecentlyDeleted({
+    kind: "file", reason: "files.delete", sourcePath: note, originalPath: note,
+    connectedFolderId: folders[0][1], connectedFolderName: "Research Atlas", receiptId: null,
+  });
+}
 const model = { id: "pi", model: "fixture/visual-model" };
 await mkdir(join(state, "engine"), { recursive: true });
 await writeJSON(join(state, "engine", "harness-choices.json"), {

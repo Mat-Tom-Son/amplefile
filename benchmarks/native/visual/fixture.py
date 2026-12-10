@@ -44,7 +44,7 @@ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
             workbook.writestr(name, content)
 
 
-def prepare(profile, theme, seeded):
+def prepare(profile, theme, seeded, text_size):
     for directory in ("home", "config", "data", "cache", "state", "runtime", "bin"):
         (profile / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
     fonts = profile / "config/fontconfig"
@@ -67,6 +67,7 @@ def prepare(profile, theme, seeded):
         (standard / name).mkdir(parents=True, exist_ok=True)
     (standard / LONG_NAME).write_text("North and south plot observations.\n")
     (standard / "Meeting Notes.txt").write_text("Bring the budget and the field notes.\n")
+    (standard / "Drafts/Meeting Notes.txt").write_text("A draft of the meeting notes.\n")
     art = Image.new("RGB", (256, 156), "#c0d8e7")
     draw = ImageDraw.Draw(art)
     draw.polygon([(0, 156), (52, 55), (120, 156)], fill="#68816f")
@@ -77,7 +78,12 @@ def prepare(profile, theme, seeded):
     page.save(standard / "Field Brief.pdf")
     spreadsheet(standard / "Field Budget.xlsx")
     write_json(profile / "state/native-window/appearance.json", {
-        "version": 1, "mode": theme, "motion": "reduce",
+        "version": 2, "mode": theme, "motion": "reduce", "textSize": text_size,
+        "palette": "original", "accent": "system", "font": "default",
+        "readingFont": "app", "readingSize": 15, "codeFont": "system",
+        "density": "standard", "measure": "standard", "spacing": "standard",
+        "messages": "tinted", "contrast": "system", "transparency": "system",
+        "chatSteps": "every",
     })
     if not seeded:
         return
@@ -117,6 +123,7 @@ esac
     (profile / "bin/pi").symlink_to(package / "pi")
 
 
-def seed_release(profile, source, node, env):
-    subprocess.run([node, "--experimental-transform-types", HERE / "seed.mjs", source, profile],
+def seed_release(profile, source, node, env, only):
+    flags = ["--recently-deleted"] if not only or "recently-deleted-confirmation" in only else []
+    subprocess.run([node, "--experimental-transform-types", HERE / "seed.mjs", source, profile, *flags],
                    env=env, check=True, timeout=25)
