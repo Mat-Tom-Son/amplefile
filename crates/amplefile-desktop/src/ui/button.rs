@@ -1,7 +1,7 @@
 use super::{Ui, icons, row, tokens::*};
 use gpui::{
     Div, ElementId, FontWeight, IntoElement, Pixels, PressTransition, Rgba, SharedString, Stateful,
-    StyleTransition, prelude::*,
+    StyleTransition, Styled, prelude::*,
 };
 use gpui_component::tooltip::Tooltip;
 use std::time::Duration;
@@ -25,6 +25,23 @@ pub enum ButtonSize {
 }
 
 impl ButtonSize {
+    /// Typography and sizing shared with toolkit-backed commands.
+    pub fn style<S: Styled + FluentBuilder>(self, ui: Ui, control: S) -> S {
+        let (height, padding, gap, radius, text) = self.geometry(ui.metrics);
+        ui.metrics
+            .text(control, text)
+            .min_w_0()
+            .h(height)
+            .when(matches!(self, Self::Dialog), |button| {
+                button.min_w(DIALOG_BUTTON_WIDTH)
+            })
+            .flex_shrink_0()
+            .px(padding)
+            .gap(gap)
+            .rounded(radius)
+            .font_weight(FontWeight::MEDIUM)
+    }
+
     fn geometry(self, m: Metrics) -> (Pixels, Pixels, Pixels, Pixels, Text) {
         match self {
             Self::Compact => (
@@ -125,7 +142,7 @@ impl Button {
     /// Build the command with the selected size and the UI's text metrics.
     pub fn build(self) -> impl IntoElement<Element = Stateful<Div>> {
         let p = self.ui.palette;
-        let (height, padding, gap, radius, text) = self.size.geometry(self.ui.metrics);
+        let (height, _, _, _, text) = self.size.geometry(self.ui.metrics);
         let tile = matches!(self.size, ButtonSize::Tile);
         let (foreground, fill) = match self.variant {
             ButtonVariant::Primary => (p.on_accent, Some(p.accent)),
@@ -135,21 +152,14 @@ impl Button {
             ButtonVariant::Secondary if tile => (p.text, Some(p.card)),
             ButtonVariant::Secondary => (p.text, Some(p.control)),
         };
-        let button = row()
-            .id(self.id)
-            .min_w_0()
+        let button = self
+            .size
+            .style(self.ui, row().id(self.id))
+            .h_auto()
             .min_h(height)
-            .when(matches!(self.size, ButtonSize::Dialog), |button| {
-                button.min_w(DIALOG_BUTTON_WIDTH)
-            })
-            .flex_shrink_0()
             .when(self.fill_row, |button| button.flex_1())
             .justify_center()
-            .px(padding)
-            .gap(gap)
-            .rounded(radius)
             .text_color(foreground)
-            .font_weight(FontWeight::MEDIUM)
             .when(tile, |button| {
                 button.border(BORDER).border_color(p.card_border)
             })
@@ -169,6 +179,8 @@ pub enum IconButtonSize {
     Heading,
     ChatHeading,
     DialogClose,
+    SettingsClose,
+    PathClear,
     Send,
 }
 
@@ -191,6 +203,8 @@ impl IconButtonSize {
                 SPACE_12,
                 RADIUS_CAPSULE,
             ),
+            Self::SettingsClose => (TOOL_WIDTH, TOOL_WIDTH, SMALL_ICON, RADIUS_CAPSULE),
+            Self::PathClear => (HEADING_ACTION, HEADING_ACTION, SPACE_10, RADIUS_CAPSULE),
         }
     }
 }
@@ -246,15 +260,18 @@ impl IconButton {
             IconButtonSize::Send if self.selected => p.on_accent,
             _ if self.selected => p.text,
             IconButtonSize::Heading | IconButtonSize::ChatHeading => p.subtle,
+            IconButtonSize::PathClear => p.card,
             _ => p.muted,
         };
         let fill = if matches!(self.size, IconButtonSize::Send) {
             Some(if self.selected { p.accent } else { p.selected })
+        } else if matches!(self.size, IconButtonSize::PathClear) {
+            Some(p.subtle)
         } else if self.selected {
             Some(p.selected)
         } else if matches!(
             self.size,
-            IconButtonSize::Search | IconButtonSize::DialogClose
+            IconButtonSize::Search | IconButtonSize::DialogClose | IconButtonSize::SettingsClose
         ) {
             Some(p.capsule)
         } else {

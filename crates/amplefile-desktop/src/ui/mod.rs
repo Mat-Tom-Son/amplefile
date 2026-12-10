@@ -1,18 +1,25 @@
 //! File-window components based on the released Linux interface.
 
+mod appearance;
 mod button;
 mod ellipsis;
 pub mod icons;
 mod rows;
+mod settings;
 mod surfaces;
 pub mod tokens;
 
+pub use appearance::{AppearancePreview, PresetSwatch};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
 pub use rows::{
     InfoRow, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, SectionKind, Toggle, UpdateRow,
     chat_heading_label,
 };
-pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};
+pub use settings::{
+    CustomizePane, ModelColumns, NumberField, SegmentedControl, Select, SettingsPane, SettingsRow,
+    ShortcutRow,
+};
+pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind, ListBox, PathSheetFrame};
 
 use gpui::{Div, Rgba, SharedString, div, prelude::*};
 use tokens::{Metrics, Text};
@@ -50,6 +57,16 @@ pub struct Ui {
 impl Ui {
     /// Single-line labels used by the release's text-overflow: ellipsis rules.
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
+        self.single_line(value.into(), style, false)
+    }
+
+    /// .fm-goto-path keeps the name and nearest parents at the end.
+    pub fn path_label(self, path: impl Into<SharedString>) -> Div {
+        self.single_line(path.into(), Text::Compact, true)
+            .text_right()
+    }
+
+    fn single_line(self, value: SharedString, style: Text, trim_start: bool) -> Div {
         self.metrics
             .text(
                 row()
@@ -58,7 +75,7 @@ impl Ui {
                     .overflow_hidden(),
                 style,
             )
-            .child(ellipsis::Ellipsis(value.into()))
+            .child(ellipsis::Ellipsis { value, trim_start })
     }
 }
 
