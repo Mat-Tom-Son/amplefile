@@ -33,6 +33,40 @@ impl SearchScope {
 /// .fm-best-h and .fm-best-hit, above the ordinary result table.
 pub struct BestMatch;
 
+/// .fm-ask-row and its icon, label, and Return hint.
+pub struct SearchAsk;
+
+impl SearchAsk {
+    pub fn render(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        label: impl Into<gpui::SharedString>,
+    ) -> Stateful<Div> {
+        row()
+            .id(id)
+            .tab_index(0)
+            .h(ui.metrics.search_ask())
+            .mx(SPACE_8)
+            .mt(SPACE_6)
+            .mb(SPACE_8)
+            .px(SPACE_10)
+            .gap(SPACE_8)
+            .rounded(RADIUS_CONTROL)
+            .bg(ui.palette.accent.opacity(0.14))
+            .hover(move |button| button.bg(ui.palette.accent.opacity(0.22)))
+            .text_color(ui.palette.link)
+            .child(super::icons::glyph("sparkle", ICON))
+            .child(ui.ellipsis(label, Text::Body).flex_1())
+            .child(
+                ui.metrics
+                    .text(div(), Text::Caption)
+                    .flex_shrink_0()
+                    .text_color(ui.palette.subtle)
+                    .child("Return"),
+            )
+    }
+}
+
 impl BestMatch {
     pub fn heading(ui: Ui) -> Div {
         ui.metrics

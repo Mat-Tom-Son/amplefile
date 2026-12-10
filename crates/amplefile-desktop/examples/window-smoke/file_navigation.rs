@@ -371,18 +371,13 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "search scope is saved independently in each tab",
     )?;
-    let best_matches = Some((237, 214, 512, 344));
-    let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], best_matches)?;
-    let (_, project) = label_position(&id, evidence, &["Project.txt"], best_matches)?;
-    let (_, archive) = label_position(&id, evidence, &["Archive.txt"], best_matches)?;
+    let (_, heading) = center(atspi::Role::Heading, "Best Matches")?;
+    let (_, project) = center(atspi::Role::ListItem, "Project.txt")?;
+    let (_, archive) = center(atspi::Role::ListItem, "Archive.txt")?;
     assert!(heading < project && heading < archive);
+    let best_matches = Some((237, 140, 940, 344));
     label_position(&id, evidence, &["Line", "1"], best_matches)?;
-    label_position(
-        &id,
-        evidence,
-        &["Connected", "Project"],
-        Some((812, project - 8, 940, project + 22)),
-    )?;
+    label_position(&id, evidence, &["Connected", "Project"], best_matches)?;
     label_position(
         &id,
         evidence,

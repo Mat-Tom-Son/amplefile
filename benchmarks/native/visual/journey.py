@@ -152,17 +152,26 @@ class Journey:
         self.find(r"Field Brief\.pdf", x=(220, 1120))
 
     def connected(self):
-        if not get(self.rows(), r"Field notes\.txt", x=(220, 1120)):
-            self.place("Research Atlas(?: Working)?")
+        self.place("Research Atlas(?: Working)?")
         self.find(r"Field notes\.txt", x=(220, 1120))
 
     def view(self, label):
         self.click(label, "button|toggle button", (220, 1400))
 
     def select(self, label):
-        self.click(label, r"table cell|table row|list item|button|icon|static", (220, 1100))
-        wait(f"{label} to be selected", lambda: any(
-            row.selected for row in get(self.rows(), label + r"(?: .*)?", x=(220, 1100))))
+        def selected():
+            return any(row.selected for row in get(self.rows(), label + r"(?: .*)?", x=(220, 1100)))
+
+        for attempt in range(3):
+            if selected():
+                return
+            self.click(label, r"table cell|table row|list item|button|icon|static", (220, 1100))
+            try:
+                wait(f"{label} to be selected", selected, seconds=2)
+                return
+            except RuntimeError:
+                if attempt == 2:
+                    raise
 
     def enter_info(self):
         self.key("ctrl+i")

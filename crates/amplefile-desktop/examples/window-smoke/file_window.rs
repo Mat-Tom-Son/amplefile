@@ -99,7 +99,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     find(&["Paste", "and", "Match", "Style"], None)?;
     click(&["Select", "All"], None)?;
     xd(&["type", "AnotherFile"])?;
-    find(&["AnotherFile.txt"], RESULTS)?;
+    accessibility.find(atspi::Role::ListItem, "AnotherFile.txt")?;
     click(&["Edit"], TITLEBAR)?;
     click(&["Select", "All"], None)?;
     click(&["Edit"], TITLEBAR)?;

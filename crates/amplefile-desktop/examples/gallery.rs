@@ -2,7 +2,7 @@
 use amplefile_desktop::ui::{
     BestMatch, Button, ButtonSize, ButtonVariant, Card, Chip, ColumnHeader, DialogFrame, Field,
     FieldKind, FileRow, FileTile, FolderTabs, IconButton, IconButtonSize, InfoRow, ItemInfo,
-    ListRow, MenuRow, NavRow, NavRowKind, Palette, PathBar, PreviewFrame, SearchScope,
+    ListRow, MenuRow, NavRow, NavRowKind, Palette, PathBar, PreviewFrame, SearchAsk, SearchScope,
     SectionHeader, Toggle, ToolGroup, TrashBar, Ui, UpdateRow, chat_heading_label, icons,
     tokens::*,
 };
@@ -435,7 +435,12 @@ impl Gallery {
                             "Bring the budget and the field notes.".into(),
                         )),
                 ),
-            );
+            )
+            .child(SearchAsk::render(
+                ui,
+                "gallery-search-ask",
+                "Ask the Worker to find “field notes”",
+            ));
         let trash = TrashBar::layout()
             .child(TrashBar::note(
                 ui,

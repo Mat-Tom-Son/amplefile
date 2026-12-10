@@ -1358,7 +1358,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::Button, "Trash")?;
     at("Trash")?;
     #[cfg(target_os = "linux")]
-    select_file("a-source.txt")?;
+    accessibility.activate(atspi::Role::ListItem, "a-source.txt")?;
     capture(&id, evidence, "trash.png")?;
     #[cfg(target_os = "linux")]
     accessibility.activate(atspi::Role::Button, "Put Back")?;

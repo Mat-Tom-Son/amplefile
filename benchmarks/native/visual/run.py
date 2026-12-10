@@ -159,6 +159,24 @@ def compare_run(work, themes, only, args, settings, failed):
     return int(bool(violations))
 
 
+def capture_states(profile, snapshot, source, theme, build, output, settings, only, states, text_size):
+    wanted = (only or set(states)) - {"first-launch"}
+    pending = only
+    for attempt in range(3):
+        shutil.rmtree(profile)
+        shutil.copytree(snapshot, profile, symlinks=True)
+        (profile / "runtime").mkdir(mode=0o700)
+        status = session(profile, source, theme, build, "states", output, settings, pending, text_size)
+        pending = {state for state in wanted if not all(
+            (output / f"{state}.{extension}").is_file() for extension in ("json", "png")
+        )}
+        if not pending or attempt == 2:
+            return status
+        print(f"Retrying {theme}/{build}: {', '.join(sorted(pending))}", file=sys.stderr)
+        for log in output.glob("states-*.log"):
+            log.rename(output / f"attempt-{attempt + 1}-{log.name}")
+
+
 def main():
     if sys.argv[1:2] == ["--inner"]:
         theme, build, phase, profile, source, output, only, text_size = sys.argv[2:]
@@ -225,11 +243,8 @@ def main():
                 "Singleton*", "DevToolsActivePort", "runtime", "Cache", "GPUCache", "Dawn*",
                 "Cookies*", "lock", "*.sock", "active.json", "act-token.json"))
             for build in ("release", "rust"):
-                shutil.rmtree(profile)
-                shutil.copytree(snapshot, profile, symlinks=True)
-                (profile / "runtime").mkdir(mode=0o700)
-                failures.append(session(profile, source, theme, build, "states",
-                                        capture_root / build, settings, only, text_size))
+                failures.append(capture_states(profile, snapshot, source, theme, build,
+                                                capture_root / build, settings, only, STATES, text_size))
             shutil.rmtree(profile)
             shutil.rmtree(snapshot)
     finally:

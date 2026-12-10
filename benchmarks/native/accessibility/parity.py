@@ -1705,6 +1705,7 @@ def file_window(exe, folder, scratch):
             activate(create)
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
 
+            focus_window("AmpleFile", (1280, 800))
             activate(named("Search", "button"))
             search = named(f"Search {folder.name}", "entry")
             named("Icons", "toggle button")

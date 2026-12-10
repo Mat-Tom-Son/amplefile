@@ -79,6 +79,7 @@ Add `--dark` or `--large` to inspect either Appearance setting.
 | `.fm-trash-bar`, `.fm-trash-actions` | TrashBar | 16 px side insets, 10 / 8 px top and bottom, 6 px action gap |
 | `.fm-tab-bar`, `.fm-tab`, `.fm-tab-close` | FolderTabs | 38 px bar, up to 200 × 28 px per tab, 18 px close control |
 | `.fm-preview`, `.fm-preview-bar`, `.fm-preview-text` | PreviewFrame | Up to 760 × 620 px, 40 px header, 12 px preview text |
+| `.fm-ask-row` | SearchAsk | 30 px at Standard, 36 px at Large, 10 px horizontal padding, 7 px corner radius |
 | `.fm-info-header`, `.fm-hd`, `.fm-crow` | ItemInfo, InfoRow | 4 / 10 px header insets, 124 px thumbnail frame, 36 px row minimum |
 
 ## Reproduce

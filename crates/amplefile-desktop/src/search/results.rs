@@ -7,7 +7,8 @@ use crate::semantics::{self, Description};
 use crate::views::{BLUE, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
 use amplefile_desktop::ui::{
-    BestMatch, ColumnHeader, FileRow, ResultColumns, SearchField, SearchScope, Ui, tokens,
+    BestMatch, ColumnHeader, FileRow, ResultColumns, SearchAsk, SearchField, SearchScope, Ui,
+    tokens,
 };
 use gpui::{Div, Pixels, div};
 use gpui_component::input::{Enter, Escape, Input, MoveDown, MoveUp};
@@ -180,7 +181,19 @@ impl FileManager {
                 .splice(0..self.search.ranked_list_rows, ranked_rows);
             self.search.ranked_list_rows = ranked_rows;
         }
-        let count = ranked_rows + 1 + self.search.ordinary_count();
+        let result_rows = ranked_rows + 1 + self.search.ordinary_count();
+        let ask_label = self
+            .worker_for_search()
+            .filter(|_| !self.search.running && !query.trim().is_empty())
+            .map(|worker| {
+                let who = if worker.name == self.place_name() {
+                    "the Worker".to_owned()
+                } else {
+                    format!("the {} Worker", worker.name)
+                };
+                format!("Ask {who} to find “{}”", query.trim())
+            });
+        let count = result_rows + usize::from(ask_label.is_some());
         let known = self.search.scroll.item_count();
         if known < count {
             self.search.scroll.splice(known..known, count - known);
@@ -197,6 +210,25 @@ impl FileManager {
                         gpui::list(
                             self.search.scroll.clone(),
                             cx.processor(move |this, row_index, w, cx| {
+                                if row_index == result_rows
+                                    && let Some(label) = &ask_label
+                                {
+                                    return Description::new(
+                                        "ask-to-find",
+                                        Role::Button,
+                                        label.clone(),
+                                    )
+                                    .press(
+                                        SearchAsk::render(
+                                            crate::appearance::file_ui(),
+                                            "ask-search-worker",
+                                            label.clone(),
+                                        )
+                                        .control_feedback(),
+                                        cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
+                                    )
+                                    .into_any_element();
+                                }
                                 Self::search_result_row(
                                     this,
                                     row_index,
@@ -230,27 +262,7 @@ impl FileManager {
                 }),
             );
             body.child(row().px(tokens::SPACE_8).gap_2().flex_wrap().child(caption(text)).child(search))
-        })
-        .when_some(
-            self.worker_for_search()
-                .filter(|_| !self.search.running && !query.trim().is_empty()),
-            |body, worker| {
-                let who = if worker.name == self.place_name() {
-                    "the Worker".to_owned()
-                } else {
-                    format!("the {} Worker", worker.name)
-                };
-                let label = format!("Ask {who} to find “{}”", query.trim());
-                body.child(Description::new("ask-to-find", Role::Button, label.clone()).press(
-                    row().id("ask-search-worker").mx(tokens::SPACE_8).mb(tokens::SPACE_5).px(tokens::SPACE_8)
-                        .h(tokens::SEARCH_SCOPE_HEIGHT).gap(tokens::SPACE_8).rounded_md().control_feedback()
-                        .child(icon("sparkle", 16., BLUE))
-                        .child(div().flex_1().min_w_0().truncate().child(label))
-                        .child(caption("Return").flex_shrink_0()),
-                    cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
-                ))
-            },
-        );
+        });
         shell.child(self.paint_file_contents(window, body))
     }
 
@@ -300,6 +312,15 @@ impl FileManager {
         let open_target = target.clone();
         let focused = this.search.results_focus.is_focused(w);
         let row = if let Some(rank) = &hit.rank {
+            let location = if chat {
+                Some(
+                    hit.folder
+                        .as_ref()
+                        .map_or_else(|| "Chat".into(), |folder| format!("Chat · {folder}").into()),
+                )
+            } else {
+                hit.folder.clone()
+            };
             BestMatch::layout(ui, active)
                 .child(
                     div()
@@ -326,7 +347,7 @@ impl FileManager {
                 .child(BestMatch::text(
                     ui,
                     hit.title.clone(),
-                    hit.folder.clone(),
+                    location,
                     BestMatch::metadata(ui, rank.location.clone(), rank.fresh, rank.strong),
                     rank.excerpt.clone().into(),
                 ))
@@ -344,7 +365,6 @@ impl FileManager {
                 focused,
             )
             .w((width - tokens::SPACE_8 * 2.).max(Pixels::ZERO))
-            .ml(tokens::SPACE_8)
             .child(
                 FileRow::name()
                     .w(name)

@@ -302,6 +302,10 @@ impl Metrics {
         self.row(26.)
     }
 
+    pub fn search_ask(self) -> Pixels {
+        self.scaled(30.)
+    }
+
     pub fn menu_row(self) -> Pixels {
         self.control(24., Text::Body)
     }
