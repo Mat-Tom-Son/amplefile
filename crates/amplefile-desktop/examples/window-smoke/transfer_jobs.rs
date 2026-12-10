@@ -239,7 +239,29 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
 
     let visible = destination.join("OpacityCheck.txt");
     fs::write(&visible, b"visibility fixture")?;
-    let (x, y) = label_position(&id, evidence, &["OpacityCheck.txt"], ROWS)?;
+    let opacity_label = |name: &str| -> Result<(u32, u32)> {
+        accessibility.find(atspi::Role::TableRow, name)?;
+        let frame = evidence.join("locate-control.png");
+        let mut point = None;
+        wait_until(
+            || {
+                point = capture(&id, evidence, "locate-control.png")
+                    .and_then(|()| image_words(&frame, ROWS))
+                    .ok()
+                    .and_then(|words| {
+                        words.into_iter().find_map(|(word, x, y)| {
+                            // OCR can join the adjacent document icon or a leading dot to the name.
+                            (word.trim_start_matches(['-', '.']) == "OpacityCheck.txt")
+                                .then_some((x, y))
+                        })
+                    });
+                point.is_some()
+            },
+            "the rendered opacity fixture label",
+        )?;
+        point.ok_or_else(|| "Opacity fixture label had no position".into())
+    };
+    let (x, y) = opacity_label("OpacityCheck.txt")?;
     capture(&id, evidence, "ordinary-opacity.png")?;
     let visible_crop = format!("110x16+{}+{}", x - 54, y - 8);
     fs::rename(visible, destination.join(".OpacityCheck.txt"))?;
@@ -254,7 +276,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "key",
         "ctrl+h",
     ])?;
-    let (x, y) = label_position(&id, evidence, &["OpacityCheck.txt"], ROWS)?;
+    let (x, y) = opacity_label(".OpacityCheck.txt")?;
     capture(&id, evidence, "hidden-opacity.png")?;
     let hidden_crop = format!("110x16+{}+{}", x - 54, y - 8);
     assert!(
