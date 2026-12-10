@@ -58,6 +58,11 @@ struct SeenReplies {
     replies: BTreeMap<String, String>,
 }
 
+struct ChatRowInteraction {
+    focus_scope: FocusHandle,
+    hovered: bool,
+}
+
 impl ChatList {
     pub(crate) fn load(state: &Path) -> Self {
         let mut seen: SeenReplies = preferences::read(&state.join(SEEN))
@@ -524,6 +529,17 @@ impl FileManager {
                 )
                 .read(cx)
                 .clone();
+            let interaction = window.use_keyed_state(
+                SharedString::from(format!("sidebar-chat-action-layout-{key}")),
+                cx,
+                |_, cx| ChatRowInteraction {
+                    focus_scope: cx.focus_handle().tab_stop(false),
+                    hovered: false,
+                },
+            );
+            let row_state = interaction.read(cx);
+            let row_scope = row_state.focus_scope.clone();
+            let reserve_action = row_state.hovered || row_scope.contains_focused(window, cx);
             let accessible_name = label.clone();
             let glyph = styled_glyph(
                 true,
@@ -586,7 +602,7 @@ impl FileManager {
             let chat_row = NavRow::render(
                 ui,
                 SharedString::from(key.clone()),
-                NavRowKind::Chat,
+                NavRowKind::Chat { reserve_action },
                 false,
                 glyph,
                 lines,
@@ -605,7 +621,19 @@ impl FileManager {
             let branch = self.branch_toggle(&folder.id, &id, &record.chat.title, frame_time, cx);
             list = list.child(crate::motion::sidebar_chat_entrance(
                 div()
+                    .id(SharedString::from(format!(
+                        "sidebar-chat-action-hover-{key}"
+                    )))
                     .group("sidebar-chat-row")
+                    .track_focus(&row_scope)
+                    .on_hover(move |hovered, _, cx| {
+                        interaction.update(cx, |state, cx| {
+                            if state.hovered != *hovered {
+                                state.hovered = *hovered;
+                                cx.notify();
+                            }
+                        });
+                    })
                     .relative()
                     .flex_none()
                     .w(width)
