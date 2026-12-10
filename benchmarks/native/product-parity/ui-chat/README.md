@@ -291,6 +291,19 @@ above Rust at Standard. The closed historical step chip is 7 px higher
 in Rust than in 0.4.1 at Standard. The geometry files record these
 differences alongside the matched composer controls and header button.
 
+The focused dark Standard recheck after the File List merge captured all
+five primary states and reported 507 selected element violations.
+Whole-window match scores were 34.3% for Worker Chat, 46.7% for message
+suggestions, 39.6% for the model picker, 40.4% for Context, and 37.2% for
+the Agent. Both apps completed the live Worker answers. The Copy Message
+controls still had position differences as large as 91 px.
+[Scores and counts](final/integrated-dark/metrics.tsv) ·
+[Worker](final/integrated-dark/worker-chat-pair.png) ·
+[Suggestions](final/integrated-dark/message-suggestions-pair.png) ·
+[Models](final/integrated-dark/model-picker-pair.png) ·
+[Context](final/integrated-dark/context-control-pair.png) ·
+[Agent](final/integrated-dark/agent-popover-pair.png)
+
 The final Worker recheck reported 292 selected element violations at
 Standard and 290 at Large. The short question heading stays on one line
 at Standard, and the answer placeholder starts at the top left at both
