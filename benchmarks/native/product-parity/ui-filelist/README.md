@@ -118,3 +118,30 @@ the Search images were captured.
 
 Portable images mask the account details, Trash locations, and mounted
 volume labels. The harness measures the original captures.
+
+## Release performance
+
+Three alternating baseline and candidate pairs used a shared 100,000-file
+fixture, eight X11 wheel detents per mode, and a 30-second stationary List
+sample per build. Each trial used a fresh profile and private display and
+buses. The optimized baseline was `18d156ed` and the candidate was
+`d2966fe5`. Load at the wheel trials ranged from 8.68 to 25.00.
+
+| Workload | Baseline median | Candidate median | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel to first changed pixels | 30.37 ms | 49.00 ms | +16.11 ms |
+| Icons wheel to first changed pixels | 33.46 ms | 47.66 ms | +0.66 ms |
+| Desktop CPU while stationary | 0.70% | 0.70% | −0.10 pp |
+| Engine CPU while stationary | 0.033% | 0.033% | 0.00 pp |
+
+Two List pairs were slower by 16.11 ms and 22.17 ms. The first pair was
+faster by 51.57 ms during the highest load. The List performance gate remains
+open. The median paired Icons change is below the driver's roughly 8 ms
+polling interval. CPU is a percentage of one logical CPU.
+[All paired samples and binary hashes](performance.json)
+
+```sh
+LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  target/design-verified-window/amplefile-desktop target/release/amplefile-desktop \
+  target/ui-filelist-perf --pairs 3 --seconds 30 --mode list --mode icons
+```
