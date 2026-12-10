@@ -173,7 +173,7 @@ impl FileManager {
             format!("{} asks", self.question_origin()),
         ));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
-            block = block
+            let mut group = WorkQuestion::field_group()
                 .children(
                     q.header
                         .as_ref()
@@ -181,7 +181,7 @@ impl FileManager {
                 )
                 .child(WorkQuestion::prompt(ui, q.prompt.clone()));
             if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
-                block = block.child(caption(format!("Choose at least {minimum}.")));
+                group = group.child(caption(format!("Choose at least {minimum}.")));
             }
             let mut chips = div().flex().flex_wrap().gap(SPACE_6);
             for (oi, o) in q.options.iter().enumerate() {
@@ -227,7 +227,7 @@ impl FileManager {
                         .children(
                             o.description
                                 .as_ref()
-                                .map(|text| WorkQuestion::heading(ui, text.clone())),
+                                .map(|text| WorkQuestion::heading(ui, text.clone()).mt(SPACE_4)),
                         )
                         .children(o.preview.as_ref().map(|text| {
                             caption(text.clone()).font_family(crate::appearance::code_family())
@@ -269,10 +269,10 @@ impl FileManager {
                 );
             }
             if !q.options.is_empty() {
-                block = block.child(chips);
+                group = group.child(chips);
             }
             if let Some(input) = &field.input {
-                block = block.child(crate::motion::chat::QuestionField {
+                group = group.child(crate::motion::chat::QuestionField {
                     id: ("interaction-field", qi).into(),
                     focus: input.read(cx).focus_handle(cx),
                     input: crate::semantics::input(
@@ -292,6 +292,7 @@ impl FileManager {
                     .into_any_element(),
                 });
             }
+            block = block.child(group);
         }
         if let Some(error) = &form.error {
             block = block.child(

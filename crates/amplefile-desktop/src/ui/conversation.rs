@@ -83,6 +83,12 @@ impl Transcript {
             .py(SPACE_7)
     }
 
+    pub fn assistant(line: Div, agent: bool) -> Div {
+        line.when(!agent, |line| {
+            line.px(Self::inset(agent) + SPACE_2).py(SPACE_7 + SPACE_6)
+        })
+    }
+
     pub fn user_bubble(fill: Rgba, paragraph_margin: Pixels) -> Div {
         column()
             .flex_shrink_0()
@@ -102,7 +108,7 @@ impl Transcript {
             })
             .mt(SPACE_2)
             .gap(SPACE_5)
-            .when(user && !agent, |footer| footer.mb(-SPACE_8))
+            .when(user && !agent, |footer| footer.mb(-SPACE_8).gap(SPACE_8))
     }
 
     pub fn copy(ui: Ui, id: impl Into<ElementId>, agent: bool) -> Stateful<Div> {
@@ -493,6 +499,10 @@ impl WorkQuestion {
             .gap(SPACE_9)
             .border_l(SPACE_2)
             .border_color(accent)
+    }
+
+    pub fn field_group() -> Div {
+        column().min_w_0().gap(SPACE_8)
     }
 
     pub fn prompt(ui: Ui, label: impl Into<SharedString>) -> Div {

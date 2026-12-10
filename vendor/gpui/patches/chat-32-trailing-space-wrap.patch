@@ -1,0 +1,15 @@
+diff --git a/src/text_system/line_layout.rs b/src/text_system/line_layout.rs
+index 375a9bdc..d51fde5d 100644
+--- a/src/text_system/line_layout.rs
++++ b/src/text_system/line_layout.rs
+@@ -183,7 +183,9 @@ impl LineLayout {
+             let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
+             let width = next_x - last_boundary_x;
+ 
+-            if width > wrap_width && boundary > last_boundary {
++            // A trailing space can extend past the line without pushing the
++            // preceding word onto the next line. Break at the next glyph.
++            if ch != ' ' && width > wrap_width && boundary > last_boundary {
+                 // When used line_clamp, we should limit the number of lines.
+                 if let Some(max_lines) = max_lines
+                     && boundaries.len() >= max_lines - 1
