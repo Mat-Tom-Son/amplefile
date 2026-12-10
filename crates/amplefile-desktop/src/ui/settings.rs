@@ -365,6 +365,43 @@ impl SettingsRow {
             .child(label.into())
     }
 
+    /// .settings-list-row and its label, details and .settings-actions.
+    pub fn list_item(
+        ui: Ui,
+        label: impl Into<SharedString>,
+        details: impl IntoElement,
+        actions: impl IntoElement,
+        divided: bool,
+    ) -> Div {
+        Self::layout(ui, divided)
+            .gap(SPACE_12)
+            .py(SPACE_9)
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(SPACE_1)
+                    .child(div().font_weight(FontWeight::MEDIUM).child(label.into()))
+                    .child(details),
+            )
+            .child(actions)
+    }
+
+    pub fn list_details() -> Div {
+        column().gap(SPACE_1)
+    }
+
+    pub fn list_note(ui: Ui, text: impl Into<SharedString>) -> Div {
+        ui.metrics
+            .text(div(), Text::Caption)
+            .text_color(ui.palette.muted)
+            .child(text.into())
+    }
+
+    pub fn list_actions() -> Div {
+        row().flex_shrink_0().gap(SPACE_8)
+    }
+
     pub fn render(
         ui: Ui,
         label: impl Into<SharedString>,

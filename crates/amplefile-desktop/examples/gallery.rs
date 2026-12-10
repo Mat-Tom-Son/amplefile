@@ -383,6 +383,25 @@ impl Gallery {
         );
         let body = SettingsPane::body(&scroll)
             .child(style)
+            .child(SettingsRow::section(
+                ui,
+                "Other Apps",
+                Card::render(
+                    ui,
+                    [SettingsRow::list_item(
+                        ui,
+                        "Show Files from Other Apps",
+                        SettingsRow::list_note(ui, "Off: Files shows them."),
+                        SettingsRow::list_actions().child("Off").child(
+                            Button::new(ui, "file-manager-action", "Turn On")
+                                .size(ButtonSize::Settings)
+                                .variant(ButtonVariant::Primary)
+                                .build(),
+                        ),
+                        false,
+                    )],
+                ),
+            ))
             .child(keys)
             .child(retention)
             .child(preset)

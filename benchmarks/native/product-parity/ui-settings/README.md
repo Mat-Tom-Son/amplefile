@@ -8,6 +8,7 @@ The comparison uses the tagged Linux 0.4.1 RPM and an AmpleFile Rust Development
 | --- | --- | --- |
 | `.settings-window`, `.settings-tabs`, `.settings-tab`, `.settings-page-title` | 880 × 640 pane, 196 px rail, 28 px tabs, 52 px page header, 12 px frame radius | `SettingsPane` |
 | `.appearance-settings-row`, `.about-card`, `.limits-rows` | 40 px minimum settings rows, 36 px fact rows, 6 × 14 px insets, 16 px control gap | `SettingsRow` |
+| `.settings-list-row`, `.settings-actions` | 9 × 14 px insets, 12 px between text and actions, 8 px action gap, 11 px detail text | `SettingsRow::list_item` |
 | `.keyboard-shortcut-row`, `.keyboard-shortcut-keys kbd` | 32 px minimum rows, 20 px keycaps, 5 px keycap corner radius | `ShortcutRow` |
 | `.theme-segmented-control`, `.capabilities-type-chips` | 2 px inset, 24 px segments, 6 px segment radius | `SegmentedControl` |
 | `.settings-tab-panel select`, `.model-catalog-trigger` | 26 px height, 205 px Appearance selector width, 7 px radius | `Select` |
