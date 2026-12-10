@@ -21,7 +21,8 @@ SETTINGS_STATES = tuple(f"settings-{label.lower().replace(' ', '-')}" for label 
 STATES = (
     "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs",
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
-    "worker-chat", "worker-chat-media", "message-suggestions", "model-picker", "context-control",
+    "worker-chat", "worker-chat-media", "worker-chat-header", "message-suggestions", "model-picker",
+    "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
     "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice", "tooltip",
     "search", "agent-popover", "agent-model-picker", "trash", "recents", "tour", "tour-intro", "tour-model",
@@ -585,10 +586,20 @@ class Journey:
         self.stage("chat-menu", self.chat_menu, "Rename…")
         self.key("Escape")
 
-        def context():
+        def worker_history():
             connected_info()
             self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
                        "button|list item|tree item", (0, 228))
+
+        def worker_header():
+            worker_history()
+            self.click("Review the Field Notes and Prepare a Long Summary for the Planning Meeting",
+                       "button|toggle button", (1100, 1440))
+        self.stage("worker-chat-header", worker_header, "New Chat")
+        self.key("Escape")
+
+        def context():
+            worker_history()
             self.open_context()
         self.stage("context-control", context, "Context")
         self.key("Escape")

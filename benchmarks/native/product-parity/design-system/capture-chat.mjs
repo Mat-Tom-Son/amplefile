@@ -16,8 +16,13 @@ const states = {
     ".fm-chat .message.user", ".fm-chat .message-surface", ".fm-chat .message-body",
     ".fm-chat .message-footer", ".fm-chat .message-copy-button",
     ".work-steps", ".work-steps-summary", ".work-step", ".work-step-line",
-    ".work-question", ".work-choice-button", ".work-question textarea", ".work-primary-button",
+    ".work-question", ".work-question-origin", ".work-question-field > small",
+    ".work-question-field > label", ".work-choice-button", ".work-question textarea",
+    ".work-primary-button",
     ".turn-files", ".turn-files li > button", ".child-work-row",
+  ],
+  "worker-chat-header": [
+    ".fm-ph", ".fm-ph-t", ".fm-ph-t .fm-chat-name", ".fm-ph-t svg", ".fm-menu",
   ],
   "worker-chat-media": [
     ".generated-images", ".generated-image", ".generated-image img",
@@ -60,6 +65,7 @@ function measure(selectors) {
     "display", "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
     "fontSize", "fontWeight", "lineHeight", "gap", "padding", "margin", "borderWidth",
     "borderRadius", "backgroundColor", "color", "boxShadow", "overflow", "gridTemplateColumns",
+    "opacity", "textOverflow", "whiteSpace",
   ];
   return Object.fromEntries(selectors.map(selector => [
     selector, Array.from(document.querySelectorAll(selector), node => {
