@@ -1,4 +1,4 @@
-use super::{Ui, button::feedback, column, row, tokens::*};
+use super::{Ui, button::feedback, column, tokens::*};
 use gpui::{
     Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, Styled, div, prelude::*, px,
     relative,
