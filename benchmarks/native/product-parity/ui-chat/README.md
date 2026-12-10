@@ -99,13 +99,42 @@ both themes. Rust also recorded both answers on the originating Engine turn.
 [Dark 0.4.1](standard/dark/worker-question-release.json) · [Dark Rust](standard/dark/worker-question-rust.json) ·
 [Light 0.4.1](standard/light/worker-question-release.json) · [Light Rust](standard/light/worker-question-rust.json)
 
+## Large Text Size at the merged base
+
+The harness produced all 16 pairs at Text Size Large (scale 1.2). The strict
+gate reported 2,062 selected element violations. The lane terminal ended
+after the report was written. Two of the four live question continuations
+timed out in this sweep.
+
+| Theme | State | Within tolerance | Same pixels | Evidence |
+| --- | --- | ---: | ---: | --- |
+| dark | worker-chat | 21.1% | 74.0% | [Pair](large/dark/worker-chat-pair.png) · [Geometry](large/dark/worker-chat.tsv) |
+| dark | worker-chat-media | 22.0% | 76.6% | [Pair](large/dark/worker-chat-media-pair.png) · [Geometry](large/dark/worker-chat-media.tsv) |
+| dark | message-suggestions | 27.9% | 75.7% | [Pair](large/dark/message-suggestions-pair.png) · [Geometry](large/dark/message-suggestions.tsv) |
+| dark | model-picker | 23.7% | 70.6% | [Pair](large/dark/model-picker-pair.png) · [Geometry](large/dark/model-picker.tsv) |
+| dark | context-control | 25.0% | 75.5% | [Pair](large/dark/context-control-pair.png) · [Geometry](large/dark/context-control.tsv) |
+| dark | agent-popover | 21.4% | 77.0% | [Pair](large/dark/agent-popover-pair.png) · [Geometry](large/dark/agent-popover.tsv) |
+| dark | older-chat | 23.7% | 77.3% | [Pair](large/dark/older-chat-pair.png) · [Geometry](large/dark/older-chat.tsv) |
+| dark | older-chat-steps | 24.7% | 77.2% | [Pair](large/dark/older-chat-steps-pair.png) · [Geometry](large/dark/older-chat-steps.tsv) |
+| light | worker-chat | 21.1% | 88.9% | [Pair](large/light/worker-chat-pair.png) · [Geometry](large/light/worker-chat.tsv) |
+| light | worker-chat-media | 23.0% | 89.4% | [Pair](large/light/worker-chat-media-pair.png) · [Geometry](large/light/worker-chat-media.tsv) |
+| light | message-suggestions | 27.9% | 90.9% | [Pair](large/light/message-suggestions-pair.png) · [Geometry](large/light/message-suggestions.tsv) |
+| light | model-picker | 23.7% | 85.1% | [Pair](large/light/model-picker-pair.png) · [Geometry](large/light/model-picker.tsv) |
+| light | context-control | 25.0% | 89.5% | [Pair](large/light/context-control-pair.png) · [Geometry](large/light/context-control.tsv) |
+| light | agent-popover | 23.8% | 90.7% | [Pair](large/light/agent-popover-pair.png) · [Geometry](large/light/agent-popover.tsv) |
+| light | older-chat | 23.7% | 92.2% | [Pair](large/light/older-chat-pair.png) · [Geometry](large/light/older-chat.tsv) |
+| light | older-chat-steps | 23.5% | 92.1% | [Pair](large/light/older-chat-steps-pair.png) · [Geometry](large/light/older-chat-steps.tsv) |
+
 ## Child Chat window journey
 
-The Rust journey followed two real delegations, opened the nested question,
-sent one answer, and returned one level at a time. The native-provider
-child displayed its recorded reply and result. These captures cover the
-Rust window journey. A paired 0.4.1 Child Chat capture remains open.
-[Nested question](child-chats/child-question.png) · [Native child result](child-chats/provider-child.png) ·
+The running 0.4.1 release provided Child Chat row and breadcrumb measurements
+through its built-in Connected Folder fixture. The Rust journey followed two
+real delegations, opened the nested question, sent one answer, and returned one
+level at a time. The native-provider child displayed its recorded reply and
+result. The release and Rust examples use different fixtures, so a matched set
+of Child Chat captures remains open.
+[0.4.1 question](child-chats/released-question.png) · [Rust nested question](child-chats/child-question.png) ·
+[Rust native child result](child-chats/provider-child.png) ·
 [Delegation receipt](child-chats/child-journey.json) · [Provider projection](child-chats/provider-child.json)
 
 ## Component mapping

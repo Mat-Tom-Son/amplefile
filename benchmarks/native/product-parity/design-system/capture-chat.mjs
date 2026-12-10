@@ -4,6 +4,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const [state, output] = process.argv.slice(2);
+const childSelectors = [
+  ".child-work-row", ".child-row-title", ".child-row-copy", ".child-row-state",
+  ".child-row-chevron", ".child-chat-location", ".child-breadcrumb", ".child-meta",
+  ".child-chat-scroll", ".child-chat-footer", ".child-work-view", ".work-question",
+  ".work-question textarea",
+];
 const states = {
   "worker-chat": [
     ".fm-ph", ".fm-ph-t", ".fm-ph > .fm-capbtn", ".fm-chat .message-list",
@@ -36,6 +42,8 @@ const states = {
     ".popover-header-actions", ".popover-transcript", ".agent-composer", ".composer-field",
     ".composer-field textarea", ".composer-controls", ".composer-model-chip", ".composer-action",
   ],
+  "child-chat-row": childSelectors,
+  "child-chat-question": childSelectors,
 };
 const selectors = states[["older-chat", "older-chat-steps"].includes(state) ? "worker-chat" : state];
 if (!selectors) process.exit(0);
@@ -51,7 +59,7 @@ function measure(selectors) {
   const properties = [
     "display", "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
     "fontSize", "fontWeight", "lineHeight", "gap", "padding", "margin", "borderWidth",
-    "borderRadius", "backgroundColor", "color", "boxShadow", "overflow",
+    "borderRadius", "backgroundColor", "color", "boxShadow", "overflow", "gridTemplateColumns",
   ];
   return Object.fromEntries(selectors.map(selector => [
     selector, Array.from(document.querySelectorAll(selector), node => {

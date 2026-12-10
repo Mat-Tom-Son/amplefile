@@ -1,0 +1,279 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	table cell	Archives		244, 133, 396, 22	244, 126, 91, 25	0	-7	-305	3	305	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0	0.0.11.1.0
+outside	table cell	Field Studies		244, 195, 396, 22	244, 188, 121, 25	0	-7	-275	3	275	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0	0.0.11.3.0
+outside	table cell	Field notes.txt		244, 164, 396, 22	244, 157, 131, 25	0	-7	-265	3	265	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.0	0.0.11.2.0
+outside	button	Copy Message		1388, 175, 22, 25	1293, 176, 22, 24	-95	1	0	-1	95			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.0	0.0.17
+outside	button	Copy Message		1388, 390, 22, 25	1293, 373, 22, 24	-95	-17	0	-1	95			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1.0	0.0.22
+outside	column header	Date Modified		640, 97, 196, 26	579, 96, 250, 26	-61	-1	54	0	61	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.1	0.0.11.0.1
+outside	column header	Name		244, 97, 396, 26	244, 96, 335, 26	0	-1	-61	0	61	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0	0.0.11.0.0
+outside	table cell	Today at 1:52 AM		640, 133, 196, 22	579, 127, 250, 23	-61	-6	54	1	61	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1	0.0.11.1.1
+outside	table cell	Today at 1:52 AM		640, 164, 196, 22	579, 158, 250, 23	-61	-6	54	1	61	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1	0.0.11.2.1
+outside	table cell	Today at 1:52 AM		640, 195, 196, 22	579, 189, 250, 23	-61	-6	54	1	61	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1	0.0.11.3.1
+outside	landmark	Path	Path	264, 875, 842, 23	228, 872, 892, 28	-36	-3	50	5	50	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1	0.0.12
+outside	button	Action		943, 55, 28, 26	987, 54, 28, 26	44	-1	0	0	44			0.0.0.0.0.0.0.0.1.0.0.1.2.0.4	0.0.8
+outside	panel	View		866, 52, 64, 32	910, 51, 64, 32	44	-1	0	0	44	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.3	0.0.7
+outside	toggle button	Icons		869, 55, 28, 26	913, 54, 28, 26	44	-1	0	0	44			0.0.0.0.0.0.0.0.1.0.0.1.2.0.3.0	0.0.7.0
+outside	toggle button	List		899, 55, 28, 26	943, 54, 28, 26	44	-1	0	0	44			0.0.0.0.0.0.0.0.1.0.0.1.2.0.3.1	0.0.7.1
+outside	column header	Kind		932, 97, 172, 26	902, 96, 202, 26	-30	-1	30	0	30	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.3	0.0.11.0.3
+outside	table cell	Folder		932, 133, 172, 22	902, 127, 202, 23	-30	-6	30	1	30	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.3	0.0.11.1.3
+outside	table cell	Plain text		932, 164, 172, 22	902, 158, 202, 23	-30	-6	30	1	30	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.3	0.0.11.2.3
+outside	button	Field notes.txt		1207, 436, 97, 22	1206, 407, 97, 20	-1	-29	0	-2	29	11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0.0.1	0.0.23.1
+outside	paragraph	Prepare the next field visit		1237, 352, 161, 21	1234, 328, 186, 43	-3	-24	25	22	25	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.0	0.0.21
+outside	paragraph	Compare the notes from the north and south plots.		1185, 117, 213, 41	1183, 111, 237, 63	-2	-6	24	22	24	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0	0.0.16
+outside	column header	Size		836, 97, 96, 26	829, 96, 73, 26	-7	-1	-23	0	23	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.2	0.0.11.0.2
+outside	table cell	60 B		836, 164, 96, 22	829, 158, 73, 23	-7	-6	-23	1	23	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.2	0.0.11.2.2
+outside	button	Research Atlas	Path	601, 875, 102, 23	582, 877, 86, 19	-19	2	-16	-4	19	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.5	0.0.12.6
+outside	button	home	Path	548, 875, 44, 23	529, 877, 38, 19	-19	2	-6	-4	19	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.4	0.0.12.5
+outside	button	profile	Path	491, 875, 48, 23	472, 877, 42, 19	-19	2	-6	-4	19	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.3	0.0.12.4
+outside	button	run-z6qbb0bz	Path	383, 875, 99, 23	374, 877, 83, 19	-9	2	-16	-4	16	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.2	0.0.12.3
+outside	paragraph	Both plots recorded the same oak species. The north plot had three more samples.		1143, 252, 265, 41	1141, 247, 279, 40	-2	-5	14	-1	14	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1	0.0.19
+outside	button	File System	Path	264, 875, 80, 23	258, 877, 68, 19	-6	2	-12	-4	12	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.0	0.0.12.1
+outside	button	…	Path	353, 875, 21, 23	341, 877, 18, 19	-12	2	-3	-4	12	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.1	0.0.12.2
+outside	button	Close		1402, 2, 34, 35	1408, 7, 24, 24	6	5	-10	-11	11			0.0.0.0.0.0.0.0.1.0.0.0.2.2	0.0.3
+outside	button	Copy Message		1143, 301, 22, 25	1141, 290, 22, 24	-2	-11	0	-1	11			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.0	0.0.20
+outside	button	Minimize		1334, 2, 34, 35	1344, 7, 24, 24	10	5	-10	-11	11			0.0.0.0.0.0.0.0.1.0.0.0.2.0	0.0.1
+outside	button	Restore		1368, 2, 34, 35	1376, 7, 24, 24	8	5	-10	-11	11			0.0.0.0.0.0.0.0.1.0.0.0.2.1	0.0.2
+outside	separator	Resize the panel		1120, 40, 0, 860	1116, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.3	0.0.32
+outside	separator	Resize the sidebar		228, 40, 0, 860	224, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.1	0.0.31
+outside	button	Read Field notes.txt		1143, 211, 191, 26	1141, 206, 189, 26	-2	-5	-2	0	5	11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0.0	0.0.18.0
+within	button	Change the model saved for the AmpleFile Agent. Selected model: Field Notes Model		1048, 579, 140, 23	1048, 579, 138, 22	0	0	-2	-1	2	10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2.0	0.1.6
+within	button	Chats		1344, 54, 28, 27	1342, 55, 28, 26	-2	1	0	-1	2			0.1.0.0.0.0.0.0.1.0.0.0.1	0.1.1
+within	button	Documents	Sidebar	10, 192, 207, 35	10, 192, 207, 33	0	0	0	-2	2	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.1.0	0.0.4.2.2
+within	button	Hide Connected Folders inside Research Atlas	Sidebar	14, 396, 15, 35	14, 396, 15, 33	0	0	0	-2	2			0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0.0	0.0.4.3.2
+within	button	Trash	Sidebar	10, 89, 207, 35	10, 89, 207, 33	0	0	0	-2	2	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0	0.0.4.1
+within	button	Update Pi	Sidebar	10, 820, 207, 35	10, 821, 207, 33	0	1	0	-2	2	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.8	0.0.4.6
+within	button	home	Sidebar	10, 293, 207, 35	10, 292, 207, 33	0	-1	0	-2	2	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.4.0	0.0.4.2.5
+within	heading	New Chat		1042, 57, 298, 21	1042, 57, 296, 21	0	0	-2	0	2	11.5		0.1.0.0.0.0.0.0.1.0.0.0.0	0.1.0
+within	button	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	Sidebar	191, 677, 24, 25	191, 677, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.1	0.0.4.5.8
+within	button	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	Sidebar	191, 725, 24, 25	191, 725, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.1	0.0.4.5.10
+within	button	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	Sidebar	191, 581, 24, 25	191, 581, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.1	0.0.4.5.4
+within	button	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas	Sidebar	191, 629, 24, 25	191, 629, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.1	0.0.4.5.6
+within	button	Add a Connected Folder	Sidebar	195, 371, 20, 21	195, 371, 20, 20	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.4.1	0.0.4.3.0
+within	button	Add a Folder to the Sidebar	Sidebar	195, 134, 20, 21	195, 133, 20, 20	0	-1	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.2	0.0.4.2.0
+within	button	Back		243, 55, 28, 26	243, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.0	0.0.5
+within	button	Back to Info		1133, 55, 28, 26	1133, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	0.0.13
+within	button	Change the model saved for Research Atlas. Selected model: Field Notes Model		1141, 874, 141, 20	1141, 874, 140, 20	0	0	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.1.0	0.0.29
+within	button	Compare the North and South Field Studies Before the Workshop — Field Studies	Sidebar	10, 665, 207, 49	10, 665, 207, 48	0	0	0	-1	1	10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.0	0.0.4.5.7
+within	button	Desktop	Sidebar	10, 159, 207, 34	10, 158, 207, 34	0	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.0.0	0.0.4.2.1
+within	button	Downloads	Sidebar	10, 226, 207, 34	10, 225, 207, 34	0	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.2.0	0.0.4.2.3
+within	button	Draft Follow-up Questions for the Field Research Interviews — Field Studies	Sidebar	10, 713, 207, 49	10, 713, 207, 48	0	0	0	-1	1	10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.0	0.0.4.5.9
+within	button	File System	Sidebar	10, 499, 207, 35	10, 499, 207, 34	0	0	0	-1	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.6.0.0	0.0.4.4.0
+within	button	Forward		273, 55, 28, 26	273, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.1	0.0.6
+within	button	Hide Pi Update	Sidebar	193, 827, 20, 21	193, 828, 20, 20	0	1	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.9	0.0.4.7
+within	button	New Chat		1374, 54, 28, 27	1374, 55, 28, 26	0	1	0	-1	1			0.1.0.0.0.0.0.0.1.0.0.0.2	0.1.2
+within	button	New Chat	Sidebar	191, 542, 24, 25	191, 542, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.1	0.0.4.5.1
+within	button	Pictures	Sidebar	10, 259, 207, 35	10, 259, 207, 34	0	0	0	-1	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.3.0	0.0.4.2.4
+within	button	Project Notes	Sidebar	10, 327, 207, 34	10, 326, 207, 34	0	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.5.0	0.0.4.2.6
+within	button	Recents	Sidebar	10, 56, 207, 34	10, 55, 207, 34	0	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0	0.0.4.0
+within	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting		1167, 53, 241, 30	1167, 52, 241, 30	0	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1	0.0.14
+within	button	Settings	Sidebar	10, 854, 207, 34	10, 855, 207, 34	0	1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.11	0.0.4.8
+within	button	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	Sidebar	10, 617, 207, 49	10, 617, 207, 48	0	0	0	-1	1	10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0	0.0.4.5.5
+within	entry	Message AmpleFile Agent		1055, 541, 322, 28	1055, 541, 321, 28	0	0	-1	0	1			0.1.0.0.0.0.0.0.1.0.0.1.1.0.0	0.1.4
+within	entry	Search Research Atlas		1028, 52, 34, 32	1028, 51, 34, 32	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.6.0	0.0.9
+within	image	Runs on Pi		1414, 61, 14, 14	1414, 60, 14, 14	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.2	0.0.15
+within	image	Runs on Pi		1406, 60, 14, 15	1406, 61, 14, 14	0	1	0	-1	1			0.1.0.0.0.0.0.0.1.0.0.0.3	0.1.3
+within	landmark	Sidebar	Sidebar	0, 40, 228, 860	0, 39, 228, 861	0	-1	0	1	1	10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.0	0.0.4
+within	table	Research Atlas contents		228, 96, 892, 776	228, 95, 892, 777	0	-1	0	1	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1	0.0.11
+within	toggle button	Show or hide the panel		1075, 55, 28, 26	1075, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.7	0.0.10
+within	button	Field Studies	Sidebar	10, 430, 207, 34	10, 430, 207, 34	0	0	0	0	0	11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.1.0	0.0.4.3.3
+within	entry	Message Worker		1148, 835, 241, 28	1148, 835, 241, 28	0	0	0	0	0			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0.0	0.0.27
+within	frame	AmpleFile Agent		1028, 46, 400, 560	1028, 46, 400, 560	0	0	0	0	0			0.1	0.1
+within	frame	Research Atlas		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+reference only	article			1173, 110, 237, 82							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0	—
+reference only	article			1141, 205, 269, 127							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1	—
+reference only	article			1225, 345, 185, 62							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2	—
+reference only	article			1141, 420, 269, 58							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3	—
+reference only	button	Chats	Sidebar	14, 542, 173, 25							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.0	—
+rust only	button	Context. 2% used · 550 of 32.8K tokens			1344, 874, 75, 20								—	0.0.30
+reference only	button	Context. Usage updates after the next reply		1343, 874, 76, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2.0	—
+rust only	button	Copy Message			1141, 477, 22, 24								—	0.0.25
+reference only	button	Edit		182, 4, 49, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.1	—
+reference only	button	File		134, 4, 47, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
+rust only	button	Filter Chats	Sidebar		163, 542, 24, 24								—	0.0.4.5.2
+reference only	button	Go to Folder		236, 875, 22, 23									0.0.0.0.0.0.0.0.1.0.0.1.2.2.0	—
+rust only	button	Go to Folder	Path		234, 876, 22, 22								—	0.0.12.0
+reference only	button	Help		291, 4, 56, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.3	—
+rust only	button	Hide Chats	Sidebar		14, 542, 173, 24								—	0.0.4.5.0
+reference only	button	North Plot North Plot		1157, 599, 99, 60							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.0	—
+rust only	button	Research Atlas	Sidebar		10, 396, 207, 33								—	0.0.4.3.1
+reference only	button	Research Atlas Working	Sidebar	10, 396, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0.1	—
+rust only	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	Sidebar		10, 569, 207, 48								—	0.0.4.5.3
+reference only	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas · Asked You a Question	Sidebar	10, 569, 207, 49							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0	—
+rust only	button	Send			1395, 835, 28, 28								—	0.0.28
+rust only	button	Send			1382, 541, 28, 28								—	0.1.5
+reference only	button	Send Answer		1157, 739, 122, 38							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.3	—
+reference only	button	Send Message		1383, 541, 28, 28									0.1.0.0.0.0.0.0.1.0.0.1.1.1	—
+reference only	button	South Plot South Plot		1261, 599, 100, 60							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.1	—
+reference only	button	Stop Worker		1395, 835, 28, 28									0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0.1	—
+reference only	button	View		232, 4, 58, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.2	—
+reference only	document web	AmpleFile		0, 0, 1440, 900							13.5		0.0.0.0.0.0.0.0.1	—
+reference only	document web	AmpleFile Agent		1028, 46, 400, 560							13.5		0.1.0.0.0.0.0.0.1	—
+reference only	entry	Which plot should the team file first?		1157, 666, 253, 65									0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.3	—
+reference only	footer			228, 872, 892, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2	—
+reference only	footer			1173, 175, 237, 25							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1	—
+reference only	footer			1143, 301, 265, 25							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2	—
+reference only	footer			1225, 390, 185, 25							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1	—
+reference only	form			1141, 517, 269, 260							9.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0	—
+reference only	header			228, 40, 892, 56							11.5, 13.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0	—
+reference only	heading	Research Atlas		318, 55, 160, 26							13.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.2	—
+rust only	label	Read			1165, 407, 35, 20								—	0.0.23.0
+reference only	label	Which plot should the team file first?		1157, 570, 253, 22							10.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.1	—
+reference only	landmark			1028, 46, 400, 44							11.5		0.1.0.0.0.0.0.0.1.0.0.0	—
+reference only	landmark	AmpleFile Agent chat		1028, 90, 400, 434									0.1.0.0.0.0.0.0.1.0.0.1.0.0	—
+reference only	landmark	Application menu		134, 0, 213, 39							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1	—
+reference only	landmark	Application title bar		0, 0, 1440, 40							12.5, 13.5		0.0.0.0.0.0.0.0.1.0.0.0	—
+reference only	landmark	Chat		1120, 40, 320, 860							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4	—
+reference only	landmark	Chats	Sidebar	10, 533, 207, 229							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7	—
+reference only	landmark	Research Atlas		228, 40, 892, 860							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.2	—
+reference only	landmark	Turn Steps		1143, 211, 265, 32							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0	—
+reference only	landmark	Turn Steps		1143, 432, 265, 30							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0	—
+reference only	landmark	Work progress		1141, 491, 269, 312							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4	—
+reference only	list		Sidebar	10, 569, 207, 193							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2	—
+reference only	list	Connected Folders	Sidebar	10, 396, 207, 68							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2	—
+reference only	list	Drives	Sidebar	10, 499, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.6	—
+reference only	list	Places	Sidebar	10, 56, 207, 68							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.0	—
+reference only	list	Standard Folders	Sidebar	10, 159, 207, 202							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3	—
+reference only	list item		Sidebar	10, 56, 207, 34							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0	—
+reference only	list item		Sidebar	10, 89, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.0.1	—
+reference only	list item		Sidebar	10, 159, 207, 34							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.0	—
+reference only	list item		Sidebar	10, 192, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.1	—
+reference only	list item		Sidebar	10, 226, 207, 34							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.2	—
+reference only	list item		Sidebar	10, 259, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.3	—
+reference only	list item		Sidebar	10, 293, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.4	—
+reference only	list item		Sidebar	10, 327, 207, 34							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.3.5	—
+reference only	list item		Sidebar	10, 396, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0	—
+reference only	list item		Sidebar	10, 430, 207, 34							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.1	—
+reference only	list item		Sidebar	10, 499, 207, 35							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.6.0	—
+reference only	list item		Sidebar	10, 569, 207, 49							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0	—
+reference only	list item		Sidebar	10, 617, 207, 49							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1	—
+reference only	list item		Sidebar	10, 665, 207, 49							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2	—
+reference only	list item		Sidebar	10, 713, 207, 49							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3	—
+rust only	menu bar	Application Menu			46, 2, 194, 34								—	0.0.0
+rust only	menu item	Edit			90, 2, 42, 34								—	0.0.0.1
+rust only	menu item	File			46, 2, 40, 34								—	0.0.0.0
+rust only	menu item	Help			191, 2, 49, 34								—	0.0.0.3
+rust only	menu item	View			136, 2, 51, 34								—	0.0.0.2
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	panel			1028, 46, 400, 560									0.1.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0.0.0	—
+reference only	panel			1028, 46, 400, 560									0.1.0.0.0.0.0.1	—
+rust only	panel	Chats	Sidebar		10, 533, 207, 228								—	0.0.4.5
+reference only	panel	Choices		1157, 599, 253, 60							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2	—
+rust only	panel	Connected Folders	Sidebar		10, 360, 207, 103								—	0.0.4.3
+rust only	panel	Drives	Sidebar		10, 463, 207, 70								—	0.0.4.4
+rust only	panel	Standard Folders	Sidebar		10, 122, 207, 238								—	0.0.4.2
+rust only	panel	Turn Steps			1141, 206, 279, 42								—	0.0.18
+rust only	panel	Turn Steps			1141, 403, 279, 38								—	0.0.23
+reference only	panel	Which plot should the team file first?		1157, 544, 253, 187							10.0, 10.5, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2	—
+reference only	panel	Window		1334, 0, 102, 39							13.5		0.0.0.0.0.0.0.0.1.0.0.0.2	—
+rust only	paragraph	The fixture received both field visit answers.			1141, 455, 279, 20								—	0.0.24
+reference only	section			0, 0, 1440, 900							13.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							11.5, 13.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			0, 40, 1440, 860							11.5		0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	section			1028, 52, 34, 32							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.6	—
+reference only	section			272, 133, 65, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0.0	—
+reference only	section			272, 164, 105, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.0.0	—
+reference only	section			272, 195, 95, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0.0	—
+reference only	section			1121, 40, 319, 56							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0	—
+reference only	section			1121, 96, 319, 804							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
+reference only	section			1121, 96, 319, 804							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	—
+reference only	section			1121, 96, 319, 722							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1	—
+reference only	section			1121, 96, 319, 722							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1	—
+reference only	section			1143, 432, 265, 30							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0	—
+reference only	section			1143, 432, 265, 30							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0.0	—
+reference only	section			1157, 544, 253, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.0	—
+reference only	section			1169, 632, 75, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.0.1	—
+reference only	section			1273, 632, 76, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.1.1	—
+reference only	section			1121, 818, 319, 82							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2	—
+reference only	section			1133, 830, 295, 38							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0	—
+reference only	section			1141, 874, 141, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.1	—
+reference only	section			1343, 874, 76, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.2	—
+reference only	section			1028, 46, 400, 560							11.5		0.1.0.0.0.0.0.0.1.0	—
+reference only	section			1028, 46, 400, 560							11.5		0.1.0.0.0.0.0.0.1.0.0	—
+reference only	section			1028, 90, 400, 516							11.5		0.1.0.0.0.0.0.0.1.0.0.1	—
+reference only	section			1028, 90, 400, 434							11.5		0.1.0.0.0.0.0.0.1.0.0.1.0	—
+reference only	section			1028, 524, 400, 82							11.5		0.1.0.0.0.0.0.0.1.0.0.1.1	—
+reference only	section			1055, 541, 322, 28							11.5		0.1.0.0.0.0.0.0.1.0.0.1.1.0	—
+reference only	section			1048, 578, 140, 24							10.0		0.1.0.0.0.0.0.0.1.0.0.1.1.2	—
+reference only	section		Sidebar	18, 135, 173, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.1	—
+reference only	section		Sidebar	10, 360, 207, 104							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4	—
+reference only	section		Sidebar	18, 372, 173, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.4.0	—
+reference only	section		Sidebar	202, 410, 7, 8							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0.1.1	—
+reference only	section		Sidebar	18, 476, 197, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.5	—
+reference only	static	--		895, 134, 15, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.2.0	—
+reference only	static	--		895, 196, 15, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.2.0	—
+reference only	static	60 B		875, 165, 35, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.2.0	—
+reference only	static	AmpleFile		42, 9, 81, 21							12.5		0.0.0.0.0.0.0.0.1.0.0.0.0	—
+reference only	static	Archives		272, 134, 65, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0.0.0	—
+reference only	static	Both plots recorded the same oak species. The north plot had three more samples.		1143, 254, 266, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.0	—
+reference only	static	Compare the North and South Field Studies Before the Workshop	Sidebar	57, 670, 146, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.0.0	—
+reference only	static	Compare the notes from the north and south plots.		1185, 119, 213, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0.0	—
+reference only	static	Connected Folder		932, 196, 132, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.3.0	—
+reference only	static	Connected Folders	Sidebar	18, 372, 121, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.4.0.0	—
+reference only	static	Date Modified		640, 100, 104, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.1.0	—
+reference only	static	Dec 10, 1:52 AM		1273, 180, 107, 14							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1	—
+reference only	static	Dec 10, 1:52 AM		1273, 178, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1.0	—
+reference only	static	Dec 10, 1:52 AM		1171, 306, 107, 15							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1	—
+reference only	static	Dec 10, 1:52 AM		1171, 304, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1.0	—
+reference only	static	Dec 10, 1:54 AM		1273, 396, 107, 14							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1.1	—
+reference only	static	Dec 10, 1:54 AM		1273, 394, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.1.1.0	—
+reference only	static	Draft Follow-up Questions for the Field Research Interviews	Sidebar	57, 718, 144, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.0.0	—
+reference only	static	Drives	Sidebar	18, 476, 41, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.5.0	—
+reference only	static	Field Studies		272, 196, 95, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0.0.0	—
+reference only	static	Field Studies	Sidebar	57, 691, 81, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.0.1	—
+reference only	static	Field Studies	Sidebar	57, 739, 81, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.0.1	—
+reference only	static	Field notes.txt		272, 165, 105, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.0.0.0	—
+reference only	static	Folder		932, 134, 47, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.3.0	—
+reference only	static	Kind		932, 100, 34, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.3.0	—
+reference only	static	Name		244, 100, 44, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.0	—
+reference only	static	New Chat		1042, 57, 74, 20							11.5		0.1.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	static	North Plot		1169, 608, 75, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.0.0	—
+reference only	static	North Plot		1169, 632, 62, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.0.1.0	—
+reference only	static	Plain text		932, 165, 68, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.3.0	—
+reference only	static	Prepare the next field visit		1237, 354, 161, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.2.0.0	—
+reference only	static	Read		1167, 437, 35, 18							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.3.0.0.0.0	—
+reference only	static	Research Atlas		349, 56, 129, 22							13.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.2.0	—
+reference only	static	Research Atlas		1157, 518, 85, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.0	—
+reference only	static	Research Atlas	Sidebar	57, 404, 110, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0.1.0	—
+reference only	static	Research Atlas	Sidebar	123, 595, 84, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0.1	—
+reference only	static	Research Atlas	Sidebar	57, 643, 93, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0.1	—
+reference only	static	Review the Field Notes and Prepare a Long Summary for the Planning Meeting	Sidebar	57, 574, 152, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0.0	—
+reference only	static	Size		878, 100, 32, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.2.0	—
+reference only	static	Sort the Quarterly Research Notes by Date and Topic	Sidebar	57, 622, 150, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0.0	—
+reference only	static	South Plot		1273, 608, 76, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.1.0	—
+reference only	static	South Plot		1273, 632, 64, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.2.1.1.0	—
+reference only	static	Standard Folders	Sidebar	18, 135, 109, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.1.0	—
+reference only	static	Today at 1:52 AM		640, 134, 127, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1.0	—
+reference only	static	Today at 1:52 AM		640, 165, 127, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1.0	—
+reference only	static	Today at 1:52 AM		640, 196, 127, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1.0	—
+reference only	static	Which plot should the team file first?		1157, 544, 225, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.0.0	—
+reference only	static	Which plot should the team file first?		1157, 572, 245, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.2.1.0	—
+reference only	static	Working	Sidebar	205, 414, 62, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.4.2.0.1.1.0	—
+reference only	static	asks		1241, 518, 30, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.4.0.1	—
+reference only	status bar		Sidebar	9, 853, 1, 2									0.0.0.0.0.0.0.0.1.0.0.1.0.10	—
+reference only	table cell	--		836, 133, 96, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.2	—
+reference only	table cell	--		836, 195, 96, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.2	—
+reference only	table cell	Connected Folder		932, 195, 172, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.3	—
+rust only	table cell	Folder			902, 189, 202, 23								—	0.0.11.3.3
+rust only	table cell	–			829, 127, 73, 23								—	0.0.11.1.2
+rust only	table cell	–			829, 189, 73, 23								—	0.0.11.3.2
+rust only	table row				236, 95, 876, 28								—	0.0.11.0
+rust only	table row	Archives			236, 123, 876, 31								—	0.0.11.1
+reference only	table row	Archives Today at 1:52 AM -- Folder		236, 128, 876, 32							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
+rust only	table row	Field Studies			236, 185, 876, 31								—	0.0.11.3
+reference only	table row	Field Studies Today at 1:52 AM -- Connected Folder		236, 190, 876, 32							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
+rust only	table row	Field notes.txt			236, 154, 876, 31								—	0.0.11.2
+reference only	table row	Field notes.txt Today at 1:52 AM 60 B Plain text		236, 159, 876, 32							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
+reference only	table row	Name Date Modified Size Kind		236, 96, 876, 28							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0	—
+reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.2.0.5	—
