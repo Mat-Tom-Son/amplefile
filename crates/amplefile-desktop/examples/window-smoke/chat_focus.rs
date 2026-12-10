@@ -290,7 +290,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         == "Wait across closed windows during Back"
         && !t.status.is_terminal()));
     fs::write(home.join("release-turn"), b"continue")?;
-    focus_composer("Work in Focus Workshop")?;
+    focus_composer("Message the Worker")?;
     xd(&["type", "Start a separate Chat from History"])?;
     xd(&["key", "Return"])?;
     wait_until(
