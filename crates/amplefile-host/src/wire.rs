@@ -71,20 +71,20 @@ impl Drop for PeerSlot {
     }
 }
 
-pub(super) fn cli_admission_deadline(created_at_ms: Option<i64>) -> io::Result<Instant> {
+pub(super) fn cli_admission_deadline(created_at_ms: Option<i64>) -> crate::HostResult<Instant> {
     let received = Instant::now();
     let now = chrono::Utc::now().timestamp_millis();
     // Older preview CLI clients send directly to the session socket without
     // a timestamp. The age of those calls starts when the host receives them.
     let age = now.saturating_sub(created_at_ms.unwrap_or(now));
     if age > CLI_REQUEST_MAX_AGE_MS {
-        return Err(io::Error::new(
+        return Err(crate::HostError::with_kind(
             io::ErrorKind::TimedOut,
             "CLI request expired before AmpleFile could process it.",
         ));
     }
     if age < -CLI_REQUEST_FUTURE_SKEW_MS {
-        return Err(io::Error::new(
+        return Err(crate::HostError::with_kind(
             io::ErrorKind::InvalidData,
             "CLI request timestamp is too far in the future.",
         ));
@@ -435,6 +435,23 @@ pub enum ErrorCode {
     Other,
 }
 
+impl From<&crate::HostError> for ErrorCode {
+    fn from(error: &crate::HostError) -> Self {
+        use crate::HostError;
+        match error {
+            HostError::Refused(_) => Self::InvalidInput,
+            HostError::InvalidData(_) => Self::InvalidData,
+            HostError::Missing(_) => Self::NotFound,
+            HostError::Conflict(_) => Self::AlreadyExists,
+            HostError::Busy(_) => Self::WouldBlock,
+            HostError::Denied(_) => Self::PermissionDenied,
+            HostError::Unavailable(_) => Self::NotConnected,
+            HostError::TimedOut(_) => Self::TimedOut,
+            _ => error.kind().into(),
+        }
+    }
+}
+
 impl From<io::ErrorKind> for ErrorCode {
     fn from(kind: io::ErrorKind) -> Self {
         match kind {
@@ -483,21 +500,23 @@ pub enum Response<T = Box<serde_json::value::RawValue>> {
     },
 }
 impl Response {
-    pub fn from_result<T: Serialize>(result: io::Result<T>) -> Self {
-        match result.and_then(|v| serde_json::value::to_raw_value(&v).map_err(io::Error::other)) {
+    pub fn from_result<T: Serialize>(result: crate::HostResult<T>) -> Self {
+        match result
+            .and_then(|v| serde_json::value::to_raw_value(&v).map_err(crate::HostError::failure))
+        {
             Ok(v) => Self::Success(v),
             Err(e) => Self::Error {
-                code: e.kind().into(),
+                code: ErrorCode::from(&e),
                 receipt_id: None,
                 message: e.to_string(),
             },
         }
     }
-    pub fn into_result<T: DeserializeOwned>(self) -> io::Result<T> {
+    pub fn into_result<T: DeserializeOwned>(self) -> crate::HostResult<T> {
         self.decode()?.result()
     }
 
-    pub fn decode<T: DeserializeOwned>(self) -> io::Result<Response<T>> {
+    pub fn decode<T: DeserializeOwned>(self) -> crate::HostResult<Response<T>> {
         let parse = |v: &serde_json::value::RawValue| {
             serde_json::from_str(v.get()).map_err(io::Error::other)
         };
@@ -525,7 +544,7 @@ impl Response {
 }
 
 impl<T> Response<T> {
-    pub fn result(self) -> io::Result<T> {
+    pub fn result(self) -> crate::HostResult<T> {
         match self {
             Self::Success(v) | Self::SuccessWithReceiptWarning(v) => Ok(v),
             Self::Error {
@@ -535,7 +554,7 @@ impl<T> Response<T> {
             } => {
                 let kind = code.into();
                 if let Some(receipt_id) = receipt_id {
-                    Err(io::Error::new(
+                    Err(crate::HostError::with_kind(
                         kind,
                         ReceiptError {
                             receipt_id,
@@ -543,13 +562,13 @@ impl<T> Response<T> {
                         },
                     ))
                 } else {
-                    Err(io::Error::new(kind, message))
+                    Err(crate::HostError::with_kind(kind, message))
                 }
             }
         }
     }
 }
-pub fn write_request(to: impl Write, request: &Request) -> io::Result<()> {
+pub fn write_request(to: impl Write, request: &Request) -> crate::HostResult<()> {
     write(to, request, MAX_REQUEST)
 }
 
@@ -557,7 +576,7 @@ pub fn read_request<'a>(
     from: &UnixStream,
     budget: &'a RequestBudget,
     deadline: Instant,
-) -> io::Result<(Request, RequestReservation<'a>)> {
+) -> crate::HostResult<(Request, RequestReservation<'a>)> {
     let mut reader = FrameReader {
         stream: from,
         deadline: Some(deadline),
@@ -567,11 +586,11 @@ pub fn read_request<'a>(
     Ok((read_body(&mut reader, length)?, reservation))
 }
 
-pub fn write_response(to: impl Write, response: &Response) -> io::Result<()> {
+pub fn write_response(to: impl Write, response: &Response) -> crate::HostResult<()> {
     write(to, response, MAX_RESPONSE)
 }
 
-pub fn read_response(from: &UnixStream) -> io::Result<Response> {
+pub fn read_response(from: &UnixStream) -> crate::HostResult<Response> {
     let deadline = from
         .read_timeout()?
         .and_then(|timeout| Instant::now().checked_add(timeout));
@@ -596,7 +615,7 @@ impl RequestBudget {
         Self(AtomicUsize::new(MAX_REQUEST))
     }
 
-    fn reserve(&self, length: usize) -> io::Result<RequestReservation<'_>> {
+    fn reserve(&self, length: usize) -> crate::HostResult<RequestReservation<'_>> {
         self.0
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |available| {
                 available.checked_sub(length)
@@ -651,24 +670,24 @@ impl Read for FrameReader<'_> {
     }
 }
 
-fn write<T: Serialize>(mut to: impl Write, value: &T, limit: usize) -> io::Result<()> {
+fn write<T: Serialize>(mut to: impl Write, value: &T, limit: usize) -> crate::HostResult<()> {
     let bytes = serde_json::to_vec(value)?;
     if bytes.len() > limit {
-        return Err(io::Error::new(
+        return Err(crate::HostError::with_kind(
             io::ErrorKind::InvalidData,
             "Engine message is too large",
         ));
     }
     to.write_all(&(bytes.len() as u32).to_be_bytes())?;
-    to.write_all(&bytes)
+    to.write_all(&bytes).map_err(Into::into)
 }
 
-fn read_header(mut from: impl Read, limit: usize) -> io::Result<usize> {
+fn read_header(mut from: impl Read, limit: usize) -> crate::HostResult<usize> {
     let mut header = [0; 4];
     from.read_exact(&mut header)?;
     let length = u32::from_be_bytes(header) as usize;
     if length > limit {
-        return Err(io::Error::new(
+        return Err(crate::HostError::with_kind(
             io::ErrorKind::InvalidData,
             "Engine message is too large",
         ));
@@ -676,7 +695,7 @@ fn read_header(mut from: impl Read, limit: usize) -> io::Result<usize> {
     Ok(length)
 }
 
-fn read_body<T: DeserializeOwned>(mut from: impl Read, length: usize) -> io::Result<T> {
+fn read_body<T: DeserializeOwned>(mut from: impl Read, length: usize) -> crate::HostResult<T> {
     let mut body = vec![0; length];
     from.read_exact(&mut body)?;
     Ok(serde_json::from_slice(&body)?)

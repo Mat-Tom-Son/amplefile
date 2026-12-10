@@ -17,7 +17,7 @@ use std::{
 const SUFFIX: &str = ".amplefile-automation.json";
 const MAX_FILES: usize = 1000;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
-fn root(state: &Path) -> io::Result<OwnedFd> {
+fn root(state: &Path) -> crate::HostResult<OwnedFd> {
     let state = amplefile_platform::directory(state)?;
     Ok(openat(
         &state,
@@ -31,21 +31,21 @@ fn valid(name: &str) -> bool {
         && name.ends_with(SUFFIX)
         && Path::new(name).file_name() == Some(OsStr::new(name))
 }
-pub(super) fn document(mut file: File) -> io::Result<Value> {
+pub(super) fn document(mut file: File) -> crate::HostResult<Value> {
     let original = file.metadata()?;
     if !original.is_file() {
-        return Err(io::Error::other(
+        return Err(crate::HostError::failure(
             "Automation document must be an ordinary file, not a link or special file.",
         ));
     }
     let oversized = || io::Error::other("Automation document exceeds the 64 MiB bound.");
     if original.len() > MAX_BYTES {
-        return Err(oversized());
+        return Err(oversized().into());
     }
     let mut bytes = Vec::new();
     (&mut file).take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err(oversized());
+        return Err(oversized().into());
     }
     let current = file.metadata()?;
     if bytes.len() as u64 != original.len()
@@ -55,15 +55,15 @@ pub(super) fn document(mut file: File) -> io::Result<Value> {
         || current.ctime() != original.ctime()
         || current.ctime_nsec() != original.ctime_nsec()
     {
-        return Err(io::Error::other(
+        return Err(crate::HostError::failure(
             "Automation document changed while it was read.",
         ));
     }
-    Automations::declaration(serde_json::from_slice(&bytes)?)
+    Automations::declaration(serde_json::from_slice(&bytes)?).map_err(Into::into)
 }
-fn read_at(dir: &OwnedFd, name: &str) -> io::Result<Value> {
+fn read_at(dir: &OwnedFd, name: &str) -> crate::HostResult<Value> {
     if !valid(name) {
-        return Err(io::Error::other(
+        return Err(crate::HostError::failure(
             "Choose a proposal in the AmpleFile Agent’s working folder.",
         ));
     }
@@ -74,16 +74,16 @@ fn read_at(dir: &OwnedFd, name: &str) -> io::Result<Value> {
         Mode::empty(),
     )?))
 }
-pub(super) fn reviewed(state: &Path, name: &str, digest: &str) -> io::Result<Value> {
+pub(super) fn reviewed(state: &Path, name: &str, digest: &str) -> crate::HostResult<Value> {
     let value = read_at(&root(state)?, name)?;
     if value["digest"] != digest {
-        return Err(io::Error::other(
+        return Err(crate::HostError::failure(
             "The Automation proposal changed. Refresh Settings to review it again.",
         ));
     }
     Ok(value)
 }
-pub(super) fn scan(state: &Path, registered: &[Value]) -> io::Result<Value> {
+pub(super) fn scan(state: &Path, registered: &[Value]) -> crate::HostResult<Value> {
     let dir = match root(state) {
         Ok(dir) => dir,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {

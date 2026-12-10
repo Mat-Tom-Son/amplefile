@@ -10,7 +10,7 @@ enum Format {
     Tar,
     Gzip,
 }
-fn format(path: &Path) -> io::Result<(Format, String)> {
+fn format(path: &Path) -> crate::CoreResult<(Format, String)> {
     let n = path
         .file_name()
         .and_then(|v| v.to_str())
@@ -33,9 +33,9 @@ fn format(path: &Path) -> io::Result<(Format, String)> {
             ));
         }
     }
-    Err(invalid("Choose a ZIP, TAR, TAR.GZ, or TGZ archive."))
+    Err(invalid("Choose a ZIP, TAR, TAR.GZ, or TGZ archive.").into())
 }
-pub(super) fn parts(raw: &str) -> io::Result<Option<PathBuf>> {
+pub(super) fn parts(raw: &str) -> crate::CoreResult<Option<PathBuf>> {
     let name = raw.replace('\\', "/");
     let bytes = name.as_bytes();
     if raw.contains('\0')
@@ -45,14 +45,15 @@ pub(super) fn parts(raw: &str) -> io::Result<Option<PathBuf>> {
     {
         return Err(invalid(
             "An archive entry would land outside its folder. Nothing was extracted.",
-        ));
+        )
+        .into());
     }
     let path = name
         .split('/')
         .filter(|p| !matches!(*p, "" | "."))
         .collect::<PathBuf>();
     if path.components().count() > 128 || path.as_os_str().len() > 4096 {
-        return Err(invalid("Archive entry path is too long."));
+        return Err(invalid("Archive entry path is too long.").into());
     }
     Ok((!path.as_os_str().is_empty()).then_some(path))
 }
@@ -108,7 +109,7 @@ mod zip_directory;
 use zip_directory::ReadSeek;
 type OpenZip = (ZipArchive<Box<dyn ReadSeek>>, Vec<String>);
 /// Bound the allocation before the ZIP library constructs its central directory.
-pub(super) fn zip_directory_bounds(f: &mut File) -> io::Result<(u64, u64)> {
+pub(super) fn zip_directory_bounds(f: &mut File) -> crate::CoreResult<(u64, u64)> {
     let size = f.metadata()?.len();
     let end = size.min(65_557) as usize;
     let mut tail = vec![0; end];
@@ -131,35 +132,35 @@ pub(super) fn zip_directory_bounds(f: &mut File) -> io::Result<(u64, u64)> {
         let mut locator = [0; 20];
         f.read_exact(&mut locator)?;
         if !locator.starts_with(b"PK\x06\x07") {
-            return Err(corrupted());
+            return Err(corrupted().into());
         }
         let offset = le64(&locator[8..]);
         if offset > loc.saturating_sub(56) {
-            return Err(corrupted());
+            return Err(corrupted().into());
         }
         f.seek(SeekFrom::Start(offset))?;
         let mut e = [0; 56];
         f.read_exact(&mut e)?;
         if !e.starts_with(b"PK\x06\x06") {
-            return Err(corrupted());
+            return Err(corrupted().into());
         };
         count = le64(&e[32..]);
         len = le64(&e[40..]);
     }
     if len > MAX_CENTRAL_DIRECTORY || len > size || count.saturating_mul(46) > len {
-        return Err(corrupted());
+        return Err(corrupted().into());
     }
     Ok((len, count))
 }
 
-fn open_zip(mut f: File, op: &FileOperation) -> io::Result<OpenZip> {
+fn open_zip(mut f: File, op: &FileOperation) -> crate::CoreResult<OpenZip> {
     let (len, count) = zip_directory_bounds(&mut f)?;
     let size = f.metadata()?.len();
     f.rewind()?;
     let reader: Box<dyn ReadSeek> = Box::new(f.try_clone()?);
     let z = ZipArchive::new(reader)?;
     if size.saturating_sub(z.central_directory_start()) > MAX_CENTRAL_DIRECTORY + 65_700 {
-        return Err(corrupted());
+        return Err(corrupted().into());
     }
     if z.has_duplicate_names() {
         let (start, base) = (z.central_directory_start(), z.offset());
@@ -176,7 +177,12 @@ struct Member<'a> {
     link: Option<&'a str>,
 }
 type Sink<'a> = dyn FnMut(Member<'_>, &mut dyn Read) -> io::Result<()> + 'a;
-fn zip_members(file: File, survey: bool, op: &FileOperation, sink: &mut Sink) -> io::Result<()> {
+fn zip_members(
+    file: File,
+    survey: bool,
+    op: &FileOperation,
+    sink: &mut Sink,
+) -> crate::CoreResult<()> {
     let (mut zip, repeats) = open_zip(file, op)?;
     if !survey {
         op.update(|s| {
@@ -205,7 +211,7 @@ fn zip_members(file: File, survey: bool, op: &FileOperation, sink: &mut Sink) ->
             zip.by_index(i)?
         };
         if e.encrypted() {
-            return Err(invalid("Password-protected archives cannot be extracted."));
+            return Err(invalid("Password-protected archives cannot be extracted.").into());
         }
         let mode = e.unix_mode().unwrap_or(0o644);
         let kind = if e.is_symlink() {
@@ -240,7 +246,7 @@ fn zip_members(file: File, survey: bool, op: &FileOperation, sink: &mut Sink) ->
     }
     Ok(())
 }
-fn octal(b: &[u8]) -> io::Result<u64> {
+fn octal(b: &[u8]) -> crate::CoreResult<u64> {
     if b[0] & 0x80 != 0 {
         let mut n = u64::from(b[0] & 0x7f);
         for byte in &b[1..] {
@@ -257,13 +263,16 @@ fn octal(b: &[u8]) -> io::Result<u64> {
     if s.is_empty() {
         return Ok(0);
     }
-    u64::from_str_radix(s, 8).map_err(|_| corrupted())
+    u64::from_str_radix(s, 8)
+        .map_err(|_| corrupted())
+        .map_err(Into::into)
 }
-fn ctext(b: &[u8]) -> io::Result<&str> {
+fn ctext(b: &[u8]) -> crate::CoreResult<&str> {
     std::str::from_utf8(&b[..b.iter().position(|&x| x == 0).unwrap_or(b.len())])
         .map_err(|_| corrupted())
+        .map_err(Into::into)
 }
-fn pax(bytes: &[u8], fields: &mut BTreeMap<String, String>) -> io::Result<()> {
+fn pax(bytes: &[u8], fields: &mut BTreeMap<String, String>) -> crate::CoreResult<()> {
     let mut data = bytes;
     while !data.is_empty() {
         let split = data.iter().position(|&x| x == b' ').ok_or_else(corrupted)?;
@@ -283,7 +292,7 @@ fn pax(bytes: &[u8], fields: &mut BTreeMap<String, String>) -> io::Result<()> {
     }
     Ok(())
 }
-fn discard(r: &mut dyn Read, mut bytes: u64, op: &FileOperation) -> io::Result<()> {
+fn discard(r: &mut dyn Read, mut bytes: u64, op: &FileOperation) -> crate::CoreResult<()> {
     let mut buffer = [0; 65536];
     while bytes > 0 {
         op.update(|_| {})?;
@@ -299,7 +308,7 @@ fn tar_members(
     survey: bool,
     op: &FileOperation,
     sink: &mut Sink,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let mut reader: Box<dyn Read> = if fmt == Format::Gzip {
         Box::new(MultiGzDecoder::new(BufReader::new(f)))
     } else {
@@ -326,7 +335,7 @@ fn tar_members(
                     }
                     used += n;
                     if used > 16 * 1024 * 1024 || pad[..n].iter().any(|b| *b != 0) {
-                        return Err(corrupted());
+                        return Err(corrupted().into());
                     }
                 }
             }
@@ -344,13 +353,13 @@ fn tar_members(
             })
             .sum::<u64>();
         if checksum != octal(&h[148..156])? {
-            return Err(corrupted());
+            return Err(corrupted().into());
         }
         let typ = h[156];
         let header_size = octal(&h[124..136])?;
         if matches!(typ, b'L' | b'K' | b'x' | b'g') {
             if header_size > 1024 * 1024 {
-                return Err(corrupted());
+                return Err(corrupted().into());
             }
             let mut b = vec![0; header_size as usize];
             reader.read_exact(&mut b)?;
@@ -425,7 +434,7 @@ fn members(
     survey: bool,
     op: &FileOperation,
     sink: &mut Sink,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     if fmt == Format::Zip {
         zip_members(file, survey, op, sink)
     } else {
@@ -436,12 +445,12 @@ fn inspect(
     state: &Path,
     p: &Path,
     op: &FileOperation,
-) -> io::Result<(ArchiveReview, Witness, Destination)> {
+) -> crate::CoreResult<(ArchiveReview, Witness, Destination)> {
     let r = Registry::load(state)?;
     let ep = Endpoint::new(state, &r, p, false)?;
     let w = Witness::new(&ep, p, false)?;
     if w.pin.kind() != "file" {
-        return Err(invalid("Extract requires an ordinary archive file."));
+        return Err(invalid("Extract requires an ordinary archive file.").into());
     }
     let (fmt, fallback) = format(p)?;
     let mut top = BTreeMap::new();
@@ -513,7 +522,7 @@ fn inspect(
         destination,
     ))
 }
-pub fn review_extract(state: &Path, path: &Path) -> io::Result<ArchiveReview> {
+pub fn review_extract(state: &Path, path: &Path) -> crate::CoreResult<ArchiveReview> {
     Ok(inspect(state, path, &FileOperation::default())?.0)
 }
 pub(in super::super) fn package(name: &str) -> bool {
@@ -562,7 +571,7 @@ pub(in super::super) fn package(name: &str) -> bool {
                 )
             })
 }
-fn dir_at(root: &OwnedFd, relative: &Path) -> io::Result<OwnedFd> {
+fn dir_at(root: &OwnedFd, relative: &Path) -> crate::CoreResult<OwnedFd> {
     let mut dir = rustix::io::dup(root)?;
     for c in relative.components() {
         let name = c.as_os_str().to_str().ok_or_else(corrupted)?;
@@ -583,7 +592,7 @@ fn relative_target(target: &str) -> bool {
         && !target.starts_with('/')
         && !(b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
 }
-pub(super) fn safe_link(root: &Path, link: &Path) -> io::Result<bool> {
+pub(super) fn safe_link(root: &Path, link: &Path) -> crate::CoreResult<bool> {
     let mut done = link
         .parent()
         .and_then(|p| p.strip_prefix(root).ok())
@@ -642,13 +651,11 @@ pub fn prepare_extract(
     token: &str,
     mut policy: ConflictPolicy,
     op: FileOperation,
-) -> io::Result<PreparedArchive> {
+) -> crate::CoreResult<PreparedArchive> {
     op.update(|s| s.stage = "preparing".into())?;
     let (review, w, destination) = inspect(state, path, &op)?;
     if token != review.token {
-        return Err(invalid(
-            "The archive or its destination changed. Review it again.",
-        ));
+        return Err(invalid("The archive or its destination changed. Review it again.").into());
     }
     let (fmt, fallback) = format(path)?;
     let base = w
@@ -686,7 +693,7 @@ pub fn prepare_extract(
             .ok_or_else(|| invalid("Invalid archive filename."))?,
     )?;
     if Pin::from(&fs::fstat(&raw)?) != w.pin {
-        return Err(invalid("The archive changed."));
+        return Err(invalid("The archive changed.").into());
     }
     #[cfg(target_os = "macos")]
     let quarantine = raw.get_xattr("com.apple.quarantine")?;
@@ -732,7 +739,7 @@ pub fn prepare_extract(
                         skipped.push(json!({"path":p,"reason":"repeat"}));
                         return Ok(());
                     }
-                    Err(err) => return Err(err),
+                    Err(err) => return Err(err.into()),
                 };
                 reserve(&dir, e.size)?;
                 let n = stream(&mut &mut *reader, &mut out, &op, &dir, e.size)?;
@@ -822,7 +829,7 @@ pub fn prepare_extract(
         .collect::<Vec<_>>();
     #[cfg(target_os = "macos")]
     if let Some(q) = quarantine {
-        fn mark(path: &Path, q: &[u8], op: &FileOperation) -> io::Result<()> {
+        fn mark(path: &Path, q: &[u8], op: &FileOperation) -> crate::CoreResult<()> {
             op.update(|_| {})?;
             xattr::set(path, "com.apple.quarantine", q)?;
             if std::fs::symlink_metadata(path)?.is_dir() {
@@ -853,7 +860,7 @@ pub fn prepare_extract(
         }
     }
     if suggested == "." || suggested == ".." {
-        return Err(corrupted());
+        return Err(corrupted().into());
     }
     let held = same.then_some(destination);
     let stamp = fingerprint(&ready, &name(&suggested)?)?;

@@ -1,6 +1,7 @@
 //! The window alone starts the portal chooser. Only a live turn that owns the
 //! current lease can consume the selected monitor or its latest observation.
 use crate::transport::{HelperRefusal, Transport};
+use amplefile_sync::RecoverPoison;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use std::{
@@ -48,7 +49,7 @@ impl Sharing {
     pub fn owner(&self) -> Option<Uuid> {
         self.state
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .recover_poison()
             .owner
             .as_deref()?
             .parse()
@@ -58,7 +59,7 @@ impl Sharing {
     pub fn scope_task(&self) -> Option<Uuid> {
         self.state
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .recover_poison()
             .last_owner
             .as_deref()?
             .parse()
@@ -66,7 +67,7 @@ impl Sharing {
     }
 
     pub fn summary(&self) -> Value {
-        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut s = self.state.lock().recover_poison();
         if s.wire.as_ref().is_some_and(|p| !p.alive()) {
             *s = State::default();
         }
@@ -95,7 +96,7 @@ impl Sharing {
             return Err(fail("Desktop sharing requires a Wayland session."));
         }
         let wire = {
-            let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut s = self.state.lock().recover_poison();
             if s.wire.as_ref().is_some_and(|w| w.alive()) {
                 return Err(fail(
                     "Stop the current screen share before choosing another screen.",
@@ -120,7 +121,7 @@ impl Sharing {
             if v["state"] != "active" {
                 return Err(fail("Desktop sharing did not start."));
             }
-            let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut s = self.state.lock().recover_poison();
             if !s.wire.as_ref().is_some_and(|w| Arc::ptr_eq(w, &wire)) {
                 return Err(fail("Screen sharing was stopped."));
             }
@@ -136,7 +137,7 @@ impl Sharing {
     }
     fn stop_matching(&self, w: &Arc<Transport>) -> io::Result<()> {
         {
-            let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut s = self.state.lock().recover_poison();
             if s.wire.as_ref().is_some_and(|old| Arc::ptr_eq(old, w)) {
                 *s = State::default();
             }
@@ -145,7 +146,7 @@ impl Sharing {
     }
     pub fn stop(&self) -> io::Result<Value> {
         let wire = {
-            let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut s = self.state.lock().recover_poison();
             std::mem::take(&mut *s).wire
         };
         if let Some(w) = wire {
@@ -154,7 +155,7 @@ impl Sharing {
         Ok(self.summary())
     }
     pub(super) fn revoke(&self, key: &str) -> Option<Arc<Transport>> {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut state = self.state.lock().recover_poison();
         if state.last_owner.as_deref() != Some(key) {
             return None;
         }
@@ -163,7 +164,7 @@ impl Sharing {
 
     pub fn release(&self, key: &str) {
         let (wire, lease, must_stop) = {
-            let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut s = self.state.lock().recover_poison();
             if s.owner.as_deref() != Some(key) {
                 return;
             }
@@ -180,7 +181,7 @@ impl Sharing {
             let _ = self.stop_matching(&wire);
             return;
         }
-        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut s = self.state.lock().recover_poison();
         if s.owner.as_deref() == Some(key) && s.wire.as_ref().is_some_and(|w| Arc::ptr_eq(w, &wire))
         {
             s.busy = false;
@@ -216,12 +217,12 @@ impl Sharing {
         if find && !self.matching(q) {
             return Ok(Some(data(json!({"roots":[],"totalMatches":0}))));
         }
-        let _ordered = self.order.lock().unwrap_or_else(|p| p.into_inner());
+        let _ordered = self.order.lock().recover_poison();
         if *stop.borrow() {
             return Err(fail("This turn has ended."));
         }
         let (w, target, mut lease, root, observed, actions) = {
-            let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut s = self.state.lock().recover_poison();
             if *stop.borrow() {
                 return Err(fail("This turn has ended."));
             }
@@ -396,7 +397,7 @@ impl Sharing {
                 return Err(e);
             }
         };
-        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut s = self.state.lock().recover_poison();
         if *stop.borrow()
             || s.owner.as_deref() != Some(key)
             || !s.wire.as_ref().is_some_and(|v| Arc::ptr_eq(v, &w))

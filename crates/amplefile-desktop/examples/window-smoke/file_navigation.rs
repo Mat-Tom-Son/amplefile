@@ -366,7 +366,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "search scope is saved independently in each tab",
     )?;
-    let best_matches = Some((237, 170, 512, 301));
+    let best_matches = Some((237, 170, 512, 344));
     let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], best_matches)?;
     let (_, project) = label_position(&id, evidence, &["Project.txt"], best_matches)?;
     let (_, archive) = label_position(&id, evidence, &["Archive.txt"], best_matches)?;

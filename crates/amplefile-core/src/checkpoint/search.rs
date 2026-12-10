@@ -186,7 +186,7 @@ fn name_row(
     p: &Path,
     n: &str,
     metadata: &Metadata,
-) -> io::Result<Option<NameMatch>> {
+) -> crate::CoreResult<Option<NameMatch>> {
     let mut hit = row(path_text(p)?, n, metadata)?;
     if metadata.is_symlink() {
         let actual = scope.path.join(p);
@@ -227,7 +227,7 @@ fn name_page(
     rules: &IgnoreRules,
     results: &mut Vec<NameMatch>,
     mut visited: usize,
-) -> io::Result<NameCoverage> {
+) -> crate::CoreResult<NameCoverage> {
     while let Some(frame) = walk.stack.last_mut() {
         let Ok(dir) = dir_at(scope, Path::new(&frame.path)) else {
             walk.incomplete = true;
@@ -284,7 +284,7 @@ fn name_page(
                 if m.ino() != info.st_ino || m.dev() != crate::portable::device(&info) {
                     return Ok(None);
                 }
-                name_row(scope, &path, &name, &m)
+                name_row(scope, &path, &name, &m).map_err(Into::into)
             });
             match matched {
                 Ok(Some(row)) => results.push(row),
@@ -319,7 +319,7 @@ fn version(m: &Metadata) -> String {
         m.ctime_nsec()
     )
 }
-fn new_frame(dir: &OwnedFd, path: &Path) -> io::Result<Frame> {
+fn new_frame(dir: &OwnedFd, path: &Path) -> crate::CoreResult<Frame> {
     let x = fs::fstat(dir)?;
     Ok(Frame {
         path: path_text(path)?.into(),
@@ -330,7 +330,7 @@ fn new_frame(dir: &OwnedFd, path: &Path) -> io::Result<Frame> {
         eof: false,
     })
 }
-fn dir_at(scope: &Scope, path: &Path) -> io::Result<OwnedFd> {
+fn dir_at(scope: &Scope, path: &Path) -> crate::CoreResult<OwnedFd> {
     if path.as_os_str().is_empty() {
         return Ok(rustix::io::dup(&scope.root)?);
     }
@@ -339,7 +339,7 @@ fn dir_at(scope: &Scope, path: &Path) -> io::Result<OwnedFd> {
     scope.assert_own_dir(&fd)?;
     Ok(fd)
 }
-fn next_batch(dir: &OwnedFd, frame: &mut Frame, standard: bool) -> io::Result<u64> {
+fn next_batch(dir: &OwnedFd, frame: &mut Frame, standard: bool) -> crate::CoreResult<u64> {
     // Fixed working set even for directories with millions of names.
     let mut heap = BinaryHeap::new();
     let batch_size = if standard { 20_000 } else { 128 };
@@ -387,7 +387,7 @@ fn ignored(scope: &Scope, path: &Path, rules: &IgnoreRules) -> bool {
             .any(|c| c.as_os_str().to_str().is_some_and(always_hidden))
         || rules.ignores(path)
 }
-fn row(path: &str, name: &str, meta: &Metadata) -> io::Result<NameMatch> {
+fn row(path: &str, name: &str, meta: &Metadata) -> crate::CoreResult<NameMatch> {
     Ok(NameMatch {
         path: path.into(),
         name: name.into(),
@@ -409,8 +409,9 @@ pub fn search_files(
     folder: &ConnectedFolder,
     query: &str,
     options: &SearchOptions,
-) -> io::Result<SearchPage> {
+) -> crate::CoreResult<SearchPage> {
     search_connected_folder(state, folder, query, options, true, false)
+        .map_err(crate::CoreError::from)
 }
 pub fn search_connected_folder(
     state: &Path,
@@ -431,6 +432,7 @@ pub fn search_connected_folder(
         include_files,
         include_chats,
     )
+    .map_err(std::io::Error::from)
 }
 
 pub fn search_standard_folder(
@@ -488,7 +490,7 @@ pub fn search_standard_folder(
         agent_chats: false,
         id: "standard-folder".into(),
     };
-    run_search(scope, query, options, Some(&owners), true, false)
+    run_search(scope, query, options, Some(&owners), true, false).map_err(std::io::Error::from)
 }
 fn validate_query<'a>(
     query: &'a str,
@@ -540,7 +542,7 @@ fn run_search(
     standard_owners: Option<&HashMap<(u64, u64), String>>,
     include_files: bool,
     include_chats: bool,
-) -> io::Result<SearchPage> {
+) -> crate::CoreResult<SearchPage> {
     let plain = standard_owners.is_some();
     let deadline = Instant::now() + STANDARD_TIME;
     let volume = crate::portable::device(&fs::fstat(&scope.root)?);
@@ -566,7 +568,7 @@ fn run_search(
         relative(selected)?;
         scope.check_read_path(selected)?;
         if skip_standard_hidden(plain, options, selected) || ignored(&scope, selected, &rules) {
-            return Err(invalid("The selected path is outside the search."));
+            return Err(invalid("The selected path is outside the search.").into());
         }
     }
     let signature = hex_digest(&serde_json::to_vec(&(
@@ -634,7 +636,7 @@ impl SearchWalk<'_> {
         include_files: bool,
         signature: String,
         page: &mut SearchPage,
-    ) -> io::Result<(Cursor, usize)> {
+    ) -> crate::CoreResult<(Cursor, usize)> {
         let Self {
             scope,
             options,
@@ -664,7 +666,7 @@ impl SearchWalk<'_> {
                     p.path.is_empty() || !permitted(&p.path) || p.undecoded.len() > 3
                 })
             {
-                return Err(io::Error::new(
+                return Err(crate::CoreError::with_kind(
                     io::ErrorKind::AlreadyExists,
                     "Search selection or ignore rules changed. Start the search again.",
                 ));
@@ -681,7 +683,7 @@ impl SearchWalk<'_> {
             };
             if !include_files {
                 if !selected.as_os_str().is_empty() {
-                    return Err(invalid("A file selection requires file search."));
+                    return Err(invalid("A file selection requires file search.").into());
                 }
             } else if selected.as_os_str().is_empty() {
                 cursor.stack.push(new_frame(&scope.root, selected)?);
@@ -728,7 +730,7 @@ impl SearchWalk<'_> {
         Ok((cursor, first_visited))
     }
 
-    fn scan_files(&self, cursor: &mut Cursor, page: &mut SearchPage) -> io::Result<()> {
+    fn scan_files(&self, cursor: &mut Cursor, page: &mut SearchPage) -> crate::CoreResult<()> {
         let Self {
             scope,
             options,
@@ -983,7 +985,7 @@ impl SearchWalk<'_> {
         mut page: SearchPage,
         independent: Vec<NameMatch>,
         include_chats: bool,
-    ) -> io::Result<SearchPage> {
+    ) -> crate::CoreResult<SearchPage> {
         let Self {
             scope,
             options,
@@ -1044,7 +1046,7 @@ fn admit_standard_matches(
     match_limit: usize,
     named: Option<NameMatch>,
     matched: Option<TextMatch>,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     let count = page.names.len() + page.files.len();
     let adding = usize::from(named.is_some()) + usize::from(matched.is_some());
     let bytes = named
@@ -1084,7 +1086,7 @@ fn read_standard_text(
     path: &str,
     needle: &str,
     measured: &mut SearchPage,
-) -> io::Result<Option<TextMatch>> {
+) -> crate::CoreResult<Option<TextMatch>> {
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
     if (&file)
         .take(metadata.len() + 1)

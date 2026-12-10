@@ -69,7 +69,7 @@ pub struct Ledger {
     active: HashSet<Uuid>,
 }
 impl Ledger {
-    pub fn open(dir: &Path) -> io::Result<Self> {
+    pub fn open(dir: &Path) -> crate::HostResult<Self> {
         let mut history = HashMap::new();
         let mut visit = |record| Self::observe(&mut history, record);
         let journals = [
@@ -117,7 +117,7 @@ impl Ledger {
     }
     /// Import an earlier native development profile without changing its old journals.
     /// Its rotated generation can begin with a terminal row whose admission aged out.
-    pub fn import_prior(&mut self, directory: &Path) -> io::Result<()> {
+    pub fn import_prior(&mut self, directory: &Path) -> crate::HostResult<()> {
         self.imported = Some(directory.to_owned());
         let mut history = HashMap::new();
         for name in [
@@ -151,7 +151,7 @@ impl Ledger {
         name: &str,
         surface: &str,
         parent: Option<Uuid>,
-    ) -> io::Result<()> {
+    ) -> crate::HostResult<()> {
         self.admit(
             id,
             name,
@@ -171,7 +171,7 @@ impl Ledger {
         parent: Option<&str>,
         accepting: impl FnOnce(Uuid) -> bool,
         expires: Option<Instant>,
-    ) -> io::Result<Option<Uuid>> {
+    ) -> crate::HostResult<Option<Uuid>> {
         self.verify_admission(id, name, surface)?;
         let task = self.resolve_parent(id, name, surface, parent, accepting)?;
         if expires.is_some_and(|deadline| Instant::now() >= deadline) {
@@ -183,7 +183,7 @@ impl Ledger {
                 Some("timeout"),
                 Some(&json!({"detail": "waited too long behind other commands"})),
             );
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::TimedOut,
                 "AmpleFile was busy with other commands for more than 5 minutes, so this command was not run. Run it again.",
             ));
@@ -198,7 +198,7 @@ impl Ledger {
         self.active.insert(id);
         Ok(task)
     }
-    fn verify_admission(&mut self, id: Uuid, name: &str, surface: &str) -> io::Result<()> {
+    fn verify_admission(&mut self, id: Uuid, name: &str, surface: &str) -> crate::HostResult<()> {
         if self
             .journals
             .iter()
@@ -206,7 +206,7 @@ impl Ledger {
             .chain(self.imported_damage)
             .any(|until| Utc::now() < until)
         {
-            return Err(io::Error::other(
+            return Err(crate::HostError::failure(
                 "AmpleFile could not verify the act receipt journal.",
             ));
         }
@@ -229,7 +229,7 @@ impl Ledger {
                 Some("conflict"),
                 Some(&json!({"detail":"duplicate act request id"})),
             );
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::AlreadyExists,
                 format!(
                     "This act request id was already executed{ran}, so it was not run again. '{} receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again.",
@@ -247,7 +247,7 @@ impl Ledger {
         surface: &str,
         parent: Option<&str>,
         accepting: impl FnOnce(Uuid) -> bool,
-    ) -> io::Result<Option<Uuid>> {
+    ) -> crate::HostResult<Option<Uuid>> {
         let Some(raw) = parent else {
             return Ok(None);
         };
@@ -263,7 +263,7 @@ impl Ledger {
             Some("conflict"),
             Some(&json!({"parentTaskId":raw, "detail":"inactive AmpleFile Agent parent"})),
         );
-        Err(io::Error::new(
+        Err(crate::HostError::with_kind(
             io::ErrorKind::AlreadyExists,
             "The AmpleFile Agent request named by --parent-task is no longer active.",
         ))
@@ -276,7 +276,7 @@ impl Ledger {
         surface: &str,
         error: Option<&str>,
         output: Option<&Value>,
-    ) -> io::Result<()> {
+    ) -> crate::HostResult<()> {
         let written = self.append(
             id,
             name,
@@ -296,7 +296,7 @@ impl Ledger {
         outcome: &str,
         error: Option<&str>,
         output: Option<&Value>,
-    ) -> io::Result<()> {
+    ) -> crate::HostResult<()> {
         let mut fields = output
             .map(|data| receipt_fields(name, data))
             .unwrap_or_default();
@@ -491,9 +491,13 @@ pub(super) fn preflight(
     let verified = ledger
         .lock()
         .map_err(|_| io::Error::other("Receipt journal unavailable"))
-        .and_then(|mut ledger| ledger.verify_admission(id, name, surface.label()));
+        .and_then(|mut ledger| {
+            ledger
+                .verify_admission(id, name, surface.label())
+                .map_err(Into::into)
+        });
     if let Err(error) = verified {
-        let mut reply = Response::from_result::<()>(Err(error));
+        let mut reply = Response::from_result::<()>(Err(error.into()));
         if let Response::Error { receipt_id, .. } = &mut reply
             && ledger.lock().is_ok_and(|ledger| ledger.contains(id))
         {
@@ -501,7 +505,7 @@ pub(super) fn preflight(
         }
         return Err(reply);
     }
-    prepare().map_err(|error| Response::from_result::<()>(Err(error)))
+    prepare().map_err(|error| Response::from_result::<()>(Err(error.into())))
 }
 
 pub(super) fn perform<T: Serialize>(
@@ -536,20 +540,22 @@ pub(super) fn perform<T: Serialize>(
             .map(|error| json!({"detail":error.to_string()}));
         outcome_recorded = journal()
             .and_then(|mut ledger| {
-                ledger.end(
-                    id,
-                    name,
-                    surface,
-                    error,
-                    result.as_ref().ok().or(failed.as_ref()),
-                )
+                ledger
+                    .end(
+                        id,
+                        name,
+                        surface,
+                        error,
+                        result.as_ref().ok().or(failed.as_ref()),
+                    )
+                    .map_err(Into::into)
             })
             .is_ok();
         result
     })();
     let mut response = match result {
         Ok(data) if !outcome_recorded => Response::with_receipt_warning(&data),
-        result => Response::from_result(result),
+        result => Response::from_result(result.map_err(crate::HostError::from)),
     };
     if let Response::Error { receipt_id, .. } = &mut response
         && ledger.lock().is_ok_and(|ledger| ledger.contains(id))
@@ -728,7 +734,9 @@ mod tests {
         );
         let file = fs::File::options().write(true).open(path)?;
         file.set_modified(std::time::SystemTime::from(older))?;
-        Ledger::open(tmp.path())?.begin(Uuid::new_v4(), "chat.send", "cli", None)
+        Ledger::open(tmp.path())?
+            .begin(Uuid::new_v4(), "chat.send", "cli", None)
+            .map_err(Into::into)
     }
 
     #[test]

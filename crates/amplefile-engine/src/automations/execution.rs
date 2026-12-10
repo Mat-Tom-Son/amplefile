@@ -13,7 +13,7 @@ impl Automations {
         ctx: &Value,
         row: &Value,
         cancel: &AtomicBool,
-    ) -> io::Result<bool> {
+    ) -> crate::EngineResult<bool> {
         let run = field(ctx, "runId")?;
         let id = field(ctx, "automationId")?;
         let mut created = BTreeMap::new();
@@ -82,10 +82,10 @@ impl Automations {
             }
             self.append(hop)?;
             if let Err(error) = result {
-                failure = Some((field(step, "id")?.to_owned(), error));
+                failure = Some((field(step, "id")?.to_owned(), error.into()));
             }
         }
-        failure.map_or(Ok(partial), |(_, error)| Err(error))
+        failure.map_or(Ok(partial), |(_, error)| Err(error.into()))
     }
     fn step(
         &self,
@@ -94,7 +94,7 @@ impl Automations {
         created: &mut BTreeMap<String, ChatCheckpoints>,
         cancel: &AtomicBool,
         hop: &mut Value,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         match field(s, "kind")? {
             "files" => {
                 let source = self.folder(field(s, "fromConnectedFolder")?)?;
@@ -114,12 +114,12 @@ impl Automations {
                         return Err(invalid(format!(
                             "The turn created or changed {} matching files, more than this handoff's bound of {max_files}.",
                             paths.len()
-                        )));
+                        )).into());
                     }
                     if bytes > max_bytes {
                         return Err(invalid(format!(
                             "The turn's matching files total {bytes} bytes, more than this handoff's bound of {max_bytes}."
-                        )));
+                        )).into());
                     }
                     hop["sourcePaths"] = json!(paths);
                     if paths.is_empty() {
@@ -224,7 +224,7 @@ impl Automations {
                         .get_mut(field(ctx, "runId")?)
                         .ok_or_else(not_found)?;
                     if active.cancel.load(Ordering::Acquire) {
-                        return Err(io::Error::new(
+                        return Err(crate::EngineError::with_kind(
                             io::ErrorKind::Interrupted,
                             "Automation stopped.",
                         ));
@@ -260,29 +260,32 @@ impl Automations {
                     }
                     let turn = self.inner.engine.get(task)?;
                     if turn.status.is_terminal() {
-                        let request = {
+                        let snapshot = {
                             let engine = &self.inner.engine.inner;
-                            let active = lock(&engine.state);
+                            let _writer = lock(&engine.turn_writer);
+                            let active: Vec<_> =
+                                lock(&engine.state).active.keys().copied().collect();
                             let graph = lock(&engine.graph);
                             if active
-                                .active
-                                .keys()
-                                .any(|other| graph.in_lineage(task, None, Some(*other)))
+                                .into_iter()
+                                .any(|other| graph.in_lineage(task, None, Some(other)))
                             {
                                 None
                             } else {
-                                Some(graph.show(turn.request_id.as_deref().ok_or_else(
+                                Some(graph.snapshot(turn.request_id.as_deref().ok_or_else(
                                     || io::Error::other("AmpleFile lost track of this request."),
                                 )?)?)
                             }
                         };
-                        let Some(state) = request else {
+                        let Some(snapshot) = snapshot else {
                             std::thread::sleep(Duration::from_millis(80));
                             continue;
                         };
-                        match state["record"]["state"].as_str() {
+                        let detail = snapshot.load()?;
+                        let state = detail.record.state.as_deref();
+                        match state {
                             Some("waiting") => {
-                                return Err(io::Error::other(
+                                return Err(crate::EngineError::failure(
                                     "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.",
                                 ));
                             }
@@ -292,33 +295,27 @@ impl Automations {
                             }
                             _ => {}
                         }
-                        let latest = state["record"]["turns"]
-                            .as_array()
-                            .and_then(|turns| turns.last())
-                            .ok_or_else(|| {
-                                io::Error::other("AmpleFile lost track of this request.")
-                            })?;
-                        let outcome = match state["record"]["state"].as_str() {
+                        let latest = detail.record.turns.iter().last().ok_or_else(|| {
+                            io::Error::other("AmpleFile lost track of this request.")
+                        })?;
+                        let outcome = match state {
                             Some("done") => "succeeded",
                             Some("partial") => "partial",
                             _ => "failed",
                         };
-                        let summary = state["results"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .rfind(|report| report["taskId"] == latest["taskId"])
-                            .filter(|report| report["envelope"]["outcome"] == outcome)
-                            .and_then(|report| report["envelope"]["summary"].as_str())
+                        let summary = detail
+                            .results
+                            .iter()
+                            .rfind(|report| report.task_id.as_deref() == latest.task_id.as_deref())
+                            .and_then(|report| report.envelope.as_ref())
+                            .filter(|envelope| envelope.outcome.as_deref() == Some(outcome))
+                            .and_then(|envelope| envelope.summary.as_deref())
                             .map(receipt::scrub_detail);
                         if outcome == "failed" {
                             let detail =
-                                summary.or_else(|| latest["error"].as_str().map(str::to_owned));
-                            return Err(io::Error::other(detail.unwrap_or_else(|| {
-                                format!(
-                                    "The Worker request ended {}.",
-                                    state["record"]["state"].as_str().unwrap_or("failed")
-                                )
+                                summary.or_else(|| latest.error.as_deref().map(str::to_owned));
+                            return Err(crate::EngineError::failure(detail.unwrap_or_else(|| {
+                                format!("The Worker request ended {}.", state.unwrap_or("failed"))
                             })));
                         }
                         if let Some(summary) = summary {
@@ -328,8 +325,9 @@ impl Automations {
                             hop["partial"] = true.into();
                         }
                         let first = turn.file_changes;
-                        let latest = latest["taskId"]
-                            .as_str()
+                        let latest = latest
+                            .task_id
+                            .as_deref()
                             .and_then(|task| task.parse::<Uuid>().ok())
                             .filter(|latest| *latest != task);
                         let last = if let Some(latest) = latest {
@@ -365,7 +363,7 @@ impl Automations {
         created: &BTreeMap<String, ChatCheckpoints>,
         step: &str,
         extensions: &Value,
-    ) -> io::Result<amplefile_core::CheckpointHandoff> {
+    ) -> crate::EngineResult<amplefile_core::CheckpointHandoff> {
         let chat = created.get(step).ok_or_else(|| {
             invalid(format!(
                 "The created-files handoff needs chat hop \"{step}\" to have succeeded in this run."
@@ -377,6 +375,7 @@ impl Automations {
         amplefile_core::checkpoint_handoff(&self.inner.root, &chat.folder, before, after, |path| {
             automation_watch::matches_ext(path, extensions)
         })
+        .map_err(Into::into)
     }
     pub(super) fn finish(&self, run: &str, mut r: Value, result: io::Result<bool>) {
         let mut state = lock(&self.inner.state);

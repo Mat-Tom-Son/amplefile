@@ -13,7 +13,6 @@ use accesskit::Role;
 use amplefile_core::EntryKind;
 use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, Toggle, tokens};
 use gpui::{ClickEvent, Div, FontWeight, SharedString, div, uniform_list};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{Disableable as _, Placement};
 
 pub(super) const SIDE: Color = Color::Sidebar;
@@ -374,8 +373,8 @@ impl FileManager {
                         .when_some(
                             t["description"].as_str().map(str::to_owned),
                             |row, description| {
-                                row.tooltip(move |w, cx| {
-                                    Tooltip::new(description.clone()).build(w, cx)
+                                row.tooltip(move |_, cx| {
+                                    crate::controls::tooltip(description.clone(), cx)
                                 })
                             },
                         )

@@ -255,7 +255,7 @@ fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() ->
     };
     let dir = tempfile::tempdir()?;
     let state = dir.path();
-    fn apply_appearance(state: &Path, id: &str) -> io::Result<()> {
+    fn apply_appearance(state: &Path, id: &str) -> amplefile_core::CoreResult<()> {
         amplefile_core::update_appearance(state, id, |_| {
             Ok((serde_json::json!({"color":"#5f66e3"}), ()))
         })

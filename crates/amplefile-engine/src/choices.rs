@@ -74,7 +74,7 @@ impl ModelChoices {
         chat.and_then(|id| self.chats.get(&chat_key(scope, id)))
             .or_else(|| self.scopes.get(scope))
     }
-    fn first(catalog: &[HarnessModels]) -> io::Result<ModelChoice> {
+    fn first(catalog: &[HarnessModels]) -> crate::EngineResult<ModelChoice> {
         catalog
             .iter()
             .find(|p| p.ready())
@@ -89,6 +89,7 @@ impl ModelChoices {
                     "Connect an AI agent app with an available model in Settings.",
                 )
             })
+            .map_err(Into::into)
     }
     pub fn overrides(&self, scope: &str, chat: Option<&str>) -> bool {
         match chat {
@@ -102,7 +103,7 @@ impl ModelChoices {
         scope: Option<&str>,
         chat: Option<&str>,
         catalog: &[HarnessModels],
-    ) -> io::Result<ModelChoice> {
+    ) -> crate::EngineResult<ModelChoice> {
         let local = self.own(scope, chat);
         let mut resolved = [local, self.default.as_ref()]
             .into_iter()
@@ -153,14 +154,14 @@ impl Engine {
     fn choices_path(&self) -> PathBuf {
         self.inner.store.base.join("engine/harness-choices.json")
     }
-    pub fn saved_models(&self) -> io::Result<ModelChoices> {
+    pub fn saved_models(&self) -> crate::EngineResult<ModelChoices> {
         let path = self.choices_path();
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 serde_json::to_vec(&json!({"version":1,"scopes":{},"reasoning":{},"chats":{}}))?
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         };
         let parsed = serde_json::from_slice::<ModelChoices>(&bytes);
         match parsed {
@@ -176,7 +177,7 @@ impl Engine {
             {
                 Ok(file)
             }
-            _ => Err(io::Error::new(
+            _ => Err(crate::EngineError::with_kind(
                 io::ErrorKind::InvalidData,
                 format!(
                     "Check or restore the saved model choices at {}.",
@@ -185,7 +186,7 @@ impl Engine {
             )),
         }
     }
-    fn write_models(&self, file: &ModelChoices) -> io::Result<()> {
+    fn write_models(&self, file: &ModelChoices) -> crate::EngineResult<()> {
         let path = self.choices_path();
         fs::DirBuilder::new().recursive(true).mode(0o700).create(
             path.parent()
@@ -193,14 +194,14 @@ impl Engine {
         )?;
         let mut data = serde_json::to_vec_pretty(file)?;
         data.push(b'\n');
-        store::atomic(&path, &data)
+        store::atomic(&path, &data).map_err(Into::into)
     }
     /// Stored composer selection. Vendor readiness is checked when a turn starts.
     pub fn saved_model(
         &self,
         scope: Option<&str>,
         chat: Option<&str>,
-    ) -> io::Result<Option<ModelChoice>> {
+    ) -> crate::EngineResult<Option<ModelChoice>> {
         let file = self.saved_models()?;
         let choice = [file.own(scope, chat), file.default.as_ref()]
             .into_iter()
@@ -222,7 +223,7 @@ impl Engine {
         &self,
         scope: Option<&str>,
         chat_id: Option<&str>,
-    ) -> io::Result<ModelChoice> {
+    ) -> crate::EngineResult<ModelChoice> {
         let catalog = self.model_catalog(false);
         let mut choice = self.saved_models()?.resolve(scope, chat_id, &catalog)?;
         if let Some(level) = chat_id
@@ -251,14 +252,14 @@ impl Engine {
         scope: Option<&str>,
         chat_id: Option<&str>,
         choice: Option<ModelChoice>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         if scope.is_some_and(str::is_empty)
             || chat_id.is_some_and(|s| !amplefile_core::valid_chat_id(s))
             || (chat_id.is_some() && scope.is_none())
         {
-            return Err(invalid(
-                "Choose a Connected Folder or the AmpleFile Agent for this Chat.",
-            ));
+            return Err(
+                invalid("Choose a Connected Folder or the AmpleFile Agent for this Chat.").into(),
+            );
         }
         let catalog = if choice.is_some() {
             self.model_catalog(false)
@@ -279,9 +280,9 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|r| r.levels.contains(level))
             {
-                return Err(invalid(
-                    "This model does not offer the selected reasoning level.",
-                ));
+                return Err(
+                    invalid("This model does not offer the selected reasoning level.").into(),
+                );
             }
         }
         let _write = lock(&self.inner.choice_writer);
@@ -315,7 +316,7 @@ impl Engine {
         }
         self.write_models(&file)
     }
-    pub fn set_thinking(&self, scope: &str, level: &str) -> io::Result<ModelChoice> {
+    pub fn set_thinking(&self, scope: &str, level: &str) -> crate::EngineResult<ModelChoice> {
         self.set_reasoning(scope, None, None, level)
     }
     /// A folder preference survives restart. A Chat override belongs to this Engine
@@ -326,26 +327,22 @@ impl Engine {
         chat: Option<&str>,
         expected: Option<&ModelChoice>,
         level: &str,
-    ) -> io::Result<ModelChoice> {
+    ) -> crate::EngineResult<ModelChoice> {
         if scope.is_empty() || chat.is_some_and(|id| !amplefile_core::valid_chat_id(id)) {
-            return Err(invalid("Choose where this reasoning level applies."));
+            return Err(invalid("Choose where this reasoning level applies.").into());
         }
         let catalog = self.model_catalog(false);
         let _write = lock(&self.inner.choice_writer);
         let mut file = self.saved_models()?;
         let mut choice = file.resolve(Some(scope), chat, &catalog)?;
         if expected.is_some_and(|c| c.id != choice.id || c.model != choice.model) {
-            return Err(invalid(
-                "The model changed. Choose the reasoning level again.",
-            ));
+            return Err(invalid("The model changed. Choose the reasoning level again.").into());
         }
         if !find_model(&catalog, &choice)
             .and_then(|m| m.reasoning.as_ref())
             .is_some_and(|r| r.levels.iter().any(|s| s == level))
         {
-            return Err(invalid(
-                "This model does not offer the selected reasoning level.",
-            ));
+            return Err(invalid("This model does not offer the selected reasoning level.").into());
         }
         choice.thinking = Some(level.into());
         if let Some(id) = chat {

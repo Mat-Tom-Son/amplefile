@@ -28,6 +28,7 @@ fn lease(dir: &Path, id: &str) -> PathBuf {
 }
 fn valid_lease(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| {
+        // SAFETY: geteuid takes no pointers and only reads process credentials.
         m.is_file() && m.mode() & 0o077 == 0 && m.uid() == unsafe { libc::geteuid() }
     })
 }
@@ -36,6 +37,7 @@ fn trusted_peer(s: &UnixStream, host: i32) -> bool {
     let mut gid = 0;
     let mut pid = 0i32;
     let mut size = std::mem::size_of::<i32>() as libc::socklen_t;
+    // SAFETY: The socket is open and every output pointer refers to initialized writable storage.
     unsafe {
         libc::getpeereid(s.as_raw_fd(), &mut uid, &mut gid) == 0
             && uid == libc::geteuid()
@@ -62,6 +64,7 @@ pub fn serve() -> io::Result<()> {
     let socket = PathBuf::from(&a[2]);
     let dir = socket.parent().ok_or_else(denied)?;
     let m = fs::symlink_metadata(dir)?;
+    // SAFETY: geteuid takes no pointers and only reads process credentials.
     if !m.is_dir()
         || m.uid() != unsafe { libc::geteuid() }
         || m.mode() & 0o077 != 0
@@ -80,6 +83,7 @@ pub fn serve() -> io::Result<()> {
     let mut seen = VecDeque::new();
     // All AX handles and their stable ancestry evidence live on this thread.
     loop {
+        // SAFETY: The validated positive PID and signal zero only check process liveness.
         if unsafe { libc::kill(host, 0) } != 0 || !dir.is_dir() {
             break;
         }
@@ -142,6 +146,7 @@ pub fn serve() -> io::Result<()> {
                 .entry(key.into())
                 .or_default()
                 .run(cmd, &req["args"], || {
+                    // SAFETY: The validated positive PID and signal zero only check process liveness.
                     valid_lease(&marker) && unsafe { libc::kill(host, 0) } == 0
                 })
         })();

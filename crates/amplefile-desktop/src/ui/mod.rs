@@ -4,13 +4,18 @@ mod appearance;
 mod button;
 mod ellipsis;
 pub mod icons;
+mod menu;
+mod overlays;
 mod rows;
 mod settings;
 mod surfaces;
 pub mod tokens;
+mod tour;
 
 pub use appearance::{AppearancePreview, PresetSwatch};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
+pub use menu::MenuSurface;
+pub use overlays::{CompletionList, ModelCatalog, NoticeCard, PopoverSurface, Tooltip};
 pub use rows::{
     InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
@@ -20,6 +25,7 @@ pub use settings::{
     SettingsPane, SettingsRow, ShortcutRow,
 };
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind, ListBox, PathSheetFrame};
+pub use tour::{TourCard, TourCardKind, TourPlacement};
 
 use gpui::{Div, Rgba, SharedString, div, prelude::*};
 use tokens::{Metrics, Text};
@@ -39,6 +45,15 @@ pub struct Palette {
     pub link: Rgba,
     pub on_accent: Rgba,
     pub danger: Rgba,
+    pub window: Rgba,
+    pub panel: Rgba,
+    pub line: Rgba,
+    pub menu_shadow: Rgba,
+    pub popover_shadow: Rgba,
+    pub catalog_shadow: Rgba,
+    pub notice_shadow: Rgba,
+    pub tooltip_fill: Rgba,
+    pub tooltip_ink: Rgba,
     pub card: Rgba,
     pub card_border: Rgba,
     pub field: Rgba,
@@ -75,7 +90,10 @@ impl Ui {
                     .overflow_hidden(),
                 style,
             )
-            .child(ellipsis::Ellipsis { value, trim_start })
+            .child(ellipsis::Ellipsis {
+                text: value,
+                trim_start,
+            })
     }
 }
 

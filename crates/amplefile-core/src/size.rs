@@ -25,14 +25,14 @@ pub struct FolderSize {
     pub stopped_by: Option<&'static str>,
 }
 
-pub fn measure_folder_size(path: &Path) -> io::Result<FolderSize> {
+pub fn measure_folder_size(path: &Path) -> crate::CoreResult<FolderSize> {
     measure_folder_size_until_cancelled(path, &AtomicBool::new(false))
 }
 
 pub fn measure_folder_size_until_cancelled(
     path: &Path,
     cancelled: &AtomicBool,
-) -> io::Result<FolderSize> {
+) -> crate::CoreResult<FolderSize> {
     measure(path, 1_000_000, Duration::from_secs(10), || {
         cancelled.load(Ordering::Relaxed)
     })
@@ -43,7 +43,7 @@ fn measure(
     max_items: u64,
     time: Duration,
     cancelled: impl Fn() -> bool,
-) -> io::Result<FolderSize> {
+) -> crate::CoreResult<FolderSize> {
     let check = || {
         if cancelled() {
             Err(io::Error::new(
@@ -58,7 +58,7 @@ fn measure(
     let start = Instant::now();
     let physical = std::fs::canonicalize(path)?;
     if path_reserved(path) || path_reserved(&physical) {
-        return Err(invalid("Choose a content folder."));
+        return Err(invalid("Choose a content folder.").into());
     }
     let flags = OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
     let root = fs::open(path, flags, Mode::empty())?;

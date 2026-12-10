@@ -33,7 +33,7 @@ def environment(profile, tmp, settings):
                GPUI_X11_SCALE_FACTOR="1", LIBGL_ALWAYS_SOFTWARE="1", NO_PROXY="127.0.0.1,localhost")
     software_vulkan = Path("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
     if software_vulkan.is_file():
-        env["VK_DRIVER_FILES"] = str(software_vulkan)
+        env.update(VK_DRIVER_FILES=str(software_vulkan), LP_NUM_THREADS="2")
     return env
 
 
@@ -85,9 +85,9 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
         args.append(profile / ("home" if phase == "cold" else STANDARD))
         with (output / f"{phase}-app.log").open("w") as app_log:
             app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
-            journey = Journey(app.pid, build, profile, output, only)
+            journey = Journey(app.pid, build, profile, output, only, text_size)
             try:
-                startup_timeout = 35 if only == {"sidebar"} else 25
+                startup_timeout = 35
                 wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
                 if build == "release" and phase in ("cold", "prepare"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",

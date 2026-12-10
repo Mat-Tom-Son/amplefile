@@ -42,9 +42,9 @@ pub(crate) struct Slot {
 fn invalid(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s)
 }
-fn bounded(path: &Path, max: usize, too_large: &str) -> io::Result<Vec<u8>> {
+fn bounded(path: &Path, max: usize, too_large: &str) -> crate::HostResult<Vec<u8>> {
     if !path.is_absolute() {
-        return Err(invalid("Choose an absolute path."));
+        return Err(invalid("Choose an absolute path.").into());
     }
     let file = OpenOptions::new()
         .read(true)
@@ -58,16 +58,16 @@ fn bounded(path: &Path, max: usize, too_large: &str) -> io::Result<Vec<u8>> {
             }
         })?;
     if !file.metadata()?.is_file() {
-        return Err(invalid("Choose a regular file."));
+        return Err(invalid("Choose a regular file.").into());
     }
     let mut bytes = vec![];
     file.take(max as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > max {
-        return Err(invalid(too_large));
+        return Err(invalid(too_large).into());
     }
     Ok(bytes)
 }
-fn banner(path: &Path) -> io::Result<String> {
+fn banner(path: &Path) -> crate::HostResult<String> {
     let input = bounded(
         path,
         25 * 1024 * 1024,
@@ -78,7 +78,7 @@ fn banner(path: &Path) -> io::Result<String> {
         reader.format(),
         Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif)
     ) {
-        return Err(invalid("Choose a PNG, JPEG, WebP or GIF."));
+        return Err(invalid("Choose a PNG, JPEG, WebP or GIF.").into());
     }
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(192 * 1024 * 1024);
@@ -109,7 +109,7 @@ fn banner(path: &Path) -> io::Result<String> {
             return Ok(url);
         }
         if img.width() < 4 || img.height() < 4 {
-            return Err(invalid("The banner image could not be resized."));
+            return Err(invalid("The banner image could not be resized.").into());
         }
         img = img.resize(
             img.width() * 3 / 4,
@@ -119,16 +119,14 @@ fn banner(path: &Path) -> io::Result<String> {
     }
 }
 
-fn imported_proposal(path: &Path) -> io::Result<(Value, String)> {
+fn imported_proposal(path: &Path) -> crate::HostResult<(Value, String)> {
     let bytes = bounded(path, 850_000, "Appearance proposal is too large.")?;
     let proposal: Value = serde_json::from_slice(&bytes)?;
     if !proposal.is_object() {
-        return Err(invalid("This is not an AmpleFile appearance proposal."));
+        return Err(invalid("This is not an AmpleFile appearance proposal.").into());
     }
     if proposal["kind"] != "amplefile.connected-folder-appearance" || proposal["version"] != 1 {
-        return Err(invalid(
-            "This appearance proposal uses an unsupported format.",
-        ));
+        return Err(invalid("This appearance proposal uses an unsupported format.").into());
     }
     let label: String = proposal["name"]
         .as_str()
@@ -140,11 +138,11 @@ fn imported_proposal(path: &Path) -> io::Result<(Value, String)> {
         .take(80)
         .collect();
     if label.is_empty() {
-        return Err(invalid("An appearance proposal name is required."));
+        return Err(invalid("An appearance proposal name is required.").into());
     }
     let mut next = normalize_appearance(&proposal["customization"], true);
     if next.is_null() {
-        return Err(invalid("The appearance proposal is empty."));
+        return Err(invalid("The appearance proposal is empty.").into());
     }
     if let Some(customization) = next.as_object_mut()
         && customization
@@ -157,9 +155,7 @@ fn imported_proposal(path: &Path) -> io::Result<(Value, String)> {
             .iter()
             .any(|(key, value)| key != "schema" && !value.is_null())
         {
-            return Err(invalid(
-                "The proposal does not contain a supported appearance.",
-            ));
+            return Err(invalid("The proposal does not contain a supported appearance.").into());
         }
     }
     Ok((next, label))
@@ -169,7 +165,7 @@ impl Server {
         &self,
         folder: &ConnectedFolder,
         act: AppearanceAct,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let mut slots = self
             .appearance_slots
             .lock()

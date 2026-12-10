@@ -46,6 +46,14 @@ Large Text Size. Use `--replay target/visual/run-…`
 to compare saved captures again. Add `--publish` to write the complete
 matrix into [report.md](report.md) and [evidence/](evidence/).
 
+`--state tour` captures the welcome from Settings → About. `--state tour-intro`
+advances through Start Tour and checks the Connect Any Folder card.
+`--state tour-model` advances to AI Agent Apps with a Connected Folder present.
+`--state tooltip` keeps the pointer on the Action control during capture.
+`--state path-completions` enters a partial path and waits for its completion.
+The `folder-menu`, `drive-menu`, `chat-menu` and `notice` states open the menus
+or copy the path through the visible commands.
+
 The focused `--state sidebar` run opens Research Atlas and checks sidebar,
 toolbar, and Info positions and widths with a 2 px tolerance. It uses
 Chromium layout bounds, GPUI paint bounds for icon and label columns, and

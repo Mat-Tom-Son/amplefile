@@ -192,7 +192,7 @@ fn discover(
     status: &mut HarnessStatus,
     program: &Path,
     cwd: &Path,
-) -> io::Result<Vec<ModelInfo>> {
+) -> crate::EngineResult<Vec<ModelInfo>> {
     let h = status.harness;
     let args: &[&str] = match h {
         Harness::Codex => &["app-server", "--listen", "stdio://"],
@@ -289,7 +289,9 @@ fn discover(
                     continue;
                 }
                 if response["subtype"] != "success" {
-                    return Err(io::Error::other("Claude Code could not list its models."));
+                    return Err(crate::EngineError::failure(
+                        "Claude Code could not list its models.",
+                    ));
                 }
                 for m in response["response"]["models"]
                     .as_array()
@@ -339,7 +341,7 @@ fn discover(
                     continue;
                 }
                 if v["success"] != true {
-                    return Err(io::Error::other("Pi could not list its models."));
+                    return Err(crate::EngineError::failure("Pi could not list its models."));
                 }
                 for m in v["data"]["models"].as_array().into_iter().flatten() {
                     let (Some(id), Some(provider)) = (m["id"].as_str(), m["provider"].as_str())

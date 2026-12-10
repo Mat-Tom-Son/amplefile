@@ -1647,6 +1647,9 @@ def file_window(exe, folder, scratch):
             assert hidden.getState().contains(at.STATE_CHECKED)
             assert not tab_bar.getState().contains(at.STATE_CHECKED)
             activate(hidden)
+            eventually("View menu closed after restoring hidden files", lambda: not any(
+                node.name == "View" and node.getRoleName() == "menu" for node in tree()
+            ))
 
             activate(named(added.name, "button", named("Sidebar", "landmark")))
             named(f"{added.name} contents", "table")

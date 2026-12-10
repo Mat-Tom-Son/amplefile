@@ -1,10 +1,8 @@
 use super::{Output, ReceiptId, client};
+use crate::error::CliResult;
 use amplefile_host::{ManagementAct, Surface};
 use clap::{Args, Subcommand};
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 #[derive(Args)]
 pub struct AutomationId {
@@ -77,7 +75,7 @@ pub enum RecentlyDeleted {
         receipt: ReceiptId,
     },
 }
-pub(super) fn perform(root: &Path, receipt: ReceiptId, act: ManagementAct) -> io::Result<Output> {
+pub(super) fn perform(root: &Path, receipt: ReceiptId, act: ManagementAct) -> CliResult<Output> {
     perform_for(root, receipt, act, None)
 }
 fn perform_for(
@@ -85,7 +83,7 @@ fn perform_for(
     receipt: ReceiptId,
     act: ManagementAct,
     parent: Option<String>,
-) -> io::Result<Output> {
+) -> CliResult<Output> {
     let id = receipt.get();
     let name = act.name();
     Ok(Output::act(
@@ -96,7 +94,7 @@ fn perform_for(
             .management(id, act, Surface::Cli)?,
     ))
 }
-pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Output> {
+pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> CliResult<Output> {
     let parent = match &action {
         RecentlyDeleted::Restore { parent_task, .. } => parent_task.clone(),
         _ => None,
@@ -109,7 +107,7 @@ pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Outp
     };
     perform_for(root, id, act, parent)
 }
-pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
+pub fn automations(root: &Path, action: Automations) -> CliResult<Output> {
     let parent = match &action {
         Automations::Enable { parent_task, .. } => parent_task.clone(),
         Automations::Run(a)

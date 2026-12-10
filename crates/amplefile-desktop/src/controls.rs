@@ -13,8 +13,11 @@ use gpui::{
     Div, ElementId, PressTransition, Rgba, SharedString, Stateful, StyleTransition, div,
     prelude::*, px, svg,
 };
-use gpui_component::tooltip::Tooltip;
 use std::time::Duration;
+
+pub(crate) fn tooltip(label: impl Into<SharedString>, cx: &mut gpui::App) -> gpui::AnyView {
+    amplefile_desktop::ui::Tooltip::view(appearance::ui(), label, cx)
+}
 
 pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     fn control_feedback(self) -> Self {
@@ -160,7 +163,7 @@ pub(crate) fn agent_composer_button(
                 .path(if running { "stop" } else { "send" })
                 .size(px(if running { 10. } else { 14. })),
         )
-        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+        .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
 }
 
 pub(crate) fn text_button(

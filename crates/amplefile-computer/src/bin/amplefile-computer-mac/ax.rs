@@ -57,12 +57,14 @@ fn key(t: &str) -> CFString {
 }
 fn attr(e: &CFType, k: &str) -> Option<CFType> {
     let mut p = ptr::null();
+    // SAFETY: The element and key are live and p is writable pointer storage.
     let rc = unsafe {
         AXUIElementCopyAttributeValue(e.as_CFTypeRef(), key(k).as_concrete_TypeRef(), &mut p)
     };
     if rc != 0 || p.is_null() {
         None
     } else {
+        // SAFETY: A successful Copy call returned a non-null owned attribute.
         Some(unsafe { CFType::wrap_under_create_rule(p) })
     }
 }
@@ -74,6 +76,7 @@ fn text(e: &CFType, k: &str, n: usize) -> String {
 }
 fn elements(e: &CFType, k: &str, n: usize) -> Vec<CFType> {
     let mut p: CFArrayRef = ptr::null();
+    // SAFETY: The element and key are live and p is writable array-pointer storage.
     let r = unsafe {
         AXUIElementCopyAttributeValues(
             e.as_CFTypeRef(),
@@ -86,6 +89,7 @@ fn elements(e: &CFType, k: &str, n: usize) -> Vec<CFType> {
     if r != 0 || p.is_null() {
         return Vec::new();
     }
+    // SAFETY: The Copy call succeeded and returned a non-null array owned by this function.
     let a: CFArray = unsafe { CFArray::wrap_under_create_rule(p) };
     a.get_all_values()
         .into_iter()
@@ -94,7 +98,9 @@ fn elements(e: &CFType, k: &str, n: usize) -> Vec<CFType> {
             if p.is_null() {
                 return None;
             }
+            // SAFETY: p is a non-null borrowed entry retained by the live array.
             let v = unsafe { CFType::wrap_under_get_rule(p) };
+            // SAFETY: AXUIElementGetTypeID takes no arguments or pointers.
             if v.type_of() == unsafe { AXUIElementGetTypeID() } {
                 Some(v)
             } else {
@@ -105,14 +111,17 @@ fn elements(e: &CFType, k: &str, n: usize) -> Vec<CFType> {
 }
 fn actions(e: &CFType) -> Vec<String> {
     let mut p: CFArrayRef = ptr::null();
+    // SAFETY: The element is live and p is writable array-pointer storage.
     if unsafe { AXUIElementCopyActionNames(e.as_CFTypeRef(), &mut p) } != 0 || p.is_null() {
         return Vec::new();
     }
+    // SAFETY: The successful Copy call returned a non-null owned action-name array.
     let a: CFArray = unsafe { CFArray::wrap_under_create_rule(p) };
     a.get_all_values()
         .into_iter()
         .take(64)
         .filter_map(|p| {
+            // SAFETY: The live action-name array retains this borrowed Core Foundation entry.
             unsafe { CFType::wrap_under_get_rule(p) }
                 .downcast_into::<CFString>()
                 .map(|v| v.to_string())
@@ -147,13 +156,16 @@ fn page(e: &CFType, offset: usize, limit: usize) -> io::Result<Value> {
         );
     }
     let range = core_foundation::base::CFRange::init(start as isize, len as isize);
+    // SAFETY: Type 4 describes the initialized CFRange passed by address for this call.
     let range =
         unsafe { AXValueCreate(4, (&range as *const core_foundation::base::CFRange).cast()) };
     if range.is_null() {
         return Err(unavailable("Could not describe the requested text range."));
     }
+    // SAFETY: AXValueCreate returned a non-null owned value.
     let range = unsafe { CFType::wrap_under_create_rule(range) };
     let mut out = ptr::null();
+    // SAFETY: The input references are live and out is writable pointer storage.
     if unsafe {
         AXUIElementCopyParameterizedAttributeValue(
             e.as_CFTypeRef(),
@@ -166,6 +178,7 @@ fn page(e: &CFType, offset: usize, limit: usize) -> io::Result<Value> {
     {
         return Err(unavailable("This control does not expose a text page."));
     }
+    // SAFETY: The Copy call succeeded and returned a non-null owned text value.
     let value = unsafe { CFType::wrap_under_create_rule(out) }
         .downcast_into::<CFString>()
         .ok_or_else(|| unavailable("The control returned unexpected text."))?
@@ -182,6 +195,7 @@ fn page(e: &CFType, offset: usize, limit: usize) -> io::Result<Value> {
     }))
 }
 pub fn diagnostics(prompt: bool) -> Value {
+    // SAFETY: The framework key is live and the options dictionary outlives the trust check.
     let accessibility = unsafe {
         if prompt {
             let k = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
@@ -194,6 +208,7 @@ pub fn diagnostics(prompt: bool) -> Value {
     json!({
         "protocolVersion": 7,
         "accessibility": accessibility,
+        // SAFETY: The preflight check takes no pointers and only queries process permission.
         "screenRecording": unsafe{CGPreflightScreenCaptureAccess()},
         "pid": std::process::id()
     })
@@ -239,11 +254,14 @@ impl Session {
             if Instant::now() >= deadline || rows.len() >= 256 {
                 break;
             }
+            // SAFETY: The validated positive PID names the application for this handle.
             let ax = unsafe { AXUIElementCreateApplication(pid) };
             if ax.is_null() {
                 continue;
             }
+            // SAFETY: The Create call returned a non-null owned AX reference.
             let ax = unsafe { CFType::wrap_under_create_rule(ax) };
+            // SAFETY: The owned AX element remains live while the timeout is set.
             unsafe { AXUIElementSetMessagingTimeout(ax.as_CFTypeRef(), 0.5) };
             let name = app
                 .localizedName()
@@ -295,6 +313,7 @@ impl Session {
         Ok(json!({"roots":rows}))
     }
     pub fn run(&mut self, cmd: &str, p: &Value, active: impl Fn() -> bool) -> io::Result<Value> {
+        // SAFETY: AXIsProcessTrusted takes no pointers and only queries process permission.
         if !active() || !unsafe { AXIsProcessTrusted() } {
             return Err(unavailable(
                 "Allow AmpleFile Computer in Accessibility settings.",
@@ -360,6 +379,7 @@ impl Session {
             return Err(unavailable("The person took over."));
         }
         let result = match p["action"].as_str() {
+            // SAFETY: The observed node is live and its action list attests to AXPress.
             Some("press") if actions(&node.object).iter().any(|v| v == "AXPress") => unsafe {
                 AXUIElementPerformAction(
                     node.object.as_CFTypeRef(),
@@ -371,6 +391,7 @@ impl Session {
                     .as_str()
                     .filter(|t| t.len() <= 32768)
                     .ok_or_else(|| unavailable("Invalid text."))?;
+                // SAFETY: The node and both temporary strings are live, with the attribute checked above.
                 unsafe {
                     AXUIElementSetAttributeValue(
                         node.object.as_CFTypeRef(),
@@ -395,6 +416,7 @@ impl Session {
 }
 fn settable(e: &CFType) -> bool {
     let mut flag = 0u8;
+    // SAFETY: The AX element and key are live and flag is writable result storage.
     unsafe {
         AXUIElementIsAttributeSettable(
             e.as_CFTypeRef(),
@@ -406,6 +428,7 @@ fn settable(e: &CFType) -> bool {
 }
 fn check_root(r: &Root) -> io::Result<()> {
     let mut pid = 0;
+    // SAFETY: The observed window is retained and pid is writable result storage.
     if unsafe { AXUIElementGetPid(r.window.as_CFTypeRef(), &mut pid) } != 0
         || pid != r.pid
         || NSRunningApplication::runningApplicationWithProcessIdentifier(pid).is_none()
@@ -423,6 +446,7 @@ fn check_node<'a>(look: &'a Look, ref_id: &str) -> io::Result<&'a Node> {
     let mut v = n;
     for _ in 0..=24 {
         let mut pid = 0;
+        // SAFETY: The retained element is live and pid is writable result storage.
         if unsafe { AXUIElementGetPid(v.object.as_CFTypeRef(), &mut pid) } != 0
             || pid != look.root.pid
             || text(&v.object, "AXRole", 96) != v.role

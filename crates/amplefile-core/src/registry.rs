@@ -12,15 +12,15 @@ use std::{
 pub(crate) const REGISTRY: &str = "connected-folder-registry.json";
 pub(crate) const MANIFEST: &str = "connected-folder.json";
 
-pub fn state_root() -> io::Result<PathBuf> {
+pub fn state_root() -> crate::CoreResult<PathBuf> {
     for key in ["AMPLEFILE_DESKTOP_STATE_DIR", "AMPLEFILE_STATE_DIR"] {
         if let Some(path) = env::var_os(key).filter(|s| !s.is_empty()) {
-            return std::path::absolute(path);
+            return std::path::absolute(path).map_err(Into::into);
         }
     }
     #[cfg(target_os = "linux")]
     if crate::identity::RELEASED_LINUX && !installed_release()? {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::PermissionDenied,
             "Run the installed AmpleFile app, or set AMPLEFILE_DESKTOP_STATE_DIR to use a separate profile.",
         ));
@@ -46,7 +46,7 @@ pub fn state_root() -> io::Result<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn installed_release() -> io::Result<bool> {
+fn installed_release() -> crate::CoreResult<bool> {
     use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
     use std::io::Read;
     let executable = fs::read_link("/proc/self/exe")?;
@@ -108,7 +108,7 @@ pub(crate) fn valid_id(id: &str) -> bool {
     })
 }
 
-pub(crate) fn identity_from(mut value: Value) -> io::Result<FolderIdentity> {
+pub(crate) fn identity_from(mut value: Value) -> crate::CoreResult<FolderIdentity> {
     // The released identity reader only checks the identity and dates. A
     // manifest with an unfamiliar or absent version can still carry them.
     if let Some(fields) = value.as_object_mut()
@@ -126,7 +126,7 @@ pub(crate) fn identity_from(mut value: Value) -> io::Result<FolderIdentity> {
             .iter()
             .any(|s| !portable_timestamp(s))
     {
-        return Err(invalid("Invalid Connected Folder identity."));
+        return Err(invalid("Invalid Connected Folder identity.").into());
     }
     id.name = id
         .name
@@ -148,7 +148,7 @@ fn portable_timestamp(value: &str) -> bool {
         || NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f").is_ok()
 }
 
-pub fn read_identity(root: &Path) -> io::Result<Option<FolderIdentity>> {
+pub fn read_identity(root: &Path) -> crate::CoreResult<Option<FolderIdentity>> {
     let Some(dir) = optional(child_dir(&root_dir(root)?, ".amplefile"))? else {
         return Ok(None);
     };
@@ -239,7 +239,7 @@ pub(crate) struct RootBinding {
 }
 
 impl RootBinding {
-    pub(crate) fn new(physical: PathBuf, dir: &OwnedFd) -> io::Result<Self> {
+    pub(crate) fn new(physical: PathBuf, dir: &OwnedFd) -> crate::CoreResult<Self> {
         let metadata = rustix::fs::fstat(dir)?;
         Ok(Self {
             physical,
@@ -249,7 +249,7 @@ impl RootBinding {
         })
     }
 
-    pub(crate) fn read(root: &Path) -> io::Result<Self> {
+    pub(crate) fn read(root: &Path) -> crate::CoreResult<Self> {
         let physical = usual_root(&fs::canonicalize(root)?);
         let dir = crate::portable::root_dir_no_link(&physical)?;
         Self::new(physical, &dir)
@@ -261,10 +261,12 @@ impl RootBinding {
 }
 
 impl ConnectedFolder {
-    pub(crate) fn physical_root(&self) -> io::Result<PathBuf> {
+    pub(crate) fn physical_root(&self) -> crate::CoreResult<PathBuf> {
         match &self.root_binding {
             Some(binding) => Ok(binding.physical.clone()),
-            None => fs::canonicalize(&self.root).map(|path| usual_root(&path)),
+            None => fs::canonicalize(&self.root)
+                .map(|path| usual_root(&path))
+                .map_err(Into::into),
         }
     }
 
@@ -275,7 +277,7 @@ impl ConnectedFolder {
             .or_else(|| directory_id(&self.root))
     }
 
-    pub(crate) fn can_repair_missing_identity(&self) -> io::Result<bool> {
+    pub(crate) fn can_repair_missing_identity(&self) -> crate::CoreResult<bool> {
         Ok(self.location.storage != crate::FolderStorage::Linked
             || self
                 .root_binding
@@ -284,12 +286,12 @@ impl ConnectedFolder {
             || self.physical_root()? == self.root)
     }
 
-    pub(crate) fn verify_open_root(&self, dir: &OwnedFd) -> io::Result<()> {
+    pub(crate) fn verify_open_root(&self, dir: &OwnedFd) -> crate::CoreResult<()> {
         let metadata = rustix::fs::fstat(dir)?;
         if self.root_binding.as_ref().is_some_and(|binding| {
             binding.identity() != (crate::portable::device(&metadata), metadata.st_ino)
         }) {
-            return Err(invalid("The Connected Folder registration changed."));
+            return Err(invalid("The Connected Folder registration changed.").into());
         }
         Ok(())
     }
@@ -300,7 +302,7 @@ impl ConnectedFolder {
     }
 
     /// A leaf link still names an entry in its containing folder.
-    pub fn relative_path<'a>(&self, path: &'a Path) -> io::Result<&'a Path> {
+    pub fn relative_path<'a>(&self, path: &'a Path) -> crate::CoreResult<&'a Path> {
         let error = || invalid("The item is outside this Connected Folder.");
         if let Ok(relative) = path.strip_prefix(&self.root) {
             return Ok(relative);
@@ -315,6 +317,7 @@ impl ConnectedFolder {
             .find(|ancestor| directory_id(ancestor) == Some(id))
             .and_then(|ancestor| path.strip_prefix(ancestor).ok())
             .ok_or_else(error)
+            .map_err(Into::into)
     }
 
     pub fn occupies(&self, path: &Path, descendants: bool) -> bool {
@@ -352,9 +355,11 @@ pub(crate) struct RegistryData {
 
 /// Keep the original JSON when updating one registration so extra fields and
 /// removal intents belonging to another version survive unchanged.
-pub(crate) fn registry_data(state: &Path) -> io::Result<(Value, RegistryData)> {
+pub(crate) fn registry_data(state: &Path) -> crate::CoreResult<(Value, RegistryData)> {
     let raw = optional(
-        root_dir(state).and_then(|dir| json_at::<Value>(&dir, REGISTRY, 64 * 1024 * 1024)),
+        root_dir(state)
+            .and_then(|dir| json_at::<Value>(&dir, REGISTRY, 64 * 1024 * 1024))
+            .map_err(std::io::Error::from),
     )?
     .unwrap_or_else(|| serde_json::json!({"version":1,"connectedFolders":[],"pendingRemovals":[]}));
     let mut data: RegistryData = serde_json::from_value(raw.clone())?;
@@ -372,7 +377,7 @@ pub(crate) fn registry_data(state: &Path) -> io::Result<(Value, RegistryData)> {
                 || matches!(f.location.storage, FolderStorage::Other(_))
         })
     {
-        return Err(invalid("Invalid Connected Folder registry."));
+        return Err(invalid("Invalid Connected Folder registry.").into());
     }
     if data.pending_removals.iter().any(|r| {
         !data.connected_folders.iter().any(|f| {
@@ -381,7 +386,7 @@ pub(crate) fn registry_data(state: &Path) -> io::Result<(Value, RegistryData)> {
                 && f.location.storage == r.storage
         })
     }) {
-        return Err(invalid("Inconsistent Connected Folder removal intent."));
+        return Err(invalid("Inconsistent Connected Folder removal intent.").into());
     }
     for f in &mut data.connected_folders {
         f.root = usual_root(&f.root);
@@ -426,7 +431,7 @@ pub struct Registry {
     folders: Vec<ConnectedFolder>,
 }
 impl Registry {
-    pub fn load(state: &Path) -> io::Result<Self> {
+    pub fn load(state: &Path) -> crate::CoreResult<Self> {
         let (_, mut data) = registry_data(state)?;
         let state = fs::canonicalize(state).or_else(|_| std::path::absolute(state))?;
         let managed: Vec<_> = data
@@ -503,7 +508,7 @@ impl Registry {
             .find(|folder| folder.root_id() == Some(id))
     }
 
-    pub fn select(&self, selector: &str) -> io::Result<&ConnectedFolder> {
+    pub fn select(&self, selector: &str) -> crate::CoreResult<&ConnectedFolder> {
         self.select_folder(selector).map_err(Into::into)
     }
 
@@ -545,11 +550,11 @@ impl Registry {
     }
 }
 
-pub fn read_role_purpose(root: &Path) -> io::Result<Option<String>> {
+pub fn read_role_purpose(root: &Path) -> crate::CoreResult<Option<String>> {
     Ok(crate::read_role(root).and_then(|r| r.fields.purpose))
 }
 
-pub(crate) fn lexical(path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn lexical(path: &Path) -> crate::CoreResult<PathBuf> {
     use std::path::Component;
     let absolute = std::path::absolute(path)?;
     let mut out = PathBuf::new();
@@ -583,11 +588,15 @@ fn comparable(path: &Path) -> PathBuf {
 /// Authorize a plain-folder operation while its caller holds the host's
 /// registration/work reservation. Check written and physical names, including
 /// a link as a directory entry and the object to which it resolves.
-pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> io::Result<()> {
+pub fn assert_plain_path(
+    state: &Path,
+    path: &Path,
+    includes_children: bool,
+) -> crate::CoreResult<()> {
     use crate::{connect::projected_path, folder::path_reserved};
     let written = lexical(path)?;
     if path_reserved(path) || path_reserved(&written) {
-        return Err(invalid("Choose a path outside private AmpleFile metadata."));
+        return Err(invalid("Choose a path outside private AmpleFile metadata.").into());
     }
     let mut names = vec![written.clone()];
     // Resolve the parent independently to cover a leaf link being moved as
@@ -597,9 +606,9 @@ pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> 
     {
         names.push(fs::canonicalize(parent)?.join(name));
     }
-    fn resolve_target(path: &Path, depth: usize) -> io::Result<PathBuf> {
+    fn resolve_target(path: &Path, depth: usize) -> crate::CoreResult<PathBuf> {
         if depth >= 40 {
-            return Err(invalid("Too many symbolic links."));
+            return Err(invalid("Too many symbolic links.").into());
         }
         match fs::canonicalize(path) {
             Ok(real) => Ok(real),
@@ -623,13 +632,13 @@ pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> 
                     projected_path(path)
                 }
             }
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         }
     }
     let resolved = resolve_target(path, 0)?;
     names.push(resolved.clone());
     if names.iter().any(|p| path_reserved(p)) {
-        return Err(invalid("Choose a path outside private AmpleFile metadata."));
+        return Err(invalid("Choose a path outside private AmpleFile metadata.").into());
     }
     let (_, data) = registry_data(state)?;
     let ids: HashSet<_> = names
@@ -653,7 +662,7 @@ pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> 
         )
     };
     if protected(state)? {
-        return Err(refused());
+        return Err(refused().into());
     }
     for folder in &data.connected_folders {
         let matches = match &folder.root_binding {
@@ -665,7 +674,7 @@ pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> 
             None => protected(&folder.root)?,
         };
         if matches {
-            return Err(refused());
+            return Err(refused().into());
         }
     }
     // A preview upgraded after an alias was already retargeted has
@@ -684,7 +693,7 @@ pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> 
             })
         })
     {
-        return Err(refused());
+        return Err(refused().into());
     }
     Ok(())
 }

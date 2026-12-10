@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) fn read(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
+pub(super) fn read(path: &Path, max: u64) -> crate::PlatformResult<Option<Vec<u8>>> {
     let f = match OpenOptions::new()
         .read(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as _)
@@ -23,35 +23,34 @@ pub(super) fn read(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
     {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     if !f.metadata()?.is_file() || f.metadata()?.len() > max {
-        return Err(problem(
-            "Desktop settings file is too large or is not a regular file.",
-        ));
+        return Err(problem("Desktop settings file is too large or is not a regular file.").into());
     }
     let mut b = Vec::new();
     f.take(max + 1).read_to_end(&mut b)?;
     if b.len() as u64 > max {
-        return Err(problem("Desktop settings file grew while reading it."));
+        return Err(problem("Desktop settings file grew while reading it.").into());
     }
     Ok(Some(b))
 }
-fn text(path: &Path) -> io::Result<Option<String>> {
+fn text(path: &Path) -> crate::PlatformResult<Option<String>> {
     read(path, 1024 * 1024)?
         .map(|b| String::from_utf8(b).map_err(problem))
         .transpose()
+        .map_err(Into::into)
 }
-pub(super) fn regular_text(path: &Path) -> io::Result<Option<String>> {
+pub(super) fn regular_text(path: &Path) -> crate::PlatformResult<Option<String>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => text(path),
         Ok(_) => Ok(None),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
     }
 }
 
-pub(super) fn write(path: &Path, b: &[u8]) -> io::Result<()> {
+pub(super) fn write(path: &Path, b: &[u8]) -> crate::PlatformResult<()> {
     let dest = match fs::symlink_metadata(path) {
         Ok(m) if m.is_symlink() => path.canonicalize()?,
         _ => path.into(),
@@ -59,7 +58,7 @@ pub(super) fn write(path: &Path, b: &[u8]) -> io::Result<()> {
     write_entry(&dest, b)
 }
 
-pub(super) fn write_entry(dest: &Path, b: &[u8]) -> io::Result<()> {
+pub(super) fn write_entry(dest: &Path, b: &[u8]) -> crate::PlatformResult<()> {
     let dir = dest
         .parent()
         .ok_or_else(|| problem("Missing configuration directory."))?;
@@ -71,7 +70,7 @@ pub(super) fn write_entry(dest: &Path, b: &[u8]) -> io::Result<()> {
     f.write_all(b)?;
     f.as_file().sync_all()?;
     f.persist(dest)?;
-    File::open(dir)?.sync_all()
+    File::open(dir)?.sync_all().map_err(Into::into)
 }
 pub(super) fn setting<'a>(body: &'a str, group: &str, key: &str) -> Option<&'a str> {
     let mut inside = false;
@@ -145,7 +144,7 @@ fn dirs(k: &str, fallback: &str) -> Vec<PathBuf> {
     .filter(|p| p.is_absolute())
     .collect()
 }
-fn run(program: &str, args: &[&str]) -> io::Result<String> {
+fn run(program: &str, args: &[&str]) -> crate::PlatformResult<String> {
     let mut child = Command::new(program)
         .args(args)
         .env("LC_ALL", "C")
@@ -157,7 +156,7 @@ fn run(program: &str, args: &[&str]) -> io::Result<String> {
     loop {
         if let Some(status) = child.try_wait()? {
             if !status.success() {
-                return Err(problem(format!("exited {status}")));
+                return Err(problem(format!("exited {status}")).into());
             }
             let mut buf = String::new();
             child
@@ -171,7 +170,7 @@ fn run(program: &str, args: &[&str]) -> io::Result<String> {
         if Instant::now() >= end {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(problem("timed out"));
+            return Err(problem("timed out").into());
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -182,29 +181,29 @@ const MISSING_MIME_TOOLS: &str = "Changing how folders open needs xdg-mime (from
 fn mime_with_tools<T>(
     xdg: impl FnOnce() -> io::Result<T>,
     gio: impl FnOnce() -> io::Result<T>,
-) -> io::Result<T> {
+) -> crate::PlatformResult<T> {
     match xdg() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => match gio() {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                Err(problem(MISSING_MIME_TOOLS))
+                Err(problem(MISSING_MIME_TOOLS).into())
             }
-            result => result,
+            result => result.map_err(Into::into),
         },
-        result => result,
+        result => result.map_err(Into::into),
     }
 }
 
-fn mime_command(program: &str, args: &[&str], operation: &str) -> io::Result<String> {
+fn mime_command(program: &str, args: &[&str], operation: &str) -> crate::PlatformResult<String> {
     run(program, args).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
             error
         } else {
-            problem(format!("{program} couldn't {operation} ({error})."))
+            problem(format!("{program} couldn't {operation} ({error}).")).into()
         }
     })
 }
 
-fn set_folder_handler(id: &str) -> io::Result<()> {
+fn set_folder_handler(id: &str) -> crate::PlatformResult<()> {
     mime_with_tools(
         || {
             mime_command(
@@ -212,8 +211,12 @@ fn set_folder_handler(id: &str) -> io::Result<()> {
                 &["default", id, FOLDER_MIME],
                 "change how folders open",
             )
+            .map_err(Into::into)
         },
-        || mime_command("gio", &["mime", FOLDER_MIME, id], "change how folders open"),
+        || {
+            mime_command("gio", &["mime", FOLDER_MIME, id], "change how folders open")
+                .map_err(Into::into)
+        },
     )
     .map(drop)
 }
@@ -256,10 +259,10 @@ fn entries(value: Option<&str>) -> Vec<&str> {
         .collect()
 }
 
-fn clear_folder_state(path: &Path) -> io::Result<()> {
+fn clear_folder_state(path: &Path) -> crate::PlatformResult<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
+        result => result.map_err(Into::into),
     }
 }
 
@@ -300,7 +303,7 @@ pub(super) struct Paths {
     pub(super) data_dirs: Vec<PathBuf>,
 }
 impl Paths {
-    pub fn new(profile: &Path) -> io::Result<Self> {
+    pub fn new(profile: &Path) -> crate::PlatformResult<Self> {
         let home =
             PathBuf::from(env::var_os("HOME").ok_or_else(|| problem("HOME is unavailable."))?);
         Ok(Self {
@@ -310,7 +313,7 @@ impl Paths {
             data_dirs: dirs("XDG_DATA_DIRS", "/usr/local/share:/usr/share"),
         })
     }
-    pub fn lock(&self) -> io::Result<File> {
+    pub fn lock(&self) -> crate::PlatformResult<File> {
         let p = self.profile.join("native-platform");
         fs::DirBuilder::new()
             .recursive(true)
@@ -337,7 +340,7 @@ impl Paths {
             .chain(&self.data_dirs)
             .find_map(|dir| super::desktop_entry::locate(&dir.join("applications"), id))
     }
-    pub fn can_set_folder_default(&self, effective: Option<&str>) -> io::Result<bool> {
+    pub fn can_set_folder_default(&self, effective: Option<&str>) -> crate::PlatformResult<bool> {
         let mime = text(&self.user_mime())?.unwrap_or_default();
         Ok(self.entry_path(DESKTOP_ID).is_some()
             && (crate::identity::RELEASED_LINUX
@@ -354,7 +357,7 @@ impl Paths {
                 .join(format!("{DESKTOP_ID}.json"))
         }
     }
-    fn saved_folder_state(&self) -> io::Result<Option<String>> {
+    fn saved_folder_state(&self) -> crate::PlatformResult<Option<String>> {
         text(&self.folder_state())
     }
     pub fn handler_name(&self, id: &str) -> Option<String> {
@@ -381,7 +384,7 @@ impl Paths {
             .filter(|id| *id != DESKTOP_ID)
             .map(str::to_owned)
     }
-    pub fn handler(&self) -> io::Result<Option<String>> {
+    pub fn handler(&self) -> crate::PlatformResult<Option<String>> {
         mime_with_tools(
             || {
                 let result = mime_command(
@@ -414,7 +417,7 @@ impl Paths {
         ]
     }
 
-    fn restore_folder_preference(&self, saved: &FolderPreference) -> io::Result<()> {
+    fn restore_folder_preference(&self, saved: &FolderPreference) -> crate::PlatformResult<()> {
         for (index, path) in self.user_mime_files().into_iter().enumerate() {
             let original = text(&path)?.unwrap_or_default();
             let mut updated = original.clone();
@@ -451,7 +454,7 @@ impl Paths {
         Ok(())
     }
 
-    pub fn folder(&self, on: bool) -> io::Result<()> {
+    pub fn folder(&self, on: bool) -> crate::PlatformResult<()> {
         let body = text(&self.user_mime())?.unwrap_or_default();
         let old = setting(&body, DEFAULT_APPLICATIONS, FOLDER_MIME);
         let state = self.folder_state();
@@ -463,7 +466,7 @@ impl Paths {
             if !self.can_set_folder_default(effective.as_deref())? {
                 return Err(problem(
                     "AmpleFile’s desktop entry is unavailable or another AmpleFile installation owns the folder default.",
-                ));
+                ).into());
             }
             // Reconcile any journal left after another app replaced our
             // default or after an interrupted integration change.
@@ -486,9 +489,10 @@ impl Paths {
                 if self.handler()?.as_deref() == Some(DESKTOP_ID) {
                     Ok(())
                 } else {
-                    Err(problem(
-                        "A higher priority desktop setting still owns the folder default.",
-                    ))
+                    Err(
+                        problem("A higher priority desktop setting still owns the folder default.")
+                            .into(),
+                    )
                 }
             });
             if let Err(error) = result {
@@ -503,20 +507,20 @@ impl Paths {
             }
             let owns_default = first_choice(old) == Some(DESKTOP_ID);
             if !owns_default && effective.as_deref() == Some(DESKTOP_ID) && saved.is_none() {
-                return Err(problem("The desktop owns this folder default."));
+                return Err(problem("The desktop owns this folder default.").into());
             }
             self.restore_folder_preference(&saved.unwrap_or_default())?;
             clear_folder_state(&state)?;
             if self.handler()?.as_deref() == Some(DESKTOP_ID) {
                 return Err(problem(
                     "Folders still open with AmpleFile: the desktop's own default names it. Choose another app in your desktop's settings.",
-                ));
+                ).into());
             }
         }
         Ok(())
     }
 
-    fn folder_preference(&self) -> io::Result<Option<FolderPreference>> {
+    fn folder_preference(&self) -> crate::PlatformResult<Option<FolderPreference>> {
         let Some(text) = self.saved_folder_state()? else {
             return Ok(None);
         };
@@ -561,7 +565,7 @@ impl Paths {
             .find(|p| p.is_file());
         (path, inherited)
     }
-    pub fn picker_lock(&self) -> io::Result<File> {
+    pub fn picker_lock(&self) -> crate::PlatformResult<File> {
         // Use the same lock as the released picker around shared portal files.
         let home =
             PathBuf::from(env::var_os("HOME").ok_or_else(|| problem("HOME is unavailable."))?);
@@ -591,7 +595,7 @@ impl Paths {
         Self::picker_resources_at(&self.data)
     }
 
-    fn system_picker(&self, launcher: &Path) -> io::Result<bool> {
+    fn system_picker(&self, launcher: &Path) -> crate::PlatformResult<bool> {
         if !crate::identity::RELEASED_LINUX
             || launcher != Path::new(crate::identity::INSTALLED_DESKTOP)
         {
@@ -613,7 +617,7 @@ impl Paths {
         Ok(false)
     }
 
-    pub fn retire_released_picker_overrides(&self, launcher: &Path) -> io::Result<bool> {
+    pub fn retire_released_picker_overrides(&self, launcher: &Path) -> crate::PlatformResult<bool> {
         if !self.system_picker(launcher)? {
             return Ok(false);
         }
@@ -643,7 +647,7 @@ impl Paths {
         }
         Ok(true)
     }
-    pub fn picker_status(&self, launcher: &Path) -> io::Result<PickerStatus> {
+    pub fn picker_status(&self, launcher: &Path) -> crate::PlatformResult<PickerStatus> {
         let (path, inherited) = self.portal_config();
         let body = text(&path)?;
         let body = match body {
@@ -680,7 +684,7 @@ impl Paths {
                 && first_choice(chooser) == Some(RELEASE_PICKER_ID),
         })
     }
-    pub fn remove_legacy_picker_preference(&self) -> io::Result<()> {
+    pub fn remove_legacy_picker_preference(&self) -> crate::PlatformResult<()> {
         let (path, inherited) = self.portal_config();
         if let Some(body) = regular_text(&path)? {
             let base = inherited_portal(inherited)?;
@@ -688,7 +692,7 @@ impl Paths {
         }
         Ok(())
     }
-    pub fn picker(&self, on: bool, launcher: &Path) -> io::Result<()> {
+    pub fn picker(&self, on: bool, launcher: &Path) -> crate::PlatformResult<()> {
         let _lock = self.picker_lock()?;
         let (path, inherited) = self.portal_config();
         let base = inherited_portal(inherited)?;
@@ -703,10 +707,9 @@ impl Paths {
                 if body.starts_with(PICKER_OWN) {
                     owned.push(path);
                 } else if on {
-                    return Err(problem(format!(
-                        "Another installation owns {}.",
-                        path.display()
-                    )));
+                    return Err(
+                        problem(format!("Another installation owns {}.", path.display())).into(),
+                    );
                 }
             }
             previous_resources.push((path.clone(), previous));
@@ -759,7 +762,7 @@ impl Paths {
                 bus::reload().map_err(|error| problem(format!("Could not reload D-Bus: {error}")))
             })();
             if let Err(error) = result {
-                return Err(restore_picker_files(changed, error));
+                return Err(restore_picker_files(changed, error).into());
             }
         } else {
             if let Some(body) = existing {
@@ -784,7 +787,7 @@ fn restore_picker_files(changed: Vec<(&PathBuf, Option<&str>)>, error: io::Error
         }
         let restored = match previous {
             Some(previous) => write(target, previous.as_bytes()),
-            None => fs::remove_file(target),
+            None => fs::remove_file(target).map_err(Into::into),
         };
         if let Err(restore) = restored {
             failures.push(format!("Could not restore {}: {restore}", target.display()));
@@ -797,7 +800,7 @@ fn restore_picker_files(changed: Vec<(&PathBuf, Option<&str>)>, error: io::Error
     }
 }
 
-fn inherited_portal(path: Option<PathBuf>) -> io::Result<String> {
+fn inherited_portal(path: Option<PathBuf>) -> crate::PlatformResult<String> {
     Ok(path
         .map(|p| text(&p))
         .transpose()?
@@ -817,7 +820,12 @@ fn chooser_ids(value: Option<&str>) -> Vec<&str> {
         .collect()
 }
 
-fn remove_picker_choice(path: &Path, body: &str, base: &str, remove: &str) -> io::Result<()> {
+fn remove_picker_choice(
+    path: &Path,
+    body: &str,
+    base: &str,
+    remove: &str,
+) -> crate::PlatformResult<()> {
     let before = setting(body, "preferred", CHOOSER);
     let mut choices = chooser_ids(before);
     let count = choices.len();
@@ -850,13 +858,13 @@ fn remove_picker_choice(path: &Path, body: &str, base: &str, remove: &str) -> io
         .is_some_and(|body| body == base || (base.is_empty() && body == "[preferred]\n"))
         && fs::symlink_metadata(path)?.is_file()
     {
-        fs::remove_file(path)
+        fs::remove_file(path).map_err(Into::into)
     } else {
         write(path, next.as_bytes())
     }
 }
 
-pub(super) fn quote(path: &Path) -> io::Result<String> {
+pub(super) fn quote(path: &Path) -> crate::PlatformResult<String> {
     let s = path
         .to_str()
         .filter(|s| !s.chars().any(char::is_control) && !s.contains('\''))

@@ -29,7 +29,7 @@ const RECOVERY_PREFIX: &str = "native-managed-recovery-";
 pub(crate) const RECOVERY_HOLD: &str = "managed-transfer-pending";
 pub(crate) const ACTIVE_HOLD: &str = "managed-transfer-active";
 
-fn transfer_lock(lease: &OwnedFd) -> io::Result<OwnedFd> {
+fn transfer_lock(lease: &OwnedFd) -> crate::CoreResult<OwnedFd> {
     let lock = fs::openat(
         lease,
         "native-managed-transfer.lock",
@@ -39,7 +39,7 @@ fn transfer_lock(lease: &OwnedFd) -> io::Result<OwnedFd> {
     match fs::flock(&lock, FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => {}
         Err(rustix::io::Errno::WOULDBLOCK) => {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "Another Connected Folder transfer is in progress. Try again when it finishes.",
             ));
@@ -60,14 +60,14 @@ impl TransferLocks<'_> {
     fn without_application_locks<T>(
         &self,
         verify: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> crate::CoreResult<T> {
         fs::flock(self.store, FlockOperation::Unlock)?;
         let result = fs::flock(self.registry, FlockOperation::Unlock)
             .map_err(io::Error::from)
             .and_then(|()| verify());
         fs::flock(self.registry, FlockOperation::LockExclusive)?;
         fs::flock(self.store, FlockOperation::LockExclusive)?;
-        result
+        result.map_err(Into::into)
     }
 }
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
@@ -75,7 +75,7 @@ struct Pin {
     dev: u64,
     ino: u64,
 }
-fn pin(dir: &OwnedFd) -> io::Result<Pin> {
+fn pin(dir: &OwnedFd) -> crate::CoreResult<Pin> {
     let (dev, ino) = directory_identity(dir)?;
     Ok(Pin { dev, ino })
 }
@@ -117,27 +117,28 @@ struct CrossCopy {
 fn release_not_started(started: &Cell<bool>) -> bool {
     !started.get()
 }
-fn leaf(p: &Path) -> io::Result<&str> {
+fn leaf(p: &Path) -> crate::CoreResult<&str> {
     p.file_name()
         .and_then(|s| s.to_str())
         .filter(|s| !matches!(*s, "" | "." | ".."))
         .ok_or_else(|| invalid("Invalid managed folder path."))
+        .map_err(Into::into)
 }
-fn store(lease: &OwnedFd) -> io::Result<(OwnedFd, OwnedFd)> {
+fn store(lease: &OwnedFd) -> crate::CoreResult<(OwnedFd, OwnedFd)> {
     let store = ensure_dir_at(lease, "recently-deleted")?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
     let entries = ensure_dir_at(&store, "entries")?;
     Ok((store, entries))
 }
-fn states(lease: &OwnedFd) -> io::Result<OwnedFd> {
+fn states(lease: &OwnedFd) -> crate::CoreResult<OwnedFd> {
     ensure_dir_at(&ensure_dir_at(lease, "state")?, "connected-folders")
 }
-fn checked_at(dir: &OwnedFd, name: &str) -> io::Result<Option<Pin>> {
+fn checked_at(dir: &OwnedFd, name: &str) -> crate::CoreResult<Option<Pin>> {
     optional(child_dir(dir, name))?
         .map(|fd| pin(&fd))
         .transpose()
 }
-fn at_pin(dir: &OwnedFd, name: &str, wanted: &Pin) -> io::Result<bool> {
+fn at_pin(dir: &OwnedFd, name: &str, wanted: &Pin) -> crate::CoreResult<bool> {
     Ok(
         optional(fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from))?
             .is_some_and(|stat| {
@@ -153,23 +154,19 @@ fn transfer(
     to: &OwnedFd,
     dest: &str,
     identity: &Pin,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let source_id = checked_at(from, source)?;
     let dest_id = checked_at(to, dest)?;
     if dest_id.as_ref() == Some(identity) && source_id.as_ref() != Some(identity) {
         return Ok(());
     }
     if source_id.as_ref() != Some(identity) || dest_id.is_some() {
-        return Err(invalid(
-            "A managed folder or its destination changed during recovery.",
-        ));
+        return Err(invalid("A managed folder or its destination changed during recovery.").into());
     }
     fs::renameat_with(from, source, to, dest, RenameFlags::NOREPLACE)?;
     if checked_at(to, dest)?.as_ref() != Some(identity) {
         let _ = fs::renameat_with(to, dest, from, source, RenameFlags::NOREPLACE);
-        return Err(invalid(
-            "The selected folder changed before it could be moved.",
-        ));
+        return Err(invalid("The selected folder changed before it could be moved.").into());
     }
     fs::fsync(from)?;
     fs::fsync(to)?;
@@ -203,14 +200,14 @@ thread_local! {
 type TestFault = Box<dyn FnMut(Step) -> io::Result<()>>;
 
 #[cfg(test)]
-fn step(step: Step) -> io::Result<()> {
+fn step(step: Step) -> crate::CoreResult<()> {
     FAULT.with_borrow_mut(|hook| match hook {
-        Some(hook) => hook(step),
+        Some(hook) => hook(step).map_err(Into::into),
         None => Ok(()),
     })
 }
 
-fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> io::Result<()> {
+fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> crate::CoreResult<()> {
     match fs::unlinkat(dir, name, flags) {
         Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
         Err(error) => Err(error.into()),
@@ -221,14 +218,15 @@ fn record(
     lease: &OwnedFd,
     mut change: Change,
     prepared: Option<(Stage, CrossCopy)>,
-) -> io::Result<Change> {
+) -> crate::CoreResult<Change> {
     if deferred(lease)?
         .iter()
         .any(|(_, pending)| pending.folder.id == change.folder.id || pending.entry == change.entry)
     {
         return Err(invalid(
             "This Connected Folder has a pending transfer. See Settings → Recently Deleted.",
-        ));
+        )
+        .into());
     }
     let mut stage = prepared.map(|(stage, copy)| {
         change.cross = Some(copy);
@@ -241,7 +239,7 @@ fn record(
     Ok(change)
 }
 
-fn data_limits(manifest: &Value, id: &str) -> io::Result<()> {
+fn data_limits(manifest: &Value, id: &str) -> crate::CoreResult<()> {
     let payload = manifest["payload"]["name"].as_str().unwrap_or_default();
     if manifest["version"] != 1
         || manifest["id"] != id
@@ -251,11 +249,11 @@ fn data_limits(manifest: &Value, id: &str) -> io::Result<()> {
         || !manifest["connectedFolderId"].as_str().is_some_and(valid_id)
         || leaf(Path::new(payload))? != payload
     {
-        return Err(invalid("Invalid managed folder recovery entry."));
+        return Err(invalid("Invalid managed folder recovery entry.").into());
     }
     Ok(())
 }
-pub(super) fn managed_parent_path(state: &Path, root: &Path) -> io::Result<PathBuf> {
+pub(super) fn managed_parent_path(state: &Path, root: &Path) -> crate::CoreResult<PathBuf> {
     let base = managed_base(state)?.canonicalize()?;
     let outside = || invalid("The managed folder is outside its registered content directory.");
     if !root.is_absolute()
@@ -263,18 +261,18 @@ pub(super) fn managed_parent_path(state: &Path, root: &Path) -> io::Result<PathB
             .components()
             .any(|part| part == std::path::Component::ParentDir)
     {
-        return Err(outside());
+        return Err(outside().into());
     }
     let parent = root.parent().ok_or_else(outside)?.canonicalize()?;
     // An earlier release may have written the root through a symlinked
     // configuration ancestor. The host itself uses the physical profile path.
     if parent != base {
-        return Err(outside());
+        return Err(outside().into());
     }
     Ok(parent)
 }
 
-fn registered(state: &Path, change: &Change) -> io::Result<(Value, bool)> {
+fn registered(state: &Path, change: &Change) -> crate::CoreResult<(Value, bool)> {
     let f = &change.folder;
     let (raw, data) = registry_data(state)?;
     let existing = data.connected_folders.iter().find(|r| r.id == f.id);
@@ -287,7 +285,8 @@ fn registered(state: &Path, change: &Change) -> io::Result<(Value, bool)> {
     {
         return Err(invalid(
             "Disconnect nested Connected Folders before removing or restoring this folder.",
-        ));
+        )
+        .into());
     }
     let transaction = change
         .released_claim
@@ -306,9 +305,7 @@ fn registered(state: &Path, change: &Change) -> io::Result<(Value, bool)> {
                         .is_none_or(|id| intent["transactionId"] != *id))
         })
     {
-        return Err(invalid(
-            "A previous release has a pending removal for this folder.",
-        ));
+        return Err(invalid("A previous release has a pending removal for this folder.").into());
     }
     Ok((raw, existing.is_some()))
 }
@@ -318,7 +315,7 @@ fn finish(
     locks: &TransferLocks<'_>,
     entries: &OwnedFd,
     change: &mut Change,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let lease = locks.registry;
     let f = &change.folder;
     let physical_parent = managed_parent_path(state, &f.root)?;
@@ -326,9 +323,9 @@ fn finish(
         || f.location.storage != crate::FolderStorage::Managed
         || leaf(Path::new(&change.leaf))? != change.leaf
     {
-        return Err(invalid(
-            "The managed folder is outside its registered content directory.",
-        ));
+        return Err(
+            invalid("The managed folder is outside its registered content directory.").into(),
+        );
     }
     let transfer_parent = if change.released_claim.is_some() {
         managed_base(state)?.canonicalize()?
@@ -360,7 +357,7 @@ fn finish(
             fs::fsync(lease)?;
             return Ok(());
         }
-        return Err(invalid("The managed folder recovery entry is missing."));
+        return Err(invalid("The managed folder recovery entry is missing.").into());
     };
     if let Some(manifest) = change.manifest.as_ref()
         && !change.restore
@@ -437,12 +434,14 @@ fn finish(
         workspace,
         change,
         |verify| {
-            locks.without_application_locks(|| {
-                let verified = verify()?;
-                #[cfg(test)]
-                step(Step::VerifiedRelease)?;
-                Ok(verified)
-            })
+            locks
+                .without_application_locks(|| {
+                    let verified = verify()?;
+                    #[cfg(test)]
+                    step(Step::VerifiedRelease)?;
+                    Ok(verified)
+                })
+                .map_err(Into::into)
         },
         || {
             if managed_parent_path(state, &f.root)? != physical_parent
@@ -450,7 +449,7 @@ fn finish(
             {
                 return Err(invalid("The managed folder's parent changed."));
             }
-            registered(state, change).map(|_| ())
+            registered(state, change).map(|_| ()).map_err(Into::into)
         },
     );
     match released {
@@ -532,7 +531,7 @@ fn finish(
         data_limits(&m, &change.entry)?;
         let meta = child_dir(&child_dir(&payload, &change.leaf)?, ".amplefile")?;
         if identity_from(json_at(&meta, MANIFEST, 1024 * 1024)?)?.id != f.id {
-            return Err(invalid("The claimed folder identity changed."));
+            return Err(invalid("The claimed folder identity changed.").into());
         }
         if let Some(identity) = &change.state {
             transfer(&archive, &key, &entry, "state", identity)?;
@@ -569,13 +568,13 @@ fn finish(
     Ok(())
 }
 
-fn finish_intent(lease: &OwnedFd) -> io::Result<()> {
+fn finish_intent(lease: &OwnedFd) -> crate::CoreResult<()> {
     remove_if_present(lease, INTENT, AtFlags::empty())?;
     fs::fsync(lease)?;
     Ok(())
 }
 
-fn deferred(lease: &OwnedFd) -> io::Result<Vec<(String, Change)>> {
+fn deferred(lease: &OwnedFd) -> crate::CoreResult<Vec<(String, Change)>> {
     let mut changes = Vec::new();
     for item in fs::Dir::read_from(lease)? {
         let item = item?;
@@ -605,19 +604,24 @@ fn clear_transfer_hold(manifest: &mut Value) {
     }
 }
 
-fn hold_manifest(entry: &OwnedFd, change: &Change, reason: &str, note: &str) -> io::Result<()> {
+fn hold_manifest(
+    entry: &OwnedFd,
+    change: &Change,
+    reason: &str,
+    note: &str,
+) -> crate::CoreResult<()> {
     let mut manifest: Value = json_at(entry, "manifest.json", 1024 * 1024)?;
     data_limits(&manifest, &change.entry)?;
     if manifest["connectedFolderId"] != change.folder.id
         || manifest["payload"]["name"] != change.leaf
     {
-        return Err(invalid("The managed folder recovery entry changed."));
+        return Err(invalid("The managed folder recovery entry changed.").into());
     }
     match manifest["held"]["reason"].as_str() {
         Some("original-retained") if change.restore && change.retained.is_some() => return Ok(()),
         Some(RECOVERY_HOLD | ACTIVE_HOLD) => {}
         _ if manifest["held"].is_null() => {}
-        _ => return Err(invalid("The managed folder recovery hold changed.")),
+        _ => return Err(invalid("The managed folder recovery hold changed.").into()),
     }
     manifest["held"] = json!({"reason": reason});
     manifest["note"] = json!(note);
@@ -631,7 +635,7 @@ fn run_new_transfer(
     entries: &OwnedFd,
     change: Change,
     prepared: Option<(Stage, CrossCopy)>,
-) -> io::Result<Change> {
+) -> crate::CoreResult<Change> {
     let mut change = record(lease, change, prepared)?;
     let result = finish(
         state,
@@ -650,7 +654,11 @@ fn run_new_transfer(
     Ok(change)
 }
 
-fn hold_entry(lease: &OwnedFd, change: &Change, error: &io::Error) -> io::Result<()> {
+fn hold_entry(
+    lease: &OwnedFd,
+    change: &Change,
+    error: &dyn std::fmt::Display,
+) -> crate::CoreResult<()> {
     validate_entry_id(&change.entry)?;
     let (_lock, entries) = store(lease)?;
     let Some(entry) = optional(child_dir(&entries, &change.entry))? else {
@@ -668,7 +676,12 @@ fn hold_entry(lease: &OwnedFd, change: &Change, error: &io::Error) -> io::Result
     hold_manifest(&entry, change, RECOVERY_HOLD, &note)
 }
 
-fn defer(state: &Path, lease: &OwnedFd, name: &str, error: &io::Error) -> io::Result<()> {
+fn defer(
+    state: &Path,
+    lease: &OwnedFd,
+    name: &str,
+    error: &dyn std::fmt::Display,
+) -> crate::CoreResult<()> {
     if optional(fs::statat(lease, INTENT, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from))?
         .is_some()
     {
@@ -689,7 +702,7 @@ fn defer(state: &Path, lease: &OwnedFd, name: &str, error: &io::Error) -> io::Re
     Ok(())
 }
 
-fn replay(state: &Path, lease: &OwnedFd, on_failure: &str) -> io::Result<()> {
+fn replay(state: &Path, lease: &OwnedFd, on_failure: &str) -> crate::CoreResult<()> {
     let attempt = || {
         if let Some(mut change) = optional(json_at::<Change>(lease, INTENT, 128 * 1024))? {
             validate_entry_id(&change.entry)?;
@@ -710,20 +723,20 @@ fn replay(state: &Path, lease: &OwnedFd, on_failure: &str) -> io::Result<()> {
     if let Err(error) = &result {
         defer(state, lease, on_failure, error)?;
     }
-    result
+    result.map_err(Into::into)
 }
 
 fn next_deferred_name() -> String {
     format!("{RECOVERY_PREFIX}{}.json", uuid::Uuid::new_v4())
 }
 
-fn resume_deferred(state: &Path, lease: &OwnedFd, name: &str) -> io::Result<()> {
+fn resume_deferred(state: &Path, lease: &OwnedFd, name: &str) -> crate::CoreResult<()> {
     fs::renameat_with(lease, name, lease, INTENT, RenameFlags::NOREPLACE)?;
     fs::fsync(lease)?;
     replay(state, lease, name)
 }
 
-fn retry_transfers(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+fn retry_transfers(state: &Path, lease: &OwnedFd) -> crate::CoreResult<()> {
     // Startup attempts each saved transfer once, including records set aside
     // by earlier previews. A blocked entry does not hold up unrelated edits.
     let pending = deferred(lease)?;
@@ -742,7 +755,7 @@ fn retry_transfers(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
-fn active_intent(lease: &OwnedFd) -> io::Result<bool> {
+fn active_intent(lease: &OwnedFd) -> crate::CoreResult<bool> {
     Ok(
         optional(fs::statat(lease, INTENT, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from))?
             .is_some(),
@@ -753,7 +766,7 @@ pub fn retry_managed_folder_transfer(
     state: &Path,
     id: &str,
     expected_folder: &str,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     validate_entry_id(id)?;
     let lease = locked(state)?;
     let _transfer = transfer_lock(&lease)?;
@@ -761,9 +774,7 @@ pub fn retry_managed_folder_transfer(
         if change.entry == id && change.folder.id == expected_folder {
             return replay(state, &lease, &next_deferred_name());
         }
-        return Err(invalid(
-            "Another Connected Folder transfer is pending recovery.",
-        ));
+        return Err(invalid("Another Connected Folder transfer is pending recovery.").into());
     }
     let name = deferred(&lease)?
         .into_iter()
@@ -775,7 +786,7 @@ pub fn retry_managed_folder_transfer(
 
 // A missing recovery manifest can itself be why the transfer is held.
 // The durable transfer record still supplies the identity for Try Again.
-pub(crate) fn pending_entries(lease: &OwnedFd) -> io::Result<Vec<Value>> {
+pub(crate) fn pending_entries(lease: &OwnedFd) -> crate::CoreResult<Vec<Value>> {
     let mut changes = deferred(lease)?;
     if let Ok(change) = json_at::<Change>(lease, INTENT, 128 * 1024) {
         changes.push((String::new(), change));
@@ -823,7 +834,7 @@ pub(crate) fn recover(state: &Path, lease: &OwnedFd) {
         eprintln!("AmpleFile kept a pending Connected Folder removal: {error}");
     }
 }
-fn validate_entry_id(id: &str) -> io::Result<()> {
+fn validate_entry_id(id: &str) -> crate::CoreResult<()> {
     let parts = id.split('-').collect::<Vec<_>>();
     if parts.len() != 3
         || parts[0] != "trash"
@@ -832,11 +843,11 @@ fn validate_entry_id(id: &str) -> io::Result<()> {
         || parts[2].len() != 8
         || !parts[2].bytes().all(|b| b.is_ascii_hexdigit())
     {
-        return Err(invalid("Invalid Recently Deleted entry id."));
+        return Err(invalid("Invalid Recently Deleted entry id.").into());
     }
     Ok(())
 }
-fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
+fn deletable(state: &Path, f: &ConnectedFolder) -> crate::CoreResult<OwnedFd> {
     let (_, data) = registry_data(state)?;
     let parent = managed_parent_path(state, &f.root)?;
     let physical = parent.join(leaf(&f.root)?);
@@ -851,7 +862,8 @@ fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
     {
         return Err(invalid(
             "Choose a managed Connected Folder with no nested registrations or pending removals.",
-        ));
+        )
+        .into());
     }
     if data.connected_folders.iter().any(|r| {
         r.id != f.id
@@ -860,7 +872,7 @@ fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
                     .canonicalize()
                     .is_ok_and(|path| path.starts_with(&physical)))
     }) {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::AlreadyExists,
             "Remove the nested Connected Folder registrations before deleting this Connected Folder.",
         ));
@@ -873,7 +885,7 @@ fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
     )?)?
     .id != f.id
     {
-        return Err(invalid("The managed folder identity changed."));
+        return Err(invalid("The managed folder identity changed.").into());
     }
     Ok(root)
 }
@@ -882,7 +894,7 @@ pub fn delete_managed_folder(
     state: &Path,
     f: &ConnectedFolder,
     receipt: &str,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let lease = locked(state)?;
     let _transfer = transfer_lock(&lease)?;
     let root = deletable(state, f)?;
@@ -942,9 +954,9 @@ pub fn delete_managed_folder(
         let copy = prepared.copy(&parent, base, base)?;
         let lease = locked(state)?;
         if pin(&deletable(state, f)?)? != root_pin {
-            return Err(invalid(
-                "The managed folder changed during the cross-volume transfer.",
-            ));
+            return Err(
+                invalid("The managed folder changed during the cross-volume transfer.").into(),
+            );
         }
         let (store, entries) = self::store(&lease)?;
         (lease, store, entries, Some(copy))
@@ -977,7 +989,7 @@ fn delete_result(change: &Change, restore_by: &str) -> Value {
     })
 }
 
-pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
+pub fn restore_managed_folder(state: &Path, id: &str) -> crate::CoreResult<Value> {
     validate_entry_id(id)?;
     let lease = locked(state)?;
     let _transfer = transfer_lock(&lease)?;
@@ -986,7 +998,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     let m: Value = json_at(&dir, "manifest.json", 1024 * 1024)?;
     data_limits(&m, id)?;
     if m["complete"] != true || !m["held"].is_null() {
-        return Err(invalid("This recovery entry is incomplete or held."));
+        return Err(invalid("This recovery entry is incomplete or held.").into());
     }
     let original = PathBuf::from(
         m["originalPath"]
@@ -1003,9 +1015,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         .iter()
         .any(|f| f.id == m["connectedFolderId"])
     {
-        return Err(invalid(
-            "This Connected Folder identity is registered already.",
-        ));
+        return Err(invalid("This Connected Folder identity is registered already.").into());
     }
     let payload = child_dir(&dir, "payload")?;
     let source = m["payload"]["name"]
@@ -1018,7 +1028,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         1024 * 1024,
     )?)?;
     if identity.id != m["connectedFolderId"] {
-        return Err(invalid("The saved managed folder identity changed."));
+        return Err(invalid("The saved managed folder identity changed.").into());
     }
     let parent = root_dir_no_link(&physical_parent)?;
     let bucket = states(&lease)?;
@@ -1058,9 +1068,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     };
     let state_pin = checked_at(&dir, "state")?;
     if state_pin.is_some() != (m["stateDir"] == true) {
-        return Err(invalid(
-            "The saved History state does not match the recovery record.",
-        ));
+        return Err(invalid("The saved History state does not match the recovery record.").into());
     }
     let initial = Change {
         restore: true,
@@ -1092,7 +1100,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
             || checked_at(&entry, "state")? != initial.state
             || !at_pin(&child_dir(&entry, "payload")?, source, &initial.root)?
         {
-            return Err(invalid("The saved managed folder changed during restore."));
+            return Err(invalid("The saved managed folder changed during restore.").into());
         }
         run_new_transfer(state, &lease, store, &entries, initial, Some(copy))?
     };

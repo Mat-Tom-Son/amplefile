@@ -7,7 +7,7 @@ use gpui::{
 /// first lets flexbox allocate space without turning an intrinsic measurement
 /// into a cached, clipped paint result.
 pub(super) struct Ellipsis {
-    pub value: SharedString,
+    pub text: SharedString,
     pub trim_start: bool,
 }
 
@@ -64,18 +64,23 @@ impl LabelLayout {
             cuts.reverse();
         }
 
-        // Check the shaped width including the suffix. Kerning, fallback
-        // glyphs and bidirectional text can change the width of a prefix.
+        // Shape the retained text together with its ellipsis. Kerning,
+        // fallback glyphs, and bidirectional text can change the fit.
         let mut fitted = ellipsis;
+        let mut best_len = 0;
         let _ = cuts.partition_point(|&cut| {
-            let text = if trim_start {
-                format!("…{}", &self.line.text[cut..])
+            let (text, len) = if trim_start {
+                (
+                    format!("…{}", &self.line.text[cut..]),
+                    self.line.text.len() - cut,
+                )
             } else {
-                format!("{}…", &self.line.text[..cut])
+                (format!("{}…", &self.line.text[..cut]), cut)
             };
             let line = Self::shape(&self.style, self.font_size, text.into(), window);
             if line.width <= width {
-                if line.text.len() > fitted.text.len() {
+                if len > best_len {
+                    best_len = len;
                     fitted = line;
                 }
                 true
@@ -110,10 +115,10 @@ impl Element for Ellipsis {
         let rem = window.rem_size();
         let font_size = style.font_size.to_pixels(rem);
         let line_height = style.line_height.to_pixels(style.font_size, rem);
-        let text = if self.value.contains(['\r', '\n']) {
-            self.value.replace(['\r', '\n'], " ").into()
+        let text = if self.text.contains(['\r', '\n']) {
+            self.text.replace(['\r', '\n'], " ").into()
         } else {
-            self.value.clone()
+            self.text.clone()
         };
         let line = LabelLayout::shape(&style, font_size, text, window);
         let width = line.width.ceil();

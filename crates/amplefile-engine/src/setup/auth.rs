@@ -59,7 +59,7 @@ pub(super) fn login_response(expected_state: &str, v: &str) -> Option<String> {
         && unique(&url, "code").is_some())
     .then(|| v.into())
 }
-fn open(url: &str) -> io::Result<()> {
+fn open(url: &str) -> crate::EngineResult<()> {
     let command = if cfg!(target_os = "macos") {
         "/usr/bin/open"
     } else {
@@ -76,7 +76,7 @@ fn open(url: &str) -> io::Result<()> {
     });
     Ok(())
 }
-pub(super) fn codex(engine: &Engine, op: &Operation) -> io::Result<()> {
+pub(super) fn codex(engine: &Engine, op: &Operation) -> crate::EngineResult<()> {
     let program = engine
         .executable(Harness::Codex)
         .ok_or_else(|| invalid("Codex is not installed."))?;
@@ -107,14 +107,14 @@ pub(super) fn codex(engine: &Engine, op: &Operation) -> io::Result<()> {
         let v = wire.next(Some(deadline))?;
         if v["method"] == "account/login/completed" && v["params"]["loginId"] == login {
             if v["params"]["success"] != true {
-                return Err(invalid("Codex sign-in did not complete."));
+                return Err(invalid("Codex sign-in did not complete.").into());
             }
             break;
         }
     }
     let result = wire.call("account/read", json!({"refreshToken":false}))?;
     if !result["account"].is_object() {
-        return Err(invalid("Codex could not verify the signed-in account."));
+        return Err(invalid("Codex could not verify the signed-in account.").into());
     }
     // A user-installed Codex executable can use the app's account without
     // changing its binary resolution or writing through a personal auth symlink.
@@ -130,9 +130,7 @@ pub(super) fn codex(engine: &Engine, op: &Operation) -> io::Result<()> {
     if !settings.is_object()
         || !(settings["providerInstances"].is_null() || settings["providerInstances"].is_object())
     {
-        return Err(invalid(
-            "The existing harness settings could not be updated.",
-        ));
+        return Err(invalid("The existing harness settings could not be updated.").into());
     }
     let provider = &mut settings["providerInstances"]["codex"];
     if !provider.is_object() {
@@ -142,7 +140,7 @@ pub(super) fn codex(engine: &Engine, op: &Operation) -> io::Result<()> {
         provider["config"] = json!({});
     }
     provider["config"]["homePath"] = json!(home);
-    crate::store::atomic(&path, &serde_json::to_vec_pretty(&settings)?)
+    crate::store::atomic(&path, &serde_json::to_vec_pretty(&settings)?).map_err(Into::into)
 }
 pub(crate) fn antigravity_profile(base: &Path) -> PathBuf {
     base.join("engine/userdata/providers/antigravity")
@@ -160,7 +158,7 @@ pub(crate) fn antigravity_args(base: &Path, program: &Path) -> Vec<std::ffi::OsS
         "antigravity-acp".into(),
     ]
 }
-pub(crate) fn antigravity_command(program: &Path, base: &Path) -> io::Result<Command> {
+pub(crate) fn antigravity_command(program: &Path, base: &Path) -> crate::EngineResult<Command> {
     let profile = antigravity_profile(base);
     let acp = profile.join("antigravity-acp");
     private_dir(&acp)?;
@@ -204,7 +202,7 @@ pub(crate) fn antigravity_command(program: &Path, base: &Path) -> io::Result<Com
     }
     Ok(cmd)
 }
-pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
+pub(super) fn antigravity(engine: &Engine, op: &Operation) -> crate::EngineResult<()> {
     let program = engine
         .executable(Harness::Antigravity)
         .ok_or_else(|| invalid("Antigravity is not installed."))?;
@@ -303,9 +301,7 @@ pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
     protocol::authenticate_acp(&mut wire, &info, Harness::Antigravity)?;
     let result = wire.call("session/new", json!({"cwd":profile,"mcpServers":[]}))?;
     if result["sessionId"].as_str().is_none_or(str::is_empty) {
-        return Err(invalid(
-            "Antigravity could not verify its signed-in session.",
-        ));
+        return Err(invalid("Antigravity could not verify its signed-in session.").into());
     }
     Ok(())
 }

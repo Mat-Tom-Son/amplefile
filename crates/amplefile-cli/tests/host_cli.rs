@@ -151,7 +151,7 @@ fn cli_error(output: Output, exit: i32, code: &str) -> Value {
 
 #[test]
 #[ignore = "Started by integration tests in an isolated subprocess"]
-fn run_test_host() -> io::Result<()> {
+fn run_test_host() -> amplefile_host::HostResult<()> {
     amplefile_host::serve(&PathBuf::from(
         env::var_os("AMPLEFILE_CLI_STATE_DIR").unwrap(),
     ))

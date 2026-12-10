@@ -7,7 +7,7 @@ use crate::settings::harness_setup::{self, ProviderSurface};
 use amplefile_engine::{
     Harness, HarnessModels, ModelChoice, SetupAction, SetupPhase, SetupRequest,
 };
-use gpui::{AnyElement, Div, FontWeight, Global, KeyDownEvent, WeakEntity, div};
+use gpui::{AnyElement, Div, Global, KeyDownEvent, WeakEntity, div};
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{cell::Cell, fs, io, rc::Rc};
 

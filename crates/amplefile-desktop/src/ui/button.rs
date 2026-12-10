@@ -1,9 +1,9 @@
+use super::Tooltip;
 use super::{Ui, icons, row, tokens::*};
 use gpui::{
     Div, ElementId, FontWeight, IntoElement, Pixels, PressTransition, Rgba, SharedString, Stateful,
     StyleTransition, Styled, prelude::*,
 };
-use gpui_component::tooltip::Tooltip;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug)]
@@ -11,6 +11,7 @@ pub enum ButtonVariant {
     Primary,
     Secondary,
     Plain,
+    Link,
     Danger,
     Tool,
 }
@@ -22,6 +23,8 @@ pub enum ButtonSize {
     Dialog,
     Settings,
     Tile,
+    Link,
+    Notice,
 }
 
 impl ButtonSize {
@@ -73,6 +76,20 @@ impl ButtonSize {
                 Text::Settings,
             ),
             Self::Tile => (m.tile(), SPACE_3, SPACE_4, RADIUS_CARD, Text::Emphasis),
+            Self::Link => (
+                m.line(Text::Body) + SPACE_6,
+                SPACE_6,
+                SPACE_4,
+                RADIUS_SMALL,
+                Text::Body,
+            ),
+            Self::Notice => (
+                m.control(26., Text::Emphasis),
+                SPACE_12,
+                SPACE_6,
+                RADIUS_CONTROL,
+                Text::Emphasis,
+            ),
         }
     }
 }
@@ -144,6 +161,7 @@ impl Button {
 
     /// Build the command with the selected size and the UI's text metrics.
     pub fn build(self) -> impl IntoElement<Element = Stateful<Div>> {
+        let ui = self.ui;
         let p = self.ui.palette;
         let (height, _, _, _, text) = self.size.geometry(self.ui.metrics);
         let tile = matches!(self.size, ButtonSize::Tile);
@@ -151,6 +169,7 @@ impl Button {
             ButtonVariant::Primary => (p.on_accent, Some(p.accent)),
             ButtonVariant::Danger => (p.danger, Some(p.control)),
             ButtonVariant::Plain => (p.text, None),
+            ButtonVariant::Link => (p.link, None),
             ButtonVariant::Tool => (p.muted, None),
             ButtonVariant::Secondary if tile => (p.text, Some(p.card)),
             ButtonVariant::Secondary => (p.text, Some(p.control)),
@@ -163,7 +182,9 @@ impl Button {
             .when(self.fill_row, |button| button.flex_1())
             .justify_center()
             .text_color(foreground)
-            .font_weight(if tile {
+            .font_weight(if matches!(self.variant, ButtonVariant::Link) {
+                FontWeight::SEMIBOLD
+            } else if tile {
                 FontWeight::NORMAL
             } else {
                 FontWeight::MEDIUM
@@ -174,7 +195,7 @@ impl Button {
             .children(self.leading)
             .child(self.ui.ellipsis(self.label, text))
             .when_some(self.tooltip, |button, label| {
-                button.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+                button.tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx))
             });
         feedback(button, self.ui, fill, self.disabled, Some(0.95))
     }
@@ -190,6 +211,7 @@ pub enum IconButtonSize {
     DialogClose,
     SettingsClose,
     PathClear,
+    NoticeClose,
     Send,
 }
 
@@ -220,6 +242,7 @@ impl IconButtonSize {
             ),
             Self::SettingsClose => (TOOL_WIDTH, TOOL_HEIGHT, SMALL_ICON, RADIUS_CONTROL),
             Self::PathClear => (HEADING_ACTION, HEADING_ACTION, SPACE_10, RADIUS_CAPSULE),
+            Self::NoticeClose => (NOTICE_CLOSE, NOTICE_CLOSE, SMALL_ICON, RADIUS_CAPSULE),
         }
     }
 }
@@ -269,13 +292,15 @@ impl IconButton {
     }
 
     pub fn build(self) -> Stateful<Div> {
-        let p = self.ui.palette;
+        let ui = self.ui;
+        let p = ui.palette;
         let (width, height, icon, radius) = self.size.geometry();
         let foreground = match self.size {
             IconButtonSize::Send if self.selected => p.on_accent,
             _ if self.selected => p.text,
             IconButtonSize::Heading | IconButtonSize::ChatHeading => p.subtle,
             IconButtonSize::PathClear => p.card,
+            IconButtonSize::NoticeClose => p.subtle,
             _ => p.muted,
         };
         let fill = if matches!(self.size, IconButtonSize::Send) {
@@ -299,7 +324,7 @@ impl IconButton {
             .rounded(radius)
             .text_color(foreground)
             .child(icons::glyph(self.glyph, icon))
-            .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx));
+            .tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx));
         feedback(button, self.ui, fill, self.disabled, Some(0.95))
             .when(matches!(self.size, IconButtonSize::Send), |button| {
                 button.opacity(1.)

@@ -1,5 +1,6 @@
 use super::*;
 use crate::menus::PopupMenu;
+use amplefile_desktop::ui::MenuSurface;
 use gpui::{Corner, DismissEvent, Pixels, Point, Subscription, anchored, deferred};
 
 #[derive(Default)]
@@ -15,7 +16,7 @@ impl FileMenuPopup {
                 anchored()
                     .position(*position)
                     .anchor(Corner::TopLeft)
-                    .snap_to_window_with_margin(px(8.))
+                    .snap_to_window_with_margin(MenuSurface::WINDOW_INSET)
                     .child(menu.clone()),
             )
             .with_priority(1)

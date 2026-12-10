@@ -7,7 +7,7 @@ pub(super) fn output(
     c: &mut Command,
     op: &Operation,
     allow_one: bool,
-) -> io::Result<String> {
+) -> crate::EngineResult<String> {
     let mut f = tempfile::tempfile()?;
     c.current_dir(&engine.inner.store.root)
         .env("PATH", engine.runtime_path()?)
@@ -17,27 +17,28 @@ pub(super) fn output(
         .process_group(0);
     let status = super::super::await_status(&mut c.spawn()?, op, Duration::from_secs(15))?;
     if !status.success() && !(allow_one && status.code() == Some(1)) {
-        return Err(invalid("The package or executable version check failed."));
+        return Err(invalid("The package or executable version check failed.").into());
     }
     if f.metadata()?.len() > 1024 * 1024 {
-        return Err(invalid("The version response is too large."));
+        return Err(invalid("The version response is too large.").into());
     }
     f.rewind()?;
     let mut s = String::new();
     f.take(1024 * 1024).read_to_string(&mut s)?;
     Ok(s)
 }
-fn manager(engine: &Engine, name: &str) -> io::Result<PathBuf> {
+fn manager(engine: &Engine, name: &str) -> crate::EngineResult<PathBuf> {
     env::split_paths(&engine.runtime_path()?)
         .find_map(|dir| crate::harness::resolve(dir.join(name).as_os_str()))
         .ok_or_else(|| invalid(format!("The original {name} installer is unavailable.")))
+        .map_err(Into::into)
 }
 pub(super) fn npm_latest(
     engine: &Engine,
     i: &Installation,
     h: Harness,
     current: &Version,
-) -> io::Result<Version> {
+) -> crate::EngineResult<Version> {
     let prefix = i
         .prefix
         .as_ref()
@@ -50,11 +51,12 @@ pub(super) fn npm_latest(
     let text = output(engine, &mut c, &Operation::new(SetupAction::Update), true)?;
     let row: Value = serde_json::from_str(&text)?;
     if !row.is_object() || row.get("error").is_some() {
-        return Err(invalid("npm could not check this installation."));
+        return Err(invalid("npm could not check this installation.").into());
     }
     match row.get(name) {
         Some(p) => Version::parse(p["latest"].as_str().unwrap_or(""))
-            .map_err(|_| invalid("npm reported an invalid version.")),
+            .map_err(|_| invalid("npm reported an invalid version."))
+            .map_err(Into::into),
         None => Ok(current.clone()),
     }
 }
@@ -63,7 +65,7 @@ pub(super) fn npm_upgrade(
     i: &Installation,
     h: Harness,
     version: &Version,
-) -> io::Result<Command> {
+) -> crate::EngineResult<Command> {
     let prefix = i
         .prefix
         .as_ref()
@@ -114,11 +116,11 @@ impl Brew {
     fn command(&self) -> Command {
         Command::new(self.prefix.join("bin/brew"))
     }
-    pub fn latest(&self, engine: &Engine) -> io::Result<Version> {
+    pub fn latest(&self, engine: &Engine) -> crate::EngineResult<Version> {
         let op = Operation::new(SetupAction::Update);
         let reported = output(engine, self.command().arg("--prefix"), &op, false)?;
         if Path::new(reported.trim()).canonicalize()? != self.prefix {
-            return Err(invalid("Homebrew does not own this installation prefix."));
+            return Err(invalid("Homebrew does not own this installation prefix.").into());
         }
         let text = output(
             engine,
@@ -136,6 +138,7 @@ impl Brew {
         };
         Version::parse(raw.unwrap_or(""))
             .map_err(|_| invalid("Homebrew did not report a stable version."))
+            .map_err(Into::into)
     }
     pub fn upgrade(&self) -> Command {
         let mut c = self.command();

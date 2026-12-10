@@ -32,7 +32,7 @@ pub(crate) struct Edge {
 }
 
 impl Engine {
-    pub fn child_chats(&self, folders: &[String]) -> io::Result<Vec<ChildChat>> {
+    pub fn child_chats(&self, folders: &[String]) -> crate::EngineResult<Vec<ChildChat>> {
         let (edges, native) = lock(&self.inner.graph).chat_edges(folders);
         let mut rows = BTreeMap::new();
         for edge in edges {

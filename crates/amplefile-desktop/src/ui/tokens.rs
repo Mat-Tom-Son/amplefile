@@ -116,6 +116,7 @@ pub const PRESET_FIELD_MIN_WIDTH: Pixels = px(160.);
 pub const RETENTION_SAVE_MIN_WIDTH: Pixels = px(44.);
 pub const ABOUT_TOUR_WIDTH: Pixels = px(110.);
 pub const SEND_SIZE: Pixels = px(28.);
+pub const NOTICE_CLOSE: Pixels = px(22.);
 pub const TAB_WIDTH: Pixels = px(200.);
 pub const TAB_HEIGHT: Pixels = px(28.);
 pub const TAB_GAP: Pixels = SPACE_2;
@@ -182,6 +183,8 @@ pub enum Text {
     Title,
     Heading,
     Display,
+    TourTitle,
+    TourBody,
     Settings,
     Description,
     DialogParagraph,
@@ -192,17 +195,18 @@ impl Text {
         match self {
             Self::Caption => 11.,
             Self::Compact | Self::Description => 12.,
-            Self::Body | Self::Emphasis | Self::Settings | Self::DialogParagraph => 13.,
+            Self::Body | Self::Emphasis | Self::Settings | Self::DialogParagraph | Self::TourBody => 13.,
             Self::Title => 15.,
-            Self::Heading => 17.,
+            Self::Heading | Self::TourTitle => 17.,
             Self::Display => 20.,
         }
     }
 
     const fn leading(self) -> f32 {
         match self {
-            Self::Title => TITLE_LEADING,
             Self::Display => 1.2,
+            Self::Title | Self::TourTitle => TITLE_LEADING,
+            Self::TourBody => 1.48,
             Self::Settings => SETTINGS_LEADING,
             Self::Description | Self::DialogParagraph => 1.45,
             _ => BODY_LEADING,
@@ -239,7 +243,7 @@ impl Metrics {
         (self.scaled(standard) * self.density.factor()).max(self.line(Text::Body))
     }
 
-    fn control(self, standard: f32, style: Text) -> Pixels {
+    pub(super) fn control(self, standard: f32, style: Text) -> Pixels {
         px(standard).max(self.line(style) + SPACE_2)
     }
 

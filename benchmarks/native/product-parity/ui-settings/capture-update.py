@@ -34,7 +34,7 @@ def run_window(profile, source, output, kind, theme, text_size):
         options = ["--disable-gpu", "--force-renderer-accessibility", "--remote-debugging-port=0"]
         args = [executable, *(options if kind == "release" else []), profile / "home"]
         app = subprocess.Popen(args, stdout=log, stderr=log)
-        journey = Journey(app.pid, kind, profile, output, {STATE})
+        journey = Journey(app.pid, kind, profile, output, {STATE}, text_size)
         try:
             wait("the package's accessibility tree", journey.rows, seconds=25)
             if kind == "release":

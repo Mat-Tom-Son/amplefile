@@ -48,7 +48,7 @@ fn process_signer() -> &'static Signer {
     })
 }
 
-pub(super) fn encode(cursor: &Cursor) -> io::Result<String> {
+pub(super) fn encode(cursor: &Cursor) -> crate::CoreResult<String> {
     let mut compressor = DeflateEncoder::new(Vec::new(), Compression::fast());
     serde_json::to_writer(&mut compressor, cursor)?;
     let data = URL_SAFE_NO_PAD.encode(compressor.finish()?);
@@ -56,7 +56,7 @@ pub(super) fn encode(cursor: &Cursor) -> io::Result<String> {
     Ok(format!("{data}.{signature}"))
 }
 
-pub(super) fn decode(encoded: &str) -> io::Result<Cursor> {
+pub(super) fn decode(encoded: &str) -> crate::CoreResult<Cursor> {
     fn parse(encoded: &str) -> Option<Cursor> {
         if encoded.len() > MAX_CURSOR {
             return None;
@@ -85,10 +85,12 @@ pub(super) fn decode(encoded: &str) -> io::Result<Cursor> {
         }
         serde_json::from_slice(&text).ok()
     }
-    parse(encoded).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "This continuation cursor is invalid or expired. Start the retrieval again.",
-        )
-    })
+    parse(encoded)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This continuation cursor is invalid or expired. Start the retrieval again.",
+            )
+        })
+        .map_err(Into::into)
 }
