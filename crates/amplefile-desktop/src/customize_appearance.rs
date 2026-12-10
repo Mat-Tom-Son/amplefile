@@ -4,6 +4,7 @@ use crate::{
     folder_panel::FolderStyle,
     views::{caption, styled_glyph},
 };
+use gpui::Focusable as _;
 use gpui_component::{
     Selectable as _,
     color_picker::{ColorPicker, ColorPickerEvent},
@@ -119,6 +120,51 @@ impl Customize {
 
     pub(super) fn color_section(&self, cx: &Context<Self>) -> gpui::Div {
         let current = self.folder_style().color;
+        let hex = format!("#{current:06X}");
+        let picker = ColorPicker::new(&self.color);
+        let focus = picker.focus_handle(cx);
+        let activate: crate::semantics::Click = std::rc::Rc::new({
+            let focus = focus.clone();
+            move |_, w, cx| {
+                focus.focus(w);
+                if let Ok(enter) = gpui::Keystroke::parse("enter") {
+                    w.dispatch_keystroke(enter, cx);
+                }
+            }
+        });
+        let trigger = crate::semantics::Description::new(
+            "custom-color",
+            accesskit::Role::ColorWell,
+            "Choose Connected Folder Color",
+        )
+        .properties(|node| {
+            let [_, red, green, blue] = current.to_be_bytes();
+            node.set_color_value(accesskit::Color {
+                red,
+                green,
+                blue,
+                alpha: 255,
+            });
+            node.set_description(hex.clone());
+        })
+        .focused_with(focus)
+        .click(activate.clone())
+        // The shared picker handles Confirm but only binds Escape. The
+        // component library's Dialog context supplies the Enter binding.
+        .wrap(
+            h_flex()
+                .id("custom-color-trigger")
+                .key_context("Dialog")
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("custom-color-value")
+                        .cursor_pointer()
+                        .child(caption(hex))
+                        .on_click(move |event, w, cx| activate(event, w, cx)),
+                )
+                .child(picker),
+        );
         v_flex()
             .gap(px(8.))
             .child(div().font_weight(FontWeight::SEMIBOLD).child("Color"))
@@ -158,12 +204,10 @@ impl Customize {
                     })),
             )
             .child(
-                h_flex().justify_between().child("Custom Color").child(
-                    h_flex()
-                        .gap(px(8.))
-                        .child(caption(format!("#{current:06X}")))
-                        .child(ColorPicker::new(&self.color)),
-                ),
+                h_flex()
+                    .justify_between()
+                    .child("Custom Color")
+                    .child(trigger),
             )
     }
 
