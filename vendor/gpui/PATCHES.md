@@ -122,6 +122,10 @@ follows patch dependencies.
     inside the element and interpolate their thickness and color with resolved
     style transitions. Their paint leaves layout and hitboxes fixed.
 
+28. [X11 floating popover placement](patches/chat-28-x11-popover-placement.patch)
+    advertises the requested position of immovable floating windows to the
+    window manager through ICCCM normal hints.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

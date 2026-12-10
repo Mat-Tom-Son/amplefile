@@ -45,6 +45,7 @@ PATCHES = (
     "patches/25-x11-glyph-damage.patch",
     "patches/26-glyph-ramp-pipeline.patch",
     "patches/window-27-inset-outline.patch",
+    "patches/chat-28-x11-popover-placement.patch",
 )
 
 
