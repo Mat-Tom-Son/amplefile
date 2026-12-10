@@ -1,0 +1,30 @@
+diff --git a/src/platform/blade/shaders.wgsl b/src/platform/blade/shaders.wgsl
+index 04b38719..52f86089 100644
+--- a/src/platform/blade/shaders.wgsl
++++ b/src/platform/blade/shaders.wgsl
+@@ -502,9 +502,15 @@ struct QuadVarying {
+ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> QuadVarying {
+     let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
+     let quad = b_quads[instance_id];
++    let position = unit_vertex * quad.bounds.size + quad.bounds.origin;
++    // Keep a pixel of raster coverage beyond the mask. The fragment clip still
++    // decides which edge pixels to draw, using the original quad for shading.
++    let mask_min = quad.content_mask.origin;
++    let mask_max = mask_min + quad.content_mask.size;
++    let raster_position = clamp(position, mask_min - vec2<f32>(1.0), mask_max + vec2<f32>(1.0));
+ 
+     var out = QuadVarying();
+-    out.position = to_device_position(unit_vertex, quad.bounds);
++    out.position = to_device_position_impl(raster_position);
+ 
+     let gradient = prepare_gradient_color(
+         quad.background.tag,
+@@ -517,7 +523,7 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
+     out.background_color1 = gradient.color1;
+     out.border_color = hsla_to_rgba(quad.border_color);
+     out.quad_id = instance_id;
+-    out.clip_distances = distance_from_clip_rect(unit_vertex, quad.bounds, quad.content_mask);
++    out.clip_distances = distance_from_clip_rect_impl(raster_position, quad.content_mask);
+     return out;
+ }
+ 

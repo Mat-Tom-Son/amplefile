@@ -131,13 +131,17 @@ impl FileArtwork {
         let rules = canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
-                for index in 0..5 {
+                let rule_size = size(em * 0.48, em * 0.03);
+                let rule_bounds = |index: usize| {
                     let origin = bounds.origin + point(em * 0.13, em * (0.16 + 0.1 * index as f32));
-                    window.paint_quad(fill(
-                        Bounds::new(origin, size(em * 0.48, em * 0.03)),
-                        rgb(DOCUMENT_RULE),
-                    ));
-                }
+                    Bounds::new(origin, rule_size)
+                };
+                let layer = rule_bounds(0).union(&rule_bounds(4));
+                window.paint_layer(layer, |window| {
+                    for index in 0..5 {
+                        window.paint_quad(fill(rule_bounds(index), rgb(DOCUMENT_RULE)));
+                    }
+                });
             },
         )
         .absolute()
