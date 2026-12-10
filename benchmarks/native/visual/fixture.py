@@ -44,7 +44,7 @@ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
             workbook.writestr(name, content)
 
 
-def prepare(profile, theme, seeded, text_size):
+def prepare(profile, theme, seeded, text_size, ranked_search=False):
     for directory in ("home", "config", "data", "cache", "state", "runtime", "bin"):
         (profile / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
     fonts = profile / "config/fontconfig"
@@ -81,6 +81,11 @@ def prepare(profile, theme, seeded, text_size):
     })
     if not seeded:
         return
+    if ranked_search:
+        write_json(profile / "state/smart-search.json", {
+            "version": 2,
+            "folders": {"space-1a71000000000001": {"mode": "on", "pictures": False}},
+        })
     write_json(profile / "state/native-window/sidebar-folders.json", [str(standard)])
     write_json(profile / "state/native-window/sidebar-expanded.json", ["space-1a71000000000001"])
 

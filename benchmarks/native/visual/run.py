@@ -193,7 +193,8 @@ def main():
                     shutil.rmtree(profile)
             if only == {"first-launch"}:
                 continue
-            prepare(profile, theme, seeded=True, text_size=text_size)
+            prepare(profile, theme, seeded=True, text_size=text_size,
+                    ranked_search=not only or "best-matches" in only)
             seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
             failures.append(session(profile, source, theme, "release", "prepare",
                                     capture_root / "release", settings, only, text_size))

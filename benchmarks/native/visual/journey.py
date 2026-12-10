@@ -21,7 +21,7 @@ STATES = (
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
-    "action-menu", "search", "agent-popover", "trash", "recents", "preview", "tour",
+    "action-menu", "search", "best-matches", "agent-popover", "trash", "recents", "preview", "tour",
 )
 
 
@@ -220,6 +220,13 @@ class Journey:
         self.type("Field Budget")
         self.find("Search results", "table|list box|panel")
         self.find(r".*Field Budget\.xlsx.*", x=(220, 1120))
+
+    def best_matches(self):
+        self.connected()
+        self.key("ctrl+f")
+        self.type("twelve samples")
+        self.find("Best Matches", "heading|label", (220, 1120), seconds=30)
+        self.find(r".*Field notes\.txt.*", x=(220, 1120))
 
     def clear_search(self):
         entry = "Search Project Notes"
@@ -462,6 +469,9 @@ class Journey:
         self.stage("trash", lambda: self.place("Trash"), r".*Old Sketch\.txt.*")
         self.stage("recents", lambda: self.place("Recents"), r".*Field notes\.txt.*")
         self.stage("connected-folder-kind", self.connected_folder_kind)
+        self.stage("best-matches", self.best_matches, "Best Matches")
+        if (self.output / "best-matches.json").exists():
+            self.key("Escape")
         self.stage("folder-tabs", self.tabs)
         def agent():
             self.key("ctrl+j")
