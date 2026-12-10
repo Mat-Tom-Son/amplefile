@@ -35,11 +35,12 @@ pub(super) fn read(state: &Path) -> Session {
 
 impl FileManager {
     pub(super) fn save_agent_session(&mut self, cx: &App) {
-        if self.agent_state.loading_chat || self.agent_state.load_error.is_some() {
+        if self.chat.agent_state.loading_chat || self.chat.agent_state.load_error.is_some() {
             return;
         }
         let session = Session {
             history: self
+                .chat
                 .agent_history
                 .as_ref()
                 .filter(|history| history.open)
@@ -48,8 +49,8 @@ impl FileManager {
                     edit: history.editing.clone(),
                     title: history.rename.read(cx).value().to_string(),
                 }),
-            incoming_drafts: std::mem::take(&mut self.agent_state.pending_drafts),
-            references: std::mem::take(&mut self.agent_state.pending_references),
+            incoming_drafts: std::mem::take(&mut self.chat.agent_state.pending_drafts),
+            references: std::mem::take(&mut self.chat.agent_state.pending_references),
         };
         if let Err(error) = preferences::write(&self.state.join(SESSION), &session) {
             eprintln!("Could not save the AmpleFile Agent popover: {error}");
@@ -62,11 +63,12 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.agent_state
+        self.chat
+            .agent_state
             .pending_drafts
             .splice(..0, session.incoming_drafts);
         if let Some(saved) = session.history
-            && let Some(history) = &mut self.agent_history
+            && let Some(history) = &mut self.chat.agent_history
         {
             history.open = true;
             history.last_query.clone_from(&saved.search);
@@ -92,6 +94,7 @@ impl FileManager {
     pub(crate) fn update_agent_reference_checks(&mut self) {
         if self.agent && self.chat.child.is_none() {
             self.chat.refs.checking = self
+                .chat
                 .agent_state
                 .pending_references
                 .iter()

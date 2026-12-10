@@ -104,24 +104,25 @@ pub(super) fn observe(w: &Window, cx: &mut Context<FileManager>) {
         }
         if let Some(style) = &change.style {
             manager
-                .extras
+                .sidebar
                 .styles
                 .insert(change.id.clone(), style.clone());
         }
         if let Some(name) = &change.name {
             let id = &change.id;
             for folder in manager
+                .sidebar
                 .folders
                 .iter_mut()
-                .chain(manager.folder.iter_mut())
-                .chain(manager.extras.chats.iter_mut().map(|row| &mut row.folder))
+                .chain(manager.nav.folder.iter_mut())
+                .chain(manager.sidebar.chats.iter_mut().map(|row| &mut row.folder))
             {
                 if &folder.id == id {
                     folder.name.clone_from(name);
                 }
             }
-            if manager.front_tab && !manager.agent {
-                w.set_window_title(&format!("{} — AmpleFile", manager.place_name()));
+            if manager.nav.front_tab && !manager.agent {
+                w.set_window_title(&format!("{} — AmpleFile", manager.nav.place_name()));
             }
         }
         if cx.global::<FolderChanged>().name.is_some() {

@@ -335,18 +335,19 @@ pub struct FileWatch {
 }
 impl FileManager {
     pub fn watch_folder(&mut self, reconcile: bool, w: &Window, cx: &mut Context<Self>) {
-        if !self.front_tab
+        if !self.nav.front_tab
             || self.agent
-            || self.special.is_some()
-            || amplefile_core::is_reserved_path(&self.path)
+            || self.nav.special.is_some()
+            || amplefile_core::is_reserved_path(&self.nav.path)
         {
-            self.file_watch = None;
+            self.nav.watch = None;
             return;
         }
-        let path = self.path.clone();
-        let hidden = self.hidden;
+        let path = self.nav.path.clone();
+        let hidden = self.browser.hidden;
         if self
-            .file_watch
+            .nav
+            .watch
             .as_ref()
             .is_some_and(|watch| watch.path == path && watch.hidden == hidden)
         {
@@ -365,8 +366,8 @@ impl FileManager {
                 Err(e) => {
                     eprintln!("Could not observe folder {}: {e}", path.display());
                     let _ = view.update(w, |view, _| {
-                        if view.path == path && view.hidden == hidden {
-                            view.file_watch = None;
+                        if view.nav.path == path && view.browser.hidden == hidden {
+                            view.nav.watch = None;
                         }
                     });
                     return;
@@ -383,8 +384,8 @@ impl FileManager {
                 let changes = subscription.take_changes();
                 if changes.directory_changed {
                     let _ = view.update_in(w, |v, w, cx| {
-                        if v.path == path {
-                            v.file_watch = None;
+                        if v.nav.path == path {
+                            v.nav.watch = None;
                             v.load(w, cx);
                         }
                     });
@@ -399,13 +400,15 @@ impl FileManager {
                 loop {
                     let state = view.update(w, |v, _| {
                         (
-                            v.loading,
-                            v.path == path && v.hidden == hidden && v.special.is_none(),
-                            v.revision,
-                            v.sort,
-                            v.descending,
-                            v.entries.truncated,
-                            v.measured_folder_sizes(),
+                            v.nav.loading,
+                            v.nav.path == path
+                                && v.browser.hidden == hidden
+                                && v.nav.special.is_none(),
+                            v.nav.load_revision,
+                            v.browser.sort,
+                            v.browser.descending,
+                            v.browser.entries.truncated,
+                            v.inspector.item_info.measured_folder_sizes(),
                         )
                     });
                     let Ok((loading, current, revision, sort, desc, truncated, folder_sizes)) =
@@ -442,28 +445,31 @@ impl FileManager {
                     .await;
                 if view
                     .update(w, |v, cx| {
-                        if v.path != path || v.hidden != hidden || v.special.is_some() {
+                        if v.nav.path != path
+                            || v.browser.hidden != hidden
+                            || v.nav.special.is_some()
+                        {
                             return;
                         }
-                        if v.revision != revision
-                            || v.sort != sort
-                            || v.descending != descending
-                            || v.loading
+                        if v.nav.load_revision != revision
+                            || v.browser.sort != sort
+                            || v.browser.descending != descending
+                            || v.nav.loading
                         {
                             first = true;
                             return;
                         }
                         if full {
-                            v.folder_unavailable = work.is_err();
+                            v.nav.unavailable = work.is_err();
                         }
                         match work {
                             Ok(rows) => {
                                 if let Rows::Patch(updates) = &rows
-                                    && v.entries.needs_refill(
+                                    && v.browser.entries.needs_refill(
                                         updates,
                                         sort,
                                         descending,
-                                        &v.measured_folder_sizes(),
+                                        &v.inspector.item_info.measured_folder_sizes(),
                                     )
                                 {
                                     first = true;
@@ -472,7 +478,7 @@ impl FileManager {
                                 v.update_watched_rows(rows, changes.renames, cx);
                             }
                             Err(e) => {
-                                v.error = Some(e.to_string());
+                                v.chrome.error = Some(e.to_string());
                                 cx.notify();
                             }
                         }
@@ -483,8 +489,8 @@ impl FileManager {
                 }
             }
         });
-        self.file_watch = Some(FileWatch {
-            path: self.path.clone(),
+        self.nav.watch = Some(FileWatch {
+            path: self.nav.path.clone(),
             hidden,
             ready,
             _task: task,
@@ -498,33 +504,39 @@ impl FileManager {
     ) {
         self.finish_rectangle(cx);
         let mut cursor = self
+            .browser
             .cursor
-            .and_then(|i| self.entries.get(i))
+            .and_then(|i| self.browser.entries.get(i))
             .map(|e| e.path.clone());
         let mut anchor = self
+            .browser
             .anchor
-            .and_then(|i| self.entries.get(i))
+            .and_then(|i| self.browser.entries.get(i))
             .map(|e| e.path.clone());
         let updated_selection = match rows {
             Rows::Replace(entries) => {
-                self.entry_icons.clear();
-                self.entries = entries;
+                self.browser.icons.clear();
+                self.browser.entries = entries;
                 true
             }
             Rows::Patch(updates) => {
                 for path in updates.keys() {
-                    self.entry_icons.invalidate(path);
+                    self.browser.icons.invalidate(path);
                 }
-                let selected = updates.keys().any(|p| self.selected.contains(p));
-                let sizes = self.measured_folder_sizes();
-                self.entries
-                    .patch(updates, self.sort, self.descending, &sizes);
+                let selected = updates.keys().any(|p| self.browser.selected.contains(p));
+                let sizes = self.inspector.item_info.measured_folder_sizes();
+                self.browser.entries.patch(
+                    updates,
+                    self.browser.sort,
+                    self.browser.descending,
+                    &sizes,
+                );
                 selected
             }
         };
         for (from, to) in renames {
-            if self.selected.remove(&from) {
-                self.selected.insert(to.clone());
+            if self.browser.selected.remove(&from) {
+                self.browser.selected.insert(to.clone());
             }
             if cursor.as_ref() == Some(&from) {
                 cursor = Some(to.clone());
@@ -533,10 +545,11 @@ impl FileManager {
                 anchor = Some(to);
             }
         }
-        self.selected
-            .retain(|path| self.entries.index(path).is_some());
-        self.cursor = cursor.and_then(|path| self.entries.index(&path));
-        self.anchor = anchor.and_then(|path| self.entries.index(&path));
+        self.browser
+            .selected
+            .retain(|path| self.browser.entries.index(path).is_some());
+        self.browser.cursor = cursor.and_then(|path| self.browser.entries.index(&path));
+        self.browser.anchor = anchor.and_then(|path| self.browser.entries.index(&path));
         if updated_selection {
             self.refresh_item_info(cx);
         }

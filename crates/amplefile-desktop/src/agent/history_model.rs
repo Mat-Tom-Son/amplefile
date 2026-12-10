@@ -30,7 +30,7 @@ pub(super) struct Projection {
 
 impl FileManager {
     pub(crate) fn invalidate_agent_history(&mut self, cx: &mut Context<Self>) {
-        let Some(history) = &mut self.agent_history else {
+        let Some(history) = &mut self.chat.agent_history else {
             return;
         };
         if std::mem::replace(&mut history.dirty, true) {
@@ -46,7 +46,7 @@ impl FileManager {
     }
 
     pub(crate) fn observe_agent_history_day(&mut self, cx: &mut Context<Self>) {
-        let Some(history) = &mut self.agent_history else {
+        let Some(history) = &mut self.chat.agent_history else {
             return;
         };
         history.calendar = Some(cx.spawn(async move |view, cx| {
@@ -73,6 +73,7 @@ impl FileManager {
 
     pub(crate) fn refresh_agent_history_day(&mut self, cx: &mut Context<Self>) {
         if self
+            .chat
             .agent_history
             .as_ref()
             .is_some_and(|history| history.projection.day != Some(Local::now().date_naive()))
@@ -82,27 +83,35 @@ impl FileManager {
     }
 
     fn refresh_agent_history(&mut self) {
-        let Some(history) = &self.agent_history else {
-            return;
-        };
-        let today = Local::now().date_naive();
+        let projection = self
+            .chat
+            .agent_history
+            .as_ref()
+            .map(|history| history.project(&self.chat, Local::now().date_naive()));
+        if let (Some(history), Some(projection)) = (&mut self.chat.agent_history, projection) {
+            history.projection = projection;
+            history.dirty = false;
+        }
+    }
+}
 
-        let query = history.last_query.trim().to_lowercase();
+impl History {
+    fn project(&self, conversation: &ChatPanel, today: NaiveDate) -> Projection {
+        let query = self.last_query.trim().to_lowercase();
         let mut groups: Vec<DayGroup> = Vec::new();
         let mut statuses = HashMap::new();
         let mut active = 0;
         let mut newest = None;
         let mut question = false;
-        let mut chats: Vec<_> = self
-            .chat
+        let mut chats: Vec<_> = conversation
             .chats
             .iter()
             .map(|chat| (chat, DateTime::parse_from_rfc3339(&chat.updated_at).ok()))
             .collect();
         chats.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
         for (chat, at) in chats {
-            let activity = history.activity.get(&chat.id);
-            let branch = self.extras.branches.attention(SCOPE, &chat.id);
+            let activity = self.activity.get(&chat.id);
+            let branch = conversation.branches.attention(SCOPE, &chat.id);
             let running = activity.is_some_and(|row| row.running) || branch.is_some();
             let status =
                 if activity.is_some_and(|row| row.live_question) || branch == Some("Question · ") {
@@ -113,7 +122,7 @@ impl FileManager {
                     Some("Working")
                 } else if chat.archived_at.is_some() {
                     Some("Archived")
-                } else if self.agent_state.drafts_present.contains(&chat.id) {
+                } else if conversation.agent_state.drafts_present.contains(&chat.id) {
                     Some("Draft")
                 } else {
                     None
@@ -121,7 +130,7 @@ impl FileManager {
             if let Some(status) = status {
                 statuses.insert(chat.id.clone(), status);
             }
-            if chat.id != self.chat.id && activity.is_some_and(|row| row.running) {
+            if chat.id != conversation.id && activity.is_some_and(|row| row.running) {
                 active += 1;
                 newest.get_or_insert(chat);
                 question |= matches!(status, Some("Question" | "Needs Your Answer"));
@@ -167,16 +176,16 @@ impl FileManager {
                 count: active,
             }
         });
-        let show_draft = "new chat".contains(&query) && self.agent_has_unsaved_draft();
-        if let Some(history) = &mut self.agent_history {
-            history.projection = Projection {
-                groups,
-                background,
-                show_draft,
-                statuses,
-                day: Some(today),
-            };
-            history.dirty = false;
+        let show_draft = "new chat".contains(&query)
+            && conversation
+                .agent_state
+                .has_unsaved_draft(&conversation.chats);
+        Projection {
+            groups,
+            background,
+            show_draft,
+            statuses,
+            day: Some(today),
         }
     }
 }

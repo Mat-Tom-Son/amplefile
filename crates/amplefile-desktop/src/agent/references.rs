@@ -88,7 +88,7 @@ impl FileManager {
         let key = (SCOPE.to_owned(), pending.chat.clone());
         let id = pending.id;
         let items = pending.items.clone();
-        self.agent_state.pending_references.push(pending);
+        self.chat.agent_state.pending_references.push(pending);
         self.update_agent_reference_checks();
         let read = cx
             .background_executor()
@@ -96,7 +96,8 @@ impl FileManager {
         cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |view, cx| {
-                view.agent_state
+                view.chat
+                    .agent_state
                     .pending_references
                     .retain(|pending| pending.id != id);
                 if view.chat.id == key.1 && view.chat.child.is_none() {
@@ -109,14 +110,19 @@ impl FileManager {
                     cx.notify();
                 } else if let Ok(references) = result
                     && (view.chat.chats.iter().any(|chat| chat.id == key.1)
-                        || view.agent_state.new_chat.as_ref() == Some(&key.1))
+                        || view.chat.agent_state.new_chat.as_ref() == Some(&key.1))
                 {
-                    let draft = view.drafts.entry(key.clone()).or_insert_with(|| {
-                        crate::chat_drafts::read(&view.state, &key).unwrap_or_default()
-                    });
+                    let draft = view
+                        .chat
+                        .drafts
+                        .by_chat
+                        .entry(key.clone())
+                        .or_insert_with(|| {
+                            crate::chat_drafts::read(&view.state, &key).unwrap_or_default()
+                        });
                     merge(&mut draft.items, references);
                     let draft_added = !draft.items.is_empty()
-                        && view.agent_state.drafts_present.insert(key.1.clone());
+                        && view.chat.agent_state.drafts_present.insert(key.1.clone());
                     if let Err(error) = crate::chat_drafts::write(&view.state, &key, Some(draft)) {
                         eprintln!("Could not save the AmpleFile Agent draft: {error}");
                     }

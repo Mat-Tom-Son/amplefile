@@ -245,11 +245,11 @@ impl FolderActivity {
 impl FileManager {
     pub(crate) fn refresh_folder_activity(&mut self) {
         let mut folders = HashMap::new();
-        for record in &self.extras.chats {
+        for record in &self.sidebar.chats {
             if let Some(status) = Activity::from_chat(
                 record.working,
                 record.chat.archived_at.is_some(),
-                self.extras.sidebar_chats.is_unread(record),
+                self.sidebar.chats_list.is_unread(record),
             ) {
                 folders
                     .entry(record.folder.id.clone())
@@ -257,20 +257,23 @@ impl FileManager {
                     .or_insert(status);
             }
         }
-        for child in &self.extras.branches.rows {
+        for child in &self.chat.branches.rows {
             if child.status == "Working" {
                 folders.insert(child.folder.clone(), Activity::Working);
             }
         }
-        self.sidebar_activity
-            .motion
-            .get_mut()
-            .retain(|path, _| self.folders.iter().any(|folder| folder.root == *path));
-        self.sidebar_activity.folders = folders;
+        self.sidebar.activity.motion.get_mut().retain(|path, _| {
+            self.sidebar
+                .folders
+                .iter()
+                .any(|folder| folder.root == *path)
+        });
+        self.sidebar.activity.folders = folders;
     }
 
     pub(super) fn running_folder_for_dot(&self) -> Option<&str> {
-        self.folder
+        self.nav
+            .folder
             .as_ref()
             .filter(|_| self.chat.running().is_some())
             .map(|folder| folder.id.as_str())

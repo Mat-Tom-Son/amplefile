@@ -81,7 +81,7 @@ impl FileManager {
 
     pub(crate) fn search_contents(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let shell = self.search_key_context(column().flex_1().min_h_0(), cx);
-        let shell = shell.when(self.special != Some(SpecialPlace::Recents), |body| {
+        let shell = shell.when(self.nav.special != Some(SpecialPlace::Recents), |body| {
             use gpui::AnimationExt;
             let scope = self.search_scope_bar(cx);
             if crate::appearance::reduce_motion() {
@@ -99,12 +99,13 @@ impl FileManager {
         });
         let mut body = column().flex_1().min_h_0();
         let query = self.search.input.read(cx).value();
-        let recents = self.special == Some(SpecialPlace::Recents);
-        let where_label = if self.folder.is_none() && self.search.scope == Scope::Here || recents {
-            "Where"
-        } else {
-            "Connected Folder"
-        };
+        let recents = self.nav.special == Some(SpecialPlace::Recents);
+        let where_label =
+            if self.nav.folder.is_none() && self.search.scope == Scope::Here || recents {
+                "Where"
+            } else {
+                "Connected Folder"
+            };
         let empty = !query.trim().is_empty()
             && self.search.ordinary_count() == 0
             && !self.search.is_searching()
@@ -132,7 +133,7 @@ impl FileManager {
                     ),
             );
         } else if empty {
-            let text = if self.special == Some(SpecialPlace::Recents) {
+            let text = if self.nav.special == Some(SpecialPlace::Recents) {
                 format!("No recent files match “{}”", query.trim())
             } else {
                 format!("No names or text match “{}”", query.trim())
@@ -155,7 +156,7 @@ impl FileManager {
             .worker_for_search()
             .filter(|_| !self.search.running && !query.trim().is_empty())
             .map(|worker| {
-                let who = if worker.name == self.place_name() {
+                let who = if worker.name == self.nav.place_name() {
                     "the Worker".to_owned()
                 } else {
                     format!("the {} Worker", worker.name)
@@ -467,12 +468,12 @@ impl FileManager {
         )
     }
     fn search_scope_bar(&self, cx: &Context<Self>) -> Div {
-        let place = self.place_name();
+        let place = self.nav.place_name();
         let ui = crate::appearance::ui();
         SearchScope::bar(ui, rgb(crate::appearance::theme::Color::Border)).children(
             [Scope::AllConnectedFolders, Scope::Here]
                 .into_iter()
-                .filter(|scope| *scope == Scope::Here || !self.folders.is_empty())
+                .filter(|scope| *scope == Scope::Here || !self.sidebar.folders.is_empty())
                 .enumerate()
                 .map(|(index, scope)| {
                     let label = scope.label(&place);

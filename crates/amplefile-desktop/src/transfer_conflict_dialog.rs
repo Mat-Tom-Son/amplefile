@@ -105,7 +105,7 @@ impl Conflicts {
             Ok(policy) => policy,
             Err(error) => {
                 let _ = manager.update(cx, |m, cx| {
-                    m.error = Some(error.to_string());
+                    m.chrome.error = Some(error.to_string());
                     cx.notify();
                 });
                 return;
@@ -124,8 +124,10 @@ impl Conflicts {
                             Ok(current) if current.still_matches(&expected) => {
                                 m.window_action_for_selection(action, moved, w, cx)
                             }
-                            Ok(_) => m.error = Some("The clipboard changed. Paste again.".into()),
-                            Err(e) => m.error = Some(e.to_string()),
+                            Ok(_) => {
+                                m.chrome.error = Some("The clipboard changed. Paste again.".into())
+                            }
+                            Err(e) => m.chrome.error = Some(e.to_string()),
                         }
                         cx.notify();
                     })

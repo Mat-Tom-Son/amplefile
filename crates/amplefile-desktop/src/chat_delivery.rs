@@ -341,8 +341,8 @@ impl FileManager {
                                         v.chat.refs.items.retain(|path| !refs.contains(path));
                                     }
                                     v.chat.transcript.end();
-                                } else if v.drafts.get(&key).is_some_and(|draft| draft.text.trim() == text && draft.items == refs) {
-                                    v.drafts.remove(&key);
+                                } else if v.chat.drafts.by_chat.get(&key).is_some_and(|draft| draft.text.trim() == text && draft.items == refs) {
+                                    v.chat.drafts.by_chat.remove(&key);
                                     let _ = crate::chat_drafts::write(&v.state, &key, None);
                                 }
                             }
@@ -389,7 +389,7 @@ impl FileManager {
             add_refs(&mut self.chat.refs.items);
             self.schedule_draft_write(cx);
         } else {
-            let draft = self.drafts.entry(key.clone()).or_default();
+            let draft = self.chat.drafts.by_chat.entry(key.clone()).or_default();
             draft.text = prepend(&draft.text);
             add_refs(&mut draft.items);
             let _ = crate::chat_drafts::write(&self.state, &key, Some(draft));

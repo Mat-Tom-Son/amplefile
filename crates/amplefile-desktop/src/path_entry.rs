@@ -60,18 +60,21 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         self.focus.focus(w);
-        if target.folder == self.path && self.special.is_none() {
+        if target.folder == self.nav.path && self.nav.special.is_none() {
             if self.search.has_query {
                 self.search.close(w, cx);
             }
-            if self.loading {
-                self.reveal_on_load = target.selected;
-            } else if let Some(index) = target.selected.and_then(|path| self.entries.index(&path)) {
+            if self.nav.loading {
+                self.nav.reveal_on_load = target.selected;
+            } else if let Some(index) = target
+                .selected
+                .and_then(|path| self.browser.entries.index(&path))
+            {
                 self.select(index, false, false, w, cx);
             }
         } else {
             self.go(target.folder, w, cx);
-            self.reveal_on_load = target.selected;
+            self.nav.reveal_on_load = target.selected;
         }
     }
     pub(super) fn create_named_folder(
@@ -82,8 +85,8 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         let state = self.state.clone();
-        let revision = self.revision;
-        self.edits.busy = true;
+        let revision = self.nav.load_revision;
+        self.browser.name_editor.busy = true;
         let work = cx.background_executor().spawn(async move {
             let response = HostClient::launch(&state)?.management(
                 Uuid::new_v4(),
@@ -101,8 +104,8 @@ impl FileManager {
         cx.spawn_in(w, async move |view, w| {
             let result = work.await;
             let _ = view.update_in(w, |v, w, cx| {
-                v.edits.busy = false;
-                if v.revision != revision {
+                v.browser.name_editor.busy = false;
+                if v.nav.load_revision != revision {
                     cx.notify();
                     return;
                 }

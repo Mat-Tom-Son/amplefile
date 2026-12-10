@@ -356,6 +356,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stable_paint_reuses_the_accessible_tree_and_scroll_publishes_new_rows() {
+        const FIRST: NodeId = NodeId(70);
+        const NEXT: NodeId = NodeId(71);
+        let base = TreeUpdate {
+            nodes: vec![(ROOT, Node::new(Role::Window))],
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        };
+        let frame = |row, name| {
+            let mut node = Node::new(Role::Row);
+            node.set_label(name);
+            Frame {
+                nodes: vec![(row, node)],
+                children: HashMap::from([(ROOT, vec![row])]),
+                ..Frame::default()
+            }
+        };
+        let mut actions = ComponentActions::default();
+        let mut cache = FrameCache::default();
+        assert!(
+            cache
+                .update(frame(FIRST, "Visible row"), &base, 1, &mut actions)
+                .is_some()
+        );
+        for _ in 0..120 {
+            assert!(
+                cache
+                    .update(frame(FIRST, "Visible row"), &base, 1, &mut actions)
+                    .is_none()
+            );
+        }
+        let scrolled = cache
+            .update(frame(NEXT, "New visible row"), &base, 1, &mut actions)
+            .expect("Scrolling a new row into view changes the semantic tree");
+        assert_eq!(scrolled.nodes[0].1.children(), &[NEXT]);
+        assert_eq!(scrolled.nodes[1].1.label(), Some("New visible row"));
+        assert!(
+            cache
+                .update(frame(NEXT, "New visible row"), &base, 1, &mut actions)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn merge_publishes_one_file_row_even_if_the_frame_records_it_twice() {
         const LIST: NodeId = NodeId(60);
         const NOTE: NodeId = NodeId(61);

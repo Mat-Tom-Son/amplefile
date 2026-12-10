@@ -16,13 +16,13 @@ impl FileManager {
                 (
                     "Back",
                     "back",
-                    !self.direction.is_empty(),
+                    !self.nav.back.is_empty(),
                     Self::history_back as fn(&mut Self, &mut Window, &mut Context<Self>),
                 ),
                 (
                     "Forward",
                     "forward",
-                    !self.forward.is_empty(),
+                    !self.nav.forward.is_empty(),
                     Self::history_forward,
                 ),
             ]
@@ -50,7 +50,7 @@ impl FileManager {
     }
 
     fn toolbar_panel(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
-        let tooltip = if self.panel {
+        let tooltip = if self.inspector.visible {
             "Hide Panel"
         } else {
             "Show Panel"
@@ -59,10 +59,10 @@ impl FileManager {
             ui,
             [
                 Description::new("toolbar-panel", Role::Button, "Show or hide the panel")
-                    .properties(|node| node.set_toggled(self.panel.into()))
+                    .properties(|node| node.set_toggled(self.inspector.visible.into()))
                     .press(
                         IconButton::new(ui, "panel", tooltip, "panel")
-                            .selected(self.panel)
+                            .selected(self.inspector.visible)
                             .build(),
                         cx.listener(|this, _, _, cx| this.toggle_right_panel(cx)),
                     ),
@@ -74,8 +74,8 @@ impl FileManager {
         let focused = self.search.toolbar_focus.contains_focused(w, cx);
         let has_text = !self.search.input.read(cx).value().is_empty();
         let fraction = self.search.focus_motion.focus(focused, w);
-        let label = format!("Search {}", self.place_name());
-        let tooltip = if self.is_trash() {
+        let label = format!("Search {}", self.nav.place_name());
+        let tooltip = if self.nav.is_trash() {
             "Search Trash"
         } else {
             "Search names and contents"
@@ -108,13 +108,13 @@ impl FileManager {
             }),
         )
         .on_action(cx.listener(|this, _: &crate::search::NextMatch, w, cx| {
-            if this.search.has_query && !this.is_trash() {
+            if this.search.has_query && !this.nav.is_trash() {
                 this.enter_search_results(w, cx);
             }
         }))
         .on_action(
             cx.listener(|this, _: &crate::search::PreviousMatch, w, cx| {
-                if this.search.has_query && !this.is_trash() {
+                if this.search.has_query && !this.nav.is_trash() {
                     this.choose_search_result(false, w, cx);
                 }
             }),
@@ -157,10 +157,10 @@ impl FileManager {
             .pr(SPACE_14)
             .map(|pane| with_separator(pane, Placement::Bottom))
             .child(self.toolbar_navigation(ui, cx));
-        let title = self.place_name();
-        let title_glyph = if self.special.is_some() {
+        let title = self.nav.place_name();
+        let title_glyph = if self.nav.special.is_some() {
             icon(
-                if self.is_trash() {
+                if self.nav.is_trash() {
                     "place-trash"
                 } else {
                     "place-recents"
@@ -172,11 +172,15 @@ impl FileManager {
         } else {
             styled_glyph(
                 true,
-                self.folder.as_ref().is_some_and(|f| f.root == self.path),
-                self.folder
+                self.nav
+                    .folder
                     .as_ref()
-                    .filter(|f| f.root == self.path)
-                    .and_then(|f| self.extras.styles.get(&f.id)),
+                    .is_some_and(|f| f.root == self.nav.path),
+                self.nav
+                    .folder
+                    .as_ref()
+                    .filter(|f| f.root == self.nav.path)
+                    .and_then(|f| self.sidebar.styles.get(&f.id)),
                 f32::from(ui.metrics.toolbar_folder_icon()),
             )
             .into_any_element()
@@ -197,14 +201,19 @@ impl FileManager {
                 ),
             )
             .child(div().flex_1().min_w_0());
-        if self.special.is_some() {
+        if self.nav.special.is_some() {
             return toolbar
                 .child(self.toolbar_search(ui, w, cx))
                 .child(self.toolbar_panel(ui, cx));
         }
         let view = cx.weak_entity();
         let focus = self.focus.clone();
-        let panes = self.side_width(w) + if self.panel { self.panel_width(w) } else { 0. };
+        let panes = self.side_width(w)
+            + if self.inspector.visible {
+                self.panel_width(w)
+            } else {
+                0.
+            };
         let center = w.viewport_size().width - Pixels::from(panes);
         let show_view_switch = !self.search.has_query
             && (center > NARROW_TOOLBAR_WIDTH
@@ -220,7 +229,7 @@ impl FileManager {
                         ]
                         .into_iter()
                         .map(|(label, glyph, mode)| {
-                            let selected = self.mode == mode;
+                            let selected = self.browser.mode == mode;
                             Description::new(label, Role::Button, label)
                                 .properties(|node| node.set_toggled(selected.into()))
                                 .press(
@@ -228,12 +237,12 @@ impl FileManager {
                                         .selected(selected)
                                         .build(),
                                     cx.listener(move |this, _, _, cx| {
-                                        if this.mode != mode {
+                                        if this.browser.mode != mode {
                                             this.settle_file_contents();
                                         }
-                                        this.mode = mode;
+                                        this.browser.mode = mode;
                                         this.save_view(cx);
-                                        this.scroll = Default::default();
+                                        this.browser.scroll = Default::default();
                                         cx.notify();
                                     }),
                                 )
@@ -241,7 +250,7 @@ impl FileManager {
                     )),
                 )
             })
-            .when_some(self.folder.clone(), |toolbar, folder| {
+            .when_some(self.nav.folder.clone(), |toolbar, folder| {
                 toolbar.child(ToolGroup::render(
                     ui,
                     [MenuButton::action(focus, move |menu, _, _| {

@@ -64,13 +64,13 @@ impl FileManager {
             .flex_1()
             .min_h_0()
             .w_full();
-        let Some(contents) = &self.trash.list else {
+        let Some(contents) = &self.browser.trash.list else {
             let mut empty = column()
                 .flex_1()
                 .items_center()
                 .justify_center()
                 .gap(tokens::SPACE_8);
-            if let Some(e) = &self.error {
+            if let Some(e) = &self.chrome.error {
                 let message = format!("Couldn’t load the Trash. {e}");
                 empty = empty.child(caption(message)).child(
                     Description::new("trash-retry", Role::Button, "Try Again").press(
@@ -85,9 +85,9 @@ impl FileManager {
             }
             return area.child(list.child(empty)).child(self.path_bar(w, cx));
         };
-        let busy = self.trash.busy.is_some();
-        let selected = !self.trash.saved.selected.is_empty();
-        let available = self.trash.can_restore();
+        let busy = self.browser.trash.busy.is_some();
+        let selected = !self.browser.trash.saved.selected.is_empty();
+        let available = self.browser.trash.can_restore();
         let about = if selected && !available && contents.put_back_available {
             "The original location is unknown for this selection."
         } else {
@@ -138,7 +138,7 @@ impl FileManager {
                 ))
                 .child(actions),
         );
-        if let Some(progress) = self.trash.busy {
+        if let Some(progress) = self.browser.trash.busy {
             list = list.child(
                 crate::semantics::Description::new("trash-busy", accesskit::Role::Status, progress)
                     .properties(|node| node.set_live(accesskit::Live::Polite))
@@ -150,16 +150,18 @@ impl FileManager {
             if widths[i] == Pixels::ZERO {
                 continue;
             }
-            let arrow = (self.trash.saved.sort == key).then_some(if self.trash.saved.ascending {
-                "chevron-up"
-            } else {
-                "chevron-down"
-            });
+            let arrow = (self.browser.trash.saved.sort == key).then_some(
+                if self.browser.trash.saved.ascending {
+                    "chevron-up"
+                } else {
+                    "chevron-down"
+                },
+            );
             head = head.child(
                 Description::new(("trash-column", i), Role::ColumnHeader, key.label())
                     .properties(|node| {
-                        if self.trash.saved.sort == key {
-                            let ascending = self.trash.saved.ascending;
+                        if self.browser.trash.saved.sort == key {
+                            let ascending = self.browser.trash.saved.ascending;
                             node.set_sort_direction(if ascending {
                                 accesskit::SortDirection::Ascending
                             } else {
@@ -187,7 +189,7 @@ impl FileManager {
             );
         }
         list = list.child(head);
-        if self.trash.visible.is_empty() {
+        if self.browser.trash.visible.is_empty() {
             let message = if contents.items.is_empty() && !contents.unavailable_volumes.is_empty() {
                 "No items found on the drives AmpleFile checked.".into()
             } else if contents.items.is_empty() {
@@ -202,12 +204,12 @@ impl FileManager {
         } else {
             let rows = uniform_list(
                 "trash-list",
-                self.trash.visible.len(),
+                self.browser.trash.visible.len(),
                 cx.processor(move |v, range: std::ops::Range<usize>, _, cx| {
                     range
                         .filter_map(|i| {
-                            v.trash.item(i).map(|item| {
-                                let selected = v.trash.saved.selected.contains(&item.id);
+                            v.browser.trash.item(i).map(|item| {
+                                let selected = v.browser.trash.saved.selected.contains(&item.id);
                                 let name = FileRow::name()
                                     .w(widths[0])
                                     .flex_shrink_0()
@@ -247,9 +249,13 @@ impl FileManager {
                                 let select: Click =
                                     Rc::new(cx.listener(move |v, e: &ClickEvent, w, cx| {
                                         cx.stop_propagation();
-                                        let row = (0..v.trash.visible.len()).position(|i| {
-                                            v.trash.item(i).is_some_and(|item| item.id == id)
-                                        });
+                                        let row =
+                                            (0..v.browser.trash.visible.len()).position(|i| {
+                                                v.browser
+                                                    .trash
+                                                    .item(i)
+                                                    .is_some_and(|item| item.id == id)
+                                            });
                                         if let Some(row) = row {
                                             let m = e.modifiers();
                                             v.select_trash(
@@ -259,7 +265,8 @@ impl FileManager {
                                                 w,
                                                 cx,
                                             );
-                                            let previous = v.trash.last_click.replace(id.clone());
+                                            let previous =
+                                                v.browser.trash.last_click.replace(id.clone());
                                             if previous.as_ref() == Some(&id)
                                                 && e.click_count() == 2
                                                 && !m.shift
@@ -280,7 +287,7 @@ impl FileManager {
                                 .identified_by(key)
                                 .properties(|node| {
                                     node.set_selected(selected);
-                                    node.set_size_of_set(v.trash.visible.len());
+                                    node.set_size_of_set(v.browser.trash.visible.len());
                                     node.set_position_in_set(i + 1);
                                     node.set_description(format!(
                                         "Was in {}, deleted {}, {}",
@@ -299,14 +306,19 @@ impl FileManager {
                         .collect()
                 }),
             )
-            .track_scroll(self.scroll.clone())
+            .track_scroll(self.browser.scroll.clone())
             .size_full();
             list = list.child(
                 Description::new("trash-items", Role::ListBox, "Trash contents")
                     .focused_with(self.focus.clone())
                     .properties(|node| {
                         node.set_multiselectable();
-                        if let Some(item) = self.trash.cursor().and_then(|i| self.trash.item(i)) {
+                        if let Some(item) = self
+                            .browser
+                            .trash
+                            .cursor()
+                            .and_then(|i| self.browser.trash.item(i))
+                        {
                             node.set_active_descendant(crate::accessibility::id((
                                 "trash-item",
                                 &item.id,
@@ -319,15 +331,15 @@ impl FileManager {
                             let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
                                 .saturating_sub(3)
                                 .max(1);
-                            let current = v.trash.cursor().unwrap_or(0);
+                            let current = v.browser.trash.cursor().unwrap_or(0);
                             let index = if req.action == Action::ScrollDown {
                                 current.saturating_add(page)
                             } else {
                                 current.saturating_sub(page)
                             };
-                            if !v.trash.visible.is_empty() {
+                            if !v.browser.trash.visible.is_empty() {
                                 v.select_trash(
-                                    index.min(v.trash.visible.len() - 1),
+                                    index.min(v.browser.trash.visible.len() - 1),
                                     false,
                                     false,
                                     w,
@@ -343,7 +355,7 @@ impl FileManager {
                             .min_h_0()
                             .w_full()
                             .on_click(cx.listener(|v, _, w, cx| {
-                                v.trash.clear_selection();
+                                v.browser.trash.clear_selection();
                                 v.focus.focus(w);
                                 cx.notify();
                             }))

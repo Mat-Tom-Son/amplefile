@@ -509,7 +509,7 @@ impl FileManager {
                 .filter(|detail| !detail.is_empty() && step.recorded_path() != Some(*detail));
             let read_file =
                 Action::from_tool(step.name) == Action::Read && step.recorded_path().is_some();
-            let folder = self.folder.as_ref();
+            let folder = self.nav.folder.as_ref();
             let files = step
                 .paths
                 .iter()
@@ -691,7 +691,7 @@ pub(super) struct ReplyFile {
 
 impl FileManager {
     pub(super) fn reply_files(&mut self, index: usize, cx: &mut Context<Self>) -> Option<Div> {
-        let folder = self.folder.as_ref()?;
+        let folder = self.nav.folder.as_ref()?;
         let message = self.chat.messages.get(index)?;
         let trail = message.details.get("workTrail")?.as_array()?;
         let id = message.id.clone();

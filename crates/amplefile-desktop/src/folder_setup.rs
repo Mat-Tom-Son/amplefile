@@ -10,9 +10,9 @@ pub fn observe(cx: &mut Context<FileManager>) {
     cx.observe_global::<Answered>(|v, cx| {
         if let Some((state, id)) = &cx.global::<Answered>().0
             && v.state == *state
-            && v.folder.as_ref().is_some_and(|f| f.id == *id)
+            && v.nav.folder.as_ref().is_some_and(|f| f.id == *id)
         {
-            v.extras.setup_offer = false;
+            v.inspector.folder_panel.setup_offer = false;
             cx.notify();
         }
     })
@@ -20,7 +20,12 @@ pub fn observe(cx: &mut Context<FileManager>) {
 }
 impl FileManager {
     pub(super) fn answer_setup(&mut self, send: bool, w: &Window, cx: &mut Context<Self>) {
-        if let Some(folder) = self.folder.clone().filter(|_| self.extras.setup_offer) {
+        if let Some(folder) = self
+            .nav
+            .folder
+            .clone()
+            .filter(|_| self.inspector.folder_panel.setup_offer)
+        {
             self.folder_prompt(
                 folder,
                 if send { Choice::SetUp } else { Choice::Dismiss },
@@ -36,11 +41,11 @@ impl FileManager {
         w: &Window,
         cx: &mut Context<Self>,
     ) {
-        if self.extras.prompt_busy {
+        if self.inspector.folder_panel.prompt_busy {
             return;
         }
         let setup = !matches!(choice, Choice::Organize);
-        self.extras.prompt_busy = true;
+        self.inspector.folder_panel.prompt_busy = true;
         let state = self.state.clone();
         let destination = folder.clone();
         let work = cx.background_executor().spawn(async move {
@@ -49,7 +54,7 @@ impl FileManager {
         cx.spawn_in(w, async move |view, w| {
             let result = work.await;
             let _ = view.update_in(w, |v, w, cx| {
-                v.extras.prompt_busy = false;
+                v.inspector.folder_panel.prompt_busy = false;
                 match result {
                     Ok(Outcome::NeedsModel) => crate::settings::open(
                         v.state.clone(),
@@ -65,7 +70,7 @@ impl FileManager {
                             v.visit_chat(folder, record.request.chat_id, w, cx);
                         }
                     }
-                    Err(e) => v.error = Some(e.to_string()),
+                    Err(e) => v.chrome.error = Some(e.to_string()),
                 }
                 cx.notify();
             });

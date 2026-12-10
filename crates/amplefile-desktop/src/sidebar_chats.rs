@@ -141,12 +141,13 @@ impl FileManager {
         }
         let visible = self.chat.tab == PanelTab::Chat
             && self
+                .nav
                 .folder
                 .as_ref()
                 .is_some_and(|folder| folder.id == record.folder.id)
             && self.chat.id == record.chat.id;
         let branch = self
-            .extras
+            .chat
             .branches
             .attention(&record.folder.id, &record.chat.id);
         if record.question
@@ -159,7 +160,7 @@ impl FileManager {
                     .any(|t| !t.status.is_terminal() && t.interaction.is_some())
         {
             Some(Status::Question)
-        } else if self.extras.sidebar_chats.is_unread(record) {
+        } else if self.sidebar.chats_list.is_unread(record) {
             Some(Status::NewReply)
         } else if record.working || branch.is_some() || visible && self.chat.running().is_some() {
             Some(Status::Working)
@@ -170,14 +171,14 @@ impl FileManager {
 
     pub(super) fn observe_chat_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = cx.focus_handle();
-        self.extras.sidebar_chats.focus = Some(focus.clone());
-        self.extras.sidebar_chats._focus_events = vec![
+        self.sidebar.chats_list.focus = Some(focus.clone());
+        self.sidebar.chats_list._focus_events = vec![
             cx.on_focus_in(&focus, window, |v, _, cx| {
-                v.extras.sidebar_chats.focus_inside = true;
+                v.sidebar.chats_list.focus_inside = true;
                 v.update_chat_order(cx);
             }),
             cx.on_focus_out(&focus, window, |v, _, _, cx| {
-                v.extras.sidebar_chats.focus_inside = false;
+                v.sidebar.chats_list.focus_inside = false;
                 v.update_chat_order(cx);
             }),
         ];
@@ -185,33 +186,33 @@ impl FileManager {
     }
 
     pub(super) fn chat_window_activation(&mut self, window: &Window) {
-        self.extras.sidebar_chats.window_active = window.is_window_active();
+        self.sidebar.chats_list.window_active = window.is_window_active();
         self.mark_current_reply_seen();
     }
 
     pub(super) fn mark_current_reply_seen(&mut self) {
         if self.chat.opening
             || self.chat.unavailable
-            || !self.front_tab
-            || !self.panel
+            || !self.nav.front_tab
+            || !self.inspector.visible
             || self.chat.tab != PanelTab::Chat
             || self.chat.child.is_some()
-            || !self.extras.sidebar_chats.window_active
+            || !self.sidebar.chats_list.window_active
         {
             return;
         }
-        let Some(folder) = self.folder.as_ref() else {
+        let Some(folder) = self.nav.folder.as_ref() else {
             return;
         };
         let Some(record) = self
-            .extras
+            .sidebar
             .chats
             .iter()
             .find(|r| r.folder.id == folder.id && r.chat.id == self.chat.id)
         else {
             return;
         };
-        let list = &mut self.extras.sidebar_chats;
+        let list = &mut self.sidebar.chats_list;
         if !list.is_unread(record) {
             return;
         }
@@ -231,23 +232,23 @@ impl FileManager {
     }
 
     pub(super) fn update_chat_order(&mut self, cx: &mut Context<Self>) {
-        let list = &self.extras.sidebar_chats;
+        let list = &self.sidebar.chats_list;
         let order = (list.pointer_inside || list.focus_inside).then(|| {
             self.ordered_chats()
                 .into_iter()
                 .map(|(row, _)| (row.folder.id.clone(), row.chat.id.clone()))
                 .collect::<Vec<_>>()
         });
-        if self.extras.sidebar_chats.held_order != order {
-            self.extras.sidebar_chats.held_order = order;
+        if self.sidebar.chats_list.held_order != order {
+            self.sidebar.chats_list.held_order = order;
             cx.notify();
         }
     }
 
     pub(super) fn ordered_chats(&self) -> Vec<(&SidebarChat, Option<Status>)> {
         let held: HashMap<_, _> = self
-            .extras
-            .sidebar_chats
+            .sidebar
+            .chats_list
             .held_order
             .as_deref()
             .unwrap_or_default()
@@ -255,12 +256,12 @@ impl FileManager {
             .enumerate()
             .map(|(index, (folder, chat))| ((folder.as_str(), chat.as_str()), index))
             .collect();
-        let filter = self.extras.sidebar_chats.filter;
+        let filter = self.sidebar.chats_list.filter;
         let mut rows = self
-            .extras
+            .sidebar
             .chats
             .iter()
-            .filter(|row| filter.includes(row, self.folder.as_ref()))
+            .filter(|row| filter.includes(row, self.nav.folder.as_ref()))
             .map(|row| (row, self.chat_status(row)))
             .collect::<Vec<_>>();
         rows.sort_by(|(a, sa), (b, sb)| {
@@ -286,7 +287,7 @@ impl FileManager {
     }
 
     pub(super) fn set_sidebar_chats_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
-        let list = &mut self.extras.sidebar_chats;
+        let list = &mut self.sidebar.chats_list;
         if list.filter != filter {
             list.filter = filter;
             list.held_order = None;
@@ -297,8 +298,9 @@ impl FileManager {
 
     fn chats_filter_button(&self, cx: &Context<Self>) -> MenuButton {
         let owner = cx.weak_entity();
-        let filter = self.extras.sidebar_chats.filter;
+        let filter = self.sidebar.chats_list.filter;
         let folder = self
+            .nav
             .folder
             .as_ref()
             .map(|folder| format!("{} Chats", folder.name));
@@ -349,19 +351,19 @@ impl FileManager {
     }
 
     pub(super) fn sidebar_chats_folded(&self) -> Option<bool> {
-        let touring = self.tour.step.is_some();
-        (!self.extras.chats.is_empty() || touring)
-            .then_some(self.extras.sidebar_chats.folded && !touring)
+        let touring = self.chrome.tour.step.is_some();
+        (!self.sidebar.chats.is_empty() || touring)
+            .then_some(self.sidebar.chats_list.folded && !touring)
     }
 
     pub(super) fn toggle_sidebar_chats(&mut self, cx: &mut Context<Self>) {
         let Some(folded) = self.sidebar_chats_folded() else {
             return;
         };
-        let list = &mut self.extras.sidebar_chats;
+        let list = &mut self.sidebar.chats_list;
         list.folded = !folded;
         if let Err(error) = preferences::write(&self.state.join(FOLDED), &list.folded) {
-            self.operation_notice = Some(OperationNotice::Error(error.to_string()));
+            self.chrome.operation_notice = Some(OperationNotice::Error(error.to_string()));
         }
         cx.notify();
     }
@@ -374,7 +376,7 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let folded = self.sidebar_chats_folded()?;
-        let mut motion = self.extras.sidebar_chats.disclosure.borrow_mut();
+        let mut motion = self.sidebar.chats_list.disclosure.borrow_mut();
         let (opening, opacity) = motion.sample(!folded, window);
         let rows = self.ordered_chats();
         let attention = rows
@@ -395,7 +397,7 @@ impl FileManager {
             })
             .read(cx)
             .clone();
-        let new_chat = self.folder.is_some().then(|| {
+        let new_chat = self.nav.folder.is_some().then(|| {
             Description::new("new-worker-chat", Role::Button, "New Chat")
                 .press(
                     IconButton::new(ui, "new-chat", "New Chat", "plus")
@@ -416,11 +418,11 @@ impl FileManager {
             .relative()
             .w(width)
             .flex_shrink_0()
-            .when_some(self.extras.sidebar_chats.focus.as_ref(), |chats, focus| {
+            .when_some(self.sidebar.chats_list.focus.as_ref(), |chats, focus| {
                 chats.track_focus(focus)
             })
             .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
-                v.extras.sidebar_chats.pointer_inside = *hovered;
+                v.sidebar.chats_list.pointer_inside = *hovered;
                 v.update_chat_order(cx);
             }))
             .child(
@@ -467,7 +469,7 @@ impl FileManager {
         if folded {
             return Some(chats.children(motion.exit(opening, opacity)));
         }
-        let limit = if self.extras.branches.show_all {
+        let limit = if self.chat.branches.show_all {
             usize::MAX
         } else {
             6
@@ -502,7 +504,7 @@ impl FileManager {
             );
             let selected = self.chat.tab == PanelTab::Chat
                 && self.chat.id == id
-                && self.folder.as_ref().is_some_and(|f| f.id == folder.id)
+                && self.nav.folder.as_ref().is_some_and(|f| f.id == folder.id)
                 && self.chat.child.is_none();
             if selected {
                 selected_row = Some((top, row_height));
@@ -544,7 +546,7 @@ impl FileManager {
             let glyph = styled_glyph(
                 true,
                 true,
-                self.extras.styles.get(&folder.id),
+                self.sidebar.styles.get(&folder.id),
                 f32::from(ui.metrics.sidebar_folder_icon()),
             )
             .when_some(
@@ -673,7 +675,7 @@ impl FileManager {
                 SharedString::from(format!("chat-row-in-{key}")),
                 false,
             ));
-            for branch in self.extras.branches.sidebar_rows(
+            for branch in self.chat.branches.sidebar_rows(
                 &record.folder.id,
                 &record.chat.id,
                 Some(frame_time),
@@ -786,13 +788,13 @@ impl FileManager {
                     .ghost()
                     .compact()
                     .h(more_height)
-                    .label(if self.extras.branches.show_all {
+                    .label(if self.chat.branches.show_all {
                         "Show Less"
                     } else {
                         "Show All"
                     })
                     .on_click(cx.listener(|v, _, _, cx| {
-                        v.extras.branches.show_all = !v.extras.branches.show_all;
+                        v.chat.branches.show_all = !v.chat.branches.show_all;
                         cx.notify();
                     })),
             );

@@ -32,7 +32,14 @@ pub(super) enum NoticeRetry {
 }
 
 pub struct ChatPanel {
+    pub(super) branches: crate::child_chats::Branches,
+    pub(super) drafts: chat_drafts::Drafts,
+    pub(super) worker_registry: chat_mentions::WorkerRegistry,
+    pub(super) agent_state: agent::State,
+    pub(super) agent_history: Option<agent::History>,
     pub input: Entity<InputState>,
+    hint: String,
+    hint_pending: bool,
     pub has_message: bool,
     pub(super) draft_write: Option<gpui::Task<()>>,
     pub(super) delivery: crate::chat_delivery::Delivery,
@@ -92,12 +99,14 @@ pub struct ChatPanel {
 impl ChatPanel {
     fn composer(
         value: String,
+        placeholder: &str,
         window: &mut Window,
         cx: &mut Context<FileManager>,
     ) -> Entity<InputState> {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .auto_grow(1, 5)
+                .placeholder(placeholder.to_owned())
                 .default_value(value)
         });
         cx.subscribe_in(&input, window, |this, source, ev, _, cx| {
@@ -157,14 +166,21 @@ impl ChatPanel {
         if input.focus_handle(cx).is_focused(window) {
             self.input.update(cx, |s, cx| s.set_value(text, window, cx));
         } else {
-            self.input = Self::composer(text, window, cx);
+            self.input = Self::composer(text, &self.hint, window, cx);
         }
     }
 
-    pub fn new(window: &mut Window, cx: &mut Context<FileManager>) -> Self {
-        let input = Self::composer(String::new(), window, cx);
+    pub fn new(agent: bool, window: &mut Window, cx: &mut Context<FileManager>) -> Self {
+        let input = Self::composer(String::new(), "", window, cx);
         Self {
+            branches: Default::default(),
+            drafts: Default::default(),
+            worker_registry: Default::default(),
+            agent_state: Default::default(),
+            agent_history: agent.then(|| agent::History::new(window, cx)),
             input,
+            hint: String::new(),
+            hint_pending: false,
             has_message: false,
             draft_write: None,
             delivery: Default::default(),
@@ -311,10 +327,36 @@ impl FileManager {
                 (1, Some((_, true))) => "Work on this folder".into(),
                 (1, Some(_)) => "Work on this file".into(),
                 (n, _) if n > 1 => format!("Work on these {n} items"),
-                _ if self.folder.is_some() => format!("Work in {}", self.place_name()),
+                _ if self.nav.folder.is_some() => format!("Work in {}", self.nav.place_name()),
                 _ => String::new(),
             }
         }
+    }
+
+    pub(super) fn refresh_composer_hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hint = self.composer_hint();
+        if self.chat.hint != hint {
+            self.chat.hint.clone_from(&hint);
+            self.chat
+                .input
+                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
+        }
+    }
+
+    pub(super) fn invalidate_composer_hint(&mut self, cx: &mut Context<Self>) {
+        if self.agent || std::mem::replace(&mut self.chat.hint_pending, true) {
+            return;
+        }
+        let window = self.window;
+        let view = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.chat.hint_pending = false;
+                    view.refresh_composer_hint(w, cx);
+                });
+            });
+        });
     }
 
     pub fn stash_draft(&mut self, cx: &mut Context<Self>) {
@@ -327,16 +369,18 @@ impl FileManager {
             let key = (scope, self.chat.id.clone());
             let value = self.chat.input.read(cx).value().to_string();
             if value.is_empty() && self.chat.refs.items.is_empty() {
-                self.drafts.remove(&key);
+                self.chat.drafts.by_chat.remove(&key);
                 if self.chat.tab != PanelTab::Chat {
-                    self.folder_draft_ids.remove(&self.path);
+                    self.chat.drafts.folder_ids.remove(&self.nav.path);
                 }
             } else {
                 if self.chat.tab != PanelTab::Chat {
-                    self.folder_draft_ids
-                        .insert(self.path.clone(), self.chat.id.clone());
+                    self.chat
+                        .drafts
+                        .folder_ids
+                        .insert(self.nav.path.clone(), self.chat.id.clone());
                 }
-                self.drafts.insert(
+                self.chat.drafts.by_chat.insert(
                     key,
                     crate::attachments::Draft {
                         text: value,
@@ -355,25 +399,28 @@ impl FileManager {
     }
 
     pub fn restore_folder_composer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(folder) = &self.folder else { return };
+        let Some(folder) = &self.nav.folder else {
+            return;
+        };
         let id = self
-            .folder_draft_ids
-            .get(&self.path)
+            .chat
+            .drafts
+            .folder_ids
+            .get(&self.nav.path)
             .cloned()
             .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
         let draft = self
+            .chat
             .drafts
+            .by_chat
             .get(&(folder.id.clone(), id.clone()))
             .cloned()
             .unwrap_or_default();
         self.chat.id = id;
         self.chat.refs.items = draft.items;
-        let hint = self.composer_hint();
         self.chat.load_text(draft.text, w, cx);
         self.refresh_draft_addressing(cx);
-        self.chat
-            .input
-            .update(cx, |s, cx| s.set_placeholder(hint, w, cx));
+        self.refresh_composer_hint(w, cx);
         self.read_saved_model(false, cx);
         self.refresh_folder_suggestions(cx);
     }
@@ -382,23 +429,23 @@ impl FileManager {
         if self.agent {
             return;
         }
-        let tab = if history && self.folder.is_some() {
+        let tab = if history && self.nav.folder.is_some() {
             PanelTab::History
         } else {
             PanelTab::Info
         };
-        if self.folder.is_some() {
+        if self.nav.folder.is_some() {
             self.chat.return_to_history = history;
         }
         if self.chat.tab == PanelTab::Chat {
             self.stash_draft(cx);
-            if let Some(folder) = &self.folder {
-                self.chat_for_folder.remove(&folder.id);
+            if let Some(folder) = &self.nav.folder {
+                self.chat.drafts.last_chat.remove(&folder.id);
             }
             self.chat.clear_conversation(w, cx);
             self.chat.tab = PanelTab::Info;
             self.restore_folder_composer(w, cx);
-            if self.front_tab {
+            if self.nav.front_tab {
                 self.focus.focus(w);
             }
         }
@@ -413,10 +460,10 @@ impl FileManager {
     }
 
     pub fn new_worker_message(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.folder.is_none() {
+        if self.nav.folder.is_none() {
             return;
         }
-        self.panel = true;
+        self.inspector.visible = true;
         let history = self.chat.tab == PanelTab::History
             || (self.chat.tab == PanelTab::Chat && self.chat.return_to_history);
         self.show_folder_panel(history, w, cx);
@@ -430,10 +477,7 @@ impl FileManager {
             self.chat.tab = PanelTab::Chat;
             self.refresh_folder_suggestions(cx);
         }
-        let hint = self.composer_hint();
-        self.chat
-            .input
-            .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
+        self.refresh_composer_hint(window, cx);
     }
 
     pub fn open_chat(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -454,13 +498,13 @@ impl FileManager {
         let Some((root, folder_id)) = self.chat_context() else {
             return;
         };
-        let child = self.extras.branches.find(&folder_id, &id).cloned();
+        let child = self.chat.branches.find(&folder_id, &id).cloned();
         // Native provider children live in their owning turn and have no portable Chat log.
         let mut id = id;
         if let Some(mut c) = child.as_ref() {
             while c.native.is_some() {
                 id = c.parent.clone();
-                let Some(parent) = self.extras.branches.find(&folder_id, &id) else {
+                let Some(parent) = self.chat.branches.find(&folder_id, &id) else {
                     break;
                 };
                 c = parent;
@@ -476,23 +520,28 @@ impl FileManager {
         }
         let mut root_chat = id.clone();
         let mut visited = std::collections::HashSet::new();
-        while let Some(c) = self.extras.branches.find(&folder_id, &root_chat) {
+        while let Some(c) = self.chat.branches.find(&folder_id, &root_chat) {
             if !visited.insert(root_chat.clone()) {
                 break;
             }
             root_chat = c.parent.clone();
         }
-        self.chat_for_folder.insert(folder_id.clone(), root_chat);
+        self.chat
+            .drafts
+            .last_chat
+            .insert(folder_id.clone(), root_chat);
         self.chat.id = id.clone();
         self.invalidate_agent_history(cx);
         self.update_agent_reference_checks();
-        self.panel = true;
+        self.inspector.visible = true;
         self.chat.busy = true;
         self.chat.opening = true;
         let generation = self.chat.generation;
         let key = (folder_id.clone(), id.clone());
         let value = self
+            .chat
             .drafts
+            .by_chat
             .get(&key)
             .cloned()
             .or_else(|| crate::chat_drafts::read(&self.state, &key))
@@ -648,12 +697,12 @@ impl FileManager {
                 }
                 if consume_draft
                     && result.is_ok()
-                    && this.drafts.get(&key).is_some_and(|s| {
+                    && this.chat.drafts.by_chat.get(&key).is_some_and(|s| {
                         s.text.trim() == prompt
                             && (s.items == saved_draft_refs || s.items == references)
                     })
                 {
-                    this.drafts.remove(&key);
+                    this.chat.drafts.by_chat.remove(&key);
                     let _ = crate::chat_drafts::write(&this.state, &key, None);
                 }
                 if this.chat.generation != generation {
@@ -663,7 +712,7 @@ impl FileManager {
                 match result {
                     Ok((turn, choice)) => {
                         if consume_draft && this.chat.tab != PanelTab::Chat {
-                            this.folder_draft_ids.remove(&this.path);
+                            this.chat.drafts.folder_ids.remove(&this.nav.path);
                         }
                         this.enter_chat(window, cx);
                         self::clear_sent_references(&mut this.chat.refs.items, &references);
@@ -674,11 +723,15 @@ impl FileManager {
                                 .update(cx, |state, cx| state.set_value("", window, cx));
                         }
                         let id = turn.request.id;
-                        this.chat_for_folder.insert(key.0.clone(), key.1.clone());
+                        this.chat
+                            .drafts
+                            .last_chat
+                            .insert(key.0.clone(), key.1.clone());
                         if !this.chat.turns.iter().any(|r| r.request.id == id) {
                             this.chat.turns.push(turn);
                         }
                         this.chat.transcript.update(&this.chat.turns, true);
+                        this.refresh_composer_hint(window, cx);
                         this.watch(id, cx);
                     }
                     Err(SendError::NeedsAiSetup) => {
@@ -778,6 +831,7 @@ impl FileManager {
                             {
                                 *current = turn;
                                 this.chat.transcript.update(&this.chat.turns, false);
+                                this.invalidate_composer_hint(cx);
                                 cx.notify();
                             }
                             if done {
@@ -894,13 +948,14 @@ impl FileManager {
         self.cancel_size_walk();
         self.chat.return_to_history = true;
         self.chat.tab = PanelTab::History;
+        self.invalidate_composer_hint(cx);
         self.refresh_folder_suggestions(cx);
         self.chat.error = None;
         self.chat.history.clear();
         self.chat.history_read_error = None;
         self.chat.history_loading = false;
         self.refresh_worker_receipt(entering, cx);
-        let Some(folder) = self.folder.clone() else {
+        let Some(folder) = self.nav.folder.clone() else {
             cx.notify();
             return;
         };
@@ -939,7 +994,7 @@ fn clear_sent_references(items: &mut Vec<String>, sent: &[String]) {
 impl FileManager {
     pub fn undo_worker_interval(&mut self, window: &Window, cx: &mut Context<Self>) {
         let (Some(folder), Some(before), Some(after)) = (
-            &self.folder,
+            &self.nav.folder,
             self.chat
                 .worker_changes
                 .as_ref()
@@ -959,7 +1014,7 @@ impl FileManager {
         };
         let state = self.state.clone();
         let scope = folder.id.clone();
-        let jobs = self.edits.jobs.clone();
+        let jobs = self.browser.name_editor.jobs.clone();
         if let Some(j) = &jobs
             && !j.update(cx, |j, _| j.undo.begin())
         {
@@ -977,13 +1032,13 @@ impl FileManager {
                 });
             }
             let _ = this.update_in(cx, |this, w, cx| {
-                if this.folder.as_ref().is_none_or(|f| f.id != scope) {
+                if this.nav.folder.as_ref().is_none_or(|f| f.id != scope) {
                     return;
                 }
                 match result {
                     Ok(r) => {
                         let count = |key: &str| r[key].as_array().map_or(0, Vec::len);
-                        this.operation_notice = Some(OperationNotice::Notice(format!(
+                        this.chrome.operation_notice = Some(OperationNotice::Notice(format!(
                             "Undid changes to {} items. Kept {} items with newer changes.",
                             count("undone"),
                             count("kept")

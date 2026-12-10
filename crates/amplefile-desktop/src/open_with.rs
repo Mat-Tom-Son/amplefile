@@ -34,16 +34,17 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                         .label("Loading…")
                 });
                 let loading_view = loading.downgrade();
-                this.item_menu
-                    .show(position, loading, w, cx, |view| &mut view.item_menu);
+                this.browser
+                    .item_menu
+                    .show(position, loading, w, cx, |view| &mut view.browser.item_menu);
                 let file = target.clone();
                 let lookup = cx
                     .background_executor()
                     .spawn(async move { cache::applications(&file) });
-                this.item_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
+                this.browser.item_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
                     let apps = lookup.await;
                     let _ = view.update_in(cx, |this, w, cx| {
-                        if !this.front_tab || !this.item_menu.showing(&loading_view) {
+                        if !this.nav.front_tab || !this.browser.item_menu.showing(&loading_view) {
                             return;
                         }
                         let focus = this.focus.clone();
@@ -56,8 +57,9 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                                 cx,
                             )
                         });
-                        this.item_menu
-                            .show(position, menu, w, cx, |view| &mut view.item_menu);
+                        this.browser
+                            .item_menu
+                            .show(position, menu, w, cx, |view| &mut view.browser.item_menu);
                     });
                 }));
             });
@@ -150,7 +152,7 @@ fn launch(view: &WeakEntity<FileManager>, choice: Choice, file: PathBuf, cx: &mu
 
 fn show_error(view: &WeakEntity<FileManager>, error: String, cx: &mut App) {
     let _ = view.update(cx, |this, cx| {
-        this.operation_notice = Some(OperationNotice::Error(error));
+        this.chrome.operation_notice = Some(OperationNotice::Error(error));
         cx.notify();
     });
 }

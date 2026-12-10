@@ -1,4 +1,5 @@
-//! Navigation to symbolic links and their original items.
+//! Current location, back and forward history, and navigation effects.
+mod folder_load;
 use super::*;
 
 impl FileManager {
@@ -9,7 +10,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let revision = self.revision;
+        let revision = self.nav.load_revision;
         let name = places::folder_name(&path);
         let resolve = cx.background_executor().spawn(async move {
             let target = std::fs::canonicalize(path)?;
@@ -19,14 +20,14 @@ impl FileManager {
         cx.spawn_in(w, async move |view, cx| {
             let result = resolve.await;
             let _ = view.update_in(cx, |this, w, cx| {
-                if this.revision != revision {
+                if this.nav.load_revision != revision {
                     return;
                 }
                 match result {
                     Ok((path, _)) if reveal => {
                         if let Some(parent) = path.parent().map(Path::to_owned) {
-                            this.reveal_on_load = Some(path);
-                            if this.path == parent && this.special.is_none() {
+                            this.nav.reveal_on_load = Some(path);
+                            if this.nav.path == parent && this.nav.special.is_none() {
                                 this.load(w, cx);
                             } else {
                                 this.go(parent, w, cx);
@@ -38,7 +39,7 @@ impl FileManager {
                     Ok((path, true)) => this.go(path, w, cx),
                     Ok((path, false)) => cx.open_with_system(&path),
                     Err(error) => {
-                        this.error = Some(
+                        this.chrome.error = Some(
                             if matches!(
                                 error.kind(),
                                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
@@ -56,5 +57,167 @@ impl FileManager {
             });
         })
         .detach();
+    }
+}
+
+/// The current location, navigation history and in-flight folder load.
+pub(super) struct NavigationState {
+    pub(crate) path: PathBuf,
+    pub(crate) active_connected_folder: Rc<RefCell<Option<String>>>,
+    pub(crate) folder: Option<ConnectedFolder>,
+    pub(crate) title: String,
+    pub(crate) reveal_on_load: Option<PathBuf>,
+    pub(crate) back: Vec<Location>,
+    pub(crate) forward: Vec<Location>,
+    pub(crate) special: Option<SpecialPlace>,
+    pub(crate) restoring: Option<tabs::SavedView>,
+    pub(crate) load_revision: u64,
+    pub(crate) loading: bool,
+    pub(crate) unavailable: bool,
+    pub(crate) front_tab: bool,
+    pub(crate) tab_strip: Option<Entity<tabs::FolderTabStrip>>,
+    pub(crate) watch: Option<folder_watch::FileWatch>,
+}
+
+impl NavigationState {
+    pub(super) fn new(path: PathBuf, front_tab: bool) -> Self {
+        Self {
+            path,
+            active_connected_folder: Default::default(),
+            folder: None,
+            title: "AmpleFile".into(),
+            reveal_on_load: None,
+            back: Vec::new(),
+            forward: Vec::new(),
+            special: None,
+            restoring: None,
+            load_revision: 0,
+            loading: true,
+            unavailable: false,
+            front_tab,
+            tab_strip: None,
+            watch: None,
+        }
+    }
+}
+
+impl FileManager {
+    pub(crate) fn publish_window_title(&self, window: &mut Window, cx: &Context<Self>) {
+        let title = self.nav.window_title();
+        window.set_window_title(title);
+        self.accessibility.set_front_view(title, cx);
+    }
+
+    pub(crate) fn finish_location_load(&mut self) {
+        self.nav.loading = false;
+        self.chrome.boot_loading = false;
+        self.chrome.boot_brand_started = None;
+    }
+
+    pub(crate) fn resolve_folder_title(&mut self, window: &mut Window, cx: &Context<Self>) {
+        if self.nav.update_title() && self.nav.front_tab && !self.agent {
+            self.publish_window_title(window, cx);
+        }
+    }
+
+    pub(crate) fn go(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.nav.path == path && self.nav.special.is_none() {
+            return;
+        }
+        self.nav.push_location();
+        self.show_location(Location::Folder(path), window, cx);
+    }
+    pub(crate) fn show_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.inspector.preview = None;
+        self.browser.trash.leave();
+        self.search.close(window, cx);
+        self.sidebar.location = None;
+        self.stash_draft(cx);
+        if self.nav.front_tab {
+            if self.nav.special.is_some() {
+                self.publish_window_title(window, cx);
+            }
+            self.clear_name(window, cx);
+            self.focus.focus(window);
+        }
+        self.chrome.operation_notice = None;
+        self.clear_folder_warning();
+        if self.nav.special.is_some() {
+            self.nav.title = "AmpleFile".into();
+        }
+        self.nav.path = path;
+        cx.emit(tabs::TabEvent::Navigated);
+        self.nav.folder = None;
+        self.browser.clear_folder();
+        self.chat.reset(window, cx);
+        self.refresh_composer_hint(window, cx);
+        self.refresh_folder_suggestions(cx);
+        self.load(window, cx);
+    }
+    pub(crate) fn history_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(place) = self.nav.back_destination() {
+            self.navigate_location(place, recents::Navigation::Back, window, cx);
+        }
+    }
+    pub(crate) fn history_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(place) = self.nav.forward_destination() {
+            self.navigate_location(place, recents::Navigation::Forward, window, cx);
+        }
+    }
+}
+
+impl NavigationState {
+    pub fn location(&self) -> Location {
+        self.special
+            .map_or_else(|| Location::Folder(self.path.clone()), Location::Special)
+    }
+    pub fn is_trash(&self) -> bool {
+        self.special == Some(SpecialPlace::Trash)
+    }
+    pub fn place_name(&self) -> String {
+        if let Some(place) = self.special {
+            place.name().into()
+        } else {
+            self.folder
+                .as_ref()
+                .filter(|f| f.root == self.path)
+                .map_or_else(|| places::folder_name(&self.path), |f| f.name.clone())
+        }
+    }
+    pub(crate) fn window_title(&self) -> &str {
+        if self.special.is_some() {
+            "AmpleFile"
+        } else {
+            &self.title
+        }
+    }
+
+    fn update_title(&mut self) -> bool {
+        let title = self
+            .folder
+            .as_ref()
+            .map_or("AmpleFile", |folder| folder.name.as_str());
+        if self.title == title {
+            return false;
+        }
+        title.clone_into(&mut self.title);
+        true
+    }
+
+    pub(crate) fn push_location(&mut self) {
+        self.back.push(self.location());
+        self.forward.clear();
+    }
+
+    fn back_destination(&mut self) -> Option<Location> {
+        let destination = self.back.pop()?;
+        self.forward.push(self.location());
+        Some(destination)
+    }
+
+    fn forward_destination(&mut self) -> Option<Location> {
+        let destination = self.forward.pop()?;
+        self.back.push(self.location());
+        Some(destination)
     }
 }

@@ -214,22 +214,22 @@ enum Loaded {
 
 impl FileManager {
     pub fn show_preview(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(i) = self.cursor else { return };
+        let Some(i) = self.browser.cursor else { return };
         let i = i
             .saturating_add_signed(delta)
-            .min(self.entries.len().saturating_sub(1));
-        let Some(file) = self.entries.get(i) else {
+            .min(self.browser.entries.len().saturating_sub(1));
+        let Some(file) = self.browser.entries.get(i) else {
             return;
         };
         let key = Fingerprint::from(file);
         let kind = file.kind;
         let kind_label = places::kind_label(file);
         let regular = file.kind == amplefile_core::EntryKind::File;
-        let different = self.preview.as_ref().is_none_or(|p| p.key != key);
+        let different = self.inspector.preview.as_ref().is_none_or(|p| p.key != key);
         if different {
             self.select(i, false, false, window, cx);
             let focus = cx.focus_handle();
-            self.preview = Some(Preview {
+            self.inspector.preview = Some(Preview {
                 key,
                 kind,
                 kind_label,
@@ -240,14 +240,14 @@ impl FileManager {
                 body: Body::Loading,
             });
         }
-        if let Some(p) = &self.preview {
+        if let Some(p) = &self.inspector.preview {
             p.focus.focus(window);
         }
         if regular {
             if different {
                 self.read_preview(window, cx);
             }
-        } else if let Some(p) = &mut self.preview {
+        } else if let Some(p) = &mut self.inspector.preview {
             p.body = Body::Unsupported;
             cx.notify()
         }
@@ -256,14 +256,16 @@ impl FileManager {
         if let Some(Preview {
             body: Body::Pdf(view),
             ..
-        }) = &self.preview
+        }) = &self.inspector.preview
         {
             view.update(cx, |pdf, cx| pdf.scroll(direction, page, cx));
         }
     }
 
     pub fn read_preview(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some(p) = &mut self.preview else { return };
+        let Some(p) = &mut self.inspector.preview else {
+            return;
+        };
         p.version += 1;
         p.body = Body::Loading;
         let key = p.key.clone();
@@ -288,6 +290,7 @@ impl FileManager {
             let result = read.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this
+                    .inspector
                     .preview
                     .as_mut()
                     .filter(|p| p.key == key && p.version == version)
@@ -345,11 +348,11 @@ impl Thumbnails {
         cx.spawn(async move |this, cx| {
             let pic = read.await;
             let _ = this.update(cx, |this, cx| {
-                this.thumbs.pending.remove(&key);
-                if this.thumbs.rows.len() >= 128 {
-                    this.thumbs.rows.pop_front();
+                this.inspector.thumbnails.pending.remove(&key);
+                if this.inspector.thumbnails.rows.len() >= 128 {
+                    this.inspector.thumbnails.rows.pop_front();
                 }
-                this.thumbs.rows.push_back((key, pic));
+                this.inspector.thumbnails.rows.push_back((key, pic));
                 cx.notify()
             });
         })
@@ -360,7 +363,7 @@ impl Thumbnails {
 
 impl FileManager {
     pub fn preview_overlay(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
-        let p = self.preview.as_ref()?;
+        let p = self.inspector.preview.as_ref()?;
         let path = p.key.path.clone();
         let title = format!("Preview of {}", places::folder_name(&path));
         let ui = crate::appearance::ui();
@@ -391,7 +394,7 @@ impl FileManager {
                 .press(
                     IconButton::new(ui, "close-preview", "Close Preview", "close").build(),
                     cx.listener(|this, _, w, cx| {
-                        this.preview = None;
+                        this.inspector.preview = None;
                         this.focus.focus(w);
                         cx.notify()
                     }),
@@ -407,7 +410,7 @@ impl FileManager {
             })
             .occlude()
             .on_action(cx.listener(|this, _: &ClosePreview, w, cx| {
-                this.preview = None;
+                this.inspector.preview = None;
                 this.focus.focus(w);
                 cx.notify()
             }))
@@ -467,7 +470,7 @@ impl FileManager {
                             let Some(Preview {
                                 body: Body::Text(lines, _),
                                 ..
-                            }) = &this.preview
+                            }) = &this.inspector.preview
                             else {
                                 return vec![];
                             };

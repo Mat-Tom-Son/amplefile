@@ -176,20 +176,22 @@ impl SelectionRectangle {
 
 impl FileManager {
     pub(crate) fn dragging_rectangle(&self) -> bool {
-        self.selection_rectangle
+        self.browser
+            .rectangle
             .as_ref()
             .is_some_and(|band| band.rect.is_some())
     }
 
     pub(crate) fn rectangle_info_rows(&self) -> Option<Vec<&FileEntry>> {
         let band = self
-            .selection_rectangle
+            .browser
+            .rectangle
             .as_ref()
             .filter(|band| band.rect.is_some())?;
         let mut indices = band.base_preview.clone();
         if let Some(hits) = band.hits {
             indices.extend(
-                hits.indices(band.layout.columns, self.entries.len())
+                hits.indices(band.layout.columns, self.browser.entries.len())
                     .take(8),
             );
         }
@@ -199,7 +201,7 @@ impl FileManager {
             indices
                 .into_iter()
                 .take(8)
-                .filter_map(|i| self.entries.get(i))
+                .filter_map(|i| self.browser.entries.get(i))
                 .collect(),
         )
     }
@@ -214,19 +216,19 @@ impl FileManager {
         if event.button != MouseButton::Left
             || crate::dialog::active(w, cx)
             || cx.has_active_drag()
-            || !self.front_tab
+            || !self.nav.front_tab
         {
             return;
         }
 
-        let grid = self.mode == ViewMode::Icons;
+        let grid = self.browser.mode == ViewMode::Icons;
         let row_height = if grid {
             tokens::FILE_TILE_STRIDE
         } else {
             crate::appearance::ui().metrics.list_row()
         };
         let column_stride = FileTile::stride(self.contents_width(w), columns);
-        let scroll = self.scroll.0.borrow();
+        let scroll = self.browser.scroll.0.borrow();
         let Some(sizes) = scroll.last_item_size else {
             return;
         };
@@ -243,7 +245,7 @@ impl FileManager {
         if grid
             && start.x < column_stride * columns
             && (start.y / row_height) as usize * columns + ((start.x / column_stride) as usize)
-                < self.entries.len()
+                < self.browser.entries.len()
         {
             return;
         }
@@ -256,7 +258,7 @@ impl FileManager {
         };
         drop(scroll);
         self.finish_rectangle(cx);
-        self.selection_rectangle = Some(SelectionRectangle {
+        self.browser.rectangle = Some(SelectionRectangle {
             start,
             pointer: event.position,
             viewport,
@@ -275,12 +277,12 @@ impl FileManager {
             self.finish_rectangle(cx);
             return;
         }
-        let Some(band) = self.selection_rectangle.as_mut() else {
+        let Some(band) = self.browser.rectangle.as_mut() else {
             return;
         };
         let starting = band.rect.is_none();
         band.pointer = event.position;
-        band.update(self.scroll.0.borrow().base_handle.offset().y);
+        band.update(self.browser.scroll.0.borrow().base_handle.offset().y);
         if band.rect.is_none() {
             return;
         }
@@ -294,25 +296,26 @@ impl FileManager {
     }
 
     fn apply_rectangle(&mut self, starting: bool, cx: &mut Context<Self>) {
-        let Some(band) = self.selection_rectangle.as_mut() else {
+        let Some(band) = self.browser.rectangle.as_mut() else {
             return;
         };
-        let count = self.entries.len();
+        let count = self.browser.entries.len();
         let next = band.rect.and_then(|rect| band.layout.region(rect, count));
         if !starting && next == band.hits {
             return;
         }
-        let previous_count = self.selected.len();
+        let previous_count = self.browser.selected.len();
         if starting {
             if band.additive {
                 band.base_preview = self
+                    .browser
                     .entries
-                    .selected_rows(&self.selected, 8)
-                    .filter_map(|entry| self.entries.index(&entry.path))
+                    .selected_rows(&self.browser.selected, 8)
+                    .filter_map(|entry| self.browser.entries.index(&entry.path))
                     .collect();
-                band.base = Some(self.selected.clone());
+                band.base = Some(self.browser.selected.clone());
             } else {
-                self.selected.clear();
+                self.browser.selected.clear();
             }
         }
         for i in band
@@ -321,9 +324,9 @@ impl FileManager {
             .flat_map(|hits| hits.outside(next))
             .flat_map(|cells| cells.indices(band.layout.columns, count))
         {
-            let path = &self.entries[i].path;
+            let path = &self.browser.entries[i].path;
             if band.base.as_ref().is_none_or(|base| !base.contains(path)) {
-                self.selected.remove(path);
+                self.browser.selected.remove(path);
             }
         }
         for i in next
@@ -331,13 +334,15 @@ impl FileManager {
             .flat_map(|hits| hits.outside(band.hits))
             .flat_map(|cells| cells.indices(band.layout.columns, count))
         {
-            self.selected.insert(self.entries[i].path.clone());
+            self.browser
+                .selected
+                .insert(self.browser.entries[i].path.clone());
         }
         band.hits = next;
-        self.cursor = next
+        self.browser.cursor = next
             .and_then(|cells| cells.last(band.layout.columns, count))
             .or_else(|| band.base_preview.last().copied());
-        if starting || previous_count <= 1 || self.selected.len() <= 1 {
+        if starting || previous_count <= 1 || self.browser.selected.len() <= 1 {
             self.refresh_item_info(cx);
         }
     }
@@ -355,10 +360,10 @@ impl FileManager {
             move |_, (), w, cx| {
                 if let Some(view) = weak.upgrade() {
                     let this = view.read(cx);
-                    if let Some(band) = &this.selection_rectangle
+                    if let Some(band) = &this.browser.rectangle
                         && let Some(rect) = band.rect
                     {
-                        let offset = this.scroll.0.borrow().base_handle.offset().y;
+                        let offset = this.browser.scroll.0.borrow().base_handle.offset().y;
                         let screen = Bounds::new(
                             band.viewport.origin + rect.origin + point(Pixels::ZERO, offset),
                             rect.size,
@@ -394,14 +399,11 @@ impl FileManager {
             loop {
                 gpui::Timer::after(Duration::from_millis(16)).await;
                 let next = view.update_in(w, |this, _, cx| {
-                    let Some(band) = this
-                        .selection_rectangle
-                        .as_mut()
-                        .filter(|b| b.rect.is_some())
+                    let Some(band) = this.browser.rectangle.as_mut().filter(|b| b.rect.is_some())
                     else {
                         return false;
                     };
-                    let scroll = this.scroll.0.borrow();
+                    let scroll = this.browser.scroll.0.borrow();
                     let Some(sizes) = scroll.last_item_size else {
                         return false;
                     };
@@ -426,15 +428,15 @@ impl FileManager {
     }
 
     pub(crate) fn finish_rectangle(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(band) = self.selection_rectangle.take() else {
+        let Some(band) = self.browser.rectangle.take() else {
             return false;
         };
         cx.notify();
         if band.rect.is_none() {
             return false;
         }
-        self.anchor = self.cursor;
-        self.last_entry_click = None;
+        self.browser.anchor = self.browser.cursor;
+        self.browser.last_click = None;
         if self.chat.tab == chat::PanelTab::History {
             self.show_history(cx);
         }

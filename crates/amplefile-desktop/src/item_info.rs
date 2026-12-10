@@ -227,10 +227,11 @@ fn read(
 }
 impl FileManager {
     fn related_source(&self) -> Option<(ConnectedFolder, PathBuf)> {
-        if self.special.is_some()
+        if self.nav.special.is_some()
             || self.agent
             || self.chat.tab != crate::chat::PanelTab::Info
             || !self
+                .search
                 .smart
                 .status
                 .as_ref()
@@ -238,18 +239,18 @@ impl FileManager {
         {
             return None;
         }
-        Some((self.folder.clone()?, self.history_file()?.to_owned()))
+        Some((self.nav.folder.clone()?, self.history_file()?.to_owned()))
     }
     fn related_current(&self, ticket: u64, folder: &str, source: &Path) -> bool {
-        self.item_info.related_ticket == ticket
+        self.inspector.item_info.related_ticket == ticket
             && self.chat.tab == crate::chat::PanelTab::Info
-            && self.folder.as_ref().is_some_and(|f| f.id == folder)
+            && self.nav.folder.as_ref().is_some_and(|f| f.id == folder)
             && self.history_file() == Some(source)
     }
     pub(super) fn read_related(&mut self, cx: &mut Context<Self>) {
-        self.item_info.related.clear();
-        self.item_info.related_ticket += 1;
-        let ticket = self.item_info.related_ticket;
+        self.inspector.item_info.related.clear();
+        self.inspector.item_info.related_ticket += 1;
+        let ticket = self.inspector.item_info.related_ticket;
         let Some((folder, source)) = self.related_source() else {
             return;
         };
@@ -274,7 +275,7 @@ impl FileManager {
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if v.related_current(ticket, &expected_folder, &expected_source) {
-                    v.item_info.related = hits
+                    v.inspector.item_info.related = hits
                         .unwrap_or_default()
                         .into_iter()
                         .filter_map(|h| h.path.map(PathBuf::from))
@@ -286,7 +287,7 @@ impl FileManager {
         .detach();
     }
     pub(super) fn show_related_file(&mut self, path: PathBuf, w: &Window, cx: &mut Context<Self>) {
-        if !self.item_info.related.contains(&path) {
+        if !self.inspector.item_info.related.contains(&path) {
             return;
         }
         let Some((folder, source)) = self.related_source() else {
@@ -295,7 +296,7 @@ impl FileManager {
         let state = self.state.clone();
         let expected_folder = folder.id.clone();
         let expected_source = source.clone();
-        let ticket = self.item_info.related_ticket;
+        let ticket = self.inspector.item_info.related_ticket;
         // Content and ignore rules can change while the person reads Info.
         let fresh = cx
             .background_executor()
@@ -306,11 +307,11 @@ impl FileManager {
                 if !v.related_current(ticket, &expected_folder, &expected_source) {
                     return;
                 }
-                v.item_info.related = hits
+                v.inspector.item_info.related = hits
                     .into_iter()
                     .filter_map(|h| h.path.map(PathBuf::from))
                     .collect();
-                if v.item_info.related.contains(&path) {
+                if v.inspector.item_info.related.contains(&path) {
                     v.reveal_inspected_file(&path, w, cx);
                 }
                 cx.notify();
@@ -320,23 +321,24 @@ impl FileManager {
     }
     pub fn refresh_item_info(&mut self, cx: &mut Context<Self>) {
         self.refresh_folder_suggestions(cx);
-        self.item_info.generation += 1;
+        self.inspector.item_info.generation += 1;
         self.read_related(cx);
-        self.item_info.selection_refs.clear();
-        if let Some(folder) = &self.folder
+        self.inspector.item_info.selection_refs.clear();
+        if let Some(folder) = &self.nav.folder
             && !self.agent
-            && self.special.is_none()
-            && !self.selected.is_empty()
+            && self.nav.special.is_none()
+            && !self.browser.selected.is_empty()
             && !self.dragging_rectangle()
         {
-            self.item_info.selection_refs.extend(
-                self.entries
-                    .selected_rows(&self.selected, self.selected.len())
+            self.inspector.item_info.selection_refs.extend(
+                self.browser
+                    .entries
+                    .selected_rows(&self.browser.selected, self.browser.selected.len())
                     .filter(|e| {
                         matches!(
                             e.kind,
                             amplefile_core::EntryKind::Folder | amplefile_core::EntryKind::File
-                        ) && !self.folders.iter().any(|nested| {
+                        ) && !self.sidebar.folders.iter().any(|nested| {
                             nested.id != folder.id
                                 && e.path.starts_with(&nested.root)
                                 && nested.root.starts_with(&folder.root)
@@ -350,59 +352,64 @@ impl FileManager {
                     }),
             );
         }
-        self.item_info.rows.clear();
-        self.item_info.count = None;
-        self.item_info.kind = None;
+        self.invalidate_composer_hint(cx);
+        self.inspector.item_info.rows.clear();
+        self.inspector.item_info.count = None;
+        self.inspector.item_info.kind = None;
         let search_path = self
             .search
             .inspected_path()
             .map(|(path, _)| path.to_owned());
         let inspecting_result = search_path.is_some();
-        let auto_measure = inspecting_result || self.selected.len() == 1;
-        let path = search_path.or_else(|| match self.selected.len() {
-            1 => self.selected.first().cloned(),
-            0 if self.special.is_none()
+        let auto_measure = inspecting_result || self.browser.selected.len() == 1;
+        let path = search_path.or_else(|| match self.browser.selected.len() {
+            1 => self.browser.selected.first().cloned(),
+            0 if self.nav.special.is_none()
                 && !self.agent
                 && self.current_folder_has_item_details(cx) =>
             {
-                Some(self.path.clone())
+                Some(self.nav.path.clone())
             }
             _ => None,
         });
         let visible_path = path.as_deref().filter(|_| self.measuring_info());
-        if self.item_info.requested_size.as_deref() != visible_path {
+        if self.inspector.item_info.requested_size.as_deref() != visible_path {
             self.cancel_size_walk();
         }
         if let Some(index) = visible_path.and_then(|path| {
-            self.item_info
+            self.inspector
+                .item_info
                 .sizes
                 .iter()
                 .position(|(cached, _)| cached == path)
-        }) && let Some(entry) = self.item_info.sizes.remove(index)
+        }) && let Some(entry) = self.inspector.item_info.sizes.remove(index)
         {
-            self.item_info.sizes.push_back(entry);
+            self.inspector.item_info.sizes.push_back(entry);
         }
         let Some(path) = path else {
             return;
         };
         let folder = if inspecting_result {
-            self.folders
+            self.sidebar
+                .folders
                 .iter()
                 .filter(|folder| path.starts_with(&folder.root))
                 .max_by_key(|folder| folder.root.components().count())
                 .cloned()
         } else {
-            self.folder.clone()
+            self.nav.folder.clone()
         };
-        let standard = self.standard.clone();
-        let hidden = self.hidden;
-        let generation = self.item_info.generation;
+        let standard = self.sidebar.standard.clone();
+        let hidden = self.browser.hidden;
+        let generation = self.inspector.item_info.generation;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(55))
                 .await;
             if !this
-                .read_with(cx, |this, _| this.item_info.generation == generation)
+                .read_with(cx, |this, _| {
+                    this.inspector.item_info.generation == generation
+                })
                 .unwrap_or(false)
             {
                 return;
@@ -413,18 +420,18 @@ impl FileManager {
                 .spawn(async move { read(&measured, folder.as_ref(), hidden, &standard) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.item_info.generation == generation {
+                if this.inspector.item_info.generation == generation {
                     let details = rows.unwrap_or_default();
                     if auto_measure
                         && details.directory
                         && this.measuring_info()
-                        && this.measurement(&path).is_none()
+                        && this.inspector.item_info.measurement(&path).is_none()
                     {
                         this.measure(path, cx);
                     }
-                    this.item_info.count = details.count;
-                    this.item_info.kind = details.kind;
-                    this.item_info.rows = details.rows;
+                    this.inspector.item_info.count = details.count;
+                    this.inspector.item_info.kind = details.kind;
+                    this.inspector.item_info.rows = details.rows;
                     cx.notify()
                 }
             });
@@ -434,19 +441,19 @@ impl FileManager {
 }
 impl FileManager {
     fn measuring_info(&self) -> bool {
-        self.front_tab && self.panel && self.chat.tab == crate::chat::PanelTab::Info
+        self.nav.front_tab && self.inspector.visible && self.chat.tab == crate::chat::PanelTab::Info
     }
 
     pub(super) fn cancel_size_walk(&mut self) {
-        self.item_info.requested_size = None;
-        if let Some(walk) = &self.item_info.measurement {
+        self.inspector.item_info.requested_size = None;
+        if let Some(walk) = &self.inspector.item_info.measurement {
             walk.cancelled.store(true, Ordering::Relaxed);
         }
     }
 
     pub(super) fn toggle_right_panel(&mut self, cx: &mut Context<Self>) {
-        self.panel = !self.panel;
-        if self.panel && self.chat.tab == crate::chat::PanelTab::Info {
+        self.inspector.visible = !self.inspector.visible;
+        if self.inspector.visible && self.chat.tab == crate::chat::PanelTab::Info {
             self.refresh_item_info(cx);
             self.read_smart_search(cx);
         } else {
@@ -457,49 +464,30 @@ impl FileManager {
         cx.notify();
     }
 
-    pub(super) fn measurement(&self, path: &Path) -> Option<&Measurement> {
-        if self.item_info.requested_size.as_deref() == Some(path) {
-            return Some(&CALCULATING);
-        }
-        self.item_info
-            .sizes
-            .iter()
-            .find_map(|(cached, result)| (cached == path).then_some(result))
-    }
-
-    pub(super) fn measured_folder_sizes(&self) -> HashMap<PathBuf, u64> {
-        self.item_info
-            .sizes
-            .iter()
-            .filter_map(|(path, result)| match result {
-                Measurement::Ready(value) => Some((path.clone(), value.bytes)),
-                _ => None,
-            })
-            .collect()
-    }
-
     pub(super) fn measure(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self
+            .inspector
+            .item_info
             .measurement(&path)
             .is_some_and(|measurement| !matches!(measurement, Measurement::Failed(_)))
         {
             return;
         }
         self.cancel_size_walk();
-        self.item_info.requested_size = Some(path);
+        self.inspector.item_info.requested_size = Some(path);
         self.start_size_walk(cx);
         cx.notify();
     }
 
     fn start_size_walk(&mut self, cx: &mut Context<Self>) {
-        if self.item_info.measurement.is_some() {
+        if self.inspector.item_info.measurement.is_some() {
             return;
         }
-        let Some(path) = self.item_info.requested_size.clone() else {
+        let Some(path) = self.inspector.item_info.requested_size.clone() else {
             return;
         };
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.item_info.measurement = Some(SizeWalk {
+        self.inspector.item_info.measurement = Some(SizeWalk {
             path: path.clone(),
             cancelled: cancelled.clone(),
         });
@@ -512,9 +500,9 @@ impl FileManager {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 let mut ordering_changed = false;
-                let current_folder = this.path.as_path();
+                let current_folder = this.nav.path.as_path();
                 let affects_order = |path: &Path| path.parent() == Some(current_folder);
-                let info = &mut this.item_info;
+                let info = &mut this.inspector.item_info;
                 if let Some(walk) = info.measurement.take()
                     && !walk.cancelled.load(Ordering::Relaxed)
                 {
@@ -533,7 +521,8 @@ impl FileManager {
                         affects_order(&walk.path) && matches!(result, Measurement::Ready(_));
                     info.sizes.push_back((walk.path.clone(), result));
                 }
-                if ordering_changed && this.sort == Sort::Size && this.special.is_none() {
+                if ordering_changed && this.browser.sort == Sort::Size && this.nav.special.is_none()
+                {
                     cx.emit(tabs::TabEvent::MeasuredSizeChanged);
                 }
                 this.start_size_walk(cx);
@@ -541,6 +530,27 @@ impl FileManager {
             });
         })
         .detach();
+    }
+}
+
+impl SelectedInfo {
+    pub(super) fn measurement(&self, path: &Path) -> Option<&Measurement> {
+        if self.requested_size.as_deref() == Some(path) {
+            return Some(&CALCULATING);
+        }
+        self.sizes
+            .iter()
+            .find_map(|(cached, result)| (cached == path).then_some(result))
+    }
+
+    pub(super) fn measured_folder_sizes(&self) -> HashMap<PathBuf, u64> {
+        self.sizes
+            .iter()
+            .filter_map(|(path, result)| match result {
+                Measurement::Ready(value) => Some((path.clone(), value.bytes)),
+                _ => None,
+            })
+            .collect()
     }
 }
 

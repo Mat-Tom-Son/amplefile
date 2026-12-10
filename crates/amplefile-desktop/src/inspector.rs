@@ -67,14 +67,16 @@ fn value(label: &'static str, text: String) -> impl IntoElement {
 
 impl FileManager {
     pub(super) fn automation_read_notice(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        if self.extras.templates_loading && self.extras.templates.is_empty() {
+        if self.inspector.folder_panel.templates_loading
+            && self.inspector.folder_panel.templates.is_empty()
+        {
             return Some(
                 Description::new("automation-load", Role::Status, "Loading Automations…")
                     .wrap(caption("Loading Automations…"))
                     .into_any_element(),
             );
         }
-        let error = self.extras.templates_error.as_ref()?;
+        let error = self.inspector.folder_panel.templates_error.as_ref()?;
         let error = format!("Couldn’t load Automations. {error}");
         Some(
             column()
@@ -96,8 +98,8 @@ impl FileManager {
     }
 
     pub(super) fn trash_info(&self) -> Div {
-        let count = self.trash.saved.selected.len();
-        let item = self.trash.chosen().next().filter(|_| count == 1);
+        let count = self.browser.trash.saved.selected.len();
+        let item = self.browser.trash.chosen().next().filter(|_| count == 1);
         let Some(item) = item else {
             return body().child(header(
                 if count == 0 {
@@ -139,7 +141,7 @@ impl FileManager {
                 false,
             ))
             .child(details)
-            .children(if item.original_path.is_none() || !self.trash.can_restore() {
+            .children(if item.original_path.is_none() || !self.browser.trash.can_restore() {
                 let note = if cfg!(target_os = "macos") {
                     "Put this back from the Trash in Finder. AmpleFile can’t read where macOS recorded it came from."
                 } else {
@@ -162,9 +164,12 @@ impl FileManager {
 
     pub(super) fn selection_info(&self) -> Div {
         let mut list = card();
-        let items = self
-            .rectangle_info_rows()
-            .unwrap_or_else(|| self.entries.selected_rows(&self.selected, 8).collect());
+        let items = self.rectangle_info_rows().unwrap_or_else(|| {
+            self.browser
+                .entries
+                .selected_rows(&self.browser.selected, 8)
+                .collect()
+        });
         for (i, entry) in items.into_iter().enumerate() {
             list = list.child(
                 card_row(i > 0)
@@ -181,15 +186,15 @@ impl FileManager {
                     .children(entry.size_bytes.map(|n| caption(bytes(n)).flex_shrink_0())),
             );
         }
-        if self.selected.len() > 8 {
-            let more = format!("{} more", self.selected.len() - 8);
+        if self.browser.selected.len() > 8 {
+            let more = format!("{} more", self.browser.selected.len() - 8);
             list = list.child(card_row(true).child(semantics::text(
                 "selection-overflow",
                 more.clone(),
                 caption(more),
             )));
         }
-        let selected = format!("{} Items Selected", self.selected.len());
+        let selected = format!("{} Items Selected", self.browser.selected.len());
         body()
             .child(
                 Description::new("info-selection", Role::Heading, selected.clone())
@@ -200,16 +205,17 @@ impl FileManager {
 
     pub(super) fn entry_info(&mut self, entry: &FileEntry, cx: &mut Context<Self>) -> Div {
         let is_folder = entry.kind == EntryKind::Folder;
-        let detail = if let Some(kind) = self.item_info.kind.as_ref() {
+        let detail = if let Some(kind) = self.inspector.item_info.kind.as_ref() {
             kind.clone()
         } else if is_folder {
-            self.item_info
+            self.inspector
+                .item_info
                 .count
                 .map_or_else(|| "Folder".into(), places::item_count)
         } else {
             kind_label(entry)
         };
-        let thumbnail = self.thumbs.get(&self.state, entry, cx);
+        let thumbnail = self.inspector.thumbnails.get(&self.state, entry, cx);
         let preview = thumbnail.is_some();
         let image = thumbnail.map_or_else(
             || super::views::file_glyph(&entry.path, is_folder, 38.).into_any_element(),
@@ -220,16 +226,17 @@ impl FileManager {
         let mut rows = card();
         let mut count = 0;
         for (label, text) in self
+            .inspector
             .item_info
             .rows
             .iter()
             .filter(|(label, _)| !matches!(*label, "Permissions" | "Owner" | "Group"))
         {
             let text = if *label == "Where"
-                && self.special.is_none()
-                && entry.path.parent() == Some(self.path.as_path())
+                && self.nav.special.is_none()
+                && entry.path.parent() == Some(self.nav.path.as_path())
             {
-                self.place_name()
+                self.nav.place_name()
             } else {
                 text.clone()
             };
@@ -249,7 +256,9 @@ impl FileManager {
                     .child(self.size_value(&entry.path, cx)),
             );
             count += 1;
-            if let Some(Measurement::Ready(size)) = self.measurement(&entry.path) {
+            if let Some(Measurement::Ready(size)) =
+                self.inspector.item_info.measurement(&entry.path)
+            {
                 rows = rows.child(
                     card_row(true)
                         .justify_between()
@@ -266,6 +275,7 @@ impl FileManager {
             }
         }
         for (label, text) in self
+            .inspector
             .item_info
             .rows
             .iter()
@@ -282,9 +292,9 @@ impl FileManager {
         if count > 0 {
             content = content.child(rows);
         }
-        if !self.item_info.related.is_empty() {
+        if !self.inspector.item_info.related.is_empty() {
             let mut related = card();
-            for (i, path) in self.item_info.related.iter().enumerate() {
+            for (i, path) in self.inspector.item_info.related.iter().enumerate() {
                 let directory = path
                     .parent()
                     .filter(|p| !p.as_os_str().is_empty())
@@ -328,7 +338,7 @@ impl FileManager {
     }
 
     pub(super) fn size_value(&self, path: &Path, cx: &Context<Self>) -> gpui::AnyElement {
-        let measurement = self.measurement(path);
+        let measurement = self.inspector.item_info.measurement(path);
         let tip = match measurement {
             Some(Measurement::Calculating) => {
                 return semantics::text(
@@ -638,25 +648,29 @@ impl FileManager {
 
 impl FileManager {
     pub(crate) fn current_folder_has_item_details(&self, cx: &App) -> bool {
-        match &self.folder {
-            Some(folder) => folder.root != self.path,
+        match &self.nav.folder {
+            Some(folder) => folder.root != self.nav.path,
             None => {
                 self.can_connect_here(cx)
-                    && !self.standard.iter().any(|(path, ..)| path == &self.path)
-                    && !Self::added_places(cx).any(|path| path == &self.path)
+                    && !self
+                        .sidebar
+                        .standard
+                        .iter()
+                        .any(|(path, ..)| path == &self.nav.path)
+                    && !Self::added_places(cx).any(|path| path == &self.nav.path)
             }
         }
     }
 
     pub(crate) fn can_connect_here(&self, cx: &App) -> bool {
-        self.path.parent().is_some()
+        self.nav.path.parent().is_some()
             && !crate::drives::DriveInventory::rows(cx)
                 .iter()
-                .any(|drive| drive.mount_point.as_ref() == Some(&self.path))
+                .any(|drive| drive.mount_point.as_ref() == Some(&self.nav.path))
     }
 
     pub(crate) fn setup_ai_needed(&self) -> bool {
-        self.extras.worker_configured == Some(false)
+        self.inspector.folder_panel.worker_configured == Some(false)
     }
 
     pub(crate) fn read_worker_setup(&mut self, cx: &mut Context<Self>) {
@@ -676,7 +690,7 @@ impl FileManager {
         cx.spawn(async move |view, cx| {
             let configured = work.await.unwrap_or(false);
             let _ = view.update(cx, |view, cx| {
-                view.extras.worker_configured = Some(configured);
+                view.inspector.folder_panel.worker_configured = Some(configured);
                 cx.notify();
             });
         })
@@ -688,7 +702,8 @@ impl FileManager {
     }
 
     pub(super) fn connect_card(&self, cx: &Context<Self>) -> Option<Div> {
-        if self.folder.is_some() || self.agent || self.special.is_some() || self.loading {
+        if self.nav.folder.is_some() || self.agent || self.nav.special.is_some() || self.nav.loading
+        {
             return None;
         }
         let connectable = self.can_connect_here(cx);
@@ -731,7 +746,7 @@ impl FileManager {
                                     .compact()
                                     .primary()
                                     .relative()
-                                    .children(self.tour.mark(tour::Step::Connect, cx))
+                                    .children(self.chrome.tour.mark(tour::Step::Connect, cx))
                                     .on_click(cx.listener(|view, _, w, cx| view.connect(w, cx))),
                             )
                         })
@@ -789,9 +804,9 @@ impl FileManager {
 
     pub(super) fn smart_search_tile(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let phase = crate::panel_search::Phase::with_activity(
-            self.smart.status.as_ref(),
-            self.smart.error.is_some(),
-            &self.smart.activity,
+            self.search.smart.status.as_ref(),
+            self.search.smart.error.is_some(),
+            &self.search.smart.activity,
         );
         let ui = crate::appearance::ui();
         let label = if matches!(phase, crate::panel_search::Phase::Off) {
@@ -824,7 +839,7 @@ impl FileManager {
         let tabs = [("Info", false), ("History", true)].into_iter().fold(
             tabs,
             |tabs, (label, history)| {
-                let focus = &self.inspector_focus[usize::from(history)];
+                let focus = &self.inspector.focus[usize::from(history)];
                 let selected = history == (self.chat.tab == PanelTab::History);
                 let click: Click = Rc::new(cx.listener(move |view, _, w, cx| {
                     view.focus_inspector_tab(history, w, cx);
@@ -851,7 +866,7 @@ impl FileManager {
                                 .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
                                 .children(
                                     history
-                                        .then(|| self.tour.mark(tour::Step::History, cx))
+                                        .then(|| self.chrome.tour.mark(tour::Step::History, cx))
                                         .flatten(),
                                 )
                                 .child(label)
@@ -889,6 +904,31 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         self.show_folder_panel(history, w, cx);
-        self.inspector_focus[usize::from(history)].focus(w);
+        self.inspector.focus[usize::from(history)].focus(w);
+    }
+}
+
+/// The right panel, selection details and preview resources.
+pub(crate) struct InspectorState {
+    pub(crate) folder_panel: folder_panel::FolderPanel,
+    pub(crate) preview: Option<preview::Preview>,
+    pub(crate) thumbnails: preview::Thumbnails,
+    pub(crate) item_info: item_info::SelectedInfo,
+    pub(crate) focus: [FocusHandle; 2],
+    pub(crate) visible: bool,
+    pub(crate) motion: motion::PanelMotion,
+}
+
+impl InspectorState {
+    pub(crate) fn new(state: &Path, cx: &mut Context<FileManager>) -> Self {
+        Self {
+            folder_panel: folder_panel::FolderPanel::new(state),
+            preview: None,
+            thumbnails: Default::default(),
+            item_info: Default::default(),
+            focus: std::array::from_fn(|_| cx.focus_handle()),
+            visible: true,
+            motion: Default::default(),
+        }
     }
 }

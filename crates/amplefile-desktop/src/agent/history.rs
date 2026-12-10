@@ -34,7 +34,7 @@ impl History {
         let rename = cx.new(|cx| InputState::new(w, cx).placeholder("Chat Title"));
         cx.subscribe_in(&query, w, |this, input, event, _, cx| {
             if matches!(event, InputEvent::Change)
-                && let Some(history) = &mut this.agent_history
+                && let Some(history) = &mut this.chat.agent_history
                 && input.read(cx).value().as_ref() != history.last_query
             {
                 history.last_query = input.read(cx).value().to_string();
@@ -49,8 +49,11 @@ impl History {
                 cx.notify();
             }
             if matches!(event, InputEvent::PressEnter { .. })
-                && let Some(Edit::Rename(id)) =
-                    this.agent_history.as_ref().and_then(|h| h.editing.as_ref())
+                && let Some(Edit::Rename(id)) = this
+                    .chat
+                    .agent_history
+                    .as_ref()
+                    .and_then(|h| h.editing.as_ref())
             {
                 let id = id.clone();
                 this.submit_agent_rename(id, w, cx);
@@ -79,7 +82,7 @@ impl History {
 
 impl FileManager {
     pub(crate) fn agent_history_escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(history) = &mut self.agent_history {
+        if let Some(history) = &mut self.chat.agent_history {
             if history.busy {
                 return;
             }
@@ -100,7 +103,7 @@ impl FileManager {
     }
 
     pub(crate) fn toggle_agent_chats(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(history) = &mut self.agent_history else {
+        let Some(history) = &mut self.chat.agent_history else {
             return;
         };
         if history.busy {
@@ -125,7 +128,7 @@ impl FileManager {
         if self.agent_send_pending() {
             return;
         }
-        if let Some(history) = &mut self.agent_history {
+        if let Some(history) = &mut self.chat.agent_history {
             if history.busy {
                 return;
             }
@@ -136,7 +139,7 @@ impl FileManager {
     }
 
     pub(crate) fn read_agent_chat_list(&mut self, cx: &mut Context<Self>) {
-        let Some(history) = &mut self.agent_history else {
+        let Some(history) = &mut self.chat.agent_history else {
             return;
         };
         if history.busy {
@@ -151,7 +154,7 @@ impl FileManager {
         cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |view, cx| {
-                let Some(history) = &mut view.agent_history else {
+                let Some(history) = &mut view.chat.agent_history else {
                     return;
                 };
                 if history.list_epoch != epoch {
@@ -174,7 +177,7 @@ impl FileManager {
     }
 
     pub(crate) fn observe_agent_activity(&mut self, cx: &mut Context<Self>) {
-        let Some(history) = &mut self.agent_history else {
+        let Some(history) = &mut self.chat.agent_history else {
             return;
         };
         if history.observation.is_some() {
@@ -200,7 +203,7 @@ impl FileManager {
                     .await;
                 if view
                     .update(cx, |view, cx| {
-                        if let (Some(history), Ok(rows)) = (&mut view.agent_history, rows) {
+                        if let (Some(history), Ok(rows)) = (&mut view.chat.agent_history, rows) {
                             let activity = rows
                                 .into_iter()
                                 .filter(|row| row.folder == SCOPE && (row.working || row.question))
@@ -236,7 +239,8 @@ impl FileManager {
     }
 
     pub(crate) fn agent_chat_status(&self, id: &str) -> Option<&'static str> {
-        self.agent_history
+        self.chat
+            .agent_history
             .as_ref()?
             .projection
             .statuses
@@ -248,7 +252,7 @@ impl FileManager {
         if self.agent_chat_status(&id) == Some("Working") {
             return;
         }
-        if let Some(history) = &mut self.agent_history
+        if let Some(history) = &mut self.chat.agent_history
             && history.open
             && !history.busy
         {
@@ -270,7 +274,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(history) = &mut self.agent_history else {
+        let Some(history) = &mut self.chat.agent_history else {
             return;
         };
         if let Some(chat) = self.chat.chats.iter().find(|chat| chat.id == id) {
@@ -289,7 +293,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(history) = &self.agent_history else {
+        let Some(history) = &self.chat.agent_history else {
             return;
         };
         let title = history
@@ -306,10 +310,10 @@ impl FileManager {
     }
 
     fn edit_agent_chat(&mut self, act: ManagementAct, w: &Window, cx: &mut Context<Self>) {
-        let Some(history) = &mut self.agent_history else {
+        let Some(history) = &mut self.chat.agent_history else {
             return;
         };
-        if history.busy || self.agent_state.sending {
+        if history.busy || self.chat.agent_state.sending {
             return;
         }
         history.busy = true;
@@ -327,7 +331,7 @@ impl FileManager {
         cx.spawn_in(w, async move |view, cx| {
             let result = work.await;
             let _ = view.update_in(cx, |view, w, cx| {
-                let Some(history) = &mut view.agent_history else {
+                let Some(history) = &mut view.chat.agent_history else {
                     return;
                 };
                 history.busy = false;
@@ -338,8 +342,11 @@ impl FileManager {
                         view.chat.chats = chats;
                         view.invalidate_agent_history(cx);
                         if let Some(deleted) = deleting {
-                            view.drafts.remove(&(SCOPE.into(), deleted.clone()));
-                            view.agent_state.drafts_present.remove(&deleted);
+                            view.chat
+                                .drafts
+                                .by_chat
+                                .remove(&(SCOPE.into(), deleted.clone()));
+                            view.chat.agent_state.drafts_present.remove(&deleted);
                             if view.chat.id == deleted {
                                 view.chat.clear_conversation(w, cx);
                                 view.chat.id.clear();

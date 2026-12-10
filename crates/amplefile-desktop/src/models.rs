@@ -266,7 +266,7 @@ impl FileManager {
     pub fn read_saved_model(&mut self, force: bool, cx: &mut Context<Self>) {
         if force {
             // The Engine may now have a saved choice even when the resolved model is the same.
-            self.extras.suggestion_read = None;
+            self.inspector.folder_panel.suggestion_read = None;
             self.refresh_folder_suggestions(cx);
         }
         self.load_models(force, false, cx);

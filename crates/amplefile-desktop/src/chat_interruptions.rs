@@ -262,7 +262,12 @@ impl FileManager {
                                 } else {
                                     crate::settings::Page::Models
                                 };
-                                crate::settings::open(v.state.clone(), v.folder.clone(), page, cx);
+                                crate::settings::open(
+                                    v.state.clone(),
+                                    v.nav.folder.clone(),
+                                    page,
+                                    cx,
+                                );
                             }
                         })),
                 )

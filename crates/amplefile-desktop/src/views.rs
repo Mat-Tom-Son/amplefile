@@ -1,5 +1,6 @@
 #[path = "inspector.rs"]
 mod inspector;
+pub(crate) use inspector::InspectorState;
 #[path = "trash_contents.rs"]
 mod trash_contents;
 use super::chat::PanelTab;
@@ -39,8 +40,8 @@ fn announcement(id: &'static str, role: Role, message: &str) -> impl IntoElement
 
 impl FileManager {
     fn announcements(&self) -> Div {
-        let error = self.error.as_ref().map(|error| {
-            if self.is_trash() && self.trash.list.is_none() {
+        let error = self.chrome.error.as_ref().map(|error| {
+            if self.nav.is_trash() && self.browser.trash.list.is_none() {
                 format!("Couldn’t load the Trash. {error}")
             } else {
                 error.clone()
@@ -50,12 +51,19 @@ impl FileManager {
             .absolute()
             .size_0()
             .children(error.map(|text| announcement("window-error", Role::Alert, &text)))
-            .children(self.operation_notice.as_ref().map(|notice| match notice {
-                OperationNotice::Notice(text) | OperationNotice::Success(text) => {
-                    announcement("window-notice", Role::Status, text)
-                }
-                OperationNotice::Error(text) => announcement("operation-error", Role::Alert, text),
-            }))
+            .children(
+                self.chrome
+                    .operation_notice
+                    .as_ref()
+                    .map(|notice| match notice {
+                        OperationNotice::Notice(text) | OperationNotice::Success(text) => {
+                            announcement("window-notice", Role::Status, text)
+                        }
+                        OperationNotice::Error(text) => {
+                            announcement("operation-error", Role::Alert, text)
+                        }
+                    }),
+            )
     }
 }
 
@@ -242,10 +250,10 @@ pub(super) fn caption(text: impl Into<SharedString>) -> Div {
 }
 impl FileManager {
     fn info(&mut self, cx: &mut Context<Self>) -> Div {
-        if self.is_trash() {
+        if self.nav.is_trash() {
             return self.trash_info();
         }
-        if self.special.is_some() {
+        if self.nav.special.is_some() {
             return self.recents_info();
         }
         if let Some((path, kind)) = self.search.inspected_path() {
@@ -260,21 +268,22 @@ impl FileManager {
                 cx,
             );
         }
-        if self.selected.len() > 1 {
+        if self.browser.selected.len() > 1 {
             return self.selection_info();
         }
-        if let Some(entry) = self.single_selected_entry().cloned() {
+        if let Some(entry) = self.browser.single_selected_entry().cloned() {
             return self.entry_info(&entry, cx);
         }
         let connected = self
+            .nav
             .folder
             .as_ref()
-            .is_some_and(|folder| folder.root == self.path);
+            .is_some_and(|folder| folder.root == self.nav.path);
         if self.current_folder_has_item_details(cx) {
             return self.entry_info(
                 &FileEntry {
-                    name: self.place_name(),
-                    path: self.path.clone(),
+                    name: self.nav.place_name(),
+                    path: self.nav.path.clone(),
                     kind: EntryKind::Folder,
                     size_bytes: None,
                     modified: None,
@@ -283,11 +292,12 @@ impl FileManager {
             );
         }
         let style = self
+            .nav
             .folder
             .as_ref()
             .filter(|_| connected)
-            .and_then(|f| self.extras.styles.get(&f.id));
-        let name = self.place_name();
+            .and_then(|f| self.sidebar.styles.get(&f.id));
+        let name = self.nav.place_name();
         let ui = crate::appearance::ui();
         let mut content = column()
             .w_full()
@@ -313,22 +323,23 @@ impl FileManager {
                     .mb(tokens::SPACE_16)
                     .justify_center()
                     .text_color(ui.palette.muted)
-                    .child(places::item_count(self.entries.len()))
+                    .child(places::item_count(self.browser.entries.len()))
                     .child("·")
-                    .child(self.size_value(&self.path, cx)),
+                    .child(self.size_value(&self.nav.path, cx)),
             );
         if connected {
             let mut controls = row().w_full().gap(tokens::SPACE_8).justify_center();
             if self
+                .search
                 .smart
                 .status
                 .as_ref()
                 .is_some_and(|status| status.master_enabled)
-                || self.smart.error.is_some()
+                || self.search.smart.error.is_some()
             {
                 controls = controls.child(self.smart_search_tile(cx));
             }
-            if let Some(e) = &self.smart.error {
+            if let Some(e) = &self.search.smart.error {
                 content = content.child(caption(e.clone()));
             }
             controls = controls.child(
@@ -344,7 +355,7 @@ impl FileManager {
                         .fill_row()
                         .build(),
                     cx.listener(|this, _, _, cx| {
-                        if let Some(f) = this.folder.clone() {
+                        if let Some(f) = this.nav.folder.clone() {
                             crate::customize::open(f, this.state.clone(), cx)
                         }
                     }),
@@ -357,7 +368,7 @@ impl FileManager {
                 use crate::controls::{AutomationSwitch, DisclosureBody, disclosure_caret};
                 use amplefile_desktop::ui::motion::DISCLOSURE_HOVER_MS;
 
-                let expanded = !self.extras.templates_collapsed;
+                let expanded = !self.inspector.folder_panel.templates_collapsed;
                 let group = SharedString::from("automation-disclosure");
                 let heading = Description::new("info-automations", Role::Button, "Automations")
                     .properties(|node| node.set_expanded(expanded))
@@ -381,9 +392,9 @@ impl FileManager {
                         cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
                     )
                     .inset_focus();
-                let switches_busy = self.extras.changing
-                    || self.extras.templates_loading
-                    || self.extras.templates_error.is_some();
+                let switches_busy = self.inspector.folder_panel.changing
+                    || self.inspector.folder_panel.templates_loading
+                    || self.inspector.folder_panel.templates_error.is_some();
                 let body = expanded.then(|| {
                     let card = column()
                         .w_full()
@@ -472,16 +483,9 @@ impl FileManager {
     }
 
     fn inspector_contents(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let hint = self.composer_hint();
-        if self.chat.refs.placeholder != hint {
-            self.chat.refs.placeholder = hint.clone();
-            self.chat
-                .input
-                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
-        }
-        let frame = self.panel_motion.sample(Some(self.chat.tab), window);
+        let frame = self.inspector.motion.sample(Some(self.chat.tab), window);
         let tab = self.chat.tab;
-        let connected = self.folder.is_some() || self.agent;
+        let connected = self.nav.folder.is_some() || self.agent;
         let tab_width =
             (Pixels::from(self.panel_width(window)) - tokens::SPACE_16 * 2. - tokens::BORDER)
                 .clamp(tokens::SPACE_4, tokens::INFO_TABS_WIDTH);
@@ -512,7 +516,7 @@ impl FileManager {
             })
             .when(!self.agent, |pane| with_separator(pane, Placement::Left))
             .when(
-                !self.agent && self.folder.is_some() && tab != PanelTab::Chat,
+                !self.agent && self.nav.folder.is_some() && tab != PanelTab::Chat,
                 |d| {
                     d.child(
                         div()
@@ -537,7 +541,7 @@ impl FileManager {
         {
             let parent = self.parent_chat_title(&child);
             let depth = self
-                .extras
+                .chat
                 .branches
                 .find(&child.folder, &child.parent)
                 .is_some();
@@ -628,7 +632,10 @@ impl FileManager {
         match tab {
             PanelTab::Info => {
                 let mut info = amplefile_desktop::ui::ItemInfo::scroll("folder-info", connected);
-                if self.extras.setup_offer && self.folder.is_some() && !self.agent {
+                if self.inspector.folder_panel.setup_offer
+                    && self.nav.folder.is_some()
+                    && !self.agent
+                {
                     info = info.child(self.setup_offer_card(cx));
                 }
                 let content = self.info(cx);
@@ -681,11 +688,11 @@ impl FileManager {
 }
 impl Render for FileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.boot_loading {
+        if self.chrome.boot_loading {
             let progress = if crate::appearance::reduce_motion() {
                 1.
             } else {
-                self.boot_brand_started.map_or(0., |started| {
+                self.chrome.boot_brand_started.map_or(0., |started| {
                     (started.elapsed().as_secs_f32() / 0.460).min(1.)
                 })
             };
@@ -702,18 +709,19 @@ impl Render for FileManager {
             return crate::accessibility::file_window(content).into_any_element();
         }
         let tour = self.tour_overlay(window, cx);
-        if !self.panel {
-            self.panel_motion.sample(None, window);
+        if !self.inspector.visible {
+            self.inspector.motion.sample(None, window);
         }
-        let panel = self.panel.then(|| self.inspector(window, cx));
+        let panel = self.inspector.visible.then(|| self.inspector(window, cx));
         let preview = self.preview_overlay(window, cx);
         let notices = self.notice_cards(window, cx);
         let inline_error = self
+            .chrome
             .error
             .as_ref()
             .filter(|_| self.has_inline_folder_error())
             .map(|text| {
-                if self.is_trash() {
+                if self.nav.is_trash() {
                     format!("Couldn’t load the Trash. {text}")
                 } else {
                     text.clone()
@@ -752,19 +760,20 @@ impl Render for FileManager {
             .on_action(cx.listener(|this, _: &Back, w, cx| this.history_back(w, cx)))
             .on_action(cx.listener(|this, _: &Forward, w, cx| this.history_forward(w, cx)))
             .on_action(cx.listener(|this, _: &Up, w, cx| {
-                if this.special.is_some() {
+                if this.nav.special.is_some() {
                     if let Some(path) = this
+                        .browser
                         .cursor
-                        .and_then(|i| this.entries.get(i))
+                        .and_then(|i| this.browser.entries.get(i))
                         .map(|e| e.path.clone())
                         && let Some(parent) = path.parent()
                     {
                         this.go(parent.to_path_buf(), w, cx);
-                        this.selected.insert(path);
+                        this.browser.selected.insert(path);
                     }
                     return;
                 }
-                if let Some(parent) = this.path.parent() {
+                if let Some(parent) = this.nav.path.parent() {
                     this.go(parent.to_owned(), w, cx)
                 }
             }))
@@ -774,25 +783,30 @@ impl Render for FileManager {
             .on_action(cx.listener(|this, _: &ExtendUp, w, cx| this.step(-1, true, w, cx)))
             .on_action(cx.listener(|this, _: &FirstRow, w, cx| this.select(0, false, false, w, cx)))
             .on_action(cx.listener(|this, _: &LastRow, w, cx| {
-                let len = if this.is_trash() {
-                    this.trash.visible.len()
+                let len = if this.nav.is_trash() {
+                    this.browser.trash.visible.len()
                 } else {
-                    this.entries.len()
+                    this.browser.entries.len()
                 };
                 this.select(len.saturating_sub(1), false, false, w, cx)
             }))
             .on_action(cx.listener(|this, _: &OpenSelection, w, cx| {
-                if let Some(i) = this.cursor {
+                if let Some(i) = this.browser.cursor {
                     this.open_entry(i, w, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                if this.is_trash() {
-                    this.trash.select_all();
+                if this.nav.is_trash() {
+                    this.browser.trash.select_all();
                     cx.notify();
                     return;
                 }
-                this.selected = this.entries.iter().map(|e| e.path.clone()).collect();
+                this.browser.selected = this
+                    .browser
+                    .entries
+                    .iter()
+                    .map(|e| e.path.clone())
+                    .collect();
                 this.refresh_item_info(cx);
                 if this.chat.tab == PanelTab::History {
                     this.show_history(cx);
@@ -800,8 +814,8 @@ impl Render for FileManager {
                 cx.notify()
             }))
             .on_action(cx.listener(|this, _: &ShowHidden, w, cx| {
-                this.hidden = !this.hidden;
-                cx.emit(tabs::TabEvent::HiddenFiles(this.hidden));
+                this.browser.hidden = !this.browser.hidden;
+                cx.emit(tabs::TabEvent::HiddenFiles(this.browser.hidden));
                 this.load(w, cx);
                 if this.search.has_query {
                     this.search_files(false, cx);
@@ -815,14 +829,14 @@ impl Render for FileManager {
             .on_action(cx.listener(|v, _: &NewWorkerChat, w, cx| v.new_worker_message(w, cx)))
             .on_action(cx.listener(|v, _: &StopWorker, w, cx| v.stop(w, cx)))
             .on_action(cx.listener(|v, _: &GetInfo, w, cx| {
-                v.panel = true;
+                v.inspector.visible = true;
                 v.show_folder_panel(false, w, cx);
                 cx.notify()
             }))
             .on_action(cx.listener(|this, _: &ConnectFolder, w, cx| this.connect(w, cx)))
             .on_action(cx.listener(|this, _: &FocusChat, w, cx| {
-                if this.folder.is_some() {
-                    this.panel = true;
+                if this.nav.folder.is_some() {
+                    this.inspector.visible = true;
                     this.chat.input.update(cx, |input, cx| input.focus(w, cx));
                     cx.notify();
                 }
@@ -831,18 +845,19 @@ impl Render for FileManager {
             .child(self.files(window, cx))
             .children(panel)
             .child(self.divider(panes::Pane::Sidebar, window, cx))
-            .when(self.panel, |d| {
+            .when(self.inspector.visible, |d| {
                 d.child(self.divider(panes::Pane::Inspector, window, cx))
             })
-            .children(if !self.is_trash() && !self.search.has_query {
-                self.background_menu.render()
+            .children(if !self.nav.is_trash() && !self.search.has_query {
+                self.browser.background_menu.render()
             } else {
                 None
             })
             .children(
-                self.special
+                self.nav
+                    .special
                     .is_none()
-                    .then(|| self.item_menu.render())
+                    .then(|| self.browser.item_menu.render())
                     .flatten(),
             )
             .children(self.drag_surface(cx))

@@ -125,6 +125,7 @@ impl FileManager {
                     Ok(turns) => {
                         if opening {
                             view.chat.turns = turns;
+                            view.invalidate_composer_hint(cx);
                         } else {
                             view.merge_turns(turns, cx);
                         }
@@ -298,6 +299,7 @@ impl FileManager {
         if changed {
             self.chat.turns.sort_by_key(|turn| turn.started_at_ms);
             self.chat.transcript.update(&self.chat.turns, false);
+            self.invalidate_composer_hint(cx);
             if settled {
                 self.refresh_worker_receipt(true, cx);
                 self.refresh_chat_list(cx);

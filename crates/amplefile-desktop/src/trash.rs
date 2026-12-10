@@ -15,7 +15,7 @@ impl Global for TrashChanged {}
 pub fn observe(window: &Window, cx: &mut Context<FileManager>) {
     cx.default_global::<TrashChanged>();
     cx.observe_global_in::<TrashChanged>(window, |v, w, cx| {
-        if v.is_trash() && v.front_tab {
+        if v.nav.is_trash() && v.nav.front_tab {
             v.read_trash(w, cx);
         }
     })
@@ -287,11 +287,11 @@ fn purge_notice(result: &PurgeResult, empty: bool, remaining: usize) -> String {
 
 impl FileManager {
     pub fn read_trash(&mut self, w: &Window, cx: &mut Context<Self>) {
-        self.revision += 1;
-        let revision = self.revision;
+        self.nav.load_revision += 1;
+        let revision = self.nav.load_revision;
         let state = self.state.clone();
-        self.loading = true;
-        self.error = None;
+        self.nav.loading = true;
+        self.chrome.error = None;
         let read = cx.background_executor().spawn(async move {
             let data = HostClient::launch(&state)?.window_action(WindowAction::ListTrash)?;
             let folders = amplefile_core::Registry::load(&state)?.folders().to_vec();
@@ -300,13 +300,13 @@ impl FileManager {
         cx.spawn_in(w, async move |view, w| {
             let result = read.await;
             let _ = view.update_in(w, |v, w, cx| {
-                if !v.is_trash() || v.revision != revision {
+                if !v.nav.is_trash() || v.nav.load_revision != revision {
                     return;
                 }
-                v.loading = false;
+                v.finish_location_load();
                 match result {
                     Ok((listing, folders)) => {
-                        if let Some((result, empty)) = v.trash.completed.take() {
+                        if let Some((result, empty)) = v.browser.trash.completed.take() {
                             let partial_empty = empty && !listing.unavailable_volumes.is_empty();
                             let notice = if partial_empty {
                                 format!(
@@ -317,23 +317,23 @@ impl FileManager {
                             } else {
                                 purge_notice(&result, empty, listing.total_items)
                             };
-                            v.operation_notice =
+                            v.chrome.operation_notice =
                                 Some(if result.failed.is_empty() && !partial_empty {
                                     OperationNotice::Success(notice)
                                 } else {
                                     OperationNotice::Error(notice)
                                 });
                         }
-                        v.trash.list = Some(listing);
+                        v.browser.trash.list = Some(listing);
                         v.replace_folders(folders, cx);
                     }
                     Err(e) => {
-                        v.trash.list = None;
-                        v.error = Some(e.to_string());
+                        v.browser.trash.list = None;
+                        v.chrome.error = Some(e.to_string());
                     }
                 }
                 let query = v.search.input.read(cx).value();
-                v.trash.filter(&query);
+                v.browser.trash.filter(&query);
                 v.restore_tab(w, cx);
                 v.advance_tour_for_location(w, cx);
                 cx.notify();
@@ -350,13 +350,13 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.trash.item(index).is_none() {
+        if self.browser.trash.item(index).is_none() {
             return;
         }
-        let upward = self.trash.cursor().is_some_and(|old| index < old);
-        self.trash.select(index, extend, toggle);
+        let upward = self.browser.trash.cursor().is_some_and(|old| index < old);
+        self.browser.trash.select(index, extend, toggle);
         self.focus.focus(w);
-        self.scroll.scroll_to_item(
+        self.browser.scroll.scroll_to_item(
             index,
             if upward {
                 ScrollStrategy::Top
@@ -367,23 +367,25 @@ impl FileManager {
         cx.notify()
     }
     pub fn sort_trash(&mut self, column: Column, cx: &mut Context<Self>) {
-        self.trash.saved.ascending = if column == self.trash.saved.sort {
-            !self.trash.saved.ascending
+        self.browser.trash.saved.ascending = if column == self.browser.trash.saved.sort {
+            !self.browser.trash.saved.ascending
         } else {
             matches!(column, Column::Name | Column::Location)
         };
-        self.trash.saved.sort = column;
-        self.trash.filter(&self.search.input.read(cx).value());
+        self.browser.trash.saved.sort = column;
+        self.browser
+            .trash
+            .filter(&self.search.input.read(cx).value());
         cx.notify()
     }
     pub fn put_back(&mut self, w: &Window, cx: &mut Context<Self>) {
-        if self.trash.busy.is_some() || !self.trash.can_restore() {
+        if self.browser.trash.busy.is_some() || !self.browser.trash.can_restore() {
             return;
         }
-        let ids: Vec<_> = self.trash.chosen().map(|i| i.id.clone()).collect();
+        let ids: Vec<_> = self.browser.trash.chosen().map(|i| i.id.clone()).collect();
         let state = self.state.clone();
-        self.trash.busy = Some("Putting back…");
-        self.operation_notice = None;
+        self.browser.trash.busy = Some("Putting back…");
+        self.chrome.operation_notice = None;
         let work = cx.background_executor().spawn(async move {
             let mut paths = Vec::new();
             let result = (|| -> io::Result<()> {
@@ -409,8 +411,8 @@ impl FileManager {
         cx.spawn_in(w, async move |view, w| {
             let (mut paths, result) = work.await;
             let _ = view.update_in(w, |v, _, cx| {
-                v.trash.busy = None;
-                if v.is_trash() {
+                v.browser.trash.busy = None;
+                if v.nav.is_trash() {
                     let notice = match result {
                         Err(e) => OperationNotice::Error(e.to_string()),
                         Ok(()) if paths.len() == 1 => OperationNotice::Success(format!(
@@ -444,10 +446,10 @@ impl FileManager {
         }
     }
     pub fn confirm_trash_delete(&self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.trash.busy.is_some() {
+        if self.browser.trash.busy.is_some() {
             return;
         }
-        let chosen: Vec<_> = self.trash.chosen().collect();
+        let chosen: Vec<_> = self.browser.trash.chosen().collect();
         if chosen.is_empty() {
             return;
         }
@@ -484,8 +486,10 @@ impl FileManager {
         )
     }
     pub fn confirm_empty_trash(&self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(l) = &self.trash.list else { return };
-        if self.trash.busy.is_some() || (l.total_items == 0 && l.stray_records == 0) {
+        let Some(l) = &self.browser.trash.list else {
+            return;
+        };
+        if self.browser.trash.busy.is_some() || (l.total_items == 0 && l.stray_records == 0) {
             return;
         }
         let known: u64 = l
@@ -547,7 +551,7 @@ impl FileManager {
                 gpui_component::button::ButtonVariant::Danger,
                 move |w, cx| {
                     let _ = v.update(cx, |v, cx| {
-                        if v.is_trash() && v.trash.busy.is_none() {
+                        if v.nav.is_trash() && v.browser.trash.busy.is_none() {
                             v.purge_trash(action.clone(), w, cx);
                         }
                     });
@@ -563,15 +567,15 @@ impl FileManager {
         } else {
             "Deleting"
         };
-        let Some(jobs) = self.edits.jobs.clone() else {
+        let Some(jobs) = self.browser.name_editor.jobs.clone() else {
             return;
         };
-        self.trash.busy = Some(if empty {
+        self.browser.trash.busy = Some(if empty {
             "Emptying the Trash…"
         } else {
             "Deleting…"
         });
-        self.operation_notice = None;
+        self.chrome.operation_notice = None;
         let work: Task<io::Result<serde_json::Value>> =
             jobs.update(cx, |jobs, cx| jobs.run(title, action, cx));
         cx.spawn_in(w, async move |view, w| {
@@ -579,11 +583,13 @@ impl FileManager {
                 .await
                 .and_then(|v| Ok(serde_json::from_value::<PurgeResult>(v)?));
             let _ = view.update_in(w, |v, _, cx| {
-                v.trash.busy = None;
-                if v.is_trash() {
+                v.browser.trash.busy = None;
+                if v.nav.is_trash() {
                     match result {
-                        Ok(r) => v.trash.completed = Some((r, empty)),
-                        Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
+                        Ok(r) => v.browser.trash.completed = Some((r, empty)),
+                        Err(e) => {
+                            v.chrome.operation_notice = Some(OperationNotice::Error(e.to_string()))
+                        }
                     }
                 }
                 changed(cx);

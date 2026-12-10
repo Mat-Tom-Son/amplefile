@@ -252,7 +252,7 @@ impl FileManager {
                 return;
             }
             cx.update_global::<DriveInventory, _>(|drives, _| drives.ejecting = true);
-        } else if !self.pending_drives.insert(drive.id.clone()) {
+        } else if !self.sidebar.pending_drives.insert(drive.id.clone()) {
             return;
         }
         let id = drive.id.clone();
@@ -283,13 +283,14 @@ impl FileManager {
             });
             let _ = this.update_in(w, |this, w, cx| {
                 if !eject {
-                    this.pending_drives.remove(&drive.id);
+                    this.sidebar.pending_drives.remove(&drive.id);
                 }
                 match result {
                     Ok(DriveAction::Mounted(path)) => this.go(path, w, cx),
                     Ok(DriveAction::Ejected(mounts)) => {
-                        let active = this.active_connected_folder.borrow();
+                        let active = this.nav.active_connected_folder.borrow();
                         let fallback = this
+                            .sidebar
                             .folders
                             .iter()
                             .find(|folder| {
@@ -304,7 +305,7 @@ impl FileManager {
                             name: drive.name,
                         });
                     }
-                    Err(e) => this.error = Some(e.to_string()),
+                    Err(e) => this.chrome.error = Some(e.to_string()),
                 }
                 cx.notify()
             });

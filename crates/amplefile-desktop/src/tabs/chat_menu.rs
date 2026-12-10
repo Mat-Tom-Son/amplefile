@@ -109,9 +109,10 @@ impl FileTabs {
         let (folder, chat) = if let Some(view) = &tab.view {
             let view = view.read(cx);
             let folder = view
+                .nav
                 .folder
                 .as_ref()
-                .filter(|_| view.panel && view.chat.tab == chat::PanelTab::Chat)?;
+                .filter(|_| view.inspector.visible && view.chat.tab == chat::PanelTab::Chat)?;
             (folder, view.chat.id.as_str())
         } else {
             let (folder, chat) = tab
@@ -122,6 +123,7 @@ impl FileTabs {
                 .filter(|_| tab.saved.view.panel != Some(false))?;
             let folder = active
                 .read(cx)
+                .sidebar
                 .folders
                 .iter()
                 .find(|item| item.id == *folder)?;
@@ -155,7 +157,7 @@ impl FileTabs {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(test, derive(Serialize), serde(rename_all = "kebab-case"))]
+#[cfg_attr(test, derive(serde::Serialize), serde(rename_all = "kebab-case"))]
 enum TabMenuCommand {
     Close,
     CloseOthers,
@@ -176,7 +178,7 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
-    #[derive(Deserialize)]
+    #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Case {
         has_others: bool,

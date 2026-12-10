@@ -200,19 +200,20 @@ fn prune_views(dir: &Path, newest: &Path) -> io::Result<()> {
 
 impl FileManager {
     pub fn save_view(&mut self, cx: &mut Context<Self>) {
-        if self.special.is_some() {
+        if self.nav.special.is_some() {
             return;
         }
         let view = FolderView {
-            mode: self.mode,
-            sort: self.sort,
-            descending: self.descending,
+            mode: self.browser.mode,
+            sort: self.browser.sort,
+            descending: self.browser.descending,
         };
-        match record_view(&self.state, &self.path, self.folder.as_ref(), view) {
-            Ok(()) => {
-                ViewPruning::schedule(view_file(&self.state, &self.path, self.folder.as_ref()), cx)
-            }
-            Err(error) => self.error = Some(error.to_string()),
+        match record_view(&self.state, &self.nav.path, self.nav.folder.as_ref(), view) {
+            Ok(()) => ViewPruning::schedule(
+                view_file(&self.state, &self.nav.path, self.nav.folder.as_ref()),
+                cx,
+            ),
+            Err(error) => self.chrome.error = Some(error.to_string()),
         }
         cx.notify()
     }

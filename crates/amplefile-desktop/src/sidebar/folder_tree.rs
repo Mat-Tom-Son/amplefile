@@ -188,8 +188,9 @@ impl FileManager {
         &'a self,
         cx: &'a App,
     ) -> impl Iterator<Item = VisibleFolder<'a>> {
-        self.sidebar_tree
-            .visible(&self.folders, &cx.global::<ExpandedFolders>().0)
+        self.sidebar
+            .tree
+            .visible(&self.sidebar.folders, &cx.global::<ExpandedFolders>().0)
     }
 
     pub(super) fn sync_sidebar_motion(
@@ -199,8 +200,9 @@ impl FileManager {
     ) -> std::time::Instant {
         let expanded = cx.global::<ExpandedFolders>().0.clone();
         let rows = self
-            .sidebar_tree
-            .visible(&self.folders, &expanded)
+            .sidebar
+            .tree
+            .visible(&self.sidebar.folders, &expanded)
             .map(|item| {
                 (
                     item.folder.id.as_str(),
@@ -208,22 +210,22 @@ impl FileManager {
                     item.parent.then_some(item.open),
                 )
             });
-        self.sidebar_motion.update(rows, window, cx)
+        self.sidebar.motion.update(rows, window, cx)
     }
 
     pub(crate) fn reveal_sidebar_parents(&mut self, cx: &mut Context<Self>) {
-        let next = self.folder.as_ref().map(|f| f.root.clone());
-        if self.sidebar_location == next {
+        let next = self.nav.folder.as_ref().map(|f| f.root.clone());
+        if self.sidebar.location == next {
             return;
         }
-        self.sidebar_location = next;
-        let Some(root) = self.sidebar_location.as_deref() else {
+        self.sidebar.location = next;
+        let Some(root) = self.sidebar.location.as_deref() else {
             return;
         };
         let before = cx.global::<ExpandedFolders>().0.clone();
         let mut open = (*before).clone();
         let mut changed = false;
-        for folder in &self.folders {
+        for folder in &self.sidebar.folders {
             if folder.root != root && root.starts_with(&folder.root) {
                 changed |= open.insert(folder.id.clone());
             }
@@ -232,7 +234,7 @@ impl FileManager {
             match ExpandedFolders::save(open, &self.state, cx) {
                 Ok(()) => (),
                 Err(error) => {
-                    self.operation_notice = Some(OperationNotice::Error(error.to_string()))
+                    self.chrome.operation_notice = Some(OperationNotice::Error(error.to_string()))
                 }
             }
         }
@@ -255,7 +257,7 @@ impl FileManager {
             return false;
         }
         if let Err(error) = ExpandedFolders::save(expanded, &self.state, cx) {
-            self.operation_notice = Some(OperationNotice::Error(error.to_string()));
+            self.chrome.operation_notice = Some(OperationNotice::Error(error.to_string()));
             cx.notify();
             return false;
         }

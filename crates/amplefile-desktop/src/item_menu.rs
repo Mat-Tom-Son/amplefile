@@ -16,16 +16,16 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.special.is_some() {
+        if self.nav.special.is_some() {
             return;
         }
-        let Some(entry) = self.entries.get(index).cloned() else {
+        let Some(entry) = self.browser.entries.get(index).cloned() else {
             return;
         };
-        if !self.selected.contains(&entry.path) {
+        if !self.browser.selected.contains(&entry.path) {
             self.select(index, false, false, window, cx);
         }
-        let targets: Vec<_> = self.selected.iter().cloned().collect();
+        let targets: Vec<_> = self.browser.selected.iter().cloned().collect();
         let several = targets.len() > 1;
         let clipboard =
             (!several && entry.kind == EntryKind::Folder).then(|| crate::file_clipboard::read(cx));
@@ -33,9 +33,10 @@ impl FileManager {
             let mut folders = 0;
             let mut links = Vec::new();
             for row in self
+                .browser
                 .entries
                 .iter()
-                .filter(|row| self.selected.contains(&row.path))
+                .filter(|row| self.browser.selected.contains(&row.path))
             {
                 match row.kind {
                     EntryKind::Folder => folders += 1,
@@ -65,24 +66,25 @@ impl FileManager {
                 )
             }
         });
-        let revision = self.revision;
-        self.background_menu = Default::default();
-        self.item_menu = Default::default();
-        self.item_menu.pending = Some(cx.spawn_in(window, async move |view, cx| {
+        let revision = self.nav.load_revision;
+        self.browser.background_menu = Default::default();
+        self.browser.item_menu = Default::default();
+        self.browser.item_menu.pending = Some(cx.spawn_in(window, async move |view, cx| {
             let paste = match clipboard {
                 Some(read) => read.await.is_ok_and(|files| !files.paths.is_empty()),
                 None => false,
             };
             let (kind, folders) = probe.await;
             let _ = view.update_in(cx, |this, window, cx| {
-                if revision != this.revision
-                    || !this.front_tab
+                if revision != this.nav.load_revision
+                    || !this.nav.front_tab
                     || this.search.has_query
-                    || !this.selected.iter().eq(&targets)
+                    || !this.browser.selected.iter().eq(&targets)
                 {
                     return;
                 }
                 let locked = this
+                    .sidebar
                     .folders
                     .iter()
                     .any(|folder| targets.binary_search(&folder.root).is_ok());
@@ -94,7 +96,7 @@ impl FileManager {
                         files: targets.len() - folders,
                         folders,
                     }),
-                    connected: this.folder.is_some(),
+                    connected: this.nav.folder.is_some(),
                     locked,
                     paste,
                     connect: kind == Kind::Folder,
@@ -113,8 +115,11 @@ impl FileManager {
                 if keyboard {
                     menu.update(cx, |menu, _| menu.show_keyboard_focus());
                 }
-                this.item_menu
-                    .show(position, menu, window, cx, |view| &mut view.item_menu);
+                this.browser
+                    .item_menu
+                    .show(position, menu, window, cx, |view| {
+                        &mut view.browser.item_menu
+                    });
             });
         }));
         cx.notify();
@@ -166,7 +171,7 @@ impl FileManager {
             Refresh => self.load(w, cx),
             GiveWorker => self.connect_at_in(
                 target,
-                self.folder.as_ref().map(|folder| folder.id.clone()),
+                self.nav.folder.as_ref().map(|folder| folder.id.clone()),
                 w,
                 cx,
             ),

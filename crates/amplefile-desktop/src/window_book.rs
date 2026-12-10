@@ -595,7 +595,7 @@ pub(super) fn front_folder_path(cx: &App) -> Option<PathBuf> {
     let tabs = book.active.get(&book.saved.front)?.tabs.upgrade()?;
     let view = tabs.read(cx).front_view()?;
     // Recents and Trash retain the folder they were opened from.
-    Some(view.read(cx).path.clone())
+    Some(view.read(cx).nav.path.clone())
 }
 
 pub(super) fn front_window(cx: &App) -> Option<AnyWindowHandle> {
