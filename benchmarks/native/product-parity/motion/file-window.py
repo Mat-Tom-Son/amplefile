@@ -197,7 +197,7 @@ def sidebar_frames(window, args, dispatch):
 
     opening = capture(window, rect, lambda: click(*caret), 240, dispatch)
     assert 53 <= shift(opening[-1][1]) <= 60
-    extent("Nested Project", "button", sidebar)
+    first_child = extent("Nested Project", "button", sidebar)
     extent("Nested Tasks", "button", sidebar)
     closing = capture(window, rect, lambda: click(*caret), 180, dispatch)
     assert abs(shift(closing[-1][1])) <= 1
@@ -260,6 +260,46 @@ def sidebar_frames(window, args, dispatch):
         measured(opening, horizontalness), 220, lambda t: projection(css_bezier(t, *SMOOTH)),
         args.reduced, .18, "folder caret rotation", linear=projection,
     ))
+    def item_translation():
+        child_x, child_y, _, child_height = first_child
+        top = child_y - rect[1]
+        left = max(0, child_x + 30 - rect[0])
+        settled = opening[-1][1]
+        ink = []
+        for y in range(top + 3, top + child_height - 3):
+            background = gray(settled, w, 1, y)
+            ink.extend((x, y, value) for x in range(left, min(left + 130, w - 5))
+                       if (value := gray(settled, w, x, y) - background) > 55)
+        assert len(ink) > 30, "nested folder label missing"
+        total = sum(value * value for _, _, value in ink)
+
+        def match(image):
+            def strength(offset):
+                return sum(value * max(0., gray(image, w, x, y + offset)
+                                       - gray(image, w, 1, y + offset))
+                           for x, y, value in ink) / total
+            return max((strength(offset), offset) for offset in range(-8, 3))
+
+        points = []
+        for ms, image in opening:
+            strength, offset = match(image)
+            if strength >= .58:
+                points.append((round(ms, 2), offset))
+        assert points and abs(points[-1][1]) <= 1, points
+        if args.reduced:
+            assert all(abs(offset) <= 1 for _, offset in points), points
+            return {"samples": points, "reduced": True}
+
+        delay = report["arrivalHeight"]["presentationDelayMs"]
+        compared = [(time, offset, round(-7. * (1. - css_bezier(
+            min(1., max(0., (time - delay) / 240.)), *SMOOTH)), 2))
+                    for time, offset in points if time >= delay]
+        assert any(offset <= -2 for _, offset, _ in compared), compared
+        assert all(abs(offset - expected) <= 2. for _, offset, expected in compared), compared
+        return {"samples": compared, "presentationDelayMs": delay}
+
+    if not has_failure(report.get("arrivalHeight")):
+        comparison(report, "itemTranslation", item_translation)
     comparison(report, "divider", lambda: divider_frames(window, args, dispatch))
     return report
 
@@ -290,10 +330,18 @@ def chats_frames(window, args, dispatch):
         return chat_list_frames(window, args, dispatch)
     sidebar = at.named("Sidebar", "landmark")
     title = extent("Planning — Fixture", "button", sidebar)
-    hide = center(extent("Hide Chats", "button", sidebar))
+    header = extent("Hide Chats", "button", sidebar)
+    hide = center(header)
     x, y, width, height = title
     rect = (x + 35, y + 5, min(width - 42, 123), height // 2)
-    closing = capture(window, rect, lambda: click(*hide), 180, dispatch, include_unchanged=True)
+    caret = (header[0] + 36, hide[1] - 8, 20, 16)
+    left = min(rect[0], caret[0])
+    right = max(rect[0] + rect[2], caret[0] + caret[2])
+    region = (left, caret[1], right - left, rect[1] + rect[3] - caret[1])
+
+    from dialog_lane import assert_progress, caret_progress, crop_frames
+    departure = capture(window, region, lambda: click(*hide), 180, dispatch, include_unchanged=True)
+    closing = crop_frames(departure, region, rect)
     show = center(extent("Show Chats", "button", sidebar))
     opening = capture(window, rect, lambda: click(*show), 180, dispatch, include_unchanged=True)
     empty, full = opening[0][1], opening[-1][1]
@@ -314,6 +362,10 @@ def chats_frames(window, args, dispatch):
         return coverage(block) * alpha
 
     report = {}
+    comparison(report, "caretRotation", lambda: assert_progress(
+        caret_progress(crop_frames(departure, region, caret), *caret[2:]),
+        180, SMOOTH, args.reduced, max_rms=.11,
+    ))
     for name, frames, closes in (("collapseOpacity", closing, True), ("expandOpacity", opening, False)):
         observed = measured(frames, opacity)
         # Entrance reveals new text behind a fractional clip, which adds

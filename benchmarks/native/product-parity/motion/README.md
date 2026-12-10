@@ -252,9 +252,43 @@ LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualif
   --mode list --mode icons --pairs 5 --seconds 30
 ```
 
+### Lane checks
+
+Formatting, geometry, vendor drift, repository checks, workspace type checking,
+Clippy and the full workspace test suite passed. The geometry check reported
+zero legacy calls across zero files. Workspace tests ran with a disposable
+profile, `GVFS_DISABLE_FUSE=1`, and the cached reader models via
+`AMPLEFILE_READER_MODEL_CACHE`. The standard harnesses reported 663 passed and
+21 ignored. The 95,311,744-byte `harness_protocols` executable passed all its
+checks.
+
+```sh
+cargo fmt --all --check
+python3 -I scripts/check-ui-geometry.py
+python3 -I scripts/check-gpui-vendor.py
+node scripts/check-repository.mjs
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings
+unset CARGO_PROFILE_TEST_DEBUG
+dbus-run-session -- cargo test --locked --offline -j 2 --no-fail-fast --workspace
+```
+
+Dialog Motion, Panel Motion and Pointer Feedback passed. The File Window,
+Dialogs, Settings Controls, Drive Menu, Nested Folders, Chats Filter and
+Domain Controls AT-SPI journeys passed against the optimized release.
+
+```sh
+for journey in window-dialog-motion window-panel-motion window-pointer-feedback; do
+  GVFS_DISABLE_FUSE=1 bash benchmarks/native/run-all-journeys.sh "$journey"
+done
+for journey in window dialogs settings-controls drive-menu nested-folders chats-filter domain-controls; do
+  GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local bash benchmarks/native/accessibility/run-parity.sh "$candidate" "$journey"
+done
+```
+
 ## Remaining parity
 
-The inventory records 68 matched, 47 partial, 2 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
+The inventory records 69 matched, 46 partial, 2 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
 
 - Folder tabs and nested sidebar folders now shrink their layout slots while their captured paint leaves. Several other row and card departures still remove their layout slots immediately. [File-window qualification](window-qualification.md)
 - Chat swaps and transcript entry still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent on those surfaces.

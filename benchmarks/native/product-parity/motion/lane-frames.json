@@ -3994,5 +3994,684 @@
         "reducedMotion": true
       }
     ]
+  },
+  "latestRelease": {
+    "source": "af4a64a3",
+    "desktopSha256": "963af37f4c4040d2ebd9ccdd413d57b8cb65b123e88bfaaaa0c37cae0f31096e",
+    "sidebarItemTranslation": {
+      "ordinary": {
+        "samples": [
+          [
+            75.69,
+            -4,
+            -3.6
+          ],
+          [
+            91.44,
+            -3,
+            -2.62
+          ],
+          [
+            107.4,
+            -2,
+            -1.93
+          ],
+          [
+            123.83,
+            -1,
+            -1.42
+          ],
+          [
+            139.98,
+            -1,
+            -1.03
+          ],
+          [
+            156.2,
+            -1,
+            -0.73
+          ],
+          [
+            172.57,
+            0,
+            -0.5
+          ],
+          [
+            188.45,
+            0,
+            -0.33
+          ],
+          [
+            204.48,
+            0,
+            -0.2
+          ],
+          [
+            220.89,
+            0,
+            -0.11
+          ],
+          [
+            238.15,
+            0,
+            -0.04
+          ],
+          [
+            251.59,
+            0,
+            -0.01
+          ],
+          [
+            268.45,
+            0,
+            -0.0
+          ],
+          [
+            283.84,
+            0,
+            -0.0
+          ],
+          [
+            299.66,
+            0,
+            -0.0
+          ],
+          [
+            690.46,
+            0,
+            -0.0
+          ]
+        ],
+        "presentationDelayMs": 29
+      },
+      "systemReduced": {
+        "samples": [
+          [
+            29.63,
+            0
+          ],
+          [
+            690.56,
+            0
+          ]
+        ],
+        "reduced": true
+      }
+    },
+    "fileMenu": {
+      "pointer": [
+        336,
+        140
+      ],
+      "reduced": false,
+      "opening": [
+        {
+          "ms": 0.0,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        },
+        {
+          "ms": 58.1,
+          "signal": 0.993,
+          "paintProgress": 0.088,
+          "box": [
+            2,
+            -3,
+            206,
+            264
+          ]
+        },
+        {
+          "ms": 74.5,
+          "signal": 2.255,
+          "paintProgress": 0.227,
+          "box": [
+            -11,
+            -2,
+            246,
+            290
+          ]
+        },
+        {
+          "ms": 89.4,
+          "signal": 2.049,
+          "paintProgress": 0.347,
+          "box": [
+            -12,
+            -6,
+            257,
+            305
+          ]
+        },
+        {
+          "ms": 105.1,
+          "signal": 0.93,
+          "paintProgress": 0.461,
+          "box": [
+            -12,
+            -9,
+            262,
+            313
+          ]
+        },
+        {
+          "ms": 122.1,
+          "signal": 0.974,
+          "paintProgress": 0.612,
+          "box": [
+            -12,
+            -11,
+            264,
+            318
+          ]
+        },
+        {
+          "ms": 137.9,
+          "signal": 1.006,
+          "paintProgress": 0.763,
+          "box": [
+            -12,
+            -12,
+            266,
+            321
+          ]
+        },
+        {
+          "ms": 153.2,
+          "signal": 1.015,
+          "paintProgress": 0.89,
+          "box": [
+            -12,
+            -12,
+            267,
+            322
+          ]
+        },
+        {
+          "ms": 169.4,
+          "signal": 1.013,
+          "paintProgress": 0.967,
+          "box": [
+            -12,
+            -12,
+            268,
+            323
+          ]
+        },
+        {
+          "ms": 185.3,
+          "signal": 1.0,
+          "paintProgress": 0.999,
+          "box": [
+            -12,
+            -12,
+            268,
+            323
+          ]
+        },
+        {
+          "ms": 201.1,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -12,
+            -12,
+            268,
+            323
+          ]
+        },
+        {
+          "ms": 550.1,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -12,
+            -12,
+            268,
+            323
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -12,
+            -12,
+            268,
+            323
+          ]
+        },
+        {
+          "ms": 21.2,
+          "signal": 1.005,
+          "paintProgress": 0.979,
+          "box": [
+            -12,
+            -12,
+            268,
+            323
+          ]
+        },
+        {
+          "ms": 38.3,
+          "signal": 1.823,
+          "paintProgress": 0.491,
+          "box": [
+            -12,
+            -6,
+            259,
+            308
+          ]
+        },
+        {
+          "ms": 53.6,
+          "signal": 2.293,
+          "paintProgress": 0.317,
+          "box": [
+            -11,
+            0,
+            247,
+            291
+          ]
+        },
+        {
+          "ms": 70.6,
+          "signal": 2.008,
+          "paintProgress": 0.21,
+          "box": [
+            0,
+            0,
+            224,
+            275
+          ]
+        },
+        {
+          "ms": 86.0,
+          "signal": 1.358,
+          "paintProgress": 0.129,
+          "box": [
+            2,
+            0,
+            208,
+            254
+          ]
+        },
+        {
+          "ms": 101.8,
+          "signal": 0.124,
+          "paintProgress": 0.059,
+          "box": [
+            3,
+            0,
+            162,
+            252
+          ]
+        },
+        {
+          "ms": 117.8,
+          "signal": 0.0,
+          "paintProgress": 0.011,
+          "box": null
+        },
+        {
+          "ms": 132.4,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        },
+        {
+          "ms": 550.1,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        }
+      ]
+    },
+    "clampedFileMenu": {
+      "pointer": [
+        1264,
+        140
+      ],
+      "reduced": false,
+      "opening": [
+        {
+          "ms": 0.0,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        },
+        {
+          "ms": 44.0,
+          "signal": 0.934,
+          "paintProgress": 0.087,
+          "box": [
+            -217,
+            -3,
+            204,
+            252
+          ]
+        },
+        {
+          "ms": 59.9,
+          "signal": 2.175,
+          "paintProgress": 0.228,
+          "box": [
+            -234,
+            -2,
+            245,
+            289
+          ]
+        },
+        {
+          "ms": 75.9,
+          "signal": 2.016,
+          "paintProgress": 0.293,
+          "box": [
+            -245,
+            -6,
+            261,
+            305
+          ]
+        },
+        {
+          "ms": 92.1,
+          "signal": 0.929,
+          "paintProgress": 0.376,
+          "box": [
+            -249,
+            -9,
+            265,
+            313
+          ]
+        },
+        {
+          "ms": 108.5,
+          "signal": 0.974,
+          "paintProgress": 0.494,
+          "box": [
+            -252,
+            -11,
+            268,
+            318
+          ]
+        },
+        {
+          "ms": 124.5,
+          "signal": 1.016,
+          "paintProgress": 0.706,
+          "box": [
+            -254,
+            -12,
+            270,
+            321
+          ]
+        },
+        {
+          "ms": 140.1,
+          "signal": 1.027,
+          "paintProgress": 0.859,
+          "box": [
+            -255,
+            -12,
+            271,
+            322
+          ]
+        },
+        {
+          "ms": 156.0,
+          "signal": 1.02,
+          "paintProgress": 0.956,
+          "box": [
+            -256,
+            -12,
+            272,
+            323
+          ]
+        },
+        {
+          "ms": 172.4,
+          "signal": 1.001,
+          "paintProgress": 0.997,
+          "box": [
+            -256,
+            -12,
+            272,
+            323
+          ]
+        },
+        {
+          "ms": 188.1,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -256,
+            -12,
+            272,
+            323
+          ]
+        },
+        {
+          "ms": 550.1,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -256,
+            -12,
+            272,
+            323
+          ]
+        }
+      ],
+      "closing": [
+        {
+          "ms": 0.0,
+          "signal": 1.0,
+          "paintProgress": 1.0,
+          "box": [
+            -256,
+            -12,
+            272,
+            323
+          ]
+        },
+        {
+          "ms": 22.9,
+          "signal": 1.017,
+          "paintProgress": 0.937,
+          "box": [
+            -255,
+            -12,
+            271,
+            323
+          ]
+        },
+        {
+          "ms": 39.0,
+          "signal": 1.801,
+          "paintProgress": 0.381,
+          "box": [
+            -247,
+            -6,
+            263,
+            308
+          ]
+        },
+        {
+          "ms": 54.8,
+          "signal": 2.236,
+          "paintProgress": 0.268,
+          "box": [
+            -236,
+            0,
+            247,
+            291
+          ]
+        },
+        {
+          "ms": 70.6,
+          "signal": 1.951,
+          "paintProgress": 0.203,
+          "box": [
+            -224,
+            0,
+            224,
+            275
+          ]
+        },
+        {
+          "ms": 86.5,
+          "signal": 1.326,
+          "paintProgress": 0.129,
+          "box": [
+            -217,
+            0,
+            204,
+            255
+          ]
+        },
+        {
+          "ms": 102.5,
+          "signal": 0.124,
+          "paintProgress": 0.06,
+          "box": [
+            -217,
+            0,
+            161,
+            252
+          ]
+        },
+        {
+          "ms": 118.3,
+          "signal": 0.0,
+          "paintProgress": 0.016,
+          "box": null
+        },
+        {
+          "ms": 133.0,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        },
+        {
+          "ms": 550.1,
+          "signal": 0.0,
+          "paintProgress": 0.0,
+          "box": null
+        }
+      ]
+    },
+    "button": {
+      "rest": [
+        -2,
+        85
+      ],
+      "held": [
+        0,
+        83
+      ],
+      "accessibleWidth": 84,
+      "referenceScale": 0.96,
+      "reduced": false,
+      "hover": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            29.58,
+            0.2205
+          ],
+          [
+            44.72,
+            0.441
+          ],
+          [
+            61.03,
+            0.6174
+          ],
+          [
+            76.55,
+            0.7497
+          ],
+          [
+            92.89,
+            0.882
+          ],
+          [
+            108.81,
+            0.9702
+          ],
+          [
+            124.91,
+            1.0
+          ]
+        ],
+        "predicted": [
+          [
+            29.58,
+            0.2205,
+            0.2369
+          ],
+          [
+            44.72,
+            0.441,
+            0.4298
+          ],
+          [
+            61.03,
+            0.6174,
+            0.614
+          ],
+          [
+            76.55,
+            0.7497,
+            0.764
+          ],
+          [
+            92.89,
+            0.882,
+            0.89
+          ],
+          [
+            108.81,
+            0.9702,
+            0.9724
+          ]
+        ],
+        "rms": 0.0106,
+        "linearRms": 0.0381
+      },
+      "hoverControl": "New Folder\u2026",
+      "pressedControl": "Cancel",
+      "releasedFromStableHitbox": true,
+      "samples": [
+        {
+          "ms": 0.2,
+          "extent": [
+            -2,
+            85
+          ]
+        },
+        {
+          "ms": 82.8,
+          "extent": [
+            -1,
+            84
+          ]
+        },
+        {
+          "ms": 107.5,
+          "extent": [
+            0,
+            83
+          ]
+        }
+      ]
+    }
   }
 }
