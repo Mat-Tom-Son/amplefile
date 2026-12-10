@@ -72,14 +72,14 @@ The visual gate remains open. Chromium and AccessKit expose several equivalent c
 
 The Standard Connect Your AI frame and first provider row have identical bounds in both themes. The Large frame is 4 px taller in Rust. The dark Standard update frame and heading match exactly, with both footer buttons within 1 px. The Standard Go to Folder field, list and all three completion rows have identical bounds. The Large completion rows are within 2 px. The committed images mask local paths before publication.
 
-The aggregate scores use scenes with a before and after capture. The original development baseline has no update restart measurement. The paired update evidence uses the 0.4.1 RPM and the isolated 0.4.2-1 Rust candidate. [Capture identities](builds.json) · [Measurements](measurements.json)
+The aggregate scores use scenes with a before and after capture. Both update measurements use the 0.4.1 RPM and private 0.4.2-1 candidate builds with their respective Rust source revisions. [Capture identities](builds.json) · [Measurements](measurements.json)
 
 | Theme | Text Size | Before | After |
 | --- | --- | ---: | ---: |
-| Dark | 1.0 | 4.6% | 26.4% |
-| Light | 1.0 | 5.2% | 26.4% |
-| Dark | 1.2 | 11.9% | 26.2% |
-| Light | 1.2 | 11.9% | 26.2% |
+| Dark | 1.0 | 4.6% | 26.7% |
+| Light | 1.0 | 5.2% | 26.7% |
+| Dark | 1.2 | 11.8% | 26.4% |
+| Light | 1.2 | 11.8% | 26.4% |
 
 | Text scale | Theme | Surface | Before | After | Within / Outside / 0.4.1 Only / Rust Only | Pair |
 | --- | --- | --- | ---: | ---: | ---: | --- |
@@ -104,7 +104,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.0 | Dark | Customize Connected Folder | 0.5% | 5.4% | 5 / 58 / 28 / 2 | [Pair](pairs/dark-1.0/customize-pair.png) |
 | 1.0 | Dark | Connect Your AI | 2.5% | 23.5% | 8 / 0 / 23 / 3 | [Pair](pairs/dark-1.0/connect-ai-pair.png) |
 | 1.0 | Dark | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.0/recently-deleted-confirmation-pair.png) |
-| 1.0 | Dark | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.0/update-restart-pair.png) |
+| 1.0 | Dark | Restart to Update | 10.0% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.0/update-restart-pair.png) |
 | 1.0 | Light | Appearance | 4.6% | 21.5% | 14 / 1 / 36 / 14 | [Pair](pairs/light-1.0/settings-appearance-pair.png) |
 | 1.0 | Light | AI Providers | 3.8% | 17.5% | 14 / 3 / 48 / 15 | [Pair](pairs/light-1.0/settings-ai-providers-pair.png) |
 | 1.0 | Light | AI Models | 5.0% | 23.3% | 14 / 2 / 37 / 7 | [Pair](pairs/light-1.0/settings-ai-models-pair.png) |
@@ -126,7 +126,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.0 | Light | Customize Connected Folder | 1.0% | 5.4% | 5 / 58 / 28 / 2 | [Pair](pairs/light-1.0/customize-pair.png) |
 | 1.0 | Light | Connect Your AI | 2.5% | 23.5% | 8 / 0 / 23 / 3 | [Pair](pairs/light-1.0/connect-ai-pair.png) |
 | 1.0 | Light | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.0/recently-deleted-confirmation-pair.png) |
-| 1.0 | Light | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.0/update-restart-pair.png) |
+| 1.0 | Light | Restart to Update | 10.0% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.0/update-restart-pair.png) |
 | 1.2 | Dark | Appearance | 12.3% | 21.5% | 14 / 1 / 36 / 14 | [Pair](pairs/dark-1.2/settings-appearance-pair.png) |
 | 1.2 | Dark | AI Providers | 10.0% | 17.5% | 14 / 3 / 48 / 15 | [Pair](pairs/dark-1.2/settings-ai-providers-pair.png) |
 | 1.2 | Dark | AI Models | 13.3% | 23.3% | 14 / 2 / 37 / 7 | [Pair](pairs/dark-1.2/settings-ai-models-pair.png) |
@@ -148,7 +148,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.2 | Dark | Customize Connected Folder | 1.1% | 4.3% | 4 / 58 / 28 / 3 | [Pair](pairs/dark-1.2/customize-pair.png) |
 | 1.2 | Dark | Connect Your AI | 2.5% | 14.7% | 5 / 3 / 23 / 3 | [Pair](pairs/dark-1.2/connect-ai-pair.png) |
 | 1.2 | Dark | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.2/recently-deleted-confirmation-pair.png) |
-| 1.2 | Dark | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.2/update-restart-pair.png) |
+| 1.2 | Dark | Restart to Update | 10.0% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.2/update-restart-pair.png) |
 | 1.2 | Light | Appearance | 12.3% | 21.5% | 14 / 1 / 36 / 14 | [Pair](pairs/light-1.2/settings-appearance-pair.png) |
 | 1.2 | Light | AI Providers | 10.0% | 17.5% | 14 / 3 / 48 / 15 | [Pair](pairs/light-1.2/settings-ai-providers-pair.png) |
 | 1.2 | Light | AI Models | 13.3% | 23.3% | 14 / 2 / 37 / 7 | [Pair](pairs/light-1.2/settings-ai-models-pair.png) |
@@ -170,4 +170,4 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.2 | Light | Customize Connected Folder | 1.1% | 4.3% | 4 / 58 / 28 / 3 | [Pair](pairs/light-1.2/customize-pair.png) |
 | 1.2 | Light | Connect Your AI | 2.5% | 14.7% | 5 / 3 / 23 / 3 | [Pair](pairs/light-1.2/connect-ai-pair.png) |
 | 1.2 | Light | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/recently-deleted-confirmation-pair.png) |
-| 1.2 | Light | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/update-restart-pair.png) |
+| 1.2 | Light | Restart to Update | 10.0% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/update-restart-pair.png) |
