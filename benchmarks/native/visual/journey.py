@@ -24,7 +24,7 @@ STATES = (
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
     "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice", "tooltip",
-    "search", "agent-popover", "trash", "recents", "tour", "tour-intro", "tour-model",
+    "search", "agent-popover", "agent-model-picker", "trash", "recents", "tour", "tour-intro", "tour-model",
     *FEATURE_STATES,
 )
 
@@ -556,6 +556,13 @@ class Journey:
             wait("the mapped Agent popover", lambda: "AmpleFile Agent" in self.xdo(
                 "getactivewindow", "getwindowname"))
         self.stage("agent-popover", agent, "AmpleFile Agent", "Message AmpleFile Agent")
+        def agent_model():
+            if "AmpleFile Agent" not in self.xdo("getactivewindow", "getwindowname"):
+                agent()
+            self.click(r"Change the model saved for (the )?AmpleFile Agent\..*", "button|toggle button")
+        self.stage("agent-model-picker", agent_model, "Model for Next Message")
+        if not self.only or "agent-model-picker" in self.only:
+            self.key("Escape")
         self.key("Escape")
 
         settings_requested = not self.only or self.only.intersection(
