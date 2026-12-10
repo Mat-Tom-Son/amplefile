@@ -138,6 +138,11 @@ interval. The second List pair was 17.08 ms slower. Icons changed by +16.76 ms,
 are one tick over 30 seconds. CPU is a percentage of one logical CPU.
 [Merged release pairs and binary hashes](performance-integrated.json)
 
+Five focused Icons pairs at load 7.91 to 9.00 reproduced the slowdown on
+that build. The baseline and candidate medians were 31.49 ms and 47.65 ms,
+with a +14.23 ms median paired change. All five pairs were slower.
+[Focused Icons pairs before the layout optimization](performance-icons-recheck.json)
+
 The earlier `99b237ce` run at load 2.51 to 4.92 had median paired changes
 of +0.72 ms for List and +0.09 ms for Icons. The first List pair was
 16.56 ms slower. Desktop idle increased by one tick and Engine idle stayed
@@ -235,6 +240,16 @@ confirming in the named dialog. The separate accessibility smoke journey passed.
 [Transfer Jobs](../../../../target/ui-filelist-checks/merged-window-transfer-jobs-final.log) ·
 [Folder Actions](../../../../target/ui-filelist-checks/merged-window-folder-actions-final.log) ·
 [Accessibility smoke](../../../../target/ui-filelist-checks/merged-accessibility-smoke.log)
+
+After the typed backend merge, the scoped window reruns passed. File
+Navigation found the grouping command by its accessible name and checked the
+result count and selected count in the active file window.
+[Merged Window Smoke](../../../../target/ui-filelist-checks/integrated-window-smoke.log) ·
+[Final File Navigation retry](../../../../target/ui-filelist-checks/navigation-final-window-file-navigation.log) ·
+[Merged File Window](../../../../target/ui-filelist-checks/integrated-window-file-window.log) ·
+[Merged Background Menu](../../../../target/ui-filelist-checks/integrated-window-background-menu.log) ·
+[Merged Folder Actions](../../../../target/ui-filelist-checks/integrated-window-folder-actions.log) ·
+[Merged Pointer Feedback](../../../../target/ui-filelist-checks/integrated-window-pointer-feedback.log)
 
 The workspace run completed all targets and reported two desktop failures.
 The appearance check found literal artwork colors outside a palette. The
