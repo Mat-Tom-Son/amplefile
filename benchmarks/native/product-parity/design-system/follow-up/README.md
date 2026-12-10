@@ -36,3 +36,5 @@ and 1.969 px at 1.2. The complete comparison passed 110 of 113 per run.
 The three toolbar controls displaced by the deferred Browser capsule
 are the remaining differences beyond 2 px.
 [Geometry](geometry.tsv), [Visual measurements](visual-metrics.json), [Pixel samples](ink.tsv)
+
+[Baseline and branch results](regression-matrix.md)
