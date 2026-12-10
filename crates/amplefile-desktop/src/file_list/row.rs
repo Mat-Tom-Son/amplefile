@@ -327,7 +327,7 @@ impl FileManager {
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
-                        .w(px(date_width))
+                        .w(date_width)
                         .when(hidden, |cell| cell.opacity(0.55))
                         .flex_shrink_0()
                         .truncate(),
@@ -343,7 +343,7 @@ impl FileManager {
                     .when(selected && focused, |d| {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
-                    .w(px(size_width))
+                    .w(size_width)
                     .when(hidden, |cell| cell.opacity(0.55))
                     .flex_shrink_0()
                     .pr(px(14.))
@@ -360,7 +360,7 @@ impl FileManager {
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
-                        .w(px(kind_width))
+                        .w(kind_width)
                         .when(hidden, |cell| cell.opacity(0.55))
                         .flex_shrink_0()
                         .truncate(),
@@ -377,7 +377,11 @@ impl FileManager {
                     out.transition_feedback(110, None)
                 })
                 .when(layout.dragging, |out| {
-                    crate::transfers::drop_feedback(out.occlude(), 1.5, true)
+                    crate::transfers::drop_feedback(
+                        out.occlude(),
+                        amplefile_desktop::ui::tokens::DROP_TARGET_OUTLINE,
+                        true,
+                    )
                 }),
                 file.path.clone(),
                 cx,

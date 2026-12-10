@@ -254,7 +254,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     click_row(&["Plain.txt"], list, "1")?;
     let titlebar = Some((25, 0, 350, 38));
-    let popup = Some((32, 39, 415, 510));
+    let popup = Some((32, 24, 415, 510));
     click_row(&["View"], titlebar, "1")?;
     let (_, previous) = label_position(&id, evidence, &["Show", "Previous", "Tab"], popup)?;
     let (_, next) = label_position(&id, evidence, &["Show", "Next", "Tab"], popup)?;
@@ -347,7 +347,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     sidebar_click("Downloads", "1")?;
     title("Downloads")?;
     xd(&["key", "ctrl+f"])?;
-    click_row(&["All", "Connected", "Folders"], None, "1")?;
+    fs::rename(&missing, home.join("Disconnected"))?;
+    accessibility
+        .find(atspi::Role::Entry, "Search Downloads")?
+        .set_text(&accessibility.bus, "quasar")?;
+    accessibility.activate(atspi::Role::ToggleButton, "All Connected Folders")?;
     wait_until(
         || {
             snapshot().is_some_and(|data| {
@@ -362,9 +366,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "search scope is saved independently in each tab",
     )?;
-    click_row(&["Names", "and", "File", "Text"], None, "1")?;
-    fs::rename(&missing, home.join("Disconnected"))?;
-    xd(&["type", "quasar"])?;
     let best_matches = Some((237, 214, 512, 344));
     let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], best_matches)?;
     let (_, project) = label_position(&id, evidence, &["Project.txt"], best_matches)?;
@@ -534,7 +535,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "the new-folder dialog closed",
     )?;
-    open_menu(atspi::Role::Button, "Documents")?;
+    click_at(sidebar_center("Documents")?, "3")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     registered(&docs)?;
     accessibility.find(atspi::Role::Button, "Customize")?;

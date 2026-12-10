@@ -1323,8 +1323,10 @@ def listing_details(exe, folder, scratch):
                 # A single move can arrive before the window repaints the press.
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
                 named("2 Items Selected", "heading")
-                eventually("both marquee rows are selected", lambda:
-                           has_state(upper, at.STATE_SELECTED) and has_state(lower, at.STATE_SELECTED))
+                eventually("both marquee rows are selected", lambda: all(
+                    has_state(named(label, "list item", listing), at.STATE_SELECTED)
+                    for label in ("Sized", "Smaller.txt")
+                ))
             finally:
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "b1r")
             activate(named("Icons", "toggle button"))
@@ -1514,12 +1516,12 @@ def chats_filter(exe, folder, scratch):
             frame = named(other.name, "frame")
             named("An archived transcript", "paragraph", frame)
             named("This Chat is archived", "paragraph", frame)
-            assert absent("Send Message", frame) and absent("Message Worker", frame)
+            assert all(absent(label, frame) for label in ("Send", "Send Message", "Message Worker"))
             activate(named("Restore", "button", frame))
             eventually("Restore appends an active lifecycle event", lambda:
                        json.loads(reference.read_text().splitlines()[-1]).get("lifecycle") == {"archived": False})
             named(cross_folder, "button", frame)
-            named("Send Message", "button", frame)
+            named("Send", "button", frame)
 
             activate(named(f"{other.name} Chats", "radio menu item", open_filter(frame)))
             activate(named("File", "menu item", named("Application Menu", "menu bar", frame)))
@@ -1634,6 +1636,9 @@ def file_window(exe, folder, scratch):
             assert not hidden.getState().contains(at.STATE_CHECKED)
             assert not tab_bar.getState().contains(at.STATE_CHECKED)
             activate(hidden)
+            eventually("View menu closed after toggling hidden files", lambda: not any(
+                node.name == "View" and node.getRoleName() == "menu" for node in tree()
+            ))
             activate(named("View", "menu item", bar))
             view_menu = named("View", "menu")
             hidden = named("Show Hidden Files", "check menu item", view_menu)
@@ -1692,6 +1697,8 @@ def file_window(exe, folder, scratch):
 
             key("f", "Control_L")
             search = named(f"Search {folder.name}", "entry")
+            named("Icons", "toggle button")
+            assert not any(node.name == "All Connected Folders" for node in tree())
             assert search.queryEditableText().setTextContents("Parity note")
             named("All Connected Folders", "toggle button")
             results = named("Search results", "list box")
@@ -1751,7 +1758,7 @@ def file_window(exe, folder, scratch):
             eventually("AT-SPI moved the file viewport without changing selection", scrolled)
             print("Window menu, title-bar buttons, tabs, New Folder, Search, and selection-preserving scroll passed")
 
-            activate(named(folder.name, "button"))
+            activate(named(folder.name, "button", named("Sidebar", "landmark")))
             source_folder = named("Conflict source", "table row")
             activate(source_folder)
             eventually("source folder selected", lambda: selected(source_folder))
@@ -1770,18 +1777,29 @@ def file_window(exe, folder, scratch):
             eventually("keyboard context menu restored file focus", lambda: focused(source_folder))
             path_bar = named("Path", "landmark")
             pointer(named("Conflict source", "button", path_bar), "b1d")
-            named(folder.name, "frame")
+            source_rows = named("Conflict source contents", "table")
             activate(named("Edit", "menu item"))
             activate(named("Select All", "menu item", named("Edit", "menu")))
-            source = named("Parity note.txt", "table row")
-            eventually("copy source selected", lambda: selected(source))
+            eventually("both copy sources selected", lambda: all(
+                has_state(named(label, "table row", source_rows), at.STATE_SELECTED)
+                for label in ("Parity note.txt", "Second note.txt")
+            ))
             activate(named("Edit", "menu item"))
             activate(named("Copy", "menu item", named("Edit", "menu")))
-            activate(named(folder.name, "button"))
-            activate(named("Conflict destination", "table row"))
-            path_bar = named("Path", "landmark")
-            pointer(named("Conflict destination", "button", path_bar), "b1d")
-            named(folder.name, "frame")
+            eventually("Edit menu closed after Copy", lambda: not any(
+                node.name == "Edit" and node.getRoleName() == "menu" for node in tree()
+            ))
+            def open_destination():
+                row = named("Conflict destination", "table row")
+                assert row.queryComponent().grabFocus()
+                eventually("the destination row has keyboard focus", lambda: focused(row))
+                key("F10", "Shift_L")
+                menu = named("Context Menu", "menu")
+                activate(named("Open Folder", "menu item", menu))
+                named("Conflict destination contents", "table")
+
+            activate(named(folder.name, "button", named("Sidebar", "landmark")))
+            open_destination()
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
             conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
@@ -1836,7 +1854,7 @@ def file_window(exe, folder, scratch):
             opened = scratch / "home" / "opened-reply-file"
             eventually("the reply's file button opened the exact file", lambda:
                        opened.is_file() and opened.read_text().strip() == str(report))
-            send = named("Send Message", "button")
+            send = named("Send", "button")
             assert not send.getState().contains(at.STATE_SENSITIVE)
             composer = named("Message Worker", "entry")
             assert composer.queryEditableText().setTextContents("A disposable Worker draft")
@@ -1875,9 +1893,7 @@ def file_window(exe, folder, scratch):
             activate(named(parcel.name, "table row"))
             activate(named("Edit", "menu item"))
             activate(named("Copy", "menu item", named("Edit", "menu")))
-            activate(named("Conflict destination", "table row"))
-            pointer(named("Conflict destination", "button", named("Path", "landmark")), "b1d")
-            named(folder.name, "frame")
+            open_destination()
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
             operations = named("File operations", "landmark")
@@ -1932,7 +1948,7 @@ def file_window(exe, folder, scratch):
             entry = named("Message AmpleFile Agent", "entry", agent)
             eventually("Agent New Chat replaced the saved conversation", lambda:
                        value(entry) == "" and not any(n.name == "Review the agenda" for n in tree(agent)))
-            assert not named("Send Message", "button", agent).getState().contains(at.STATE_SENSITIVE)
+            assert not named("Send", "button", agent).getState().contains(at.STATE_SENSITIVE)
             print("Chat rename, transcript, reply-file opening, and both New Chat commands passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
@@ -2011,6 +2027,7 @@ def dialogs(exe, folder, scratch):
 
             note = eventually("Watcher updated a single row through the folder alias", updated_row_is_unique)
             assert note.queryComponent().grabFocus()
+            eventually("updated file row has keyboard focus", lambda: focused(note))
             key("F10", "Shift_L")
             named("Context Menu", "menu", window)
             key("Escape")
@@ -2581,13 +2598,13 @@ def settings_controls(exe, folder, scratch):
                 activate(named("AI Models", "page tab", tabs))
                 activate(named("AI Providers", "page tab", tabs))
                 alert = named(image_error, "notification", providers)
-                named("Add Google API Key", "button", providers)
                 retry_providers = named("Try Again", "button", alert)
             finally:
                 image_model.rmdir()
             activate(retry_providers)
             eventually("Image Providers clears the read error after Retry",
                        lambda: not any(node.name == image_error for node in tree(providers)))
+            named("Add Google API Key", "button", providers)
 
             activate(named("Command Line", "page tab", tabs))
             activate(named("Add to Terminal", "button"))
@@ -2743,7 +2760,8 @@ def settings_controls(exe, folder, scratch):
                 pause.unlink()
             trail = named("Turn Steps", "panel")
             assert has_state(trail, at.STATE_BUSY)
-            named("Read Parity note.txt", "button", trail)
+            named("Read", "label", trail)
+            named("Parity note.txt", "button", trail)
             command = eventually("the live command appears in Turn Steps", lambda: next(
                 (node for node in tree(trail) if node.name.startswith("Ran printf ")), None))
             assert has_state(command, at.STATE_COLLAPSED)

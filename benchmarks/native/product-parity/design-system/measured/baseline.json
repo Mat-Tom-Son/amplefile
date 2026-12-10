@@ -1,0 +1,2002 @@
+{
+  "dark-1.2": {
+    "info": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        159,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        191,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        98
+      ],
+      "button New Chat": [
+        178,
+        387,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        422,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        722,
+        116,
+        23
+      ],
+      "button Hide Codex Update": [
+        199,
+        724,
+        17,
+        19
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        782,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        812,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        850,
+        49,
+        24,
+        34
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        31
+      ],
+      "link Home projects": [
+        612,
+        777,
+        84,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Home projects": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        309,
+        169,
+        52
+      ],
+      "button Customize": [
+        1152,
+        319,
+        112,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        635,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        672,
+        299,
+        31
+      ],
+      "entry Work in Home projects": [
+        982,
+        713,
+        252,
+        36
+      ],
+      "button Send Message": [
+        1234,
+        716,
+        30,
+        30
+      ]
+    },
+    "nested": {
+      "frame Bathroom remodel": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        159,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        191,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        98
+      ],
+      "button New Chat": [
+        178,
+        387,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        422,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        722,
+        116,
+        23
+      ],
+      "button Hide Codex Update": [
+        199,
+        724,
+        17,
+        19
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        782,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        812,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        850,
+        49,
+        24,
+        34
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "link Home projects": [
+        557,
+        777,
+        84,
+        19
+      ],
+      "link Bathroom remodel": [
+        656,
+        777,
+        107,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Bathroom remodel": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        309,
+        169,
+        52
+      ],
+      "button Customize": [
+        1152,
+        319,
+        112,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        635,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        672,
+        299,
+        31
+      ],
+      "entry Work in Bathroom remodel": [
+        982,
+        713,
+        252,
+        36
+      ],
+      "button Send Message": [
+        1234,
+        716,
+        30,
+        30
+      ]
+    },
+    "chat": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        159,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        191,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        98
+      ],
+      "button New Chat": [
+        178,
+        387,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        422,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        722,
+        116,
+        23
+      ],
+      "button Hide Codex Update": [
+        199,
+        724,
+        17,
+        19
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        782,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        812,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        850,
+        49,
+        24,
+        34
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        31
+      ],
+      "link Home projects": [
+        612,
+        777,
+        84,
+        19
+      ],
+      "button Draft a reply to the contractor": [
+        1007,
+        54,
+        245,
+        26
+      ],
+      "entry Message Worker": [
+        994,
+        713,
+        226,
+        36
+      ],
+      "button Send Message": [
+        1220,
+        716,
+        30,
+        30
+      ]
+    }
+  },
+  "dark-1": {
+    "info": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        141,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        167,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        97
+      ],
+      "button New Chat": [
+        178,
+        386,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        421,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        726,
+        98,
+        19
+      ],
+      "button Hide Codex Update": [
+        202,
+        728,
+        14,
+        16
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        784,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        814,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        852,
+        51,
+        22,
+        30
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        26
+      ],
+      "link Home projects": [
+        611,
+        777,
+        84,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Home projects": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        304,
+        139,
+        52
+      ],
+      "button Customize": [
+        1122,
+        314,
+        142,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        644,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        681,
+        299,
+        31
+      ],
+      "entry Work in Home projects": [
+        982,
+        722,
+        252,
+        32
+      ],
+      "button Send Message": [
+        1234,
+        723,
+        30,
+        30
+      ]
+    },
+    "nested": {
+      "frame Bathroom remodel": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        141,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        167,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        97
+      ],
+      "button New Chat": [
+        178,
+        386,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        421,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        726,
+        98,
+        19
+      ],
+      "button Hide Codex Update": [
+        202,
+        728,
+        14,
+        16
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        784,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        814,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        852,
+        51,
+        22,
+        30
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "link Home projects": [
+        556,
+        777,
+        84,
+        19
+      ],
+      "link Bathroom remodel": [
+        655,
+        777,
+        107,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Bathroom remodel": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        304,
+        139,
+        52
+      ],
+      "button Customize": [
+        1122,
+        314,
+        142,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        644,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        681,
+        299,
+        31
+      ],
+      "entry Work in Bathroom remodel": [
+        982,
+        722,
+        252,
+        32
+      ],
+      "button Send Message": [
+        1234,
+        723,
+        30,
+        30
+      ]
+    },
+    "chat": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        141,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        167,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        97
+      ],
+      "button New Chat": [
+        178,
+        386,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        421,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        726,
+        98,
+        19
+      ],
+      "button Hide Codex Update": [
+        202,
+        728,
+        14,
+        16
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        784,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        814,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        852,
+        51,
+        22,
+        30
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        26
+      ],
+      "link Home projects": [
+        611,
+        777,
+        84,
+        19
+      ],
+      "button Draft a reply to the contractor": [
+        1007,
+        54,
+        209,
+        26
+      ],
+      "entry Message Worker": [
+        994,
+        722,
+        226,
+        32
+      ],
+      "button Send Message": [
+        1220,
+        723,
+        30,
+        30
+      ]
+    }
+  },
+  "light-1.2": {
+    "info": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        159,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        191,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        98
+      ],
+      "button New Chat": [
+        178,
+        387,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        422,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        722,
+        116,
+        23
+      ],
+      "button Hide Codex Update": [
+        199,
+        724,
+        17,
+        19
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        782,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        812,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        850,
+        49,
+        24,
+        34
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        31
+      ],
+      "link Home projects": [
+        613,
+        777,
+        84,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Home projects": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        309,
+        169,
+        52
+      ],
+      "button Customize": [
+        1152,
+        319,
+        112,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        635,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        672,
+        299,
+        31
+      ],
+      "entry Work in Home projects": [
+        982,
+        713,
+        252,
+        36
+      ],
+      "button Send Message": [
+        1234,
+        716,
+        30,
+        30
+      ]
+    },
+    "nested": {
+      "frame Bathroom remodel": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        159,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        191,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        98
+      ],
+      "button New Chat": [
+        178,
+        387,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        422,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        722,
+        116,
+        23
+      ],
+      "button Hide Codex Update": [
+        199,
+        724,
+        17,
+        19
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        782,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        812,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        850,
+        49,
+        24,
+        34
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "link Home projects": [
+        558,
+        777,
+        84,
+        19
+      ],
+      "link Bathroom remodel": [
+        657,
+        777,
+        107,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Bathroom remodel": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        309,
+        169,
+        52
+      ],
+      "button Customize": [
+        1152,
+        319,
+        112,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        635,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        672,
+        299,
+        31
+      ],
+      "entry Work in Bathroom remodel": [
+        982,
+        713,
+        252,
+        36
+      ],
+      "button Send Message": [
+        1234,
+        716,
+        30,
+        30
+      ]
+    },
+    "chat": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        159,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        191,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        98
+      ],
+      "button New Chat": [
+        178,
+        387,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        422,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        722,
+        116,
+        23
+      ],
+      "button Hide Codex Update": [
+        199,
+        724,
+        17,
+        19
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        782,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        812,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        850,
+        49,
+        24,
+        34
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        31
+      ],
+      "link Home projects": [
+        613,
+        777,
+        84,
+        19
+      ],
+      "button Draft a reply to the contractor": [
+        1007,
+        54,
+        245,
+        26
+      ],
+      "entry Message Worker": [
+        994,
+        713,
+        226,
+        36
+      ],
+      "button Send Message": [
+        1220,
+        716,
+        30,
+        30
+      ]
+    }
+  },
+  "light-1": {
+    "info": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        141,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        167,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        97
+      ],
+      "button New Chat": [
+        178,
+        386,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        421,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        726,
+        98,
+        19
+      ],
+      "button Hide Codex Update": [
+        202,
+        728,
+        14,
+        16
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        784,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        814,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        852,
+        51,
+        22,
+        30
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        26
+      ],
+      "link Home projects": [
+        609,
+        777,
+        84,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Home projects": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        304,
+        139,
+        52
+      ],
+      "button Customize": [
+        1122,
+        314,
+        142,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        644,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        681,
+        299,
+        31
+      ],
+      "entry Work in Home projects": [
+        982,
+        722,
+        252,
+        32
+      ],
+      "button Send Message": [
+        1234,
+        723,
+        30,
+        30
+      ]
+    },
+    "nested": {
+      "frame Bathroom remodel": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        141,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        167,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        97
+      ],
+      "button New Chat": [
+        178,
+        386,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        421,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        726,
+        98,
+        19
+      ],
+      "button Hide Codex Update": [
+        202,
+        728,
+        14,
+        16
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        784,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        814,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        852,
+        51,
+        22,
+        30
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "link Home projects": [
+        554,
+        777,
+        84,
+        19
+      ],
+      "link Bathroom remodel": [
+        653,
+        777,
+        107,
+        19
+      ],
+      "page tab Info": [
+        1003,
+        55,
+        118,
+        25
+      ],
+      "heading Bathroom remodel": [
+        977,
+        239,
+        287,
+        25
+      ],
+      "button Turn On Smart Search": [
+        977,
+        304,
+        139,
+        52
+      ],
+      "button Customize": [
+        1122,
+        314,
+        142,
+        32
+      ],
+      "button What\u2019s in here?": [
+        971,
+        644,
+        299,
+        31
+      ],
+      "button Organize this folder": [
+        971,
+        681,
+        299,
+        31
+      ],
+      "entry Work in Bathroom remodel": [
+        982,
+        722,
+        252,
+        32
+      ],
+      "button Send Message": [
+        1234,
+        723,
+        30,
+        30
+      ]
+    },
+    "chat": {
+      "frame Home projects": [
+        0,
+        0,
+        1280,
+        800
+      ],
+      "panel Standard Folders": [
+        10,
+        113,
+        207,
+        72
+      ],
+      "button Add a Folder to the Sidebar": [
+        190,
+        133,
+        18,
+        18
+      ],
+      "panel Connected Folders": [
+        10,
+        185,
+        207,
+        109
+      ],
+      "button Add a Connected Folder": [
+        187,
+        205,
+        21,
+        26
+      ],
+      "button Home projects": [
+        30,
+        236,
+        141,
+        29
+      ],
+      "button Bathroom remodel": [
+        42,
+        265,
+        167,
+        29
+      ],
+      "panel Chats": [
+        10,
+        366,
+        207,
+        97
+      ],
+      "button New Chat": [
+        178,
+        386,
+        30,
+        30
+      ],
+      "button Draft a reply to the contractor \u2014 Home projects": [
+        10,
+        421,
+        207,
+        42
+      ],
+      "button Update Codex": [
+        11,
+        726,
+        98,
+        19
+      ],
+      "button Hide Codex Update": [
+        202,
+        728,
+        14,
+        16
+      ],
+      "button Back": [
+        238,
+        51,
+        30,
+        30
+      ],
+      "button Forward": [
+        268,
+        51,
+        30,
+        30
+      ],
+      "toggle button Icons": [
+        784,
+        51,
+        30,
+        30
+      ],
+      "toggle button List": [
+        814,
+        51,
+        30,
+        30
+      ],
+      "button Action": [
+        852,
+        51,
+        22,
+        30
+      ],
+      "button Search": [
+        882,
+        51,
+        30,
+        30
+      ],
+      "toggle button Hide Panel": [
+        920,
+        51,
+        30,
+        30
+      ],
+      "list item Bathroom remodel": [
+        236,
+        121,
+        716,
+        26
+      ],
+      "link Home projects": [
+        609,
+        777,
+        84,
+        19
+      ],
+      "button Draft a reply to the contractor": [
+        1007,
+        54,
+        209,
+        26
+      ],
+      "entry Message Worker": [
+        994,
+        722,
+        226,
+        32
+      ],
+      "button Send Message": [
+        1220,
+        723,
+        30,
+        30
+      ]
+    }
+  }
+}

@@ -425,6 +425,15 @@ The file window composes the [file list](../crates/amplefile-desktop/src/file_li
 
 GPUI builds the window from Rust elements. The [appearance module](../crates/amplefile-desktop/src/appearance.rs) resolves the palette, typography, and accessibility preferences for both the toolkit and app-drawn controls. [Shared controls](../crates/amplefile-desktop/src/controls.rs) provide command buttons, switch feedback, and hover and press styles for rows. A filled row blends those states with its existing surface so its selection or stripe stays visible. The button adapter keeps the toolkit's focus, selection, disabling, and popover behavior. The asset source supplies the app artwork and the toolkit icons.
 
+The desktop [UI components](../crates/amplefile-desktop/src/ui/) use geometry
+measured from the running Linux 0.4.1 renderer at Standard and Large Text
+Size. Geometry lives in the UI tokens and colors come from Appearance. The
+sidebar, file toolbar and Info composer pilot use these components. The
+[component gallery and pilot evidence](../benchmarks/native/product-parity/design-system/README.md)
+show how to regenerate the release fixture and compare rendered controls.
+Run `python3 scripts/check-ui-geometry.py` to check the remaining legacy
+geometry counts.
+
 The [motion module](../crates/amplefile-desktop/src/motion.rs) owns timing and Reduce Motion behavior for the file window and Chat. The vendored GPUI patches provide paint-only transforms, inert exit replay, resolved control transitions, and Blade backdrop blur. Resolved control paint includes shadow geometry and color and brightness for vector paint and glyphs. Ordinary dialog motion shows an intermediate state in the first draw. Delayed panel draws preserve intermediate thumb positions, and Reduce Motion settles the first draw. Dialog and menu dismissal restore focus as the live controls leave. Composer popovers place and animate from the edge with more room inside their panel. Settings page motion keeps the controls at their final layout coordinates. The Tour moves the spotlight opening to its new target immediately and dissolves the outgoing content over the new step. Check interactive changes at normal and constrained widths, including the painted result, action, and accessible state. [Motion inventory and probes](../benchmarks/native/product-parity/motion/README.md)
 
 Folder tabs and nested sidebar folders retain a shrinking paint slot as they close. The live controls leave the accessibility tree immediately. Switching List and Icons, Recents, or search results uses a 3 px rise. Folder navigation uses the directional slide. File operation meters retarget from the visible width and shorten an interrupted reversal. The file-window probes use X11 damage events to compare presented geometry and color with the tagged timing curves.

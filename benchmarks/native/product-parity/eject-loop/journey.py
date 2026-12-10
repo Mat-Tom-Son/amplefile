@@ -233,10 +233,11 @@ def check_window(exe, side, evidence, image, loop, nodes, files, names):
                 result["bothTabsReturnedHome"] = True
             (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result), flush=True)
-        finally:
-            (evidence / "tree.txt").write_text("\n".join(
+            final_tree = AT["eventually"]("final Eject accessibility tree", lambda: [
                 f"{item.getRoleName()} {item.name}" for item in AT["tree"]()
-            ))
+            ])
+            (evidence / "tree.txt").write_text("\n".join(final_tree))
+        finally:
             if native:
                 command(exe, "--quit", check=False)
 
@@ -264,7 +265,8 @@ def main():
     suffix = uuid.uuid4().hex[:6]
     names = (f"FAT{suffix.upper()}", f"Ext{suffix}")
     image = evidence / "eject.img"
-    exe = RELEASE if args.side == "release" else ROOT / "target/debug/amplefile-desktop"
+    build = Path(os.environ.get("AMPLEFILE_JOURNEY_BUILD", ROOT / "target/debug"))
+    exe = RELEASE if args.side == "release" else build / "amplefile-desktop"
     with stand_in(image, names) as (loop, nodes, files):
         check_window(exe, args.side, evidence, image, loop, nodes, files, names)
 

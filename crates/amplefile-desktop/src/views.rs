@@ -7,13 +7,12 @@ use super::places::{bytes, kind_label};
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
-use crate::controls::{Button, ControlFeedback, icon_button, text_button};
+use crate::controls::{Button, ControlFeedback, text_button};
 use crate::semantics::Description;
 use accesskit::Role;
 use amplefile_core::EntryKind;
-use gpui::{
-    ClickEvent, Div, ElementId, FontWeight, SharedString, Stateful, div, svg, uniform_list,
-};
+use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, tokens};
+use gpui::{ClickEvent, Div, FontWeight, SharedString, div, uniform_list};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{Disableable as _, Placement};
 
@@ -85,26 +84,7 @@ pub(super) fn with_separator(pane: Div, edge: Placement) -> Div {
     pane.child(line)
 }
 pub(super) fn icon(name: &'static str, pixels: f32, color: Color) -> impl IntoElement {
-    svg()
-        .path(name)
-        .size(px(pixels))
-        .flex_shrink_0()
-        .text_color(rgb(color))
-}
-pub(super) fn button(
-    id: impl Into<ElementId>,
-    label: &'static str,
-    glyph: &'static str,
-    active: bool,
-) -> Stateful<Div> {
-    icon_button(
-        id,
-        label,
-        glyph,
-        active,
-        true,
-        Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
-    )
+    amplefile_desktop::ui::icons::glyph(name, px(pixels)).text_color(rgb(color))
 }
 fn tint(color: u32, target: u32, amount: u32) -> u32 {
     [16, 8, 0].into_iter().fold(0, |result, s| {
@@ -298,7 +278,8 @@ impl FileManager {
                     .child(self.size_value(&self.path, cx)),
             );
         if connected {
-            let mut controls = row().w_full().gap(px(6.)).justify_center();
+            let ui = crate::appearance::ui();
+            let mut controls = row().w_full().gap(tokens::SPACE_8).justify_center();
             if self
                 .smart
                 .status
@@ -318,7 +299,11 @@ impl FileManager {
                     "Customize",
                 )
                 .press(
-                    text_button("customize-connected-folder", "Customize").flex_1(),
+                    DesignButton::new(ui, "customize-connected-folder", "Customize")
+                        .size(ButtonSize::Tile)
+                        .icon("options")
+                        .fill_row()
+                        .build(),
                     cx.listener(|this, _, _, cx| {
                         if let Some(f) = this.folder.clone() {
                             crate::customize::open(f, this.state.clone(), cx)
@@ -613,30 +598,25 @@ impl FileManager {
             return view.child(banner);
         }
         if connected {
-            let mut footer = column()
-                .relative()
-                .w_full()
-                .p(px(10.))
-                .gap(px(6.))
-                .when(self.agent, |footer| {
-                    footer.px(px(12.)).pb(px(3.)).gap(px(2.))
-                });
+            let ui = crate::appearance::ui();
+            let mut footer = if self.agent {
+                column()
+                    .w_full()
+                    .pt(tokens::SPACE_10)
+                    .px(tokens::SPACE_12)
+                    .pb(tokens::SPACE_3)
+                    .gap(tokens::SPACE_2)
+            } else {
+                Field::composer(self.chat.tab == PanelTab::Chat)
+            };
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
+                let mut suggestions = Chip::stack(ui, self.chat.refs.items.is_empty());
                 for (i, label) in self.suggested_requests().into_iter().enumerate() {
                     let prompt = label.clone();
-                    footer = footer.child(crate::motion::suggestion(
+                    suggestions = suggestions.child(crate::motion::suggestion(
                         Description::new(("suggested-request", i), Role::Button, label.clone())
                             .press(
-                                row()
-                                    .id(("suggestion", i))
-                                    .w_full()
-                                    .h(px(31.))
-                                    .gap(px(7.))
-                                    .px(px(10.))
-                                    .rounded(px(6.))
-                                    .filled_feedback(rgb(ACTIVE))
-                                    .child(icon("chat", 13., BLUE))
-                                    .child(div().truncate().child(label)),
+                                Chip::render(ui, ("suggestion", i), label, false),
                                 cx.listener(move |this, _, w, cx| {
                                     this.send_suggestion(prompt.clone(), w, cx)
                                 }),
@@ -644,6 +624,7 @@ impl FileManager {
                         i,
                     ));
                 }
+                footer = footer.child(suggestions);
             }
             footer = self.composer(footer, window, cx);
             view = view.child(footer)

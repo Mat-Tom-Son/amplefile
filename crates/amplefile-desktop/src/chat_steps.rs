@@ -588,7 +588,7 @@ impl FileManager {
                 item = if saved {
                     item.child(
                         crate::views::row()
-                            .gap(px(4.))
+                            .gap(amplefile_desktop::ui::tokens::SPACE_4)
                             .child(verb)
                             .children(file_links.take()),
                     )

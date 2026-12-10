@@ -4,6 +4,7 @@
 use crate::appearance::{rgb, theme::Color};
 use crate::semantics::{Click, Description};
 use accesskit::Role;
+use amplefile_desktop::ui::{icons, tokens};
 use gpui::{
     Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Corner, DismissEvent, Entity,
     EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton,
@@ -590,11 +591,9 @@ impl Render for PopupMenu {
                 .rounded_md()
                 .when(disabled, |row| row.text_color(rgb(Color::TextMuted)))
                 .when(icon_column, |row| {
-                    row.child(div().w(px(14.)).child(if checked == Some(true) {
-                        "✓"
-                    } else {
-                        ""
-                    }))
+                    row.child(div().w(tokens::SMALL_ICON).children(
+                        (checked == Some(true)).then(|| icons::glyph("check", tokens::SPACE_12)),
+                    ))
                 })
                 .child(
                     div()
@@ -610,7 +609,7 @@ impl Render for PopupMenu {
                             duration: 180,
                         })
                     } else {
-                        row.child("›")
+                        row.child(icons::glyph("chevron", tokens::SPACE_12))
                     }
                 });
             if let Some(focus) = &self.controls[i] {

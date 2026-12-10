@@ -198,22 +198,31 @@ impl FileManager {
                 )
             })
             .children(work.checklist.iter().enumerate().map(|(i, item)| {
-                let (mark, ink, background, border, status) = match item.status.as_str() {
+                use amplefile_desktop::ui::{icons, tokens};
+                let (background, border, status, mark) = match item.status.as_str() {
                     "done" => (
-                        "✓",
-                        Color::Panel,
                         Color::AccentText,
                         Color::AccentText,
                         "Done",
+                        Some(
+                            icons::glyph("check", tokens::SPACE_12)
+                                .text_color(rgb(Color::Panel))
+                                .into_any_element(),
+                        ),
                     ),
                     "doing" => (
-                        "•",
-                        Color::AccentText,
                         Color::Panel,
                         Color::AccentText,
                         "In Progress",
+                        Some(
+                            div()
+                                .size(tokens::SPACE_4)
+                                .rounded_full()
+                                .bg(rgb(Color::AccentText))
+                                .into_any_element(),
+                        ),
                     ),
-                    _ => ("", Color::TextMuted, Color::Panel, Color::Border, "Pending"),
+                    _ => (Color::Panel, Color::Border, "Pending", None),
                 };
                 let line = row()
                     .items_start()
@@ -231,9 +240,7 @@ impl FileManager {
                             .border_1()
                             .border_color(rgb(border))
                             .bg(rgb(background))
-                            .text_size(px(10.))
-                            .text_color(rgb(ink))
-                            .child(mark),
+                            .children(mark),
                     )
                     .child(
                         div()

@@ -1,4 +1,5 @@
 use super::*;
+use amplefile_desktop::ui::{icons, tokens};
 use amplefile_engine::ImageModelChoice;
 
 pub(super) struct ImageOption {
@@ -509,7 +510,9 @@ impl Settings {
                             .accessible_as(Role::RadioButton, format!("Image Model, {name}"))
                             .accessible_properties(move |node| node.set_toggled(selected.into()))
                             .label(name)
-                            .when(selected, |b| b.child("✓"))
+                            .when(selected, |b| {
+                                b.child(icons::glyph("check", tokens::SPACE_12))
+                            })
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.choose_image_model(choice.clone(), cx)
                             })),

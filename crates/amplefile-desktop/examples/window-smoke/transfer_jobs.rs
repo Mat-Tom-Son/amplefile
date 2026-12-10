@@ -266,7 +266,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     swatch.args(["-size", "48x48", "xc:#ff0000"]);
     swatch.arg(destination.join("Swatch.png"));
     run(swatch)?;
-    xd(&["mousemove", "--window", &id, "827", "66", "click", "1"])?;
+    accessibility.activate(atspi::Role::ToggleButton, "Icons")?;
     let (x, y) = label_position(&id, evidence, &["Swatch.png"], ROWS)?;
     let thumbnail = format!("12x12+{}+{}", x - 6, y - 40);
     let brightness = |name: &str| -> Result<f64> {

@@ -4,6 +4,7 @@ use crate::{
     folder_panel::FolderStyle,
     views::{caption, styled_glyph},
 };
+use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, ButtonVariant, icons, tokens};
 use gpui::Focusable as _;
 use gpui_component::{
     Selectable as _,
@@ -121,6 +122,7 @@ impl Customize {
     pub(super) fn color_section(&self, cx: &Context<Self>) -> gpui::Div {
         let current = self.folder_style().color;
         let hex = format!("#{current:06X}");
+        let ui = crate::appearance::ui();
         let picker = ColorPicker::new(&self.color);
         let focus = picker.focus_handle(cx);
         let activate: crate::semantics::Click = std::rc::Rc::new({
@@ -155,54 +157,51 @@ impl Customize {
             h_flex()
                 .id("custom-color-trigger")
                 .key_context("Dialog")
-                .gap(px(8.))
+                .gap(tokens::SPACE_8)
                 .child(
-                    div()
-                        .id("custom-color-value")
-                        .cursor_pointer()
-                        .child(caption(hex))
+                    DesignButton::new(ui, "custom-color-value", hex)
+                        .variant(ButtonVariant::Tool)
+                        .size(ButtonSize::Compact)
+                        .build()
+                        .into_element()
                         .on_click(move |event, w, cx| activate(event, w, cx)),
                 )
                 .child(picker),
         );
         v_flex()
-            .gap(px(8.))
+            .gap(tokens::SPACE_8)
             .child(div().font_weight(FontWeight::SEMIBOLD).child("Color"))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(5.))
-                    .children(COLORS.into_iter().enumerate().map(|(i, (label, color))| {
-                        let active = color == current;
-                        Button::new(("color", i))
-                            .compact()
-                            .without_press_scale()
-                            .feedback_timing(120, crate::motion::ease)
-                            .accessible_as(accesskit::Role::Button, format!("Use {label} Color"))
-                            .accessible_properties(move |node| node.set_toggled(active.into()))
-                            .selected(active)
-                            .disabled(self.busy)
-                            .child(
-                                h_flex()
-                                    .gap(px(5.))
-                                    .child(
-                                        div()
-                                            .size(px(16.))
-                                            .rounded_full()
-                                            .bg(gpui::rgb(color))
-                                            .flex()
-                                            .justify_center()
-                                            .items_center()
-                                            .text_size(px(11.))
-                                            .when(active, |dot| dot.child("✓")),
-                                    )
-                                    .child(label),
-                            )
-                            .on_click(
-                                cx.listener(move |view, _, w, cx| view.set_color(color, w, cx)),
-                            )
-                    })),
-            )
+            .child(h_flex().flex_wrap().gap(tokens::SPACE_5).children(
+                COLORS.into_iter().enumerate().map(|(i, (label, color))| {
+                    let active = color == current;
+                    Button::new(("color", i))
+                        .compact()
+                        .without_press_scale()
+                        .feedback_timing(120, crate::motion::ease)
+                        .accessible_as(accesskit::Role::Button, format!("Use {label} Color"))
+                        .accessible_properties(move |node| node.set_toggled(active.into()))
+                        .selected(active)
+                        .disabled(self.busy)
+                        .child(
+                            h_flex()
+                                .gap(tokens::SPACE_5)
+                                .child(
+                                    div()
+                                        .size(tokens::ICON)
+                                        .rounded_full()
+                                        .bg(gpui::rgb(color))
+                                        .flex()
+                                        .justify_center()
+                                        .items_center()
+                                        .when(active, |dot| {
+                                            dot.child(icons::glyph("check", tokens::SPACE_12))
+                                        }),
+                                )
+                                .child(label),
+                        )
+                        .on_click(cx.listener(move |view, _, w, cx| view.set_color(color, w, cx)))
+                }),
+            ))
             .child(
                 h_flex()
                     .justify_between()

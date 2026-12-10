@@ -3,6 +3,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::controls::{Button, ControlFeedback};
 use crate::views::caption;
+use amplefile_desktop::ui::{icons, tokens};
 use amplefile_engine::{ChatToolImage, generated_image_path, read_generated_image};
 use amplefile_host::HostClient;
 use gpui::{AnyElement, App, Div, Image, ObjectFit, SharedString, Stateful, Window, div};
@@ -320,7 +321,7 @@ impl FileManager {
                             )
                             .h(px(28.))
                             .px(px(10.))
-                            .children(copied.then(|| div().child("✓")))
+                            .children(copied.then(|| icons::glyph("check", tokens::SPACE_12)))
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 v.copy_chat_picture(copy.clone(), w, cx)
                             })),

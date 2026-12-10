@@ -3,6 +3,7 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use amplefile_desktop::ui::{icons, tokens};
 use amplefile_engine::{HarnessModels, ModelChoice, ModelInfo};
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, SharedString, div};
@@ -116,7 +117,9 @@ pub fn options<V: 'static>(
                             .text_size(px(crate::appearance::text_size()))
                             .child(model.name.clone()),
                     )
-                    .when(current, |b| b.child("✓"))
+                    .when(current, |b| {
+                        b.child(icons::glyph("check", tokens::SPACE_12))
+                    })
                     .on_click(cx.listener(move |v, _, _, cx| choose(v, choice.clone(), cx))),
             );
         }

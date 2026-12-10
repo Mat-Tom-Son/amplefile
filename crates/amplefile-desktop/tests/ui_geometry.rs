@@ -1,0 +1,287 @@
+use amplefile_desktop::ui::tokens::*;
+use gpui::Pixels;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+struct Fixture {
+    release: String,
+    runs: Vec<Run>,
+}
+
+#[derive(Deserialize)]
+struct Run {
+    theme: String,
+    scale: f32,
+    states: BTreeMap<String, BTreeMap<String, Vec<Element>>>,
+}
+
+#[derive(Deserialize)]
+struct Element {
+    label: String,
+    classes: String,
+    rect: [f32; 4],
+    style: BTreeMap<String, String>,
+}
+
+impl Run {
+    fn element(&self, state: &str, selector: &str, label: &str) -> &Element {
+        let matches = &self.states[state][selector];
+        if label.is_empty() {
+            &matches[0]
+        } else {
+            matches
+                .iter()
+                .find(|element| element.label == label)
+                .unwrap_or_else(|| panic!("{state} {selector}: expected {label:?}"))
+        }
+    }
+
+    fn height(&self, state: &str, selector: &str, label: &str, token: Pixels) {
+        let element = self.element(state, selector, label);
+        same(
+            token,
+            element.rect[3],
+            &format!("{} {} {selector} {label}", self.theme, self.scale),
+        );
+    }
+
+    fn style(&self, state: &str, selector: &str, label: &str, property: &str, token: Pixels) {
+        let element = self.element(state, selector, label);
+        let expected = element.style[property]
+            .strip_suffix("px")
+            .unwrap()
+            .parse()
+            .unwrap();
+        same(
+            token,
+            expected,
+            &format!("{} {} {selector} {property}", self.theme, self.scale),
+        );
+    }
+
+    fn width(&self, state: &str, selector: &str, label: &str, token: Pixels) {
+        same(
+            token,
+            self.element(state, selector, label).rect[2],
+            selector,
+        );
+    }
+}
+
+fn same(token: Pixels, observed: f32, component: &str) {
+    let token: f32 = token.into();
+    // Chromium represents layout lengths in increments of 1/64 CSS pixel.
+    assert!(
+        (token - observed).abs() < 0.025,
+        "{component}: token {token}, observed {observed}"
+    );
+}
+
+#[test]
+fn file_window_geometry_matches_the_running_0_4_1_release() {
+    let fixture: Fixture = serde_json::from_str(include_str!(
+        "../../../benchmarks/native/product-parity/design-system/linux-0.4.1-geometry.json"
+    ))
+    .unwrap();
+    assert_eq!(fixture.release, "linux-0.4.1");
+    assert_eq!(fixture.runs.len(), 4);
+    for theme in ["light", "dark"] {
+        for scale in [1., 1.2] {
+            assert_eq!(
+                fixture
+                    .runs
+                    .iter()
+                    .filter(|run| run.theme == theme && run.scale == scale)
+                    .count(),
+                1
+            );
+        }
+    }
+    for run in fixture.runs {
+        let text_scale = if run.scale == 1. {
+            TextScale::Standard
+        } else {
+            TextScale::Large
+        };
+        let m = Metrics {
+            text_scale,
+            density: Density::Standard,
+        };
+        assert_eq!(m.text_scale.factor(), run.scale);
+        for (selector, size) in [
+            (".fm-sidebar-heading", Text::Caption),
+            (".fm-sidebar-item", Text::Body),
+            (".fm-info-tile", Text::Emphasis),
+        ] {
+            run.style("info", selector, "", "fontSize", m.font(size));
+            run.style("info", selector, "", "lineHeight", m.line(size));
+        }
+        run.style(
+            "settings",
+            ".settings-page-title",
+            "",
+            "fontSize",
+            m.font(Text::Title),
+        );
+        run.style(
+            "settings",
+            ".settings-page-title",
+            "",
+            "lineHeight",
+            m.line(Text::Title),
+        );
+        run.style(
+            "dialog",
+            ".fm-goto-field input",
+            "",
+            "fontSize",
+            m.font(Text::Heading),
+        );
+        run.style(
+            "providers",
+            ".ui-control",
+            "Update",
+            "lineHeight",
+            m.line(Text::Settings),
+        );
+        run.style(
+            "connect",
+            ".settings-field",
+            "",
+            "fontSize",
+            m.font(Text::Compact),
+        );
+        for (selector, label, height) in [
+            (
+                ".fm-sidebar-heading",
+                "Standard Folders",
+                m.standard_heading(),
+            ),
+            (".fm-sidebar-heading", "Connected Folders", m.heading()),
+            (".fm-sidebar-heading", "Chats", m.heading()),
+            (".fm-heading-add", "Add a Connected Folder", HEADING_ACTION),
+            (".fm-heading-add", "New Chat", CHAT_HEADING_ACTION),
+            (".fm-sidebar-item", "Recents", m.nav_row()),
+            (".fm-chat-row", "", m.chat_row()),
+            (".fm-update-button", "Update Codex", m.nav_row()),
+            (".fm-row", "", m.list_row()),
+            (".fm-info-tile", "Customize", m.tile()),
+            (".fm-sw", "", SWITCH_HEIGHT),
+            (".fm-suggest", "", m.chip()),
+            (".fm-suggests", "", m.suggestion_stack()),
+            (".fm-field", "", m.message_field()),
+            (".fm-field input", "", m.message_entry()),
+            (".fm-send", "Send", SEND_SIZE),
+            (".fm-toolbar", "", TOOLBAR_HEIGHT),
+            (".fm-tool", "Back", TOOL_HEIGHT),
+            (".fm-capsule", "", TOOL_GROUP_HEIGHT),
+        ] {
+            run.height("info", selector, label, height);
+        }
+        run.height("preview", ".fm-btn.is-small", "Open", m.compact_button());
+        run.height("menu", ".fm-menu-i", "", m.menu_row());
+        run.height("providers", ".ui-control", "Update", m.settings_button());
+        run.height(
+            "settings",
+            ".appearance-settings-save input",
+            "",
+            m.settings_field(),
+        );
+        run.height("trash", ".fm-btn.is-danger", "", m.standard_button());
+        run.height("connect", ".ui-control", "Cancel", m.standard_button());
+        run.height("connect", ".settings-field input", "", m.dialog_field());
+        run.style("item", ".fm-crow", "", "minHeight", m.info_row());
+        run.style("item", ".fm-crow", "", "marginBottom", -HAIRLINE);
+        run.width("info", ".fm-tool", "Back", TOOL_WIDTH);
+        run.width("info", ".fm-search", "", SEARCH_TOOL_WIDTH);
+        run.width("info", ".fm-update-mark", "", ICON_GUTTER);
+        run.width("info", ".fm-update-dot", "", UPDATE_DOT);
+        run.width("info", ".fm-sidebar-caret", "", NAV_CARET_WIDTH);
+        run.width("info", ".fm-tool svg", "", ICON);
+        run.width("info", ".fm-heading-add svg", "", SMALL_ICON);
+        run.width("info", ".fm-sw", "", SWITCH_WIDTH);
+        run.width("info", ".fm-sw-knob", "", SWITCH_KNOB);
+        run.width("connect", ".text-input-modal", "", DIALOG_WIDTH);
+        run.width("connect", ".ui-control", "Cancel", DIALOG_BUTTON_WIDTH);
+        for (depth, label) in [(0, "Japan tripWorking"), (1, "Bathroom remodel")] {
+            run.style(
+                "nested",
+                ".fm-sidebar-node .fm-sidebar-item",
+                label,
+                "paddingLeft",
+                m.nav_gutter(depth),
+            );
+        }
+        let selected = run.element(
+            "nested",
+            ".fm-sidebar-node .fm-sidebar-item",
+            "Bathroom remodel",
+        );
+        assert!(selected.classes.contains("is-current"));
+        for (selector, property, token) in [
+            (".fm-sidebar-heading", "paddingTop", SPACE_6),
+            (".fm-sidebar-heading", "paddingLeft", SPACE_8),
+            (".fm-sidebar-heading", "paddingRight", SPACE_2),
+            (".fm-heading-add", "borderTopLeftRadius", RADIUS_SMALL),
+            (".fm-sidebar-item", "borderTopLeftRadius", RADIUS_CONTROL),
+            (".fm-row", "borderTopLeftRadius", RADIUS_COMPACT),
+            (".fm-toolbar", "gap", SPACE_10),
+            (".fm-toolbar", "paddingLeft", SPACE_12),
+            (".fm-toolbar", "paddingRight", SPACE_14),
+            (".fm-capsule", "gap", SPACE_2),
+            (".fm-capsule", "paddingLeft", SPACE_3),
+            (".fm-capsule", "borderTopLeftRadius", RADIUS_CAPSULE),
+            (".fm-chat-lines", "gap", SPACE_1),
+            (".fm-info-tiles", "gap", SPACE_8),
+            (".fm-info-tiles", "marginTop", SPACE_16),
+            (".fm-info-tile", "gap", SPACE_4),
+            (".fm-info-tile", "borderTopWidth", BORDER),
+            (".fm-info-tile", "borderTopLeftRadius", RADIUS_CARD),
+            (".fm-update-button", "paddingLeft", SPACE_7),
+            (".fm-suggest", "gap", SPACE_7),
+            (".fm-suggest", "paddingLeft", SPACE_12),
+            (".fm-suggests", "marginBottom", SPACE_10),
+            (".fm-comp", "paddingLeft", SPACE_12),
+            (".fm-comp", "paddingBottom", SPACE_6),
+            (".composer-panel-meta", "marginLeft", SPACE_8),
+            (".composer-panel-meta", "marginRight", SPACE_9),
+            (".fm-field", "borderTopWidth", BORDER),
+            (".fm-field", "borderTopLeftRadius", RADIUS_MESSAGE),
+            (".fm-field", "paddingLeft", SPACE_14),
+            (".fm-field", "paddingTop", SPACE_4),
+        ] {
+            run.style("info", selector, "", property, token);
+        }
+        run.style(
+            "connect",
+            ".text-input-modal",
+            "",
+            "borderTopLeftRadius",
+            RADIUS_DIALOG,
+        );
+        run.style("connect", ".text-input-modal", "", "paddingTop", SPACE_18);
+        run.style("connect", ".text-input-modal", "", "paddingLeft", SPACE_20);
+        run.style("menu", ".fm-menu", "", "paddingLeft", SPACE_5);
+        run.style(
+            "dialog",
+            ".fm-goto",
+            "",
+            "borderTopLeftRadius",
+            RADIUS_SHEET,
+        );
+        for selector in [
+            ".fm-sidebar-name",
+            ".fm-chat-name",
+            ".fm-update-label",
+            ".fm-row-name",
+            ".fm-suggest span",
+        ] {
+            assert_eq!(
+                run.element("info", selector, "").style["textOverflow"],
+                "ellipsis",
+                "{selector}"
+            );
+        }
+    }
+}

@@ -5,6 +5,7 @@ use crate::controls::Button;
 use amplefile_core::{
     IndexActivity, RoleFields, SmartSearchMode, SmartSearchStatus, read_appearance,
 };
+use amplefile_desktop::ui::{icons::glyph as control_glyph, tokens};
 use amplefile_host::{AppearanceAct, FolderAct, HostClient, Surface, WindowAction};
 use gpui::{FontWeight, div};
 use gpui_component::Disableable as _;
@@ -522,7 +523,7 @@ impl Render for Customize {
                             .size(px(22.))
                             .ghost()
                             .tooltip("Close Customize Connected Folder")
-                            .label("×")
+                            .child(control_glyph("close", tokens::SMALL_ICON))
                             .accessible_as(
                                 accesskit::Role::Button,
                                 "Close Customize Connected Folder",

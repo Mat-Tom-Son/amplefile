@@ -69,7 +69,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?,
         state.clone(),
     );
-    let window = app.file_window("^AmpleFile$")?;
+    let window = app.file_window("^(AmpleFile|Link Workshop)$")?;
     let w = window.as_str();
     xd(&["windowactivate", "--sync", w])?;
     wait_for_first_paint(w)?;

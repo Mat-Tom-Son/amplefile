@@ -1142,15 +1142,16 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&id, evidence, "search.png")?;
     #[cfg(target_os = "linux")]
     {
-        accessibility.activate(atspi::Role::Button, "Close Search")?;
+        accessibility.activate(atspi::Role::Button, "Clear search")?;
         let file = accessibility.find(atspi::Role::ListItem, "DESIGN.md")?;
+        accessibility.activate(atspi::Role::Button, "Search")?;
         file.activate(&accessibility.bus)?;
         wait_until(
             || file.is_selected(&accessibility.bus).unwrap_or(false),
             "selected DESIGN.md",
         )?;
         xd(&["key", "Escape"])?;
-        let entry = "Work in ThinkPad-Desktop";
+        let entry = "Message the Worker";
         let composer = accessibility.find(atspi::Role::Entry, entry)?;
         assert!(!accessibility.visible(atspi::Role::Button, "Remove DESIGN.md")?);
         let center = |item: &atspi::Item| -> Result<(i32, i32)> {
@@ -1322,7 +1323,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     color?;
     xd(&["key", "Escape"])?;
     #[cfg(target_os = "linux")]
-    accessibility.activate(atspi::Role::Button, "Desktop")?;
+    accessibility
+        .find_when(atspi::Role::Button, "Desktop", |item| {
+            Ok(atspi::inside(item, "Sidebar")? && atspi::in_active_window(item)?)
+        })?
+        .activate(&accessibility.bus)?;
     at("Desktop")?;
     #[cfg(target_os = "linux")]
     select_file("a-source.txt")?;
@@ -1399,7 +1404,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["mousemove", "--window", &agent, "180", "400"])?;
     let submit_agent_message = |message: &str| -> Result<()> {
         #[cfg(target_os = "linux")]
-        let composer = focused(atspi::Role::Entry, "Message the AmpleFile Agent")?;
+        let composer = focused(atspi::Role::Entry, "Message AmpleFile Agent")?;
         #[cfg(not(target_os = "linux"))]
         thread::sleep(Duration::from_millis(220));
         xd(&["type", "--", message])?;
@@ -1447,7 +1452,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&agent, evidence, "agent.png")?;
     #[cfg(target_os = "linux")]
     {
-        let composer = accessibility.find(atspi::Role::Entry, "Message the AmpleFile Agent")?;
+        let composer = accessibility.find(atspi::Role::Entry, "Message AmpleFile Agent")?;
         let (x, y, width, height) = composer.screen_bounds(&accessibility.bus)?;
         xd(&[
             "windowfocus",

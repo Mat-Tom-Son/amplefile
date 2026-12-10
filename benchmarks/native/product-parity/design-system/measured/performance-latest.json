@@ -1,0 +1,596 @@
+{
+  "binaries": {
+    "base": {
+      "amplefile-desktop": "a1d518349fcc90e5db2d101333150f84027ebace7ac278520e26c669ed475f33",
+      "amplefile-engine": "af8a9bff2693f21389963d8ac722565df3533898825ad7abf25bbba82fde41aa"
+    },
+    "tip": {
+      "amplefile-desktop": "1a630dc3d0a616ca7c73942e6aeb71e7ee6dbd941a4e954998d1b28d868d7f73",
+      "amplefile-engine": "9b3bc409b99bca22cba8d68b4c51a7f433034d740a94a4b3186b8b54b28a1129"
+    }
+  },
+  "vulkanDriver": "lvp_icd.x86_64.json",
+  "lavapipeThreads": "4",
+  "pairs": [
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.00044719699963,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 6,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 25.522,
+            "wheelMs": [
+              33.738,
+              24.798,
+              24.751,
+              33.511,
+              33.821,
+              24.697,
+              24.886,
+              25.525
+            ],
+            "load": 2.98583984375,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 24.896,
+            "wheelMs": [
+              33.213,
+              34.464,
+              64.072,
+              27.257,
+              26.382,
+              63.644,
+              38.073,
+              41.203
+            ],
+            "load": 2.82666015625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.00037712500034,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 8,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 33.342,
+            "wheelMs": [
+              17.32,
+              26.018,
+              33.367,
+              25.34,
+              18.054,
+              26.316,
+              33.609,
+              16.703
+            ],
+            "load": 2.98583984375,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 27.652,
+            "wheelMs": [
+              34.344,
+              25.147,
+              26.884,
+              25.061,
+              25.026,
+              25.057,
+              25.009,
+              24.926
+            ],
+            "load": 4.58642578125,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "tip",
+        "base"
+      ],
+      "base": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000329425000018,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 15,
+            "engineTicks": 2
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 34.593,
+            "wheelMs": [
+              25.003,
+              25.007,
+              25.086,
+              25.091,
+              25.299,
+              25.057,
+              25.078,
+              25.095
+            ],
+            "load": 4.7041015625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 35.001,
+            "wheelMs": [
+              35.556,
+              25.049,
+              25.074,
+              25.11,
+              26.348,
+              24.96,
+              25.051,
+              24.951
+            ],
+            "load": 5.39013671875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000354963000063,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 20,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 24.818,
+            "wheelMs": [
+              24.871,
+              24.979,
+              25.3,
+              25.349,
+              24.936,
+              24.913,
+              24.89,
+              25.01
+            ],
+            "load": 4.32666015625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 42.267,
+            "wheelMs": [
+              33.647,
+              42.371,
+              43.037,
+              42.063,
+              35.005,
+              41.499,
+              42.377,
+              25.117
+            ],
+            "load": 5.5986328125,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.00039965799988,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 13,
+            "engineTicks": 0
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 33.247,
+            "wheelMs": [
+              24.79,
+              24.73,
+              25.023,
+              25.626,
+              24.768,
+              24.786,
+              24.988,
+              25.257
+            ],
+            "load": 3.47509765625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 16.643,
+            "wheelMs": [
+              33.294,
+              25.398,
+              25.065,
+              24.925,
+              25.164,
+              24.947,
+              25.174,
+              24.905
+            ],
+            "load": 3.32421875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000363008999557,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 11,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 25.078,
+            "wheelMs": [
+              24.907,
+              24.935,
+              25.372,
+              24.918,
+              25.525,
+              25.123,
+              33.726,
+              35.317
+            ],
+            "load": 3.26513671875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 34.184,
+            "wheelMs": [
+              33.584,
+              24.917,
+              24.818,
+              24.904,
+              24.919,
+              24.973,
+              24.964,
+              25.124
+            ],
+            "load": 3.45849609375,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "tip",
+        "base"
+      ],
+      "base": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.00031368600048,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 8,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 45.231,
+            "wheelMs": [
+              26.038,
+              24.83,
+              24.998,
+              25.519,
+              24.975,
+              24.912,
+              27.167,
+              42.239
+            ],
+            "load": 6.0888671875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 24.778,
+            "wheelMs": [
+              33.827,
+              24.841,
+              24.617,
+              24.757,
+              24.888,
+              25.109,
+              25.3,
+              33.059
+            ],
+            "load": 5.78076171875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000840998000058,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 14,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 31.141,
+            "wheelMs": [
+              35.11,
+              43.085,
+              26.472,
+              26.379,
+              28.979,
+              46.519,
+              36.952,
+              62.585
+            ],
+            "load": 8.390625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 25.867,
+            "wheelMs": [
+              43.012,
+              34.209,
+              27.116,
+              27.506,
+              24.929,
+              24.784,
+              24.782,
+              24.9
+            ],
+            "load": 5.76123046875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.001081510000404,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 10,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 44.237,
+            "wheelMs": [
+              33.063,
+              24.99,
+              36.491,
+              46.956,
+              37.67,
+              47.355,
+              37.521,
+              33.28
+            ],
+            "load": 7.8818359375,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 24.841,
+            "wheelMs": [
+              25.003,
+              24.931,
+              24.878,
+              33.446,
+              34.397,
+              24.876,
+              24.972,
+              33.245
+            ],
+            "load": 8.67431640625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "list": {
+          "attempt": 1,
+          "cpu": {
+            "idleSeconds": 30.000266005999947,
+            "clockTicksPerSecond": 100,
+            "desktopTicks": 9,
+            "engineTicks": 1
+          },
+          "wheel": {
+            "files": 100000,
+            "mode": "list",
+            "selectedMs": 45.392,
+            "wheelMs": [
+              49.257,
+              33.323,
+              41.547,
+              25.02,
+              48.39,
+              49.947,
+              46.503,
+              33.362
+            ],
+            "load": 8.99462890625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        },
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 37.511,
+            "wheelMs": [
+              44.107,
+              38.985,
+              44.326,
+              25.756,
+              33.677,
+              17.041,
+              42.125,
+              44.2
+            ],
+            "load": 8.4599609375,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "listWheelMs": {
+      "base": 25.206,
+      "tip": 25.679,
+      "medianPairedChange": 0.474,
+      "pairedChanges": [
+        0.474,
+        -0.125,
+        0.359,
+        10.773,
+        7.019
+      ]
+    },
+    "iconsWheelMs": {
+      "base": 25.062,
+      "tip": 26.023,
+      "medianPairedChange": 1.024,
+      "pairedChanges": [
+        -11.21,
+        16.719,
+        -0.173,
+        1.024,
+        15.567
+      ]
+    },
+    "stillDesktopCpuPercent": {
+      "base": 0.333,
+      "tip": 0.367,
+      "medianPairedChange": 0.067,
+      "pairedChanges": [
+        0.067,
+        0.167,
+        -0.067,
+        0.2,
+        -0.033
+      ]
+    },
+    "stillEngineCpuPercent": {
+      "base": 0.033,
+      "tip": 0.033,
+      "medianPairedChange": 0.0,
+      "pairedChanges": [
+        0.0,
+        -0.033,
+        0.033,
+        -0.0,
+        0.0
+      ]
+    }
+  }
+}

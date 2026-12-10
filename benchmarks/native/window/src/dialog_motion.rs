@@ -95,7 +95,14 @@ fn expect_entrance(
     Ok(())
 }
 
-fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> Result<Value> {
+fn chat_dialogs(
+    d: &Display,
+    id: u32,
+    log: &Path,
+    mode: &str,
+    reduced: bool,
+    folder: &str,
+) -> Result<Value> {
     // The pixel observer has its own connection so a synchronous XTEST
     // request from the input sender cannot block its reads.
     let pixels = Display::open()?;
@@ -103,7 +110,7 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let open_menu = |title: &str, entry: &str| -> Result<()> {
         d.point_at(id, 24, 24)?;
         let (stride, before_menu) = pixels.window_pixels(id)?;
-        activate("push button", &format!("Actions for {title}"))?;
+        activate("push button", &format!("Actions for {title} in {folder}"))?;
         let (x, y, width, height) = d.control_bounds(id, "menu item", entry)?;
         let sample_x = x + 5;
         let sample_y = y + 3;
@@ -300,7 +307,10 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
             "openingMsAndPixels":summary(&opening), "closingMsAndPixels":summary(&closing)}),
         );
     }
-    let confirmations = chat_dialogs(d, id, &chat, mode, reduced)
+    let folder_name = identity["name"]
+        .as_str()
+        .ok_or("The dialog fixture has no folder name")?;
+    let confirmations = chat_dialogs(d, id, &chat, mode, reduced, folder_name)
         .map_err(|error| format!("Chat confirmations ({mode}, reduced={reduced}): {error}"))?;
     // Reopening the window-local dialog must focus its field and select the original path.
     let dest = folder.join("Oak");

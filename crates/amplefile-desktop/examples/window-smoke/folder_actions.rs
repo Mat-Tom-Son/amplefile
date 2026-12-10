@@ -104,7 +104,10 @@ pub fn scenario(ev: &Path) -> Result<()> {
     let check_customize = |expected: &str| -> Result<()> {
         accessibility.activate(atspi::Role::MenuItem, "Customize Connected Folder")?;
         accessibility.find(atspi::Role::Dialog, "Customize Connected Folder")?;
-        let name = accessibility.find(atspi::Role::Entry, "Name")?;
+        let name = accessibility.find(
+            atspi::Role::Entry,
+            &format!("Connected Folder name for {expected}"),
+        )?;
         wait_until(
             || {
                 name.text(&accessibility.bus)
