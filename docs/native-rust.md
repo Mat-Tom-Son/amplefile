@@ -80,9 +80,18 @@ The [AccessKit patch record](../vendor/accesskit_atspi_common/PATCHES.md)
 pins the upstream source and documents the check for unrecorded changes.
 
 The file window compares its collected tree with the previous frame and
-sends AccessKit the nodes whose semantics changed. AT-SPI scrolling moves
-the file viewport while keeping the current selection. Icon view groups
-its visible file cells by row.
+sends AccessKit the nodes whose semantics changed. In List view, the table
+contains its named column headers and virtualized file rows, with one cell
+per displayed column. Recents uses the same table structure with a Where
+column. AT-SPI scrolling moves the file viewport while keeping the current
+selection. Icons groups its visible file cells by row.
+
+The compact toolbar Search entry stays available in folders, Recents and
+Trash. It expands to take a query and offers **Clear Search** while there is
+text. Customize exposes the Custom Color trigger as **Choose Connected
+Folder Color**. Finished turns with multiple saved steps open folded under
+their summary. Expanding the summary reveals the steps in their recorded order,
+including a Thought disclosure and the separate file action for a Read.
 
 Drives exposes separate open and Eject buttons for a mounted volume, or a
 Mount button for a mountable volume. The row waits for the device command

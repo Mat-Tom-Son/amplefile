@@ -12,7 +12,7 @@ Reviewed all 37 states in both themes using the checked-in geometry tables, the 
 | Chats landmark and Chats button, Places list, Drives, Standard Folders and Connected Folders lists, inline Working text, folder status in the button name | Chats panel and Hide Chats control, folder groups, activity mark, Filter Chats | Role and name differences. The filter stays per the Archive owner decision. Sidebar Chat action names in 0.4.1 include the owning Connected Folder. Mount names, eject buttons, update indicators and expanded Field Studies differences vary by theme and fixture. |
 | Path buttons including File System, home, the profile components, folders, and ellipsis | Breadcrumb links, release-only path components when one side collapses earlier | Name and role difference. A single activation copies the path. Pointer double-click opens a folder. Collapsed paths and temporary path names account for remaining row differences. |
 | Show or hide the panel | Hide Panel or Show Panel | Name difference on the same toggle. |
-| Search &lt;folder&gt; or Search Trash entry in the toolbar | Search button that opens the query field | The query and scope already work. The always-mounted toolbar entry is a missing entry-point behavior. The clear-query action is separate from toolbar placement. |
+| Search &lt;folder&gt; or Search Trash entry in the toolbar | Search button that opens the query field | The query and scope already worked. The follow-up moved the editable entry into the toolbar. |
 | No ordinary footer status | Item/selection count with available disk space | Remove the ordinary footer status and its per-load/per-watch space probes. Search progress is present on both sides. The space tooltip on mounted drives is a separate released behavior. |
 | Message the Worker, Send when empty, and Change the model saved for &lt;owner&gt;. Selected model: &lt;model&gt; | Work in &lt;folder&gt;, Send Message when empty, Model, &lt;model&gt; | Name differences on existing controls. The model picker already saves the folder-level choice. |
 
@@ -30,8 +30,8 @@ Reviewed all 37 states in both themes using the checked-in geometry tables, the 
 | info-standard | Same file details and Connect paragraph. The baseline captures retained a PDF selection on one or both sides. The paired Search frames show that unselected Standard Folder Info has extra Rust metadata. Standard Folder roots now show the folder count and Calculate Size. Item details still apply to a selected file or folder or to a nested location. |
 | info-connected | Folder title, Automation heading, Info and History landmark and Info scroll pane are roles for existing controls. Common Search, Chat and model names apply. Drive volumes vary with session. |
 | history | Scroll pane and Changes, restore point title/date/count and Undo are present visually. The Undo accessible name includes the date. Common composer and table roles apply. |
-| customize | Name becomes Connected Folder name for Research Atlas. Appearance Options has disclosure semantics in 0.4.1. The color picker works in Rust and needs a named actionable trigger. Icon category and preset grouping, dialog heading and Worker section are role differences. The model button needs its label and harness. Role and Smart Search appear below the crop in 0.4.1 and belong to the existing dialog. |
-| worker-chat | The question title-group and field roles differ. The free-text box and Pi choice descriptions were missing and are implemented. Runs on Pi is already rendered by the Chat header, where the long fixture title clips it in Rust. Read and Field notes.txt are a step summary and separate open-file action in 0.4.1. Rust now gives the live read step a separate filename action. The historical Read disclosure and Thinking summary still differ. |
+| customize | Name becomes Connected Folder name for Research Atlas. Appearance Options has disclosure semantics in 0.4.1. The follow-up exposes the trigger as Choose Connected Folder Color. Icon category and preset grouping, dialog heading and Worker section are role differences. The model button needs its label and harness. Role and Smart Search appear below the crop in 0.4.1 and belong to the existing dialog. |
+| worker-chat | The question title-group and field roles differ. The free-text box and Pi choice descriptions were missing and are implemented. Runs on Pi is already rendered by the Chat header, where the long fixture title clips it in Rust. Read and Field notes.txt are a step summary and separate open-file action in 0.4.1. Rust now gives the live read step a separate filename action. The follow-up groups the historical Read and Thought disclosures. |
 | message-suggestions | Generated requests and the Automation toggle are paired. The warm-return defect is temporal and is covered by the dedicated AT-SPI journey. The Automation heading, Info region and composer/model names are shared differences. |
 | model-picker | Model for Next Message is the popup list name in 0.4.1. Rust exposes it as the heading and calls the list Chat Models. Pi grouping and option selection already exist. |
 | context-control | The pending Context label, Compact Chat and update notice appear on both sides. Read versus Thought and Read a file come from different projection of the same seeded thinking/read steps. The Runs on Pi mark is clipped in Rust. |
@@ -52,27 +52,22 @@ Reviewed all 37 states in both themes using the checked-in geometry tables, the 
 | go-to-folder | Tab completes a name · Return opens it is a paragraph in 0.4.1 and a status in Rust. Dialog coverage and dynamic path completions are present. |
 | context-menu | The core commands are paired. Rust's Action/context wrapper exposure and ordinary selection/available-space status account for one-sided rows, along with the common background controls. |
 | action-menu | Commands are paired. Rust adds a named menu wrapper. Undo and History visible behind the menu have the same name/role differences as History. |
-| search | Clear search should clear the query and keep the entry focused. Rust showed Close Search and both file view switches while query results were active. Apply the same clear action in Trash. Result table roles, the Search scope grouping, the scoped Path label, and unselected Standard Folder Info account for the remaining one-sided rows. |
+| search | Clear search restores the folder and keeps the entry focused, including in Trash. The follow-up puts that action inside the toolbar entry. Result table roles, the Search scope grouping, the scoped Path label, and unselected Standard Folder Info account for the remaining one-sided rows. |
 | agent-popover | Message AmpleFile Agent and the named model control are label differences. The underlying main window is on Project Notes in one capture and Research Atlas in another, accounting for Connect This Folder versus Customize, Automations, generated suggestions, Info/History and Search. Close buttons share the Folder Tabs decision. |
 | trash | The Original Location, Date Deleted, Size and filename are present. Table versus list roles and footer Path label differ. The Recently Deleted pointer exists at the top of both Trash views. |
-| recents | File table, Where values and date columns already exist. Table/list and Path label are role differences. Rust's ordinary footer count is extra. |
+| recents | File table, Where values and date columns are present. The follow-up exposes the list as a table. The Path label still differs. Rust's ordinary footer count is extra. |
 | tour | The release exposes controls behind the active tour modal. Rust exposes the dialog and the current spotlight target. The recorded difference is modal accessibility scope, plus the deferred Browser step. |
 
 ## Remaining work
 
-The focused behavior fixes do not close the full visual sweep. The toolbar
-Search entry still expands through Rust's separate search field. The
-file-list table roles, some Settings roles,
-Chat trail grouping, sidebars and named view landmarks still need independent
-accessibility work. The Custom Color picker needs an accessible action bound
-to the actual picker trigger. Changes to placement, clipping and shared
-component layout belong to the design-system lane.
+The follow-up lane covers the toolbar Search entry, virtualized List view
+table roles, the Custom Color trigger, and the disclosure for older
+Chats. [Paired screenshots and AT-SPI assertions](missing-features-2.md)
 
-- Search entry point and compact toolbar placement [toolbar.rs](../../../crates/amplefile-desktop/src/toolbar.rs#L157)
-- Virtualized list table roles [file_list.rs](../../../crates/amplefile-desktop/src/file_list.rs#L645)
-- Accessible Custom Color trigger [customize_appearance.rs](../../../crates/amplefile-desktop/src/customize_appearance.rs#L165)
-- Read and Thinking disclosure grouping [chat_steps.rs](../../../crates/amplefile-desktop/src/chat_steps.rs#L292)
-- Settings model selectors [settings_models.rs](../../../crates/amplefile-desktop/src/settings_models.rs#L204)
+The full visual sweep still has differences in Settings model selectors,
+sidebar roles, named view landmarks, and the separate Search Results and
+Trash collection roles. Changes to clipping and shared component layout
+belong to the design-system lane.
 
 Snooze, Preview File Reveal, the chat list alias and harness probe have no
 controls in the current Rust build. Archive and its Chats filter stay. The
