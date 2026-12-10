@@ -553,6 +553,9 @@ impl FileManager {
         if updated_selection {
             self.refresh_item_info(cx);
         }
+        self.chrome
+            .tour
+            .observe_listing(&self.nav.path, &self.browser.entries);
         cx.notify();
     }
 }

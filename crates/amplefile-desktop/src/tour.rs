@@ -292,6 +292,20 @@ impl Guide {
         actions
     }
 }
+impl Guide {
+    pub(super) fn observe_listing(&mut self, path: &Path, entries: &file_list::Listing) {
+        const MISSING_FOLDER: &str = "AmpleFile couldn’t find the folder in Documents.";
+        if self.step == Some(Open)
+            && let Some(target) = &self.target
+            && target.parent() == Some(path)
+            && entries.index(target).is_none()
+            && self.error.as_deref() != Some(MISSING_FOLDER)
+        {
+            self.error = Some(MISSING_FOLDER.into());
+        }
+    }
+}
+
 impl FileManager {
     pub(super) fn tour_copy(&self, step: Step) -> (&'static str, String) {
         if step == Chats && self.sidebar.chats.is_empty() {
@@ -464,20 +478,15 @@ impl FileManager {
         if let Some(target) = self.chrome.tour.target.as_ref() {
             if self.chrome.tour.step == Some(Open) && self.nav.path == *target {
                 self.tour_step(Connect, w, cx);
-            } else if self.chrome.tour.step == Some(Open)
-                && target
-                    .parent()
-                    .is_some_and(|parent| parent == self.nav.path)
-                && self.browser.entries.index(target).is_none()
-            {
-                self.chrome.tour.error =
-                    Some("AmpleFile couldn’t find the folder in Documents.".into());
             } else if self.chrome.tour.step == Some(Connect)
                 && self.nav.folder.as_ref().is_some_and(|f| f.root == *target)
             {
                 self.tour_step(Storage, w, cx);
             }
         }
+        self.chrome
+            .tour
+            .observe_listing(&self.nav.path, &self.browser.entries);
     }
     pub fn tour_command(
         &mut self,
