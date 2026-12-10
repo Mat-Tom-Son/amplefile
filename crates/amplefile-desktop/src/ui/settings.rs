@@ -392,7 +392,8 @@ impl SettingsRow {
 
     /// The .settings-list starts below the top inset of its enclosing section.
     pub fn list_panel(ui: Ui, card: Div) -> Div {
-        super::Card::render(ui, [card]).pt(SPACE_18)
+        let inset = SPACE_18 + SPACE_28 * (ui.metrics.text_scale.factor() - 1.);
+        super::Card::render(ui, [card]).pt(inset)
     }
 
     pub fn list_details() -> Div {
