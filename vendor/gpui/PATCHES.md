@@ -122,6 +122,10 @@ follows patch dependencies.
     inside the element and interpolate their thickness and color with resolved
     style transitions. Their paint leaves layout and hitboxes fixed.
 
+28. [Known uniform item size](patches/filelist-28-uniform-item-size.patch)
+    lets callers provide item dimensions directly. Icons already owns the row
+    dimensions and skips constructing an extra row in layout and prepaint.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

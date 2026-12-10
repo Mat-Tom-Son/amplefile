@@ -613,7 +613,7 @@ impl FileManager {
                     "files",
                     self.entries.len().div_ceil(columns),
                     cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
-                        if range.contains(&0) {
+                        if (grid && !range.is_empty()) || range.contains(&0) {
                             this.first_row_frame(w);
                         }
                         let accessible = this.accessibility.is_listening();
@@ -689,6 +689,12 @@ impl FileManager {
                             .collect()
                     }),
                 )
+                .when(grid, |list| {
+                    list.with_item_size(gpui::size(
+                        (self.contents_width(window) - tokens::SPACE_16 * 2.).max(Pixels::ZERO),
+                        tokens::FILE_TILE_STRIDE,
+                    ))
+                })
                 .track_scroll(self.scroll.clone())
                 .flex_1(),
             );
