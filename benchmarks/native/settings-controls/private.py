@@ -165,9 +165,10 @@ try:
     set_master_search(True)
     passed("Smart Search persisted Off and On")
     # Start at the actual folder, enable its index from Info and return from Customize.
-    press("Close Settings");wait_closed("AmpleFile Settings")
+    press("Close Settings");wait_closed("Close Settings")
     call(build/"amplefile","connected-folders","register","--path",folder,"--json")
     call(xd,"windowfocus",win,"key","ctrl+r")
+    press(folder.name, scope=("Connected Folders", Atspi.Role.PANEL))
     if node("Info", Atspi.Role.PAGE_TAB) is None:
         press("Show or hide the panel")
     info = eventually(lambda: node("Info", Atspi.Role.PAGE_TAB), "the Info tab")
