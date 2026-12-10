@@ -385,7 +385,9 @@ class Journey:
                 self.click_at(left + width // 2, top + 320, button=5, repeat=3)
                 self.click("Text Size", "combo box")
                 self.key("End", "Return")
-            self.click("Close Settings", "button")
+            close = self.find("Close Settings", "button")
+            activate(close)
+            wait("Settings to close", lambda: not get(self.rows(), "Close Settings", "button"))
         self.find(r"Compare contractor estimates.*", "button", (0, 300), seconds=25)
         self.click(r"Compare contractor estimates.*", "button", (0, 300))
         expand = "Show Children of Compare contractor estimates"
