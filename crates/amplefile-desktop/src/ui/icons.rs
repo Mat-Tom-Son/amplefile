@@ -51,9 +51,6 @@ impl AssetSource for Icons {
 }
 
 pub fn asset(path: &str) -> Option<&'static [u8]> {
-    if path == super::file_artwork::DOCUMENT_RULES {
-        return Some(include_bytes!("../../assets/file-document-rules.svg"));
-    }
     // The toolkit still names its icons by path. Use the same artwork when
     // it renders one of the commands the file window draws itself.
     let path = match path {

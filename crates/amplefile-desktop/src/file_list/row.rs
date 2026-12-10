@@ -1,7 +1,7 @@
 //! Paint one visible file and route its pointer and accessibility actions.
 use super::*;
 use crate::file_icons::EntryIcon;
-use amplefile_desktop::ui::{FileArtwork, FileRow, ResultColumns};
+use amplefile_desktop::ui::{FileRow, ResultColumns};
 
 fn table_cell(
     accessible: bool,
@@ -175,43 +175,30 @@ impl FileManager {
                 }
             }));
         if grid {
-            let artwork = if !selected
-                && !is_link
-                && picture.is_none()
-                && let EntryIcon::File(icon @ FileArtwork::Document { .. }) = artwork
-            {
-                let size = tokens::FILE_TILE_ICON;
-                let art = icon
-                    .render(size, true)
-                    .when_some(icon_opacity, |art, opacity| art.opacity(opacity));
-                FileTile::position_artwork(art, tile_stride, FileArtwork::document_size(size))
-                    .into_any_element()
-            } else {
-                let art = match picture {
-                    Some(pic) => gpui::img(pic)
-                        .w(tokens::FILE_THUMBNAIL_WIDTH)
-                        .h(tokens::FILE_THUMBNAIL_HEIGHT)
-                        .rounded(tokens::SPACE_3)
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
-                        .into_any_element(),
-                    None => glyph(tokens::FILE_TILE_ICON, false),
-                };
-                FileTile::artwork(ui, selected)
-                    .child(art)
-                    .when(is_link, |icon| icon.relative().child(link_badge(true)))
-                    .into_any_element()
+            let art = match picture {
+                Some(pic) => gpui::img(pic)
+                    .w(tokens::FILE_THUMBNAIL_WIDTH)
+                    .h(tokens::FILE_THUMBNAIL_HEIGHT)
+                    .rounded(tokens::SPACE_3)
+                    .object_fit(gpui::ObjectFit::Contain)
+                    .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
+                    .into_any_element(),
+                None => glyph(tokens::FILE_TILE_ICON, false),
             };
+            let artwork = FileTile::artwork(ui, selected)
+                .child(art)
+                .when(is_link, |icon| icon.relative().child(link_badge(true)));
             let name = FileTile::caption(ui, selected, focused)
                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                 .when(changed, |name| {
                     name.child(worker_change_dot(&file.path, selected && focused))
                 })
                 .child(name_text);
+            let caption = FileTile::caption_position().child(name);
             let caption = if selected {
-                icon_caption::deferred(FileTile::caption_position().child(name))
+                icon_caption::deferred(caption)
             } else {
-                FileTile::position_caption(name).into_any_element()
+                caption.into_any_element()
             };
             out = out.child(artwork).child(caption);
         } else if self.special == Some(SpecialPlace::Recents) {

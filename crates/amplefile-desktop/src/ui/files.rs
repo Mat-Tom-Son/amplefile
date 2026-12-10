@@ -1,7 +1,7 @@
 //! Layout for the released file window's reusable file-content components.
 
 use super::{ListRow, Ui, row, tokens::*};
-use gpui::{Div, ElementId, Pixels, Rgba, Size, Stateful, div, prelude::*};
+use gpui::{Div, ElementId, Pixels, Rgba, Stateful, div, prelude::*};
 
 /// .fm-list-head and .fm-col, shared by file and result tables.
 pub struct ColumnHeader;
@@ -131,22 +131,13 @@ impl FileTile {
             .when(selected, |art| art.bg(ui.palette.selected))
     }
 
-    pub fn position_artwork(art: Div, stride: Pixels, size: Size<Pixels>) -> Div {
-        art.absolute()
-            .left((stride - SPACE_6 - size.width) / 2.)
-            .top(SPACE_4 + (FILE_TILE_ART_HEIGHT - size.height) / 2.)
-    }
-
     pub fn caption_position() -> Div {
-        Self::position_caption(row()).justify_center()
-    }
-
-    pub fn position_caption(caption: Div) -> Div {
-        caption
+        row()
             .absolute()
             .top(SPACE_4 + FILE_TILE_ART_HEIGHT + SPACE_6)
             .left(SPACE_2)
             .right(SPACE_2)
+            .justify_center()
     }
 
     pub fn caption(ui: Ui, selected: bool, focused: bool) -> Div {
