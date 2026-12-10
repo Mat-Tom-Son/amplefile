@@ -301,3 +301,23 @@ The merged workspace passed 612 tests and all 34 Engine harness-protocol
 scenarios, with 21 tests ignored and no failures. Formatting, the all-target
 workspace check, geometry lint and six visual comparison unit tests passed.
 [Merged workspace run](../../../../target/ui-filelist-checks/integrated-workspace-tests.log)
+
+The Icons follow-up passed the complete workspace suite with the same 612
+passing tests, all 34 Engine harness-protocol scenarios and 21 ignored tests.
+With `CARGO_PROFILE_TEST_DEBUG` unset, the harness-protocol binary was
+95,311,744 bytes. The Listing Details walk and the File Window and Pointer
+Feedback journeys passed again.
+[Workspace log](../../../../target/ui-filelist-checks/qualification-workspace-tests.log) ·
+[Listing Details](../../../../target/ui-filelist-checks/qualification-listing-details.log) ·
+[File Window](../../../../target/ui-filelist-checks/qualification-window-file-window.log) ·
+[Pointer Feedback](../../../../target/ui-filelist-checks/qualification-pointer-feedback.log)
+
+```sh
+cargo fmt --all
+python3 -I scripts/check-ui-geometry.py
+python3 -I scripts/check-gpui-vendor.py
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings
+env -u CARGO_PROFILE_TEST_DEBUG AMPLEFILE_JOURNEY_TIMEOUT_SECONDS=3600 \
+  bash target/ui-filelist-cargo.sh cargo test --workspace --locked --offline -j 4 --no-fail-fast
+```
