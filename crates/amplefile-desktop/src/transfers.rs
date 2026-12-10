@@ -2,6 +2,7 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::file_clipboard::Selection;
+use amplefile_desktop::ui::tokens::{SPACE_4, SPACE_8};
 use amplefile_host::{HostClient, WindowAction};
 use gpui::{WeakEntity, div};
 use serde_json::{Value, json};
@@ -248,8 +249,8 @@ impl Render for DragLabel {
             div()
                 .bg(rgb(Color::ActiveSelection))
                 .text_color(rgb(Color::Text))
-                .px(px(8.))
-                .py(px(4.))
+                .px(SPACE_8)
+                .py(SPACE_4)
                 .rounded_md()
                 .child(label.clone())
         }))

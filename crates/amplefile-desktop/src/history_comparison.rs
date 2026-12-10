@@ -1,6 +1,9 @@
 //! Presentation of the bounded comparison produced by the shared History reader.
 use super::*;
 use crate::appearance::theme::Color;
+use amplefile_desktop::ui::tokens::{
+    HISTORY_CODE_ROW_HEIGHT, SPACE_3, SPACE_5, SPACE_6, SPACE_8, SPACE_12,
+};
 #[path = "history_text.rs"]
 mod history_text;
 use crate::{appearance::rgb, controls::Button, views::caption};
@@ -9,7 +12,6 @@ use gpui_component::{Selectable as _, h_flex, v_flex};
 pub(super) use history_text::HistoryText;
 use serde::Deserialize;
 
-pub(super) const ROW_HEIGHT: f32 = 22.;
 pub(super) const DIFF_VIEW_ROWS: usize = 13;
 
 #[derive(Deserialize)]
@@ -262,7 +264,7 @@ pub(super) fn render(
         Ok(comparison) => comparison,
         Err(error) => {
             return v_flex()
-                .gap(px(6.))
+                .gap(SPACE_6)
                 .child(
                     h_flex()
                         .justify_between()
@@ -279,7 +281,7 @@ pub(super) fn render(
                 );
         }
     };
-    let mut body = v_flex().gap(px(8.)).child(
+    let mut body = v_flex().gap(SPACE_8).child(
         h_flex()
             .justify_between()
             .child(
@@ -330,14 +332,14 @@ pub(super) fn render(
                             ("diff-line", i),
                             comparison.diff_row(i),
                             h_flex()
-                                .h(px(ROW_HEIGHT))
-                                .gap(px(5.))
-                                .px(px(6.))
+                                .h(HISTORY_CODE_ROW_HEIGHT)
+                                .gap(SPACE_5)
+                                .px(SPACE_6)
                                 .font_family("monospace")
                                 .when_some(color, |row, color| {
                                     row.bg(rgb(color)).text_color(rgb(Color::Text))
                                 })
-                                .child(div().w(px(12.)).child(sign))
+                                .child(div().w(SPACE_12).child(sign))
                                 .child(div().whitespace_nowrap().child(line.clone())),
                         )
                     })
@@ -346,9 +348,7 @@ pub(super) fn render(
         )
         .track_scroll(view.diff_scroll.clone())
         .w_full()
-        .h(px(
-            comparison.lines.rows.len().min(DIFF_VIEW_ROWS) as f32 * ROW_HEIGHT
-        ))
+        .h(HISTORY_CODE_ROW_HEIGHT * comparison.lines.rows.len().min(DIFF_VIEW_ROWS) as f32)
         .with_horizontal_sizing_behavior(gpui::ListHorizontalSizingBehavior::Unconstrained);
         body = body.child(list);
     }
@@ -360,7 +360,7 @@ fn technical(
     comparison: &Comparison,
     cx: &Context<super::version_history::VersionHistory>,
 ) -> Div {
-    let mut details = v_flex().gap(px(8.)).child(
+    let mut details = v_flex().gap(SPACE_8).child(
         Button::new("technical-details")
             .label("Technical Details")
             .accessible()
@@ -381,14 +381,14 @@ fn technical(
                 caption(comparison.path.display().to_string()),
             ))
             .child(
-                h_flex().items_start().gap(px(12.)).children(
+                h_flex().items_start().gap(SPACE_12).children(
                     comparison
                         .observations(saved_target)
                         .map(|(title, observation)| {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .gap(px(3.))
+                                .gap(SPACE_3)
                                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                                 .children(observation.detail_lines().into_iter().enumerate().map(
                                     move |(i, line)| {

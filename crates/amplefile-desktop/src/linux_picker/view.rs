@@ -10,8 +10,11 @@ use crate::{
 };
 use accesskit::{Live, NodeId, Role, SortDirection};
 use amplefile_core::EntryKind;
-use amplefile_desktop::ui::{icons, tokens};
-use gpui::{Context, Render, Window, div, img, prelude::*, px, uniform_list};
+use amplefile_desktop::ui::{
+    icons,
+    tokens::{self, *},
+};
+use gpui::{Context, Render, Window, div, img, prelude::*, uniform_list};
 use gpui_component::{ActiveTheme, Disableable, Selectable, StyledExt, input::Input};
 use std::{path::Path, rc::Rc};
 
@@ -28,7 +31,7 @@ impl Dialog {
             .track_scroll(&self.sidebar_scroll)
             .flex()
             .flex_col()
-            .gap_5()
+            .gap(SPACE_20)
             .px_3()
             .py_5()
             .border_r_1()
@@ -36,8 +39,12 @@ impl Dialog {
             .bg(rgb(Color::Sidebar))
             .children(
                 crate::assets::brand_lockup(cx.theme().is_dark()).map(|image| {
-                    Description::new("chooser-lockup", Role::Image, "AmpleFile")
-                        .wrap(img(image).ml_1().w(px(130.)).h(px(24.)))
+                    Description::new("chooser-lockup", Role::Image, "AmpleFile").wrap(
+                        img(image)
+                            .ml(SPACE_4)
+                            .w(FILE_PICKER_LOCKUP_WIDTH)
+                            .h(SPACE_24),
+                    )
                 }),
             )
             .children(
@@ -48,7 +55,12 @@ impl Dialog {
                         let group = div()
                             .flex()
                             .flex_col()
-                            .child(div().px_2().py_2().text_sm().font_semibold().child(*label))
+                            .child(
+                                appearance::geometry()
+                                    .text(div().px(SPACE_8).py(SPACE_8), Text::Compact)
+                                    .font_semibold()
+                                    .child(*label),
+                            )
                             .children(places.iter().enumerate().map(|(i, place)| {
                                 let path = place.path.clone();
                                 Button::new(("place", i))
@@ -74,8 +86,8 @@ impl Dialog {
             .size_full()
             .flex()
             .items_center()
-            .gap_2()
-            .p_3()
+            .gap(SPACE_8)
+            .p(SPACE_12)
             .child(
                 Button::new("parent")
                     .child(icons::glyph("arrow-up", tokens::SMALL_ICON))
@@ -128,7 +140,7 @@ impl Dialog {
             .flex()
             .items_center()
             .px_3()
-            .h(px(25.))
+            .h(FILE_PICKER_HEADER_HEIGHT)
             .flex_shrink_0()
             .bg(rgb(Color::Stripe))
             .children(
@@ -239,11 +251,11 @@ impl Dialog {
                                 div()
                                     .id(("file", key.0))
                                     .w_full()
-                                    .h(px(26.))
+                                    .h(FILE_PICKER_ROW_HEIGHT)
                                     .px_3()
                                     .flex()
                                     .items_center()
-                                    .rounded_sm()
+                                    .rounded(RADIUS_SMALL)
                                     .when(i % 2 == 1, |d| d.bg(rgb(Color::Stripe)))
                                     .map(|d| {
                                         if chosen {
@@ -259,7 +271,7 @@ impl Dialog {
                                         column(div(), Sort::Name)
                                             .flex()
                                             .items_center()
-                                            .gap_2()
+                                            .gap(SPACE_8)
                                             .child(entry_glyph(&entry.path, directory, 18.))
                                             .child(div().truncate().child(entry.name.clone())),
                                     ))
@@ -348,13 +360,13 @@ impl Dialog {
 
     fn footer(&self, cx: &Context<Self>) -> impl IntoElement {
         let mut footer = div()
-            .min_h(px(66.))
+            .min_h(FILE_PICKER_FOOT_HEIGHT)
             .flex_shrink_0()
             .justify_center()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
+            .gap(SPACE_8)
+            .p(SPACE_12)
             .border_t_1()
             .border_color(rgb(Color::Border))
             .when_some(self.error.clone(), |d, error| {
@@ -369,7 +381,7 @@ impl Dialog {
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(SPACE_8)
                         .child("File name")
                         .child(semantics::input(
                             "picker-name",
@@ -388,7 +400,7 @@ impl Dialog {
                 div().truncate().child(names),
             ));
         }
-        let mut actions = div().flex().flex_wrap().items_center().gap_2();
+        let mut actions = div().flex().flex_wrap().items_center().gap(SPACE_8);
         if let Some((label, _)) = self.request.filters.get(self.filter) {
             let filters: Vec<_> = self
                 .request
@@ -460,7 +472,7 @@ impl Dialog {
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(SPACE_8)
                         .child(label.clone())
                         .child(
                             MenuButton::select(
@@ -533,9 +545,9 @@ impl Dialog {
                             .tab_group()
                             .flex()
                             .flex_col()
-                            .gap_3()
-                            .p_5()
-                            .rounded_md()
+                            .gap(SPACE_12)
+                            .p(SPACE_20)
+                            .rounded(RADIUS_CONTROL)
                             .bg(rgb(Color::Card))
                             .border_1()
                             .border_color(rgb(Color::Border))
@@ -549,7 +561,7 @@ impl Dialog {
                                 div()
                                     .flex()
                                     .justify_end()
-                                    .gap_2()
+                                    .gap(SPACE_8)
                                     .child(
                                         Description::new("cancel-replace", Role::Button, "Cancel")
                                             .focused_with(self.cancel_replace.clone())
@@ -559,7 +571,7 @@ impl Dialog {
                                                     .id("cancel-replace-button")
                                                     .track_focus(&self.cancel_replace)
                                                     .tab_stop(true)
-                                                    .rounded_md()
+                                                    .rounded(RADIUS_CONTROL)
                                                     .px_3()
                                                     .py_2()
                                                     .child("Cancel")
@@ -583,7 +595,7 @@ impl Dialog {
                                                 .id("confirm-replace-button")
                                                 .track_focus(&self.confirm_replace)
                                                 .tab_stop(true)
-                                                .rounded_md()
+                                                .rounded(RADIUS_CONTROL)
                                                 .px_3()
                                                 .py_2()
                                                 .bg(rgb(Color::ActiveSelection))
@@ -610,10 +622,17 @@ fn cell(id: &'static str, text: &str, index: usize, element: gpui::Div) -> impl 
 
 fn column(element: gpui::Div, sort: Sort) -> gpui::Div {
     match sort {
-        Sort::Name => element.flex_1().min_w_0().pr_2(),
-        Sort::Modified => element.w(px(138.)).flex_shrink_0().pr_2(),
-        Sort::Size => element.w(px(74.)).text_right().flex_shrink_0().pr_2(),
-        Sort::Kind => element.w(px(106.)).flex_shrink_0(),
+        Sort::Name => element.flex_1().min_w_0().pr(SPACE_8),
+        Sort::Modified => element
+            .w(FILE_PICKER_MODIFIED_WIDTH)
+            .flex_shrink_0()
+            .pr(SPACE_8),
+        Sort::Size => element
+            .w(FILE_PICKER_SIZE_WIDTH)
+            .text_right()
+            .flex_shrink_0()
+            .pr(SPACE_8),
+        Sort::Kind => element.w(FILE_PICKER_KIND_WIDTH).flex_shrink_0(),
     }
 }
 
@@ -651,7 +670,7 @@ struct Section(gpui::WeakEntity<Dialog>, Part);
 
 impl Render for Section {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = w.viewport_size().width < px(620.);
+        let compact = w.viewport_size().width < FILE_PICKER_COMPACT_WIDTH;
         self.0
             .update(cx, |dialog, cx| match self.1 {
                 Part::Sidebar => dialog.sidebar(cx).into_any_element(),
@@ -692,10 +711,10 @@ impl Render for Dialog {
             .on_key_down(cx.listener(Self::escape))
             .text_color(rgb(Color::Text))
             .font_family(appearance::interface_family())
-            .text_size(px(appearance::text_size()))
+            .text_size(appearance::geometry().font(Text::Body))
             .child(section(
                 &self.sections.sidebar,
-                div().w(px(179.)).h_full().flex_shrink_0(),
+                div().w(FILE_PICKER_SIDEBAR_WIDTH).h_full().flex_shrink_0(),
             ))
             .child(
                 div()
@@ -706,7 +725,7 @@ impl Render for Dialog {
                     .flex_col()
                     .child(section(
                         &self.sections.header,
-                        div().h(px(56.)).w_full().flex_shrink_0(),
+                        div().h(TOOLBAR_HEIGHT).w_full().flex_shrink_0(),
                     ))
                     .child(section(
                         &self.sections.files,

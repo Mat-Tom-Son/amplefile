@@ -9,9 +9,13 @@ pub(crate) use scrollbar::scrollbar;
 
 use crate::appearance;
 use crate::appearance::theme::Color;
+use amplefile_desktop::ui::tokens::{
+    RADIUS_CONTROL, SEND_SIZE, SMALL_ICON, SPACE_10, SPACE_12, SWITCH_HEIGHT, SWITCH_KNOB,
+    SWITCH_KNOB_INSET, SWITCH_WIDTH, TOOL_GROUP_HEIGHT,
+};
 use gpui::{
-    Div, ElementId, PressTransition, Rgba, SharedString, Stateful, StyleTransition, div,
-    prelude::*, px, svg,
+    Div, ElementId, Pixels, PressTransition, Rgba, SharedString, Stateful, StyleTransition, div,
+    prelude::*, svg,
 };
 use std::time::Duration;
 
@@ -90,9 +94,9 @@ pub(super) fn transition(millis: u64, press: Option<f32>) -> StyleTransition {
 pub(crate) fn focus_ring(color: impl Into<gpui::Hsla>, spread: f32) -> gpui::BoxShadow {
     gpui::BoxShadow {
         color: color.into(),
-        offset: gpui::point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(spread),
+        offset: gpui::point(Pixels::ZERO, Pixels::ZERO),
+        blur_radius: Pixels::ZERO,
+        spread_radius: spread.into(),
     }
 }
 
@@ -100,7 +104,7 @@ pub(crate) fn spinner(id: impl Into<ElementId>, size: f32) -> gpui::AnyElement {
     use gpui::AnimationExt;
     let glyph = svg()
         .path("spinner")
-        .size(px(size))
+        .size(Pixels::from(size))
         .flex_shrink_0()
         .text_color(appearance::rgb(Color::TextMuted));
     if appearance::reduce_motion() {
@@ -131,7 +135,7 @@ pub(crate) fn agent_composer_button(
         .flex()
         .items_center()
         .justify_center()
-        .size(px(28.))
+        .size(SEND_SIZE)
         .rounded_full()
         .text_color(if enabled {
             gpui::rgb(accent.on_solid)
@@ -161,7 +165,7 @@ pub(crate) fn agent_composer_button(
         .child(
             svg()
                 .path(if running { "stop" } else { "send" })
-                .size(px(if running { 10. } else { 14. })),
+                .size(if running { SPACE_10 } else { SMALL_ICON }),
         )
         .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
 }
@@ -178,9 +182,9 @@ pub(crate) fn text_button(
         .file_manager_feedback(Some(crate::appearance::rgb(Color::Button)))
         .border_1()
         .border_color(crate::appearance::rgb(Color::Border))
-        .rounded(px(7.))
-        .px(px(12.))
-        .h(px(32.))
+        .rounded(RADIUS_CONTROL)
+        .px(SPACE_12)
+        .h(TOOL_GROUP_HEIGHT)
         .child(label.into())
 }
 
@@ -223,8 +227,8 @@ impl RenderOnce for ToggleSwitch {
         let mut track = div()
             .id(id)
             .relative()
-            .w(px(34.))
-            .h(px(20.))
+            .w(SWITCH_WIDTH)
+            .h(SWITCH_HEIGHT)
             .rounded_full()
             .bg(if checked { theme.primary } else { theme.switch })
             .when(disabled, |track| track.opacity(0.6))
@@ -237,15 +241,18 @@ impl RenderOnce for ToggleSwitch {
             .child(
                 div()
                     .absolute()
-                    .left(px(2.))
-                    .top(px(2.))
-                    .size(px(16.))
+                    .left(SWITCH_KNOB_INSET)
+                    .top(SWITCH_KNOB_INSET)
+                    .size(SWITCH_KNOB)
                     .rounded_full()
                     .shadow_sm()
                     .bg(theme.switch_thumb)
                     .paint_transform(gpui::PaintTransform::new(
                         1.,
-                        gpui::point(px(14. * offset), px(0.)),
+                        gpui::point(
+                            (SWITCH_WIDTH - SWITCH_KNOB - SWITCH_KNOB_INSET * 2.) * offset,
+                            Pixels::ZERO,
+                        ),
                         gpui::point(0., 0.),
                     )),
             );

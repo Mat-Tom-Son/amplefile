@@ -1,7 +1,10 @@
 use super::*;
 use crate::appearance::theme::{SIDEBAR_UNREAD_REPLY_DOT, SIDEBAR_WORKING_DOT};
 use crate::views::row;
-use gpui::{AnyElement, rgb};
+use amplefile_desktop::ui::tokens::{
+    ACTIVITY_DOT, ACTIVITY_HALO_SPREAD, ACTIVITY_RING_BORDER, ACTIVITY_SLOT,
+};
+use gpui::{AnyElement, Pixels, rgb};
 use std::{cell::RefCell, time::Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -38,7 +41,7 @@ impl Activity {
             .ml_auto()
             .flex_shrink_0()
             .relative()
-            .size(px(12.))
+            .size(ACTIVITY_SLOT)
             .justify_center()
             .tooltip(move |_, cx| crate::controls::tooltip(self.label(), cx))
             .children(
@@ -48,7 +51,7 @@ impl Activity {
             )
             .child(
                 div()
-                    .size(px(6. * frame.scale))
+                    .size(ACTIVITY_DOT * frame.scale)
                     .rounded_full()
                     .bg(rgb(color))
                     .opacity(frame.opacity),
@@ -74,7 +77,7 @@ fn paint_activity_ring(ring: RingFrame, ink: u32) -> impl IntoElement {
     gpui::canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
-            let radius = px(ring.diameter / 2.);
+            let radius = ring.diameter / 2.;
             let bounds =
                 gpui::Bounds::centered_at(bounds.center(), gpui::size(radius * 2., radius * 2.));
             let mut color = rgb(ink);
@@ -83,7 +86,7 @@ fn paint_activity_ring(ring: RingFrame, ink: u32) -> impl IntoElement {
                 bounds,
                 radius,
                 gpui::transparent_black(),
-                px(ring.border),
+                ring.border,
                 color,
                 gpui::BorderStyle::Solid,
             ));
@@ -95,8 +98,8 @@ fn paint_activity_ring(ring: RingFrame, ink: u32) -> impl IntoElement {
 
 #[derive(Clone, Copy)]
 struct RingFrame {
-    diameter: f32,
-    border: f32,
+    diameter: Pixels,
+    border: Pixels,
     opacity: f32,
 }
 
@@ -137,8 +140,8 @@ impl DotEffect {
                     scale,
                     opacity: 1.,
                     ring: (time < 1.).then_some(RingFrame {
-                        diameter: 6. * ring_scale,
-                        border: 1.5 * ring_scale,
+                        diameter: ACTIVITY_DOT * ring_scale,
+                        border: ACTIVITY_RING_BORDER * ring_scale,
                         opacity,
                     }),
                     halo: None,
@@ -196,9 +199,9 @@ impl DotMotion {
         frame.scale *= 0.8 + 0.2 * level;
         frame.opacity *= 0.38 + 0.62 * level;
         if level > 0. {
-            let spread = 3. * level * frame.scale;
+            let spread = ACTIVITY_HALO_SPREAD * level * frame.scale;
             frame.halo = Some(RingFrame {
-                diameter: 6. * frame.scale + 2. * spread,
+                diameter: ACTIVITY_DOT * frame.scale + spread * 2.,
                 border: spread,
                 opacity: 0.2 * level * frame.opacity,
             });
@@ -292,11 +295,15 @@ mod tests {
         let effect = DotEffect::between(Some(Activity::Working), Some(Activity::NewReply)).unwrap();
         let start = effect.frame(0.).ring.unwrap();
         assert_eq!(
-            (start.diameter, start.border, start.opacity),
+            (
+                f32::from(start.diameter),
+                f32::from(start.border),
+                start.opacity
+            ),
             (6., 1.5, 0.8)
         );
         let mid = effect.frame(0.5).ring.unwrap();
-        assert!(mid.border > 4.0);
+        assert!(f32::from(mid.border) > 4.0);
         assert!((mid.diameter / mid.border - 4.).abs() < f32::EPSILON);
         assert!(effect.frame(1.).ring.is_none());
     }

@@ -16,10 +16,19 @@ pub(super) enum Pane {
 
 impl Pane {
     pub fn limits(self) -> (f32, f32, f32) {
-        match self {
-            Self::Sidebar => (168., 228., 360.),
-            Self::Inspector => (270., 320., 600.),
-        }
+        let [min, default, max]: [gpui::Pixels; 3] = match self {
+            Self::Sidebar => [
+                tokens::SIDEBAR_MIN_WIDTH,
+                tokens::SIDEBAR_WIDTH,
+                tokens::SIDEBAR_MAX_WIDTH,
+            ],
+            Self::Inspector => [
+                tokens::INSPECTOR_MIN_WIDTH,
+                tokens::INSPECTOR_WIDTH,
+                tokens::INSPECTOR_MAX_WIDTH,
+            ],
+        };
+        (min.into(), default.into(), max.into())
     }
 
     pub fn label(self) -> &'static str {
@@ -110,7 +119,9 @@ impl FileManager {
     }
 
     pub(super) fn panel_width(&self, window: &Window) -> f32 {
-        let room = f32::from(window.viewport_size().width) - self.side_width(window) - 360.;
+        let room = f32::from(window.viewport_size().width)
+            - self.side_width(window)
+            - f32::from(tokens::FILE_PANE_MIN_WIDTH);
         self.panes
             .preferred(Pane::Inspector)
             .min(room)
@@ -133,7 +144,9 @@ impl FileManager {
         let (min, _, max) = pane.limits();
         width
             .round()
-            .min(f32::from(w.viewport_size().width) - other - 360.)
+            .min(
+                f32::from(w.viewport_size().width) - other - f32::from(tokens::FILE_PANE_MIN_WIDTH),
+            )
             .clamp(min, max)
     }
 
@@ -166,10 +179,11 @@ impl FileManager {
     ) {
         let (min, default, max) = pane.limits();
         let step = if event.keystroke.modifiers.shift {
-            32.
+            tokens::DIVIDER_KEY_LARGE_STEP
         } else {
-            8.
+            tokens::DIVIDER_KEY_STEP
         };
+        let step = f32::from(step);
         let right = if pane == Pane::Sidebar { step } else { -step };
         let current = self.pane_width(pane, w);
         let next = match event.keystroke.key.as_str() {
@@ -186,7 +200,7 @@ impl FileManager {
 
     pub(super) fn divider(&self, pane: Pane, w: &Window, cx: &Context<Self>) -> impl IntoElement {
         let current = self.pane_width(pane, w);
-        let width = px(current - 4.);
+        let width = gpui::Pixels::from(current) - tokens::SPACE_4;
         let showing = self.panes.focus(pane).is_focused(w)
             || self.panes.drag.is_some_and(|drag| drag.pane == pane);
         let mut line = div()
@@ -208,7 +222,7 @@ impl FileManager {
             .absolute()
             .top_0()
             .bottom_0()
-            .w(px(8.))
+            .w(tokens::DIVIDER_HIT_WIDTH)
             .map(|d| match pane {
                 Pane::Sidebar => d.left(width),
                 Pane::Inspector => d.right(width),
@@ -253,15 +267,25 @@ impl FileManager {
                 node.set_min_numeric_value(min.into());
                 node.set_max_numeric_value(max.into());
                 node.set_numeric_value(current.into());
-                node.set_numeric_value_step(8.);
+                node.set_numeric_value_step(f64::from(f32::from(tokens::DIVIDER_KEY_STEP)));
             })
             .actions(
                 &[Action::Increment, Action::Decrement, Action::SetValue],
                 Rc::new(cx.listener(move |view, request: &ActionRequest, w, cx| {
                     let current = view.pane_width(pane, w);
                     match (request.action, &request.data) {
-                        (Action::Increment, _) => view.adjust_pane(pane, current + 8., w, cx),
-                        (Action::Decrement, _) => view.adjust_pane(pane, current - 8., w, cx),
+                        (Action::Increment, _) => view.adjust_pane(
+                            pane,
+                            current + f32::from(tokens::DIVIDER_KEY_STEP),
+                            w,
+                            cx,
+                        ),
+                        (Action::Decrement, _) => view.adjust_pane(
+                            pane,
+                            current - f32::from(tokens::DIVIDER_KEY_STEP),
+                            w,
+                            cx,
+                        ),
                         (Action::SetValue, Some(ActionData::NumericValue(value)))
                             if value.is_finite() =>
                         {

@@ -145,8 +145,8 @@ impl Accessibility {
         let row = self.0.borrow().updates.bounds_of(id(("file-row", path)))?;
         let scale = f64::from(w.scale_factor());
         Some(gpui::point(
-            px((row.x0 / scale) as f32),
-            px((row.y1 / scale) as f32),
+            gpui::Pixels::from((row.x0 / scale) as f32),
+            gpui::Pixels::from((row.y1 / scale) as f32),
         ))
     }
     pub fn update(&self, view: &FileManager, cx: &Context<FileManager>) {

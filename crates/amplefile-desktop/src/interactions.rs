@@ -5,6 +5,7 @@ use crate::{
     controls::Button,
     views::{caption, column},
 };
+use amplefile_desktop::ui::tokens::{RADIUS_CONTROL, SPACE_5, SPACE_7, SPACE_8, SPACE_9};
 use amplefile_engine::Interaction;
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, div};
@@ -168,10 +169,10 @@ impl FileManager {
         let mut block = div()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .p(px(9.))
+            .gap(SPACE_8)
+            .p(SPACE_9)
             .border_l_2()
-            .rounded(px(7.))
+            .rounded(RADIUS_CONTROL)
             .border_color(rgb(Color::WarningText))
             .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
@@ -185,7 +186,7 @@ impl FileManager {
             if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
                 block = block.child(caption(format!("Choose at least {minimum}.")));
             }
-            let mut chips = div().flex().flex_wrap().gap(px(5.));
+            let mut chips = div().flex().flex_wrap().gap(SPACE_5);
             for (oi, o) in q.options.iter().enumerate() {
                 let option = o.id.clone();
                 let selected = field.selected.contains(&option);
@@ -218,7 +219,7 @@ impl FileManager {
                 })
                 .h(gpui::auto())
                 .max_w_full()
-                .py(px(7.))
+                .py(SPACE_7)
                 .child(
                     column()
                         .w_full()

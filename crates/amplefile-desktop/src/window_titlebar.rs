@@ -1,9 +1,10 @@
 //! Window controls use the desktop's layout while the file window owns menus.
 use crate::appearance::theme::Color;
 use crate::{appearance, controls::ControlFeedback};
+use amplefile_desktop::ui::tokens::{LINUX_TITLEBAR_HEIGHT, SMALL_ICON, SPACE_8, WINDOW_BUTTON_SIZE};
 use amplefile_platform::WindowButton;
 use gpui::{
-    App, ClickEvent, Div, MouseButton, ParentElement, Styled, Window, div, prelude::*, px, svg,
+    App, ClickEvent, Div, MouseButton, ParentElement, Styled, Window, div, prelude::*, svg,
 };
 use gpui_component::InteractiveElementExt;
 
@@ -20,9 +21,9 @@ pub(super) fn titlebar(
         .id("title-bar")
         .flex()
         .items_center()
-        .h(amplefile_desktop::ui::tokens::LINUX_TITLEBAR_HEIGHT)
-        .px(px(8.))
-        .gap_2()
+        .h(LINUX_TITLEBAR_HEIGHT)
+        .px(SPACE_8)
+        .gap(SPACE_8)
         .flex_shrink_0()
         .bg(crate::appearance::rgb(Color::Chrome))
         .text_color(crate::appearance::rgb(Color::ChromeText))
@@ -79,7 +80,7 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
     };
     let control = div()
         .id(name)
-        .size(px(24.))
+        .size(WINDOW_BUTTON_SIZE)
         .flex()
         .items_center()
         .justify_center()
@@ -88,7 +89,7 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
         .child(
             svg()
                 .path(icon)
-                .size(px(14.))
+                .size(SMALL_ICON)
                 .text_color(appearance::rgb(Color::ChromeText)),
         )
         .tooltip(move |_, cx| crate::controls::tooltip(name, cx));

@@ -621,7 +621,7 @@ fn apply(p: Appearance, cx: &mut App) {
     t.colors.link = rgb(Color::AccentText).into();
     t.font_family = interface_family();
     t.mono_font_family = code_family();
-    t.font_size = px(text_size());
+    t.font_size = geometry().font(amplefile_desktop::ui::tokens::Text::Body);
     t.colors.background = bg.into();
     t.colors.foreground = fg.into();
     t.colors.muted_foreground = muted.into();

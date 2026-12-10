@@ -7,6 +7,7 @@ use crate::views::caption;
 use crate::{controls::Button, dialog::FileDialog};
 use accesskit::{Live, Role};
 use amplefile_core::FileVersion;
+use amplefile_desktop::ui::tokens::{ICON, SPACE_6, SPACE_8, SPACE_9, SPACE_10};
 use amplefile_host::{HostClient, WindowAction};
 use chrono::{DateTime, Local};
 use gpui::{Div, FontWeight, WeakEntity, div};
@@ -212,7 +213,7 @@ impl VersionHistory {
         let targets = self.comparison_targets(version);
         let title = format!("Version from {}", version_date(version));
         let mut body = column()
-            .gap(px(9.))
+            .gap(SPACE_9)
             .child(
                 Button::new("back-to-versions")
                     .label("Back to Versions")
@@ -240,7 +241,7 @@ impl VersionHistory {
             let view = cx.weak_entity();
             let selected = self.comparison_target.clone();
             body = body.child(
-                row().gap(px(8.)).child("Compare With").child(
+                row().gap(SPACE_8).child("Compare With").child(
                     Button::new("comparison-target")
                         .label(label.to_owned())
                         .dropdown_menu("Compare With", move |menu, _, _| {
@@ -387,15 +388,15 @@ impl VersionHistory {
     }
 
     fn version_list(&self, cx: &Context<Self>) -> Div {
-        let list = column().gap(px(6.));
+        let list = column().gap(SPACE_6);
         let versions = match &self.versions {
             None => {
                 return list.child(
                     Description::new("version-list-loading", Role::Status, "Loading versions")
                         .wrap(
                             crate::views::row()
-                                .gap(px(6.))
-                                .child(crate::controls::spinner("version-list-busy", 16.))
+                                .gap(SPACE_6)
+                                .child(crate::controls::spinner("version-list-busy", ICON.into()))
                                 .child(caption("Loading versions")),
                         ),
                 );
@@ -432,8 +433,8 @@ impl VersionHistory {
             let compare = version.clone();
             let version = version.clone();
             row()
-                .gap(px(8.))
-                .py(px(6.))
+                .gap(SPACE_8)
+                .py(SPACE_6)
                 .child(semantics::text(
                     ("version-details", i),
                     description,
@@ -466,7 +467,7 @@ impl Render for VersionHistory {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let path = self.path.display().to_string();
         column()
-            .gap(px(10.))
+            .gap(SPACE_10)
             .child(semantics::text("version-path", path.clone(), caption(path)))
             .children(self.error.as_ref().map(|error| {
                 Description::new("version-restore-error", Role::Alert, error.clone())
@@ -475,7 +476,7 @@ impl Render for VersionHistory {
             }))
             .children(self.notice.as_ref().map(|notice| {
                 row()
-                    .gap(px(8.))
+                    .gap(SPACE_8)
                     .child(
                         Description::new("version-restore-success", Role::Status, notice.clone())
                             .properties(|node| node.set_live(Live::Polite))

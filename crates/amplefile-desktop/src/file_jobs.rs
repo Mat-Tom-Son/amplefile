@@ -5,6 +5,9 @@ use crate::controls::Button;
 use crate::semantics::Description;
 use accesskit::Role;
 use amplefile_core::FileOperationStatus;
+use amplefile_desktop::ui::tokens::{
+    FILE_JOB_PROGRESS_HEIGHT, FILE_JOB_PROGRESS_WIDTH, SPACE_3, SPACE_6, SPACE_12,
+};
 use amplefile_host::{HostClient, WindowAction};
 use gpui::Task;
 use gpui_component::Disableable;
@@ -247,9 +250,9 @@ impl Render for FileJobs {
                 gpui::div()
                     .flex()
                     .items_center()
-                    .px(px(12.))
-                    .gap(px(6.))
-                    .py(px(3.))
+                    .px(SPACE_12)
+                    .gap(SPACE_6)
+                    .py(SPACE_3)
                     .bg(rgb(Color::Sidebar))
                     .text_color(rgb(Color::Text))
                     .child(
@@ -275,8 +278,8 @@ impl Render for FileJobs {
                     .child(
                         gpui::div()
                             .relative()
-                            .w(px(72.))
-                            .h(px(4.))
+                            .w(FILE_JOB_PROGRESS_WIDTH)
+                            .h(FILE_JOB_PROGRESS_HEIGHT)
                             .rounded_full()
                             .overflow_hidden()
                             .bg(rgb(Color::Border))
@@ -300,7 +303,7 @@ impl Render for FileJobs {
         if let Some(e) = &self.error {
             list = list.child(
                 gpui::div()
-                    .px(px(12.))
+                    .px(SPACE_12)
                     .text_color(rgb(Color::DangerText))
                     .child(e.clone()),
             )

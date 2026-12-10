@@ -1,5 +1,5 @@
 //! Original file-manager values from the shared 0.4.1 Finder stylesheet.
-use gpui::{Pixels, Rgba, px, rgb};
+use gpui::{Rgba, rgb};
 
 pub const ACCENT: u32 = 0x0a64d6;
 pub const ON_ACCENT: u32 = 0xffffff;
@@ -240,11 +240,6 @@ pub fn tint(light: bool, light_alpha: f32, dark_alpha: f32) -> Rgba {
         }
     }
 }
-
-pub const SCROLLBAR_WIDTH: Pixels = px(10.);
-pub const SCROLLBAR_INSET: Pixels = px(3.);
-pub const SCROLLBAR_MIN_THUMB: Pixels = px(42.);
-pub const SCROLLBAR_NEAR: Pixels = px(24.);
 
 pub fn scrollbar_thumb(light: bool, strong: bool) -> Rgba {
     match (light, strong) {

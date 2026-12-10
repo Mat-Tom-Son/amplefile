@@ -1,10 +1,13 @@
 //! The file list and Settings share a vertical overlay scrollbar. Its track
 //! handles pointer input while the scroll handle keeps ownership of scrolling.
 use crate::appearance::{self, theme};
+use amplefile_desktop::ui::tokens::{
+    RADIUS_CAPSULE, SCROLLBAR_INSET, SCROLLBAR_MIN_THUMB, SCROLLBAR_NEAR, SCROLLBAR_WIDTH,
+};
 use gpui::prelude::*;
 use gpui::{
     Bounds, FocusHandle, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollWheelEvent, canvas, fill, point, px, size,
+    Pixels, Point, ScrollWheelEvent, canvas, fill, point, size,
 };
 use gpui_component::scroll::ScrollbarHandle;
 use std::{
@@ -33,15 +36,15 @@ pub(crate) fn scrollbar<H: ScrollbarHandle + Clone>(
         move |viewport, w, cx| {
             let content_height = handle.content_size().height;
             let travel = content_height - viewport.size.height;
-            if travel <= px(0.) || viewport.size.height <= theme::SCROLLBAR_MIN_THUMB {
+            if travel <= gpui::Pixels::ZERO || viewport.size.height <= SCROLLBAR_MIN_THUMB {
                 return None;
             }
             let track = Bounds::new(
-                viewport.top_right() - point(theme::SCROLLBAR_WIDTH, px(0.)),
-                size(theme::SCROLLBAR_WIDTH, viewport.size.height),
+                viewport.top_right() - point(SCROLLBAR_WIDTH, gpui::Pixels::ZERO),
+                size(SCROLLBAR_WIDTH, viewport.size.height),
             );
-            let thumb_height = (track.size.height * (track.size.height / content_height))
-                .max(theme::SCROLLBAR_MIN_THUMB);
+            let thumb_height =
+                (track.size.height * (track.size.height / content_height)).max(SCROLLBAR_MIN_THUMB);
             let thumb_travel = track.size.height - thumb_height;
             let offset = handle.offset().y;
             let thumb_top = track.top() + thumb_travel * (-offset / travel);
@@ -66,8 +69,7 @@ pub(crate) fn scrollbar<H: ScrollbarHandle + Clone>(
                 return;
             };
             let near = move |position: Point<Pixels>| {
-                viewport.contains(&position)
-                    && position.x >= viewport.right() - theme::SCROLLBAR_NEAR
+                viewport.contains(&position) && position.x >= viewport.right() - SCROLLBAR_NEAR
             };
             let pointer = w.mouse_position();
             let hovered = hitbox.is_hovered(w) && near(pointer);
@@ -100,10 +102,10 @@ pub(crate) fn scrollbar<H: ScrollbarHandle + Clone>(
             if near_viewport || strong || activity.is_some() || focus.contains_focused(w, cx) {
                 w.paint_quad(
                     fill(
-                        thumb.inset(theme::SCROLLBAR_INSET),
+                        thumb.inset(SCROLLBAR_INSET),
                         theme::scrollbar_thumb(appearance::is_light(), strong),
                     )
-                    .corner_radii(px(99.)),
+                    .corner_radii(RADIUS_CAPSULE),
                 );
             }
             let track = hitbox.bounds;

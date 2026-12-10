@@ -7,6 +7,9 @@ use crate::{
     semantics::Description,
     views::{caption, row},
 };
+use amplefile_desktop::ui::tokens::{
+    HISTORY_UNDO_BOTTOM, RADIUS_PANEL_NOTICE, SPACE_9, SPACE_10, SPACE_24,
+};
 use amplefile_host::{HostClient, WindowAction};
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 use gpui_component::Disableable;
@@ -268,15 +271,15 @@ impl FileManager {
         let (_, text) = self.chat.history_toast.as_ref()?;
         let content = row()
             .absolute()
-            .right(px(24.))
-            .bottom(px(44.))
-            .gap(px(10.))
+            .right(SPACE_24)
+            .bottom(HISTORY_UNDO_BOTTOM)
+            .gap(SPACE_10)
             .border_1()
             .border_color(rgb(Color::Border))
-            .rounded(px(8.))
+            .rounded(RADIUS_PANEL_NOTICE)
             .bg(rgb(Color::Card))
             .shadow_lg()
-            .p(px(9.))
+            .p(SPACE_9)
             .child(caption(text.clone()))
             .children(self.chat.history_undo.clone().map(|restore| {
                 Button::new("undo-history-toast")
