@@ -1,0 +1,125 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	toggle button	All		760, 320, 35, 24	791, 313, 38, 24	31	-7	3	0	31	9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2.6	0.0.0.10
+outside	entry	Instructions		399, 828, 632, 73	384, 833, 662, 73	-15	5	30	0	30			0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.7	0.0.0.62
+outside	toggle button	Work		705, 320, 52, 24	732, 313, 55, 24	27	-7	3	0	27	9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2.5	0.0.0.9
+outside	toggle button	Travel		646, 320, 56, 24	668, 313, 60, 24	22	-7	4	0	22	9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2.4	0.0.0.8
+outside	toggle button	Creative		574, 320, 69, 24	590, 313, 74, 24	16	-7	5	0	16	9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2.3	0.0.0.7
+outside	button	About Instructions		474, 798, 19, 19	462, 799, 29, 26	-12	1	10	7	12			0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.5	0.0.0.61
+outside	toggle button	Life		529, 320, 42, 24	541, 313, 45, 24	12	-7	3	0	12	9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2.2	0.0.0.6
+outside	toggle button	Nature		467, 320, 59, 24	473, 313, 64, 24	6	-7	5	0	7	9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2.1	0.0.0.5
+outside	toggle button	Popular		399, 320, 64, 24	399, 313, 70, 24	0	-7	6	0	7	9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2.0	0.0.0.4
+outside	toggle button	Use Beach Icon		992, 354, 39, 38	993, 347, 38, 38	1	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.14	0.0.0.25
+outside	toggle button	Use Bicycle Icon		568, 396, 39, 38	569, 389, 38, 38	1	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.19	0.0.0.30
+outside	toggle button	Use Book Icon		950, 354, 39, 38	950, 347, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.13	0.0.0.24
+outside	toggle button	Use Brain Icon		653, 396, 39, 38	653, 389, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.21	0.0.0.32
+outside	toggle button	Use Briefcase Icon		441, 354, 39, 38	441, 347, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.1	0.0.0.12
+outside	toggle button	Use Camera Icon		907, 354, 40, 38	908, 347, 38, 38	1	-7	-2	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.12	0.0.0.23
+outside	toggle button	Use Cat Icon		399, 396, 39, 38	399, 389, 38, 38	0	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.15	0.0.0.26
+outside	toggle button	Use Coffee Icon		780, 354, 39, 38	781, 347, 38, 38	1	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.9	0.0.0.20
+outside	toggle button	Use Dog Icon		441, 396, 39, 38	441, 389, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.16	0.0.0.27
+outside	toggle button	Use Folder Icon		399, 354, 39, 38	399, 347, 38, 38	0	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.0	0.0.0.11
+outside	toggle button	Use Games Icon		526, 396, 39, 38	526, 389, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.18	0.0.0.29
+outside	toggle button	Use Heart Icon		568, 354, 39, 38	569, 347, 38, 38	1	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.4	0.0.0.15
+outside	toggle button	Use Leaf Icon		611, 354, 39, 38	611, 347, 38, 38	0	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.5	0.0.0.16
+outside	toggle button	Use Lightbulb Icon		695, 396, 40, 38	696, 389, 38, 38	1	-7	-2	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.22	0.0.0.33
+outside	toggle button	Use Moon Icon		695, 354, 40, 38	696, 347, 38, 38	1	-7	-2	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.7	0.0.0.18
+outside	toggle button	Use Mountains Icon		738, 354, 39, 38	738, 347, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.8	0.0.0.19
+outside	toggle button	Use Music Icon		823, 354, 39, 38	823, 347, 38, 38	0	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.10	0.0.0.21
+outside	toggle button	Use Notebook Icon		483, 354, 40, 38	484, 347, 38, 38	1	-7	-2	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.2	0.0.0.13
+outside	toggle button	Use Paintbrush Icon		865, 354, 39, 38	865, 347, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.11	0.0.0.22
+outside	toggle button	Use Paw Icon		483, 396, 40, 38	484, 389, 38, 38	1	-7	-2	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.17	0.0.0.28
+outside	toggle button	Use Rocket Icon		611, 396, 39, 38	611, 389, 38, 38	0	-7	-1	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.20	0.0.0.31
+outside	toggle button	Use Star Icon		526, 354, 39, 38	526, 347, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.3	0.0.0.14
+outside	toggle button	Use Sun Icon		653, 354, 39, 38	653, 347, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.6	0.0.0.17
+outside	toggle button	Use Target Icon		738, 396, 39, 38	738, 389, 39, 38	0	-7	0	0	7			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3.23	0.0.0.34
+outside	entry	Search Connected Folder icons		399, 279, 632, 28	399, 275, 632, 28	0	-4	0	0	4			0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.1.0	0.0.0.3
+within	button	Close Customize Connected Folder		1038, 72, 28, 28	1038, 73, 28, 26	0	1	0	-2	2			0.0.0.0.0.0.0.0.1.0.0.0.0.0.1	0.0.0.0
+within	toggle button	Use Amber Color		500, 538, 107, 34	501, 537, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.7	0.0.0.42
+within	toggle button	Use Mint Color		500, 574, 107, 34	501, 573, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.13	0.0.0.48
+within	toggle button	Use Pink Color		823, 610, 107, 34	824, 609, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.22	0.0.0.57
+within	toggle button	Use Rose Color		823, 502, 107, 34	824, 501, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.4	0.0.0.39
+within	toggle button	Use Sage Color		823, 538, 107, 34	824, 537, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.10	0.0.0.45
+within	toggle button	Use Sky Color		823, 574, 107, 34	824, 573, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.16	0.0.0.51
+within	toggle button	Use Stone Color		500, 502, 107, 34	501, 501, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.1	0.0.0.36
+within	toggle button	Use Violet Color		500, 610, 107, 34	501, 609, 105, 34	1	-1	-2	0	2			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.19	0.0.0.54
+within	button	Choose Connected Folder Color		937, 659, 94, 27	937, 659, 94, 26	0	0	0	-1	1	4.5		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0	0.0.0.59
+within	entry	Connected Folder name for Research Atlas		476, 145, 580, 28	476, 144, 580, 28	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.3	0.0.0.1
+within	toggle button	Use Blue Color		931, 574, 106, 34	931, 573, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.17	0.0.0.52
+within	toggle button	Use Cocoa Color		715, 502, 107, 34	716, 501, 106, 34	1	-1	-1	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.3	0.0.0.38
+within	toggle button	Use Coral Color		931, 502, 106, 34	931, 501, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.5	0.0.0.40
+within	toggle button	Use Cyan Color		715, 574, 107, 34	716, 573, 106, 34	1	-1	-1	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.15	0.0.0.50
+within	toggle button	Use Forest Color		393, 574, 106, 34	393, 573, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.12	0.0.0.47
+within	toggle button	Use Fuchsia Color		931, 610, 106, 34	931, 609, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.23	0.0.0.58
+within	toggle button	Use Green Color		931, 538, 106, 34	931, 537, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.11	0.0.0.46
+within	toggle button	Use Indigo Color		393, 610, 106, 34	393, 609, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.18	0.0.0.53
+within	toggle button	Use Lavender Color		608, 610, 106, 34	608, 609, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.20	0.0.0.55
+within	toggle button	Use Lime Color		715, 538, 107, 34	716, 537, 106, 34	1	-1	-1	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.9	0.0.0.44
+within	toggle button	Use Orange Color		393, 538, 106, 34	393, 537, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.6	0.0.0.41
+within	toggle button	Use Plum Color		715, 610, 107, 34	716, 609, 106, 34	1	-1	-1	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.21	0.0.0.56
+within	toggle button	Use Sand Color		608, 502, 106, 34	608, 501, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.2	0.0.0.37
+within	toggle button	Use Slate Color		393, 502, 106, 34	393, 501, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.0	0.0.0.35
+within	toggle button	Use Teal Color		608, 574, 106, 34	608, 573, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.14	0.0.0.49
+within	toggle button	Use Yellow Color		608, 538, 106, 34	608, 537, 106, 34	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1.8	0.0.0.43
+within	dialog	Customize Connected Folder		360, 60, 720, 780	360, 60, 720, 780	0	0	0	0	0	9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	0.0.0
+within	frame	Research Atlas		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+rust only	button	Appearance Options			476, 177, 174, 26								—	0.0.0.2
+reference only	button	Eyedropper		942, 553, 33, 33									0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.1.0	—
+rust only	button	Field Notes Model			711, 752, 320, 26								—	0.0.0.60
+reference only	button	Model Field Notes Model Pi		711, 749, 320, 27									0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.3.0	—
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	entry	Blue channel		1079, 592, 54, 33							10.5		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.4	—
+reference only	entry	Green channel		1020, 592, 53, 33							10.5		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.3	—
+reference only	entry	Red channel		961, 592, 53, 33							10.5		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.2	—
+reference only	frame			937, 408, 234, 252									0.2	—
+reference only	heading	Color		388, 469, 32, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.0	—
+reference only	heading	Customize Connected Folder		384, 75, 644, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—
+reference only	heading	Icon		388, 239, 25, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.0	—
+reference only	heading	Worker		388, 715, 43, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.0	—
+reference only	label	Instructions		399, 798, 73, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.4	—
+reference only	label	Name		476, 118, 37, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.1	—
+reference only	label	￼		399, 276, 632, 34							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.1	—
+reference only	label	￼#0E7490		937, 659, 94, 27							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3	—
+reference only	landmark			360, 60, 720, 52							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	landmark	Color		384, 469, 662, 224							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1	—
+reference only	landmark	Icon		384, 239, 662, 208							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0	—
+reference only	landmark	Worker		384, 715, 662, 201							8.5, 9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			476, 178, 167, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.4	—
+reference only	panel			937, 408, 234, 252							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	panel	Connected Folder color presets		385, 494, 660, 158							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.1	—
+reference only	panel	Icon categories		399, 320, 632, 24							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.2	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			0, 40, 1440, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.0	—
+reference only	section			360, 221, 720, 619							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5	—
+reference only	section			937, 408, 234, 252							10.0, 10.5		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0	—
+reference only	section			938, 409, 232, 138							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.0	—
+reference only	section			938, 553, 232, 33							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.1	—
+reference only	section			1025, 553, 131, 33							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.1.1	—
+reference only	section			399, 746, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.1	—
+reference only	section			399, 764, 196, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.2	—
+reference only	section			711, 749, 320, 27							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.3	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	section	Connected Folder Icon		399, 354, 632, 80							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.3	—
+reference only	slider	Color well		1139, 462, 12, 12									0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.0.0	—
+reference only	slider	Hue slider		1077, 560, 17, 17									0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.1.1.0	—
+reference only	spin button	Format toggler		961, 629, 201, 24									0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.0.0.0.5	—
+reference only	static	#0E7490		967, 664, 54, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.3.1	—
+reference only	static	Appearance Options		486, 182, 128, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.4.0.0	—
+reference only	static	Applies to the Worker’s next message		399, 764, 196, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.2.0	—
+reference only	static	Color		388, 469, 32, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.0.0	—
+reference only	static	Custom Color		399, 663, 85, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.1.2	—
+reference only	static	Customize Connected Folder		384, 75, 210, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0	—
+reference only	static	Icon		388, 239, 25, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.0.0.0	—
+reference only	static	Instructions		399, 798, 73, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.4.0	—
+reference only	static	Model		399, 746, 39, 16							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.1.0	—
+reference only	static	Name		476, 118, 37, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.1.0	—
+reference only	static	Worker		388, 715, 43, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5.2.0.0	—
+reference only	status bar			1056, 127, 0, 13									0.0.0.0.0.0.0.0.1.0.0.0.0.2	—
+reference only	toggle button	Appearance Options		476, 178, 167, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.4.0	—

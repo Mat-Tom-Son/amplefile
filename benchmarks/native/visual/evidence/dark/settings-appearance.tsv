@@ -1,29 +1,29 @@
 Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
 outside	scroll pane	Appearance		500, 188, 626, 1345	476, 182, 684, 588	-24	-6	58	-757	757	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0	0.0.0.2
-outside	page tab	AI Models		290, 225, 175, 28	290, 228, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.3	0.0.0.0.2
-outside	page tab	AI Providers		290, 196, 175, 28	290, 199, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.2	0.0.0.0.1
-outside	page tab	About		290, 457, 175, 28	290, 460, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.11	0.0.0.0.10
-outside	page tab	Appearance		290, 167, 175, 28	290, 170, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.1	0.0.0.0.0
-outside	page tab	Automations		290, 312, 175, 28	290, 315, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.6	0.0.0.0.5
-outside	page tab	Command Line		290, 341, 175, 28	290, 344, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.7	0.0.0.0.6
-outside	page tab	Computer Control		290, 254, 175, 28	290, 257, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.4	0.0.0.0.3
-outside	page tab	File Manager		290, 370, 175, 28	290, 373, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.8	0.0.0.0.7
-outside	page tab	Recently Deleted		290, 399, 175, 28	290, 402, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.9	0.0.0.0.8
-outside	page tab	Search		290, 283, 175, 28	290, 286, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.5	0.0.0.0.4
-outside	page tab	Shortcut Keys		290, 428, 175, 28	290, 431, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.10	0.0.0.0.9
-within	button	Close Settings		1118, 142, 28, 26	1118, 142, 28, 28	0	0	0	2	2			0.0.0.0.0.0.0.0.1.0.0.0.0.1	0.0.0.1
+within	button	Close Settings		1118, 142, 28, 26	1118, 143, 28, 26	0	1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.1	0.0.0.1
 within	dialog	Settings		280, 130, 880, 640	280, 130, 880, 640	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
 within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
-rust only	button	Accent Source			905, 697, 206, 28								—	0.0.0.2.9
-rust only	button	Color Mode			905, 615, 206, 28								—	0.0.0.2.7
-rust only	button	Interface Font			905, 779, 206, 28								—	0.0.0.2.10
-rust only	button	List Density			905, 861, 206, 28								—	0.0.0.2.12
-rust only	button	Palette			905, 656, 206, 28								—	0.0.0.2.8
+within	page tab	AI Models		290, 225, 175, 28	290, 225, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.3	0.0.0.0.2
+within	page tab	AI Providers		290, 196, 175, 28	290, 196, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.2	0.0.0.0.1
+within	page tab	About		290, 457, 175, 28	290, 457, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.11	0.0.0.0.10
+within	page tab	Appearance		290, 167, 175, 28	290, 167, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.1	0.0.0.0.0
+within	page tab	Automations		290, 312, 175, 28	290, 312, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.6	0.0.0.0.5
+within	page tab	Command Line		290, 341, 175, 28	290, 341, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.7	0.0.0.0.6
+within	page tab	Computer Control		290, 254, 175, 28	290, 254, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.4	0.0.0.0.3
+within	page tab	File Manager		290, 370, 175, 28	290, 370, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.8	0.0.0.0.7
+within	page tab	Recently Deleted		290, 399, 175, 28	290, 399, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.9	0.0.0.0.8
+within	page tab	Search		290, 283, 175, 28	290, 283, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.5	0.0.0.0.4
+within	page tab	Shortcut Keys		290, 428, 175, 28	290, 428, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.10	0.0.0.0.9
+rust only	button	Accent Source			906, 703, 205, 26								—	0.0.0.2.9
+rust only	button	Color Mode			906, 622, 205, 26								—	0.0.0.2.7
+rust only	button	Interface Font			906, 786, 205, 26								—	0.0.0.2.10
+rust only	button	List Density			906, 867, 205, 26								—	0.0.0.2.12
+rust only	button	Palette			906, 663, 205, 26								—	0.0.0.2.8
 reference only	button	Reset		1059, 201, 52, 34							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.2	—
-rust only	button	Reset Appearance			1059, 204, 52, 34								—	0.0.0.2.1
-rust only	button	Text Size			905, 820, 206, 28								—	0.0.0.2.11
+rust only	button	Reset Appearance			1059, 201, 52, 34								—	0.0.0.2.1
+rust only	button	Text Size			906, 827, 205, 26								—	0.0.0.2.11
 reference only	button	Undo		1000, 201, 52, 34							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.1	—
-rust only	button	Undo Appearance			1001, 204, 51, 34								—	0.0.0.2.0
+rust only	button	Undo Appearance			1001, 201, 51, 34								—	0.0.0.2.0
 reference only	combo box	Accent Source		907, 700, 205, 27							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.4	—
 reference only	combo box	Color Mode		907, 620, 205, 27							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1.1	—
 reference only	combo box	Palette		907, 660, 205, 27							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2.1	—
@@ -42,7 +42,7 @@ reference only	landmark	Preview		500, 188, 626, 385							8.5, 9.0, 10.0		0.0.0.
 reference only	menu item	Dark		907, 620, 205, 11									0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1.1.0.2	—
 reference only	menu item	Device Accent		907, 700, 205, 11									0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.4.0.0	—
 reference only	menu item	Original		907, 660, 205, 11									0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2.1.0.0	—
-rust only	page tab list	Settings Pages			290, 170, 175, 590								—	0.0.0.0
+rust only	page tab list	Settings Pages			290, 167, 175, 591								—	0.0.0.0
 reference only	page tab list	Settings sections		280, 130, 196, 640							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.1	—
 reference only	panel			0, 0, 1440, 900									0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0	—
@@ -52,11 +52,11 @@ reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
 reference only	panel	Presets		515, 453, 596, 105							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.5	—
-rust only	radio button	Ink			997, 455, 114, 75								—	0.0.0.2.6
-rust only	radio button	Neutral			756, 455, 114, 75								—	0.0.0.2.4
-rust only	radio button	Original			515, 455, 114, 75								—	0.0.0.2.2
-rust only	radio button	Paper			636, 455, 114, 75								—	0.0.0.2.3
-rust only	radio button	Slate			877, 455, 114, 75								—	0.0.0.2.5
+rust only	radio button	Ink			1001, 453, 110, 75								—	0.0.0.2.6
+rust only	radio button	Neutral			758, 453, 110, 75								—	0.0.0.2.4
+rust only	radio button	Original			515, 453, 110, 75								—	0.0.0.2.2
+rust only	radio button	Paper			637, 453, 109, 75								—	0.0.0.2.3
+rust only	radio button	Slate			880, 453, 109, 75								—	0.0.0.2.5
 reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
 reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
 reference only	section			1104, 130, 56, 56							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	—

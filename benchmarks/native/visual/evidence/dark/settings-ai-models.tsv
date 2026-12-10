@@ -1,34 +1,34 @@
 Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
-outside	button	Open AI Providers		873, 596, 112, 17	500, 605, 110, 20	-373	9	-2	3	373	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.4	0.0.0.2.4
 outside	scroll pane	AI Models		500, 188, 626, 427	476, 182, 684, 588	-24	-6	58	161	161	9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.2	0.0.0.2
-outside	page tab	AI Models		290, 225, 175, 28	290, 228, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.3	0.0.0.0.2
-outside	page tab	AI Providers		290, 196, 175, 28	290, 199, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.2	0.0.0.0.1
-outside	page tab	About		290, 457, 175, 28	290, 460, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.11	0.0.0.0.10
-outside	page tab	Appearance		290, 167, 175, 28	290, 170, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.1	0.0.0.0.0
-outside	page tab	Automations		290, 312, 175, 28	290, 315, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.6	0.0.0.0.5
-outside	page tab	Command Line		290, 341, 175, 28	290, 344, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.7	0.0.0.0.6
-outside	page tab	Computer Control		290, 254, 175, 28	290, 257, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.4	0.0.0.0.3
-outside	page tab	File Manager		290, 370, 175, 28	290, 373, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.8	0.0.0.0.7
-outside	page tab	Recently Deleted		290, 399, 175, 28	290, 402, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.9	0.0.0.0.8
-outside	page tab	Search		290, 283, 175, 28	290, 286, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.5	0.0.0.0.4
-outside	page tab	Shortcut Keys		290, 428, 175, 28	290, 431, 175, 28	0	3	0	0	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.10	0.0.0.0.9
-within	button	Close Settings		1118, 142, 28, 26	1118, 142, 28, 28	0	0	0	2	2			0.0.0.0.0.0.0.0.1.0.0.0.0.1	0.0.0.1
+outside	button	Open AI Providers		873, 596, 112, 17	870, 593, 120, 24	-3	-3	8	7	8	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.4	0.0.0.2.4
+within	button	Close Settings		1118, 142, 28, 26	1118, 143, 28, 26	0	1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.1	0.0.0.1
 within	dialog	Settings		280, 130, 880, 640	280, 130, 880, 640	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
 within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+within	page tab	AI Models		290, 225, 175, 28	290, 225, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.3	0.0.0.0.2
+within	page tab	AI Providers		290, 196, 175, 28	290, 196, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.2	0.0.0.0.1
+within	page tab	About		290, 457, 175, 28	290, 457, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.11	0.0.0.0.10
+within	page tab	Appearance		290, 167, 175, 28	290, 167, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.1	0.0.0.0.0
+within	page tab	Automations		290, 312, 175, 28	290, 312, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.6	0.0.0.0.5
+within	page tab	Command Line		290, 341, 175, 28	290, 341, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.7	0.0.0.0.6
+within	page tab	Computer Control		290, 254, 175, 28	290, 254, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.4	0.0.0.0.3
+within	page tab	File Manager		290, 370, 175, 28	290, 370, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.8	0.0.0.0.7
+within	page tab	Recently Deleted		290, 399, 175, 28	290, 399, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.9	0.0.0.0.8
+within	page tab	Search		290, 283, 175, 28	290, 283, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.5	0.0.0.0.4
+within	page tab	Shortcut Keys		290, 428, 175, 28	290, 428, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.10	0.0.0.0.9
 reference only	button	AmpleFile Agent Field Notes Model Pi		712, 275, 317, 27									0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1.0.0	—
 reference only	button	Field Studies Field Notes Model Pi		712, 380, 317, 27									0.0.0.0.0.0.0.0.1.0.0.0.2.1.1.0.1.0.0	—
 reference only	button	Image Model Automatic		712, 531, 317, 27									0.0.0.0.0.0.0.0.1.0.0.0.2.2.0.1.0.0	—
 reference only	button	Research Atlas Field Notes Model Pi		712, 452, 317, 27									0.0.0.0.0.0.0.0.1.0.0.0.2.1.1.1.1.0.0	—
 reference only	button	Worker Model Field Notes Model Pi		712, 211, 317, 27									0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.1.0.0	—
-rust only	combo box	AmpleFile Agent			719, 285, 316, 28								—	0.0.0.2.0.1
-rust only	combo box	Field Studies			719, 391, 316, 28								—	0.0.0.2.1
-rust only	combo box	Image Model			719, 524, 316, 28								—	0.0.0.2.3
-rust only	combo box	Research Atlas			719, 451, 316, 28								—	0.0.0.2.2
-rust only	combo box	Worker Model			719, 214, 316, 28								—	0.0.0.2.0.0
+rust only	combo box	AmpleFile Agent			713, 276, 316, 26								—	0.0.0.2.0.1
+rust only	combo box	Field Studies			713, 384, 316, 26								—	0.0.0.2.1
+rust only	combo box	Image Model			713, 537, 316, 26								—	0.0.0.2.3
+rust only	combo box	Research Atlas			713, 457, 316, 26								—	0.0.0.2.2
+rust only	combo box	Worker Model			713, 212, 316, 26								—	0.0.0.2.0.0
 reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
 reference only	heading	Connected Folders		500, 335, 626, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1.0	—
 reference only	heading	Settings		1104, 158, 1, 1							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—
-rust only	page tab list	Settings Pages			290, 170, 175, 590								—	0.0.0.0
+rust only	page tab list	Settings Pages			290, 167, 175, 591								—	0.0.0.0
 reference only	page tab list	Settings sections		280, 130, 196, 640							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.1	—
 reference only	panel			0, 0, 1440, 900									0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0	—
@@ -38,7 +38,7 @@ reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
 reference only	panel	Connected Folders		500, 335, 626, 168							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1	—
-rust only	panel	Worker and AmpleFile Agent Models			500, 188, 626, 141								—	0.0.0.2.0
+rust only	panel	Worker and AmpleFile Agent Models			500, 188, 626, 130								—	0.0.0.2.0
 reference only	paragraph	Pictures need Codex signed in, or an OpenAI or Google API key.		500, 596, 362, 19							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.3	—
 reference only	row header	AmpleFile Agent Follows the Worker Model.		501, 260, 200, 57							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.0	—
 reference only	row header	Field Studies Follows the Worker Model.		501, 357, 200, 72							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1.1.0.0	—

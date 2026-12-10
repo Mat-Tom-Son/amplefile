@@ -1,0 +1,21 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+within	button	Cancel		721, 473, 85, 29	719, 474, 84, 28	-2	1	-1	-1	2	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2	0.0.0.2
+within	button	Delete Now		813, 473, 96, 29	811, 474, 98, 28	-2	1	2	-1	2	10.0		0.0.0.0.0.0.0.0.1.0.0.0.3	0.0.0.3
+within	dialog	Delete “Retired Note.txt” for Good?		510, 377, 420, 146	510, 377, 420, 146	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+within	heading	Delete “Retired Note.txt” for Good?		531, 396, 378, 18	531, 396, 378, 18	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	0.0.0.0
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+rust only	label	This permanently removes the item from Recently Deleted. This cannot be undone.			531, 414, 378, 38								—	0.0.0.1
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	paragraph	This permanently removes the item from Recently Deleted. This cannot be undone.		531, 413, 378, 39							10.0		0.0.0.0.0.0.0.0.1.0.0.0.1	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	static	Delete “Retired Note.txt” for Good?		531, 396, 221, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	static	This permanently removes the item from Recently Deleted. This cannot be undone.		531, 414, 361, 36							10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—

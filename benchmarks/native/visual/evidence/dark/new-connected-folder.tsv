@@ -1,0 +1,23 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	heading	New Connected Folder		531, 385, 144, 17	531, 384, 141, 18	0	-1	-3	1	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	0.0.0.0
+within	button	Cancel		709, 488, 85, 29	707, 489, 84, 28	-2	1	-1	-1	2	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.3	0.0.0.3
+within	button	Create Folder		801, 488, 108, 29	799, 489, 110, 28	-2	1	2	-1	2	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.4	0.0.0.4
+within	button	Close New Connected Folder		885, 381, 24, 25	885, 381, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.0.0.1	0.0.0.1
+within	entry	Name		531, 440, 378, 31	531, 441, 378, 30	0	1	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.0.0.2.1	0.0.0.2
+within	dialog	New Connected Folder		510, 362, 420, 176	510, 362, 420, 176	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	form			531, 381, 378, 136							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	—
+reference only	label	Name￼		531, 419, 378, 52							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	static	Name		531, 419, 34, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.0	—
+reference only	static	New Connected Folder		531, 385, 144, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—

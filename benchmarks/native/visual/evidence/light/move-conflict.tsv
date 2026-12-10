@@ -1,0 +1,35 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	heading	“Meeting Notes.txt” already exists in Drafts		461, 377, 295, 18	461, 376, 518, 18	0	-1	223	0	223	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	0.0.0.0
+outside	button	Keep Both		707, 492, 88, 29	704, 492, 90, 28	-3	0	2	-1	3	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.4	0.0.0.2
+within	dialog	“Meeting Notes.txt” already exists in Drafts		440, 358, 560, 184	440, 357, 560, 186	0	-1	0	2	2	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	0.0.0
+within	button	Replace		895, 492, 84, 29	895, 492, 84, 28	0	0	0	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.6	0.0.0.4
+within	button	Skip		803, 492, 84, 29	803, 492, 84, 28	0	0	0	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.5	0.0.0.3
+within	button	Stop		461, 492, 84, 29	461, 492, 84, 28	0	0	0	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.3	0.0.0.1
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+reference only	description list			461, 431, 518, 44							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2	—
+reference only	description term	Existing Item		461, 431, 112, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.0	—
+reference only	description term	Moving		461, 457, 112, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.2	—
+reference only	description value			583, 431, 396, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.1	—
+reference only	description value			583, 457, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.3	—
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	paragraph	Keep Both gives the incoming item a new name.		461, 394, 295, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.1	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			0, 40, 1440, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.0	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	static	A file, 30 bytes, modified Today at 11:56 AM		583, 431, 269, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.1.0	—
+reference only	static	A file, 38 bytes, modified Today at 11:56 AM		583, 457, 268, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.3.0	—
+reference only	static	Drafts		695, 377, 39, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.3	—
+reference only	static	Existing Item		461, 431, 79, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.0.0	—
+reference only	static	Keep Both gives the incoming item a new name.		461, 395, 295, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.1.0	—
+reference only	static	Meeting Notes.txt		467, 377, 114, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.1	—
+reference only	static	Moving		461, 457, 46, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.2.2.0	—
+reference only	static	“		461, 377, 7, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—
+reference only	static	” already exists in		580, 377, 116, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2	—

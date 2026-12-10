@@ -1,10 +1,11 @@
 Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
-outside	dialog	Delete Archives?		510, 367, 420, 166	480, 375, 480, 150	-30	8	60	-16	60	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
-outside	button	Cancel		710, 483, 85, 29	752, 477, 71, 26	42	-6	-14	-3	42	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2	0.0.0.0
-outside	button	Delete Folder		802, 483, 107, 29	829, 477, 110, 26	27	-6	3	-3	27	10.0		0.0.0.0.0.0.0.0.1.0.0.0.3	0.0.0.1
+within	dialog	Delete Archives?		510, 367, 420, 166	510, 368, 420, 164	0	1	0	-2	2	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
+within	button	Cancel		710, 483, 85, 29	709, 484, 84, 28	-1	1	-1	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.0.2	0.0.0.2
+within	button	Delete Folder		802, 483, 107, 29	801, 484, 108, 28	-1	1	1	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.0.3	0.0.0.3
+within	heading	Delete Archives?		531, 386, 378, 19	531, 387, 378, 18	0	1	0	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	0.0.0.0
 within	frame	Research Atlas		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
 reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
-reference only	heading	Delete Archives?		531, 386, 378, 19							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	—
+rust only	label	Everything in it goes to History, or to Recently Deleted if History cannot keep a copy. You can bring it back for 30 days.			531, 405, 378, 56								—	0.0.0.1
 reference only	panel			0, 0, 1440, 900									0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—

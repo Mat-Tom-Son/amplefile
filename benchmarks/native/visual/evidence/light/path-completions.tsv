@@ -1,0 +1,24 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	dialog	Go to Folder		0, 0, 1440, 900	440, 72, 560, 128	440	72	-880	-772	880	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	0.0.0
+within	button	Clear		965, 88, 20, 21	965, 89, 20, 20	0	1	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.0.0.0.1	0.0.0.1
+within	combo box	Folder or file path		459, 73, 498, 51	459, 73, 498, 51	0	0	0	0	0	13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	0.0.0.0
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+within	list box	Completions		441, 125, 558, 40	441, 125, 558, 40	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2	0.0.0.2
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+rust only	list item	Project Notes			447, 131, 546, 28								—	0.0.0.2.0
+reference only	list item	Project Notes ‎/home/[account]/Documents/Dev/amplefile-rust-rebuild/target/visual/run-143lfrhd/profile/home/Documents/Project Notes‎		447, 131, 546, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+reference only	paragraph	Tab completes a name · Return opens it		441, 165, 558, 35							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.3	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			0, 40, 1440, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.0	—
+reference only	section			440, 72, 560, 129							9.0, 10.0, 13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	static	Tab completes a name · Return opens it		451, 175, 225, 15							9.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.3.0	—
+rust only	status bar	Tab completes a name · Return opens it			441, 165, 558, 34								—	0.0.0.3

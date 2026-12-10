@@ -1,7 +1,7 @@
 Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
-outside	dialog	AmpleFile		542, 344, 356, 212	542, 366, 356, 208	0	22	0	-4	22	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0	0.0.0
-outside	button	Start Tour		793, 507, 85, 29	794, 525, 83, 28	1	18	-2	-1	18	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.2	0.0.0.3
-outside	button	Skip		746, 509, 40, 25	739, 525, 49, 28	-7	16	9	3	16	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.1	0.0.0.2
+within	button	Skip		746, 509, 40, 25	746, 510, 39, 23	0	1	-1	-2	2	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.1	0.0.0.2
+within	dialog	AmpleFile		542, 344, 356, 212	542, 345, 356, 210	0	1	0	-2	2	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0	0.0.0
+within	button	Start Tour		793, 507, 85, 29	793, 508, 85, 28	0	1	0	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.2	0.0.0.3
 within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
 reference only	button	Add a Connected Folder		195, 290, 20, 20									0.0.0.0.0.0.0.0.1.0.0.1.1.4.1	—
 reference only	button	Add a Folder to the Sidebar		195, 120, 20, 20									0.0.0.0.0.0.0.0.1.0.0.1.1.2	—
@@ -28,9 +28,9 @@ reference only	button	Settings		10, 860, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0
 reference only	button	Trash		10, 84, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0.1.0	—
 reference only	button	View		209, 4, 51, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.2	—
 reference only	button	home		10, 254, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.4.0	—
-reference only	button	home		556, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.5	—
-reference only	button	profile		505, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.4	—
-reference only	button	run-jm9ya85j		417, 877, 79, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.3	—
+reference only	button	home		551, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.5	—
+reference only	button	profile		500, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.4	—
+reference only	button	run-143lfrhd		417, 877, 74, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.3	—
 reference only	button	visual		369, 877, 39, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.2	—
 reference only	button	…		341, 877, 19, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1	—
 reference only	column header	Date Modified		640, 97, 196, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.1	—
@@ -44,9 +44,9 @@ reference only	header			228, 40, 892, 56							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0
 reference only	heading	AmpleFile		562, 364, 316, 43							13.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0	—
 reference only	heading	home		318, 57, 68, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.3.0.2	—
 reference only	heading	home		1137, 188, 287, 21							11.5		0.0.0.0.0.0.0.0.1.0.0.1.5.0.0	—
+rust only	image	Step 1 of 11			562, 520, 176, 5								—	0.0.0.1
 reference only	image	Step 1 of 12		562, 518, 104, 6									0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.0	—
-rust only	label	AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.			563, 431, 314, 76								—	0.0.0.0
-rust only	label	Step 1 of 11			563, 537, 170, 5								—	0.0.0.1
+rust only	label	AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.			562, 413, 316, 76								—	0.0.0.0
 reference only	landmark			562, 507, 316, 29							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2	—
 reference only	landmark	Application menu		121, 0, 190, 39							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1	—
 reference only	landmark	Application title bar		0, 0, 1440, 40							10.5, 11.5		0.0.0.0.0.0.0.0.1.0.0.0	—
@@ -120,10 +120,10 @@ reference only	static	Name		244, 101, 37, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1
 reference only	static	Pictures		272, 210, 50, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.0.0.0	—
 reference only	static	Size		883, 101, 27, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.2.0	—
 reference only	static	Standard Folders		18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.1.0	—
-reference only	static	Today at 9:31 PM		640, 132, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1.0	—
-reference only	static	Today at 9:31 PM		640, 158, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1.0	—
-reference only	static	Today at 9:31 PM		640, 184, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1.0	—
-reference only	static	Today at 9:31 PM		640, 210, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1.0	—
+reference only	static	Today at 11:56 AM		640, 132, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1.0	—
+reference only	static	Today at 11:56 AM		640, 158, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1.0	—
+reference only	static	Today at 11:56 AM		640, 184, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1.0	—
+reference only	static	Today at 11:56 AM		640, 210, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1.0	—
 reference only	static	home		345, 57, 41, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.3.0.2.0	—
 reference only	static	home		1260, 188, 41, 19							11.5		0.0.0.0.0.0.0.0.1.0.0.1.5.0.0.0	—
 reference only	status bar			9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.1.7	—
@@ -140,15 +140,15 @@ reference only	table cell	Folder		932, 158, 172, 18							10.0		0.0.0.0.0.0.0.0.
 reference only	table cell	Folder		932, 184, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.3	—
 reference only	table cell	Folder		932, 210, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.3	—
 reference only	table cell	Pictures		244, 210, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.0	—
-reference only	table cell	Today at 9:31 PM		640, 132, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1	—
-reference only	table cell	Today at 9:31 PM		640, 158, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1	—
-reference only	table cell	Today at 9:31 PM		640, 184, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1	—
-reference only	table cell	Today at 9:31 PM		640, 210, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1	—
-reference only	table row	Desktop Today at 9:31 PM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1	—
-reference only	table row	Documents Today at 9:31 PM -- Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2	—
-reference only	table row	Downloads Today at 9:31 PM -- Folder		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3	—
+reference only	table cell	Today at 11:56 AM		640, 132, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1	—
+reference only	table cell	Today at 11:56 AM		640, 158, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1	—
+reference only	table cell	Today at 11:56 AM		640, 184, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1	—
+reference only	table cell	Today at 11:56 AM		640, 210, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1	—
+reference only	table row	Desktop Today at 11:56 AM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1	—
+reference only	table row	Documents Today at 11:56 AM -- Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2	—
+reference only	table row	Downloads Today at 11:56 AM -- Folder		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3	—
 reference only	table row	Name Date Modified Size Kind		236, 96, 876, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.0	—
-reference only	table row	Pictures Today at 9:31 PM -- Folder		236, 206, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4	—
+reference only	table row	Pictures Today at 11:56 AM -- Folder		236, 206, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4	—
 reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.4	—
 reference only	toggle button	Icons		913, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.0	—
 reference only	toggle button	List		943, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.1	—

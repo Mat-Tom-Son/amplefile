@@ -1,0 +1,53 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+within	heading	Connect Your AI		501, 235, 102, 17	501, 234, 100, 18	0	-1	-2	1	2	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	0.0.0.0
+within	button	Antigravity Not Installed		502, 492, 436, 58	502, 491, 436, 58	0	-1	0	0	1	10.0, 10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.2.0	0.0.0.2.3
+within	button	Codex Not Installed		502, 434, 436, 58	502, 433, 436, 58	0	-1	0	0	1	10.0, 10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.1.0	0.0.0.2.2
+within	button	GitHub Copilot Not Installed		502, 550, 436, 58	502, 549, 436, 58	0	-1	0	0	1	10.0, 10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.3.0	0.0.0.2.4
+within	button	Pi Not Installed		502, 608, 436, 58	502, 607, 436, 58	0	-1	0	0	1	10.0, 10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.4.0	0.0.0.2.5
+within	button	Claude Code Not Installed		502, 339, 436, 58	502, 339, 436, 58	0	0	0	0	0	10.0, 10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.0.0	0.0.0.2.0
+within	dialog	Connect Your AI		480, 212, 480, 476	480, 212, 480, 476	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
+within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+reference only	button	Close		915, 231, 24, 25									0.0.0.0.0.0.0.0.1.0.0.0.1	—
+rust only	button	Close Connect Your AI			915, 231, 24, 24								—	0.0.0.1
+reference only	button	Install		828, 396, 96, 27							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.0.3	—
+rust only	button	Install Claude Code			828, 397, 96, 26								—	0.0.0.2.1
+reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
+reference only	list	AI Agent Apps		501, 338, 438, 329							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3	—
+reference only	list item			502, 339, 436, 95							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.0	—
+reference only	list item			502, 433, 436, 59							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.1	—
+reference only	list item			502, 491, 436, 59							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.2	—
+reference only	list item			502, 549, 436, 59							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.3	—
+reference only	list item			502, 607, 436, 59							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.4	—
+reference only	panel			0, 0, 1440, 900									0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
+reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
+rust only	panel	AI Agent Apps			501, 338, 438, 328								—	0.0.0.2
+reference only	paragraph	Install an AI agent app and sign in. AmpleFile checks again when you return.		501, 285, 438, 38							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2	—
+reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
+reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
+reference only	section			516, 401, 288, 17							9.0		0.0.0.0.0.0.0.0.1.0.0.0.3.0.1	—
+reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
+reference only	static	Antigravity		516, 503, 77, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.2.0.0	—
+reference only	static	Antigravity		516, 503, 75, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.2.0.0.0	—
+reference only	static	Claude Code		516, 350, 87, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.0.0.0	—
+reference only	static	Claude Code		516, 350, 87, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.0.0.0.0	—
+reference only	static	Codex		516, 445, 77, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.1.0.0	—
+reference only	static	Codex		516, 445, 44, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.1.0.0.0	—
+reference only	static	Connect Your AI		501, 235, 102, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	—
+reference only	static	GitHub Copilot		516, 561, 98, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.3.0.0	—
+reference only	static	GitHub Copilot		516, 561, 98, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.3.0.0.0	—
+reference only	static	Install an AI agent app and sign in. AmpleFile checks again when you return.		501, 286, 423, 35							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0	—
+reference only	static	Not Installed		516, 369, 77, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.0.0.1	—
+reference only	static	Not Installed		516, 464, 77, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.1.0.1	—
+reference only	static	Not Installed		516, 522, 77, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.2.0.1	—
+reference only	static	Not Installed		516, 580, 77, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.3.0.1	—
+reference only	static	Not Installed		516, 638, 77, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.0.3.4.0.1	—
+reference only	static	Pi		516, 619, 77, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.4.0.0	—
+reference only	static	Pi		516, 619, 13, 18							10.5		0.0.0.0.0.0.0.0.1.0.0.0.3.4.0.0.0	—
+reference only	static	Uses a Claude account.		516, 401, 135, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.3.0.1.0	—
+reference only	status bar			816, 409, 108, 14									0.0.0.0.0.0.0.0.1.0.0.0.3.0.2	—
+reference only	status bar			501, 285, 1, 2									0.0.0.0.0.0.0.0.1.0.0.0.4	—
