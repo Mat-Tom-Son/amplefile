@@ -390,7 +390,7 @@ pub struct ProviderChoice;
 
 impl ProviderChoice {
     pub fn body() -> Div {
-        column().pt(SPACE_14).gap(SPACE_16)
+        column().pt(SPACE_14 + SPACE_3).gap(SPACE_16)
     }
 
     pub fn hint(ui: Ui, label: impl Into<SharedString>) -> Div {
@@ -413,7 +413,7 @@ impl ProviderChoice {
             .justify_between()
             .gap(SPACE_12)
             .px(SPACE_14)
-            .py(SPACE_10)
+            .py(SPACE_9)
             .when(divided, |row| {
                 row.border_t(BORDER).border_color(ui.palette.card_border)
             });
