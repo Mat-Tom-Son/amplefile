@@ -41,11 +41,15 @@ The baseline uses the debug desktop with the Rust development identity.
   uses a short Chromium temporary socket path and leaves sandboxing enabled.
 
 Use `--theme dark --state folder-tabs` for a focused run. Repeat
-`--state` to include several states. Pass `--text-size large` to run with
-Large Text Size, and `--measure-chat` to record computed styles for the
-released Chat controls alongside the screenshots. Use `--replay target/visual/run-…`
+`--state` to include several states. Use `--text-size large` or `--text-scale 1.2`
+to compare Large Text Size. Use `--evidence-dir PATH` to retain masked image
+pairs, overlays and geometry tables. Use `--measure-chat` to record released Chat styles. Use `--replay target/visual/run-…`
 to compare saved captures again. Add `--publish` to write the complete
 matrix into [report.md](report.md) and [evidence/](evidence/).
+
+Use `--state best-matches` to compare the ranked section with Smart Search
+enabled on the synthetic Connected Folder. Other focused runs use the
+default Smart Search setup.
 
 `--state tour` captures the welcome from Settings → About. `--state tour-intro`
 advances through Start Tour and checks the Connect Any Folder card.

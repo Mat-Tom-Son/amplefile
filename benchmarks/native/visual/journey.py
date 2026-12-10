@@ -19,14 +19,14 @@ SETTINGS = ("Appearance", "AI Providers", "AI Models", "Computer Control", "Sear
             "Automations", "Command Line", "File Manager", "Recently Deleted", "Shortcut Keys", "About")
 SETTINGS_STATES = tuple(f"settings-{label.lower().replace(' ', '-')}" for label in SETTINGS)
 STATES = (
-    "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs",
+    "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs", "connected-folder-kind",
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "worker-chat-media", "worker-chat-header", "message-suggestions", "model-picker",
     "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "new-connected-folder", "delete", "go-to-folder",
     "copy-conflict", "move-conflict", "connect-ai", "recently-deleted-confirmation", "context-menu",
     "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice", "tooltip",
-    "search", "agent-popover", "agent-model-picker", "trash", "recents", "tour", "tour-intro", "tour-model",
+    "search", "best-matches", "agent-popover", "agent-model-picker", "trash", "recents", "preview", "tour", "tour-intro", "tour-model",
     *FEATURE_STATES,
 )
 
@@ -85,7 +85,22 @@ class Journey:
         time.sleep(0.2)
 
     def maximize(self):
-        window = self.xdo("getactivewindow")
+        def visible_window():
+            try:
+                windows = self.xdo("search", "--onlyvisible", "--pid", self.pid).split()
+            except subprocess.CalledProcessError:
+                return None
+            try:
+                active = self.xdo("getactivewindow")
+                if active in windows:
+                    return active
+            except subprocess.CalledProcessError:
+                pass
+            return next((window for window in windows if self.xdo(
+                "getwindowname", window) == "AmpleFile"), None)
+
+        window = wait("the mapped AmpleFile window", visible_window, seconds=18)
+        self.xdo("windowactivate", "--sync", window)
         def maximized():
             wm = subprocess.check_output(["xprop", "-id", window, "_NET_WM_STATE"], text=True)
             return "_NET_WM_STATE_MAXIMIZED_HORZ" in wm and "_NET_WM_STATE_MAXIMIZED_VERT" in wm
@@ -166,6 +181,9 @@ class Journey:
         except (RuntimeError, OSError, subprocess.SubprocessError, GLib.Error) as error:
             self.failure(state, error)
 
+    def captured(self, state):
+        return (not self.only or state in self.only) and (self.output / f"{state}.json").is_file()
+
     def place(self, name):
         self.click(name, "button|list item|tree item|toggle button", (0, 228))
 
@@ -194,9 +212,19 @@ class Journey:
         self.click(label, "button|toggle button", (220, 1400))
 
     def select(self, label):
-        self.click(label, r"table cell|table row|list item|button|icon|static", (220, 1100))
-        wait(f"{label} to be selected", lambda: any(
-            row.selected for row in get(self.rows(), label + r"(?: .*)?", x=(220, 1100))))
+        def selected():
+            return any(row.selected for row in get(self.rows(), label + r"(?: .*)?", x=(220, 1100)))
+
+        for attempt in range(3):
+            if selected():
+                return
+            self.click(label, r"table cell|table row|list item|button|icon|static", (220, 1100))
+            try:
+                wait(f"{label} to be selected", selected, seconds=2)
+                return
+            except RuntimeError:
+                if attempt == 2:
+                    raise
 
     def enter_info(self):
         self.key("ctrl+i")
@@ -313,6 +341,20 @@ class Journey:
         self.find("Research Atlas", "page tab")
         self.find("Close Research Atlas", "button")
 
+    def connected_folder_kind(self):
+        self.connected()
+        self.view("List")
+        self.find("Kind", "column header", (220, 1120))
+        self.select(r"Field Studies")
+        def correct_kind():
+            rows = self.rows()
+            return any(cell.role == "table cell" and cell.name == "Connected Folder"
+                       and cell.path[:-1] == row.path
+                       for row in rows if row.role == "table row"
+                       and row.name.startswith("Field Studies")
+                       for cell in rows)
+        wait("the Field Studies table row to expose Connected Folder in Kind", correct_kind)
+
     def rename(self):
         self.standard()
         self.view("List")
@@ -404,6 +446,15 @@ class Journey:
         self.type("Field Budget")
         self.find("Search results", "table|list box|panel")
         self.find(r".*Field Budget\.xlsx.*", x=(220, 1120))
+
+    def best_matches(self):
+        self.standard()
+        self.connected()
+        self.click_at(850, 630)
+        self.key("ctrl+f")
+        self.type("twelve samples")
+        self.find("Best Matches", "heading|label", (220, 1120), seconds=30)
+        self.find(r".*Field notes\.txt.*", x=(220, 1120))
 
     def clear_search(self):
         entry = "Search Project Notes"
@@ -613,6 +664,19 @@ class Journey:
             if get(self.rows(), r".*\bavailable|\d+ of \d+ selected", "status bar"):
                 raise RuntimeError("The ordinary folder path bar still displayed a count or disk space")
         self.stage("info-standard", standard_info, "Connect This Folder", "Calculate Size")
+        def preview():
+            self.standard()
+            self.view("List")
+            self.select(r"Meeting Notes\.txt")
+            self.find(r"(Group,.*|Group)", x=(1100, 1440))
+            write_json(self.output / "preview-underlay.json",
+                       [row.record() for row in self.rows(detailed=True)])
+            self.key("space")
+            self.find("Close Preview", "button")
+
+        self.stage("preview", preview, "Close Preview")
+        if self.captured("preview"):
+            self.key("Escape")
         self.stage("sidebar", self.sidebar)
 
         self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
@@ -689,14 +753,14 @@ class Journey:
         self.stage("context-control", context, "Context")
         self.key("Escape")
         self.stage("worker-chat", self.worker, "North Plot North Plot", "South Plot South Plot")
-        if (self.output / "worker-chat.json").exists():
+        if self.captured("worker-chat"):
             try:
                 self.find(r"Field notes\.txt", "button", (1000, 1440))
                 self.answer_worker_question()
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                 self.failure("worker-question", error)
         self.stage("search", self.search, r".*Field Budget\.xlsx.*")
-        if (self.output / "search.json").exists():
+        if self.captured("search"):
             try:
                 self.clear_search()
                 write_json(self.output / "clear-search.json", {"clear_kept_focus": True})
@@ -705,6 +769,10 @@ class Journey:
         self.key("Escape")
         self.stage("trash", lambda: self.place("Trash"), r".*Old Sketch\.txt.*")
         self.stage("recents", lambda: self.place("Recents"), r".*Field notes\.txt.*")
+        self.stage("connected-folder-kind", self.connected_folder_kind)
+        self.stage("best-matches", self.best_matches, "Best Matches")
+        if self.captured("best-matches"):
+            self.key("Escape")
         self.stage("folder-tabs", self.tabs)
         def agent():
             self.key("ctrl+j")

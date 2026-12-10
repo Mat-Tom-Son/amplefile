@@ -42,6 +42,9 @@ An outside agent can pass `--parent-task` to attribute a supported command to a 
 
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
 
+The file window keeps folder tabs immediately below its toolbar. Opening
+Search expands the toolbar field, with scope controls above the results.
+
 Click a segment in the path bar to copy its absolute path. Double-click a folder to open it, or right-click to open it in another tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) opens a path field. The arrow keys select a completion, Tab fills it in, and Return opens it. Opening a file path selects the file in its containing folder.
 
 ### Linux accessibility and the file chooser
@@ -84,7 +87,7 @@ pins the upstream source and documents the check for unrecorded changes.
 
 The file window compares its collected tree with the previous frame and
 sends AccessKit the nodes whose semantics changed. In List view, the table
-contains its named column headers and virtualized file rows, with one cell
+contains a header row and virtualized file rows, with one cell
 per displayed column. Recents uses the same table structure with a Where
 column. AT-SPI scrolling moves the file viewport while keeping the current
 selection. Icons groups its visible file cells by row.
@@ -438,10 +441,11 @@ GPUI builds the window from Rust elements. The [appearance module](../crates/amp
 The desktop [UI components](../crates/amplefile-desktop/src/ui/) use geometry
 measured from the running Linux 0.4.1 renderer at Standard and Large Text
 Size. Geometry lives in the UI tokens and colors come from Appearance. The
-sidebar, file toolbar, Info composer, Settings and file-window dialogs use
-these components. Settings and Customize share pane chrome, rows, select
-triggers and field geometry. The file-window dialog stack keeps keyboard
-focus, accessible names, validation and dismissal with the owning views.
+sidebar, file toolbar, Info composer, file views, Search, Trash, Recents,
+Preview, folder tabs, Settings and file-window dialogs use these components.
+Settings and Customize share pane chrome, rows, select triggers and field
+geometry. The file-window dialog stack keeps keyboard focus, accessible names,
+validation and dismissal with the owning views.
 Worker Chat and the AmpleFile Agent share transcript surfaces, the composer
 field, model controls, and work-step and question layouts. The
 [component gallery and pilot evidence](../benchmarks/native/product-parity/design-system/README.md)

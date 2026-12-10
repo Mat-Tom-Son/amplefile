@@ -129,11 +129,13 @@ def tree(scope=None):
 
 
 def named(label, role, scope=None, description=None):
+    roles = (role,) if isinstance(role, str) else role
+
     def find():
         global observed_frame
         nodes = tree(scope)
         observed_frame |= any(node.getRoleName() == "frame" for node in nodes)
-        matches = [n for n in nodes if n.name == label and n.getRoleName() == role
+        matches = [n for n in nodes if n.name == label and n.getRoleName() in roles
                    and (description is None or n.description == description)]
         return matches[0] if len(matches) == 1 else None
 
@@ -1200,13 +1202,16 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
             work_tab = named("Notes — Work", "page tab", strip)
             assert lab_tab.description == str(lab)
             assert work_tab.description == str(work)
-            for _ in range(32):
+            focusable = sum(has_state(node, at.STATE_FOCUSABLE) for node in tree(frame))
+            visited = []
+            for _ in range(focusable + 1):
                 strip.clearCache()
                 if focused(strip):
                     break
                 key("Tab")
                 time.sleep(.08)
-            assert focused(strip), "Tab traversal never reached the folder tab strip"
+                visited.extend(node.name for node in tree(frame) if focused(node))
+            assert focused(strip), f"Tab traversal never reached the folder tab strip: {visited}"
             key("Right")
             named("Work note.txt", "table row")
             key("Home")
@@ -1261,7 +1266,8 @@ def listing_details(exe, folder, scratch):
     new = scratch / "home" / "New folder"
     new.mkdir()
     long_name = "An icon caption with enough distinct words to need more than two lines at the viewport edge when this file is selected.txt"
-    for index in range(34):
+    # Five tiles fit across the file pane with the inspector open.
+    for index in range(22):
         (new / f"000 Fixture {index:02}.txt").touch()
     (new / long_name).touch()
     Image.new("RGB", (400, 250), (224, 24, 150)).save(new / "Fixture picture.png")
@@ -1291,6 +1297,11 @@ def listing_details(exe, folder, scratch):
             ):
                 eventually("title observer attached", lambda: folder.name in titles.read_text())
                 sized = named("Sized", "table row", listing)
+                header = named("Name", "column header", listing)
+                assert header.parent.getRoleName() == "table row"
+                assert header.parent.parent == listing
+                assert sized.parent == listing
+                assert named("Sized", "table cell", sized).parent == sized
                 activate(sized)
                 eventually("the file list reports Sized selected", lambda:
                            has_state(sized, at.STATE_SELECTED))
@@ -1334,10 +1345,12 @@ def listing_details(exe, folder, scratch):
             # The secondary launch sends the new path to the same window.
             subprocess.run([exe, str(new)], timeout=8, check=True)
             plain = named("AmpleFile", "frame")
-            caption = named(long_name, "table cell", plain)
+            listing = named(f"{new.name} contents", "table", plain)
+            activate(named("Icons", "toggle button", plain))
+            caption = named(long_name, "table cell", listing)
             assert not selected(caption)
             x, y, w, h = caption.queryComponent().getExtents(at.DESKTOP_COORDS)
-            below = (x + 7, y + h + 1, w - 14, 38)
+            below = (x + 7, y + 116, w - 14, 38)
 
             def text_ink(region=below):
                 patch = pixels(*region)
@@ -1345,23 +1358,23 @@ def listing_details(exe, folder, scratch):
                 return sum(min(rgb) > 160 for rgb in triplets)
 
             eventually("the unselected caption has both painted text lines", lambda:
-                       text_ink((x + 7, y + 62, w - 14, 15)) > 20
-                       and text_ink((x + 7, y + 78, w - 14, 15)) > 20)
+                       text_ink((x + 7, y + 82, w - 14, 15)) > 20
+                       and text_ink((x + 7, y + 98, w - 14, 15)) > 20)
             initial_ink = text_ink()
             activate(caption)
             eventually("the selected caption paints past two lines",
                        lambda: text_ink() > initial_ink + 20)
-            strip = pixels(x + w // 2 - 25, y + 63, 50, 15)
+            strip = pixels(x + w // 2 - 25, y + 83, 50, 15)
             selected_color, count = Counter(strip[i:i+3] for i in range(0, len(strip), 3)).most_common(1)[0]
             assert count >= 100, count
             path = named("Path", "landmark", plain)
             clip_y = path.queryComponent().getExtents(at.DESKTOP_COORDS).y
-            height = 800 + y + 78 - clip_y
+            height = 800 + y + 98 - clip_y
             assert 500 <= height < 800, (y, clip_y, height)
             focus_window("AmpleFile", (1280, height), (1280, height))
             def clipped():
                 edge = named("Path", "landmark").queryComponent().getExtents(at.DESKTOP_COORDS).y
-                if abs(edge - (y + 78)) > 3:
+                if abs(edge - (y + 98)) > 3:
                     return False
                 patch = pixels(x + w // 2 - 20, edge + 2, 40, 10)
                 return sum(patch[i:i+3] == selected_color for i in range(0, len(patch), 3)) < 12
@@ -1701,6 +1714,7 @@ def file_window(exe, folder, scratch):
             activate(create)
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
 
+            focus_window("AmpleFile", (1280, 800))
             key("f", "Control_L")
             search = named(f"Search {folder.name}", "entry")
             named("Icons", "toggle button")
@@ -1899,6 +1913,9 @@ def file_window(exe, folder, scratch):
             activate(named(parcel.name, "table row"))
             activate(named("Edit", "menu item"))
             activate(named("Copy", "menu item", named("Edit", "menu")))
+            eventually("Edit menu closed after copying the parcel", lambda: not any(
+                n.name == "Edit" and n.getRoleName() == "menu" for n in tree()
+            ))
             open_destination()
             activate(named("Edit", "menu item"))
             activate(named("Paste", "menu item", named("Edit", "menu")))
@@ -2012,7 +2029,7 @@ def dialogs(exe, folder, scratch):
     )
     with process(exe, str(alias / folder.name), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
-            focus_window("AmpleFile", (1100, 740))
+            focus_window("AmpleFile", (1280, 800))
             window = named(folder.name, "frame")
             listing = named(f"{folder.name} contents", "table", window)
             note_path = alias / folder.name / "Parity note.txt"
@@ -2025,8 +2042,10 @@ def dialogs(exe, folder, scratch):
             note_path.write_bytes(changed)
 
             def updated_row_is_unique():
-                matches = [row for row in tree(listing)
-                           if row.getRoleName() == "table row" and row.name == note_path.name]
+                matches = [
+                    row for row in tree(listing)
+                    if row.getRoleName() == "table row" and row.name == note_path.name
+                ]
                 assert len(matches) == 1, (
                     f"Expected one row for {note_path.name}, got {len(matches)}"
                 )
@@ -2046,7 +2065,9 @@ def dialogs(exe, folder, scratch):
             activate(named(folder.name, "button", named("Sidebar", "landmark", window)))
             activate(named("Name", "column header", window))
 
-            activate(named("Go to Folder", "button", named("Path", "landmark")))
+            path_landmark = named("Path", "landmark", window)
+            assert all(node.name != "Go to Folder" for node in tree(path_landmark))
+            activate(named("Go to Folder", "button", window))
             path_dialog = named("Go to Folder", "dialog")
             path_field = named("Folder or file path", "combo box", path_dialog)
             assert path_field.queryComponent().grabFocus()
@@ -2188,6 +2209,8 @@ def dialogs(exe, folder, scratch):
             eventually("file row regained focus after Version History", lambda: focused(note))
             key("space")
             preview = named("Preview of Parity note.txt", "dialog")
+            named("Path", "landmark", window)
+            named("Parity note.txt", "table row", window)
             activate(named("Close Preview", "button", preview))
             eventually("Preview closed", lambda: not any(n.name == "Preview of Parity note.txt" for n in tree()))
 
@@ -3374,6 +3397,7 @@ def request_work(exe, scratch):
             chats = named("Chats", "panel", named("Sidebar", "landmark"))
             current = named("Brief Review — Workshop · Working", "button", chats)
             eventually("the running Chat is marked current", lambda: selected(current))
+            # The shared sidebar row publishes its trailing action beside the Chat button.
             named("Actions for Brief Review in Workshop", "button", chats)
         elif label == "Continue with Saved Results":
             named("figures.txt", "button", work)

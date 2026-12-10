@@ -20,7 +20,7 @@ pub(super) fn titlebar(
         .id("title-bar")
         .flex()
         .items_center()
-        .h(px(39.))
+        .h(amplefile_desktop::ui::tokens::LINUX_TITLEBAR_HEIGHT)
         .px(px(8.))
         .gap_2()
         .flex_shrink_0()

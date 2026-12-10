@@ -158,6 +158,12 @@ def public_text(value):
 
 
 def privacy_boxes(nodes):
+    trash = next((node for node in nodes if visible(node)
+                  and key(node) == ("list box", "Trash contents")), None)
+    location = next((node for node in nodes if visible(node)
+                     and key(node) == ("column header", "Original Location")), None)
+    drive_lists = [node["path"] for node in nodes if visible(node)
+                   and node["name"] == "Drives" and node["role"] in ("list", "panel")]
     candidates = []
     drives = [node["path"] for node in nodes if visible(node) and key(node) in
               {("list", "Drives"), ("panel", "Drives")}]
@@ -171,6 +177,15 @@ def privacy_boxes(nodes):
         device = (node["role"] == "button" and node["name"] != "File System"
                   and any(node["path"][:len(path)] == path for path in drives))
         if device or public_text(text) != text or node["name"] in (USER, GROUP):
+            candidates.append((node["path"], (x, y, width, height)))
+        elif trash and location and node["path"][:-1] == trash["path"]:
+            description = node.get("description", "")
+            if public_text(description) != description:
+                left, _, column_width, _ = location["box"]
+                candidates.append((node["path"], (left, y, column_width, height)))
+        elif (node["role"] == "button" and node["name"] != "File System"
+              and not node["name"].startswith("Eject ") and any(
+                  node["path"][:len(path)] == path for path in drive_lists)):
             candidates.append((node["path"], (x, y, width, height)))
     boxes = [box for path, box in candidates if not any(
         other[:len(path)] == path and len(other) > len(path) for other, _ in candidates)]
@@ -266,6 +281,11 @@ def geometry_table(path, rows, public=False):
             ])
 
 
+def underlay_boxes(capture, fallback):
+    path = capture.with_name(f"{capture.name}-underlay.json")
+    return privacy_boxes(json.loads(path.read_text())) if path.is_file() else fallback
+
+
 def inspector_fields(work, theme, build):
     boxes = set()
     for state in ("info-standard", "info-folder", "info-file"):
@@ -287,28 +307,29 @@ def inspector_fields(work, theme, build):
     return [(x, y, right - x, bottom - y)]
 
 
-def compile_report(work, themes, only, tolerance_path, publish, settings, driver_failed):
+def compile_report(work, themes, only, tolerance_path, publish, settings, driver_failed, evidence_dir=None):
     from journey import STATES
 
     tolerance = json.loads(tolerance_path.read_text())
     if not tolerance["elements"] or any(tolerance[k] < 0 for k in ("position_px", "size_px", "font_size_pt")):
         raise ValueError("Specify at least one selector and non-negative tolerances")
-    evidence = work / "published-evidence" if publish else None
+    evidence = work / "published-evidence" if publish else evidence_dir
     output = work / "comparisons"
     provenance_path = work / "provenance.json"
     meta = json.loads(provenance_path.read_text()) if provenance_path.is_file() else provenance(work, settings)
     scale_path = work / "text-scale.json"
-    scale = json.loads(scale_path.read_text())["scale"] if scale_path.is_file() else "1.0"
+    scale = json.loads(scale_path.read_text()) if scale_path.is_file() else {}
+    text_scale = float(scale.get("text_scale", scale.get("scale", 1.0)))
     lines = [
         "# Linux visual comparison", "",
         "0.4.1 is on the left. Rust is on the right. Both main windows use 1440 × 900 root pixels "
-        f"at 96 DPI and Text Size scale {scale}. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
+        f"at 96 DPI and {text_scale:g}× Text Size. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
         f"Release source `{meta['reference_source'][:12]}`. Rust worktree `{meta['rust_worktree'][:12]}`.", "",
         "Match score = named on-screen AT-SPI pairs within tolerance divided by all named matched or "
         "one-sided rows. Pairing keeps controls within shared Sidebar and Path landmarks. A label without a name "
         "uses its AT-SPI Text. Anonymous boxes remain in the table. "
         "Font size is tested only when both nodes expose it. Pixel equality is exact RGB equality.", "",
-        "Compressed evidence masks local account names and full paths that contain them. Raw captures and scoring "
+        "Compressed evidence masks local account names, paths that contain them, and mounted volume labels. Raw captures and scoring "
         "use the original pixels.", "",
         f"Tolerance is ±{tolerance['position_px']} px position, ±{tolerance['size_px']} px size and "
         f"±{tolerance['font_size_pt']} pt font size.", "",
@@ -338,7 +359,8 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
         published = evidence / theme if evidence else None
         if published:
             published.mkdir(parents=True, exist_ok=True)
-        underlays = [inspector_fields(work, theme, build) for build in ("release", "rust")]
+        reference_fields, rust_fields = [inspector_fields(work, theme, build)
+                                         for build in ("release", "rust")]
         for state in STATES:
             if only and state not in only:
                 continue
@@ -373,6 +395,7 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
             geometry_table(geometry, rows)
             if published:
                 geometry_table(published / geometry.name, rows, public=True)
+            underlays = [underlay_boxes(a, reference_fields), underlay_boxes(b, rust_fields)]
             same = images(a.with_suffix(".png"), b.with_suffix(".png"), destination / state, published,
                           reference_nodes, rust_nodes, underlays)
             outliers = [row for row in rows if row["status"] == "outside"]
@@ -381,7 +404,7 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
                                  for row in outliers[:3]) or "—"
             details.extend((theme, state, row) for row in rows
                            if "delta" in row and (row["role"], row["name"]) in tracked.get(state, ()))
-            link = f"{'evidence' if evidence else 'comparisons'}/{theme}/{state}"
+            link = f"{'evidence' if publish else 'comparisons'}/{theme}/{state}"
             lines.append(f"| {theme} | {state} | {score} | {' / '.join(map(str, counts))} | "
                          f"{same:.1f}% | {largest} | [Pair]({link}-pair.png) · [Overlay]({link}-overlay.png) · "
                          f"[Geometry]({link}.tsv) |")

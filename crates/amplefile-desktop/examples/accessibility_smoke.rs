@@ -337,6 +337,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_input_value("A draft from the screen reader")?;
     wait_for(&bus, "Send Message")?;
     activate(&bus, "Clear search")?;
+    assert_input_value("")?;
+    focus_input(&bus, "Search Accessibility folder")?;
+    if !Command::new("xdotool")
+        .args(["key", "Escape"])
+        .status()?
+        .success()
+    {
+        return Err("Could not close Search".into());
+    }
     activate(
         &bus,
         &format!("{} — Accessibility folder", picture_fixture::TITLE),
@@ -398,7 +407,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     std::io::copy(&mut fs::File::open(&exe)?, &mut hasher)?;
     let digest = format!("{:x}", sha2::Digest::finalize(hasher));
-    let mut data = serde_json::json!({"privateProviderAndLimitsTest":provider_test,"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"table row","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in the table","restored one saved file version through its accessible History control","activated the restore notice’s Undo and verified exact original bytes","focused the named Search field via AT-SPI and typed a search","focused the Worker composer, typed a draft and observed its Send action","cleared Search via AT-SPI Action","saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes","activated Show in Files and verified its selected file size","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and verified model search or the setup path for an empty catalog"]});
+    let mut data = serde_json::json!({"privateProviderAndLimitsTest":provider_test,"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"table row","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated the restore notice’s Undo and verified exact original bytes","focused the named Search field via AT-SPI and typed a search","cleared Search via AT-SPI Action and closed it with Escape","focused the Worker composer, typed a draft and observed its Send action","saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes","activated Show in Files and verified its selected file size","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and verified model search or the setup path for an empty catalog"]});
     if provider_test {
         data["providerChecks"] = serde_json::json!([
             "showed each provider group and the disconnected OpenAI account",

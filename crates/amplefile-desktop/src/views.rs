@@ -12,8 +12,8 @@ use crate::semantics::Description;
 use accesskit::Role;
 use amplefile_core::EntryKind;
 use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, Toggle, tokens};
-use gpui::{ClickEvent, Div, FontWeight, SharedString, div, uniform_list};
-use gpui_component::{Disableable as _, Placement};
+use gpui::{ClickEvent, Div, FontWeight, Pixels, SharedString, div, uniform_list};
+use gpui_component::Placement;
 
 pub(super) const SIDE: Color = Color::Sidebar;
 const MAIN: Color = Color::Window;
@@ -72,18 +72,27 @@ pub(super) fn with_separator(pane: Div, edge: Placement) -> Div {
     let pane = pane.relative();
     let line = div().absolute().bg(rgb(LINE));
     let (pane, line) = match edge {
-        Placement::Left => (pane.pl(px(1.)), line.left_0().top_0().bottom_0().w(px(1.))),
-        Placement::Right => (pane.pr(px(1.)), line.right_0().top_0().bottom_0().w(px(1.))),
-        Placement::Top => (pane.pt(px(1.)), line.top_0().left_0().right_0().h(px(1.))),
+        Placement::Left => (
+            pane.pl(tokens::SPACE_1),
+            line.left_0().top_0().bottom_0().w(tokens::SPACE_1),
+        ),
+        Placement::Right => (
+            pane.pr(tokens::SPACE_1),
+            line.right_0().top_0().bottom_0().w(tokens::SPACE_1),
+        ),
+        Placement::Top => (
+            pane.pt(tokens::SPACE_1),
+            line.top_0().left_0().right_0().h(tokens::SPACE_1),
+        ),
         Placement::Bottom => (
-            pane.pb(px(1.)),
-            line.bottom_0().left_0().right_0().h(px(1.)),
+            pane.pb(tokens::SPACE_1),
+            line.bottom_0().left_0().right_0().h(tokens::SPACE_1),
         ),
     };
     pane.child(line)
 }
 pub(super) fn icon(name: &'static str, pixels: f32, color: Color) -> impl IntoElement {
-    amplefile_desktop::ui::icons::glyph(name, px(pixels)).text_color(rgb(color))
+    amplefile_desktop::ui::icons::glyph(name, Pixels::from(pixels)).text_color(rgb(color))
 }
 fn tint(color: u32, target: u32, amount: u32) -> u32 {
     [16, 8, 0].into_iter().fold(0, |result, s| {
@@ -92,17 +101,54 @@ fn tint(color: u32, target: u32, amount: u32) -> u32 {
         result | (component << s)
     })
 }
+#[cfg(target_os = "linux")]
 pub(super) fn entry_glyph(path: &Path, folder: bool, size: f32) -> Div {
     if folder {
         glyph(true, false, size)
     } else {
         div()
-            .size(px(size))
+            .size(Pixels::from(size))
             .flex_shrink_0()
             .child(crate::file_icons::file(path, size))
     }
 }
 
+pub(super) fn file_glyph(path: &Path, folder: bool, size: f32) -> Div {
+    if folder {
+        file_folder_art(false, None, Pixels::from(size))
+    } else {
+        amplefile_desktop::ui::FileArtwork::from_path(path)
+            .render(Pixels::from(size), Pixels::from(size) > tokens::ICON_GUTTER)
+    }
+}
+
+pub(super) fn file_folder_art(
+    connected: bool,
+    style: Option<&crate::folder_panel::FolderStyle>,
+    size: Pixels,
+) -> Div {
+    if style.is_some_and(|style| style.icon.is_some()) {
+        return styled_glyph(true, connected, style, f32::from(size * 1.16));
+    }
+    let (tab, front) = folder_fills(connected, style);
+    amplefile_desktop::ui::FileArtwork::folder(size, gpui::rgb(tab), gpui::rgb(front))
+}
+
+fn folder_fills(connected: bool, style: Option<&crate::folder_panel::FolderStyle>) -> (u32, u32) {
+    use crate::appearance::{Accent, selection_color, settings, theme};
+    let base = match style {
+        Some(style) => Some(style.color),
+        None if connected => Some(theme::CONNECTED_FOLDER_ART),
+        None if settings().accent != Accent::System => Some(selection_color(true)),
+        None => None,
+    };
+    base.map_or(theme::FOLDER_ART, |color| {
+        (
+            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.80),
+            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.62),
+        )
+    })
+}
 pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {
     styled_glyph(folder, connected, None, n)
 }
@@ -112,7 +158,7 @@ pub(super) fn styled_glyph(
     style: Option<&crate::folder_panel::FolderStyle>,
     n: f32,
 ) -> Div {
-    let width = px(n);
+    let width = Pixels::from(n);
     let shell = div().relative().w(width).flex_shrink_0();
     if !folder {
         return shell.h(width * 0.82).flex().justify_center().child(
@@ -124,25 +170,13 @@ pub(super) fn styled_glyph(
                 .flex()
                 .flex_col()
                 .justify_end()
-                .gap(px(n * 0.08))
-                .p(px(n * 0.08))
-                .child(div().h(px(n * 0.045)).bg(rgb(Color::DocumentRule)))
-                .child(div().h(px(n * 0.09)).bg(rgb(Color::DocumentInk))),
+                .gap(width * 0.08)
+                .p(width * 0.08)
+                .child(div().h(width * 0.045).bg(rgb(Color::DocumentRule)))
+                .child(div().h(width * 0.09).bg(rgb(Color::DocumentInk))),
         );
     }
-    use crate::appearance::{Accent, selection_color, settings, theme};
-    let base = match style {
-        Some(style) => Some(style.color),
-        None if connected => Some(theme::CONNECTED_FOLDER_ART),
-        None if settings().accent != Accent::System => Some(selection_color(true)),
-        None => None,
-    };
-    let (tab, front) = base.map_or(theme::FOLDER_ART, |color| {
-        (
-            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.80),
-            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.62),
-        )
-    });
+    let (tab, front) = folder_fills(connected, style);
     // The released .fm-ic-folder is 1.16em wide with a tab
     // extending 0.10em above the body and a front inset by 0.13em.
     let em = width / 1.16;
@@ -181,7 +215,7 @@ pub(super) fn styled_glyph(
                 .border_t(em * 0.03)
                 .border_color(gpui::Rgba {
                     a: 0.35,
-                    ..gpui::rgb(theme::ON_ACCENT)
+                    ..gpui::rgb(crate::appearance::theme::ON_ACCENT)
                 })
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
                     d.flex().items_center().justify_center().child(
@@ -201,15 +235,15 @@ pub(super) fn styled_glyph(
         )
 }
 pub(super) fn caption(text: impl Into<SharedString>) -> Div {
-    div()
-        .text_size(px(crate::appearance::text_size() - 1.))
+    crate::appearance::geometry()
+        .text(div(), tokens::Text::Compact)
         .text_color(rgb(MUTED))
         .child(text.into())
 }
 impl FileManager {
-    fn info(&mut self, width: f32, disclosure: f32, cx: &mut Context<Self>) -> Div {
+    fn info(&mut self, disclosure: f32, cx: &mut Context<Self>) -> Div {
         if self.is_trash() {
-            return self.trash_info(width, cx);
+            return self.trash_info();
         }
         if self.special.is_some() {
             return self.recents_info();
@@ -223,7 +257,6 @@ impl FileManager {
                     size_bytes: None,
                     modified: None,
                 },
-                width,
                 cx,
             );
         }
@@ -231,7 +264,7 @@ impl FileManager {
             return self.selection_info();
         }
         if let Some(entry) = self.single_selected_entry().cloned() {
-            return self.entry_info(&entry, width, cx);
+            return self.entry_info(&entry, cx);
         }
         let connected = self
             .folder
@@ -246,7 +279,6 @@ impl FileManager {
                     size_bytes: None,
                     modified: None,
                 },
-                width,
                 cx,
             );
         }
@@ -262,28 +294,14 @@ impl FileManager {
             .items_center()
             .px(tokens::SPACE_16)
             .pt(tokens::SPACE_6 + tokens::BORDER)
+            .child(amplefile_desktop::ui::ItemInfo::thumbnail(file_folder_art(
+                connected,
+                style,
+                tokens::INFO_FOLDER_ART,
+            )))
             .child(
-                row()
-                    .w_full()
-                    .h(tokens::INFO_PREVIEW_HEIGHT)
-                    .justify_center()
-                    .child(styled_glyph(
-                        true,
-                        connected,
-                        style,
-                        f32::from(tokens::INFO_FOLDER_ICON),
-                    )),
-            )
-            .child(
-                Description::new("folder-info-heading", Role::Heading, name.clone()).wrap(
-                    ui.metrics
-                        .text(row(), tokens::Text::Title)
-                        .w_full()
-                        .justify_center()
-                        .mt(tokens::SPACE_8)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(name),
-                ),
+                Description::new("folder-info-heading", Role::Heading, name.clone())
+                    .wrap(amplefile_desktop::ui::ItemInfo::title(ui, name, true)),
             )
             .child(
                 ui.metrics
@@ -358,7 +376,7 @@ impl FileManager {
                 );
                 let row_height = ui.metrics.info_row();
                 let total_height =
-                    row_height * templates.len() as f32 + tokens::SPACE_4 + tokens::BORDER * 2.;
+                    row_height * templates.len() + tokens::SPACE_4 + tokens::BORDER * 2.;
                 let mut body = column()
                     .w_full()
                     .mt(tokens::SPACE_4)
@@ -373,14 +391,13 @@ impl FileManager {
                     let template = t.clone();
                     let enabled = t["enabled"].as_bool().unwrap_or(false);
                     let title = t["title"].as_str().unwrap_or("Automation").to_string();
-                    let control = row()
+                    let control = Toggle::render(ui, title.clone(), Toggle::track(ui, enabled))
                         .id(("template", i))
-                        .w_full()
                         .h(row_height)
-                        .px(tokens::SPACE_12)
+                        .py(Pixels::ZERO)
+                        .border_b(Pixels::ZERO)
                         .rounded(tokens::RADIUS_CARD)
                         .control_feedback()
-                        .justify_between()
                         .when_some(
                             t["description"].as_str().map(str::to_owned),
                             |row, description| {
@@ -388,9 +405,7 @@ impl FileManager {
                                     crate::controls::tooltip(description.clone(), cx)
                                 })
                             },
-                        )
-                        .child(title.clone())
-                        .child(Toggle::track(ui, enabled));
+                        );
                     body = if expanded {
                         body.child(
                             Description::new(("info-automation", i), Role::Switch, title)
@@ -431,7 +446,7 @@ impl FileManager {
                 column()
                     .h_full()
                     .flex_shrink_0()
-                    .w(px(width))
+                    .w(Pixels::from(width))
                     .when(agent, |column| column.w_full())
             },
             view,
@@ -454,8 +469,9 @@ impl FileManager {
         );
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
-        let tab_width = (px(self.panel_width(window)) - tokens::SPACE_16 * 2. - tokens::BORDER)
-            .clamp(tokens::SPACE_4, tokens::INFO_TABS_WIDTH);
+        let tab_width =
+            (Pixels::from(self.panel_width(window)) - tokens::SPACE_16 * 2. - tokens::BORDER)
+                .clamp(tokens::SPACE_4, tokens::INFO_TABS_WIDTH);
         let composer_bounds = self.chat.models.panel_bounds.clone();
         let menus_open = self.chat.models.open || self.chat.models.context_open;
         let owner = cx.entity_id();
@@ -463,7 +479,7 @@ impl FileManager {
             .arrival
             .apply(column())
             .overflow_x_hidden()
-            .w(px(self.panel_width(window)))
+            .w(Pixels::from(self.panel_width(window)))
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
@@ -492,7 +508,7 @@ impl FileManager {
                             .items_center()
                             .justify_center()
                             .h(tokens::TOOLBAR_HEIGHT)
-                            .child(self.inspector_tabs(f32::from(tab_width), frame.thumb, cx)),
+                            .child(self.inspector_tabs(tab_width, frame.thumb, cx)),
                     )
                 },
             )
@@ -516,16 +532,16 @@ impl FileManager {
                 .when(!self.agent, |view| {
                     view.child(
                         row()
-                            .h(px(38.))
-                            .px(px(8.))
-                            .gap(px(4.))
+                            .h(tokens::TAB_BAR_HEIGHT)
+                            .px(tokens::SPACE_8)
+                            .gap(tokens::SPACE_4)
                             .child(self.child_breadcrumb(parent, cx)),
                     )
                 })
                 .child(
                     column()
-                        .px(px(12.))
-                        .gap(px(3.))
+                        .px(tokens::SPACE_12)
+                        .gap(tokens::SPACE_3)
                         .when(!self.agent, |column| {
                             column.child(
                                 Description::new(
@@ -554,8 +570,8 @@ impl FileManager {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .p(px(12.))
-                    .gap(px(9.));
+                    .p(tokens::SPACE_12)
+                    .gap(tokens::SPACE_9);
                 let child_chats = self.child_links(None, cx);
                 if let Some(current) = current {
                     if !current.prompt.is_empty() {
@@ -585,24 +601,24 @@ impl FileManager {
             } else {
                 view = view.child(self.transcript(window, cx));
             }
-            return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth {
-                "Follow up in the original Chat."
-            } else {
-                "Follow up in the parent Chat."
-            })));
+            return view.child(
+                div()
+                    .px(tokens::SPACE_12)
+                    .py(tokens::SPACE_8)
+                    .child(caption(if depth {
+                        "Follow up in the original Chat."
+                    } else {
+                        "Follow up in the parent Chat."
+                    })),
+            );
         }
         match tab {
             PanelTab::Info => {
-                let mut info = column()
-                    .id("folder-info")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll();
+                let mut info = amplefile_desktop::ui::ItemInfo::scroll("folder-info", connected);
                 if self.extras.setup_offer && self.folder.is_some() && !self.agent {
                     info = info.child(self.setup_offer_card(cx));
                 }
-                let width = self.panel_width(window);
-                let content = self.info(width, frame.disclosure, cx);
+                let content = self.info(frame.disclosure, cx);
                 let connect = self.connect_card(cx);
                 view = view.child(frame.page.apply(info.child(content).children(connect)));
             }
@@ -701,7 +717,7 @@ impl Render for FileManager {
                 .sample(None, !self.extras.templates_collapsed, window);
         }
         let panel = self.panel.then(|| self.inspector(window, cx));
-        let preview = self.preview_overlay(cx);
+        let preview = self.preview_overlay(window, cx);
         let notices = self.notice_cards(window, cx);
         let inline_error = self
             .error
@@ -725,7 +741,7 @@ impl Render for FileManager {
             .bg(rgb(MAIN))
             .text_color(rgb(TEXT))
             .font_family(crate::appearance::interface_family())
-            .text_size(px(crate::appearance::text_size()))
+            .map(|root| crate::appearance::geometry().text(root, tokens::Text::Body))
             .on_action(cx.listener(|s, _: &OpenFolder, w, cx| s.pick(false, w, cx)))
             .on_action(cx.listener(|s, _: &ConnectExistingFolder, w, cx| s.pick(true, w, cx)))
             .on_action(cx.listener(|this, _: &super::search::FindFiles, w, cx| {

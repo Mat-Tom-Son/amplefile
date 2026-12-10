@@ -62,7 +62,29 @@ NavRow, ListRow, MenuRow, InfoRow, Toggle, Chip, Card, DialogFrame, Field, and
 UpdateRow. The branch's first lint commit records 1,274 matches across 92
 legacy files. The lint counts rule matches, including a numeric size call
 that contains a raw pixel conversion. The integrated pilot has 1,205
-matches across 91 files. The toolbar has no allowlist entry.
+matches across 91 files. The toolbar has no allowlist entry. The file-window migration reduces the legacy allowlist to 858 matches across 80 files.
+
+
+## File window
+
+The geometry fixture also samples a selected file row and icon tile, the
+path footer, Search with Best Matches, Recents, folder tabs, Preview, and
+Trash. `gallery --file-content` displays the matching shared components.
+Add `--dark` or `--large` to inspect either Appearance setting.
+
+| 0.4.1 classes | Shared Rust component | Measured geometry at Standard |
+| --- | --- | --- |
+| `.fm-list-head`, `.fm-col`, `.fm-row`, `.fm-cell` | ColumnHeader, FileRow | 28 px header, 26 px row, 8 px inset, 6 px row radius |
+| `.fm-grid-row`, `.fm-tile`, `.fm-tile-icon`, `.fm-tile-name` | FileTile | 122 px tile, 80 × 74 px artwork slot, 12 px text on a 16 px line |
+| `.fm-ic-*` | FileArtwork | Shapes scale with their glyph size, which is 18 px in List and 56 px in Icons |
+| `.fm-pathbar`, `.fm-crumb`, `.fm-goto-button` | PathBar | 28 px footer, 14 px side insets, 22 px Go to Folder control |
+| `.fm-search`, `.fm-scope`, `.fm-pill`, `.fm-best-hit` | Field, SearchScope, BestMatch | 32 px field, 34 px scope bar, 22 px pills, Best Match rows grow with their excerpt |
+| `.fm-col-match mark` | SearchMatch | Highlight inside the single-line Match excerpt, with white highlighting in the selected row |
+| `.fm-trash-bar`, `.fm-trash-actions` | TrashBar | 16 px side insets, 10 / 8 px top and bottom, 6 px action gap |
+| `.fm-tab-bar`, `.fm-tab`, `.fm-tab-close` | FolderTabs | 38 px bar, up to 200 × 28 px per tab, 18 px close control |
+| `.fm-preview`, `.fm-preview-bar`, `.fm-preview-text` | PreviewFrame | Up to 760 × 620 px, 40 px header, 12 px preview text |
+| `.fm-ask-row` | SearchAsk | 30 px at Standard, 36 px at Large, 10 px horizontal padding, 7 px corner radius |
+| `.fm-info-header`, `.fm-hd`, `.fm-crow` | ItemInfo, InfoRow | 4 / 10 px header insets, 124 px thumbnail frame, 36 px row minimum |
 
 ## Reproduce
 

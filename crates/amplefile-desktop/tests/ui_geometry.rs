@@ -98,6 +98,15 @@ fn file_window_geometry_matches_the_running_0_4_1_release() {
             );
         }
     }
+    // The release shrinks individual tabs to fit crowded strips.
+    let widest_tab = fixture
+        .runs
+        .iter()
+        .flat_map(|run| &run.states["folderTabs"][".fm-tab"])
+        .map(|tab| tab.rect[2])
+        .fold(0., f32::max);
+    same(TAB_WIDTH, widest_tab, ".fm-tab maximum width");
+
     for run in fixture.runs {
         let text_scale = if run.scale == 1. {
             TextScale::Standard
@@ -108,6 +117,54 @@ fn file_window_geometry_matches_the_running_0_4_1_release() {
             text_scale,
             density: Density::Standard,
         };
+        run.height("fileList", ".fm-list-head", "", FILE_HEADER_HEIGHT);
+        run.height("fileList", ".fm-row.is-selected", "", m.list_row());
+        run.height("fileList", ".fm-pathbar", "", PATH_BAR_HEIGHT);
+        run.width("fileList", ".fm-goto-button", "", PATH_GO_TO_SIZE);
+        run.style(
+            "fileList",
+            ".fm-crumb",
+            "",
+            "fontSize",
+            m.font(Text::Caption),
+        );
+        let grid_width = Pixels::from(run.element("fileIcons", ".fm-grid", "").rect[2]);
+        let columns = amplefile_desktop::ui::FileTile::columns(grid_width);
+        run.width(
+            "fileIcons",
+            ".fm-tile",
+            "",
+            amplefile_desktop::ui::FileTile::stride(grid_width, columns) - SPACE_6,
+        );
+        run.height("fileIcons", ".fm-tile", "", FILE_TILE_HEIGHT);
+        run.width("fileIcons", ".fm-tile-icon", "", FILE_TILE_ART_WIDTH);
+        run.height("fileIcons", ".fm-tile-icon", "", FILE_TILE_ART_HEIGHT);
+        run.style(
+            "fileIcons",
+            ".fm-tile-name",
+            "",
+            "fontSize",
+            m.font(Text::Compact),
+        );
+        run.style("fileIcons", ".fm-tile-name", "", "lineHeight", SPACE_16);
+        run.height("search", ".fm-scope", "", SEARCH_SCOPE_HEIGHT);
+        run.height("search", ".fm-pill", "", SEARCH_PILL_HEIGHT);
+        run.width("search", ".fm-col", "Connected Folder", RESULT_WHERE_COLUMN);
+        run.height("trash", ".fm-row", "", m.list_row());
+        run.height("recents", ".fm-row", "", m.list_row());
+        run.height("folderTabs", ".fm-tab-bar", "", TAB_BAR_HEIGHT);
+        run.height("folderTabs", ".fm-tab", "", TAB_HEIGHT);
+        for tab in &run.states["folderTabs"][".fm-tab"] {
+            let minimum = if tab.classes.split_whitespace().any(|class| class == "is-on") {
+                TAB_ACTIVE_MIN
+            } else {
+                TAB_INACTIVE_MIN
+            };
+            assert!(tab.rect[2] >= f32::from(minimum) - 0.025);
+        }
+        run.height("preview", ".fm-preview", "", PREVIEW_HEIGHT);
+        run.width("preview", ".fm-preview", "", PREVIEW_WIDTH);
+        run.height("preview", ".fm-preview-bar", "", PREVIEW_HEADER_HEIGHT);
         assert_eq!(m.text_scale.factor(), run.scale);
         for (selector, size) in [
             (".fm-sidebar-heading", Text::Caption),

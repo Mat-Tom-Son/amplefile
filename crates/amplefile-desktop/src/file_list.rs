@@ -10,12 +10,11 @@ use crate::appearance::{rgb, theme::Color};
 use crate::controls::{ControlFeedback, text_button};
 use crate::places::{bytes, friendly_date, kind_label};
 use crate::semantics::Description;
-use crate::views::{BLUE, caption, column, row, styled_glyph, with_separator};
+use crate::views::{BLUE, caption, column, row};
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
 use amplefile_core::EntryKind;
-use amplefile_desktop::ui::{ListHeader, Ui, icons, tokens};
+use amplefile_desktop::ui::{ColumnHeader, EmptyFiles, FileTile, ResultColumns, Ui, icons, tokens};
 use gpui::{ClickEvent, Div, Pixels, ScrollStrategy, SharedString, div, uniform_list};
-use gpui_component::Placement;
 use std::rc::Rc;
 
 pub(super) fn boot_loading(progress: f32) -> Div {
@@ -58,8 +57,9 @@ struct RowLayout {
     drop_feedback: bool,
     focused: bool,
     accessible: bool,
-    compact: bool,
+    tile_stride: Pixels,
     column_widths: [Pixels; 3],
+    ui: Ui,
     now: Option<chrono::DateTime<chrono::Local>>,
 }
 
@@ -76,15 +76,15 @@ fn row_id(path: &Path) -> NodeId {
     crate::accessibility::id(("file-row", path))
 }
 
-fn recent_heading(ui: Ui, label: &'static str, index: usize) -> Div {
-    div().min_w_0().child(
+fn recent_heading(ui: Ui, label: &'static str, column: usize) -> Div {
+    div().min_w_0().h_full().child(
         Description::new(
             SharedString::from(format!("recents-column:{label}")),
             Role::ColumnHeader,
             label,
         )
-        .properties(|node| node.set_column_index(index))
-        .wrap(ListHeader::label(ui, label)),
+        .properties(|node| node.set_column_index(column))
+        .wrap(ColumnHeader::cell(ui, label, false)),
     )
 }
 
@@ -92,7 +92,7 @@ fn worker_change_dot(path: &Path, selected: bool) -> gpui::AnyElement {
     use gpui::AnimationExt;
     let dot = div()
         .id(("worker-change", row_id(path).0))
-        .size(px(7.))
+        .size(tokens::SPACE_7)
         .flex_shrink_0()
         .rounded_full()
         .bg(if selected {
@@ -120,13 +120,21 @@ fn worker_change_dot(path: &Path, selected: bool) -> gpui::AnyElement {
     .into_any_element()
 }
 fn link_badge(grid: bool) -> Div {
-    let width = if grid { 18. } else { 11. };
+    let width = if grid {
+        tokens::ICON_GUTTER
+    } else {
+        tokens::CARET_ICON
+    };
     div()
         .absolute()
-        .left(px(if grid { 2. } else { -2. }))
-        .bottom(px(-1.))
-        .size(px(width))
-        .rounded(px(3.))
+        .left(if grid {
+            tokens::SPACE_2
+        } else {
+            -tokens::SPACE_2
+        })
+        .bottom(-tokens::SPACE_1)
+        .size(width)
+        .rounded(tokens::SPACE_3)
         .border_1()
         .bg(rgb(Color::Window))
         .border_color(rgb(Color::Text))
@@ -134,7 +142,7 @@ fn link_badge(grid: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(icons::glyph("file-link", px(width - 3.)))
+        .child(icons::glyph("file-link", width - tokens::SPACE_3))
 }
 
 impl FileManager {
@@ -273,38 +281,63 @@ impl FileManager {
         if self.mode == ViewMode::List {
             return 1;
         }
-        let available = f32::from(window.viewport_size().width)
-            - self.side_width(window)
-            - if self.panel {
-                self.panel_width(window)
-            } else {
-                0.
-            };
-        ((available - 16.) / 108.).floor().max(1.) as usize
+        FileTile::columns(self.contents_width(window))
     }
-    fn table_columns(&self, w: &Window) -> [Pixels; 3] {
-        let panes = self.side_width(w) + if self.panel { self.panel_width(w) } else { 0. };
-        ListHeader::detail_widths(w.viewport_size().width - Pixels::from(panes))
+
+    pub(super) fn contents_width(&self, window: &Window) -> Pixels {
+        window.viewport_size().width
+            - Pixels::from(self.side_width(window))
+            - if self.panel {
+                Pixels::from(self.panel_width(window))
+            } else {
+                Pixels::ZERO
+            }
+    }
+
+    fn table_columns(&self, window: &Window) -> [Pixels; 3] {
+        let width = self.contents_width(window);
+        if width <= tokens::FILE_COMPACT_WIDTH {
+            [
+                tokens::FILE_COMPACT_MODIFIED_COLUMN,
+                Pixels::ZERO,
+                Pixels::ZERO,
+            ]
+        } else if width <= tokens::FILE_NARROW_WIDTH {
+            [
+                tokens::FILE_KIND_COLUMN,
+                tokens::FILE_NARROW_SIZE_COLUMN,
+                Pixels::ZERO,
+            ]
+        } else {
+            [
+                tokens::FILE_MODIFIED_COLUMN,
+                tokens::FILE_SIZE_COLUMN,
+                tokens::FILE_KIND_COLUMN,
+            ]
+        }
     }
     fn header(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let ui = crate::appearance::ui();
-        let header = with_separator(ListHeader::layout(), Placement::Bottom);
+        let header = ColumnHeader::bar(ui, rgb(Color::Border));
         let header = if self.special == Some(SpecialPlace::Recents) {
             header
-                .gap(tokens::SPACE_8)
-                .child(recent_heading(ui, "Name", 0).w(gpui::relative(0.38)))
-                .child(recent_heading(ui, "Date Modified", 1).flex_1())
-                .child(recent_heading(ui, "Where", 2).w(gpui::relative(0.26)))
+                .child(recent_heading(ui, "Name", 0).flex_1())
+                .child(ResultColumns::detail(recent_heading(
+                    ui,
+                    "Date Modified",
+                    1,
+                )))
+                .child(ResultColumns::location(recent_heading(ui, "Where", 2)))
         } else {
-            self.folder_header(ui, header, window, cx)
+            self.folder_header(header, window, cx)
         };
         Description::new("file-header", Role::Row, "")
             .properties(|node| node.set_row_index(0))
             .wrap(header)
     }
 
-    fn folder_header(&self, ui: Ui, mut header: Div, window: &Window, cx: &Context<Self>) -> Div {
-        let compact = self.compact(window);
+    fn folder_header(&self, mut header: Div, window: &Window, cx: &Context<Self>) -> Div {
+        let ui = crate::appearance::ui();
         let [when, bytes, kind] = self.table_columns(window);
         for (i, (title, sort, width)) in [
             ("Name", Sort::Name, Pixels::ZERO),
@@ -313,7 +346,7 @@ impl FileManager {
             ("Kind", Sort::Kind, kind),
         ]
         .into_iter()
-        .filter(|(_, sort, _)| !compact || matches!(sort, Sort::Name | Sort::Size))
+        .filter(|(_, sort, width)| *sort == Sort::Name || *width > Pixels::ZERO)
         .enumerate()
         {
             header = header.child(
@@ -334,28 +367,28 @@ impl FileManager {
                         }
                     })
                     .press(
-                        ListHeader::sort_button(
-                            ui,
-                            ("heading", i),
-                            title,
-                            (sort == self.sort).then_some(self.descending),
-                            sort == Sort::Size,
-                        )
-                        .when(width == Pixels::ZERO, |d| d.flex_1().min_w_0())
-                        .when(width > Pixels::ZERO, |d| d.w(width).flex_shrink_0()),
+                        ColumnHeader::sort_cell(ui, title, sort == Sort::Size)
+                            .id(("heading", i))
+                            .control_feedback()
+                            .when(sort == Sort::Name, |cell| cell.flex_1())
+                            .when(sort != Sort::Name, |cell| cell.w(width).flex_shrink_0())
+                            .when(sort == self.sort, |cell| cell.text_color(ui.palette.text))
+                            .when(sort == self.sort, |header| {
+                                header.child(icons::glyph(
+                                    if self.descending {
+                                        "chevron-down"
+                                    } else {
+                                        "chevron-up"
+                                    },
+                                    tokens::FILE_SORT_ICON,
+                                ))
+                            }),
                         cx.listener(move |this, _, w, cx| this.sort_by(sort, w, cx)),
                     ),
             );
         }
         header
     }
-    fn compact(&self, w: &Window) -> bool {
-        f32::from(w.viewport_size().width)
-            - self.side_width(w)
-            - if self.panel { self.panel_width(w) } else { 0. }
-            < 535.
-    }
-
     pub(super) fn settle_file_contents(&mut self) {
         self.folder_slide = Some((motion::FolderSlide::Settle, None));
     }
@@ -397,7 +430,8 @@ impl FileManager {
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(self.toolbar(window, cx));
+            .child(self.toolbar(window, cx))
+            .children(self.folder_tabs.clone());
         if self.is_trash() {
             return self.trash_files(frame, window, cx);
         }
@@ -463,7 +497,14 @@ impl FileManager {
                     let position = this
                         .accessibility
                         .file_menu_position(&entry.path, w)
-                        .unwrap_or_else(|| gpui::point(px(this.side_width(w) + 16.), px(92.)));
+                        .unwrap_or_else(|| {
+                            gpui::point(
+                                Pixels::from(this.side_width(w)) + tokens::SPACE_16,
+                                tokens::TOOLBAR_HEIGHT
+                                    + tokens::FILE_HEADER_HEIGHT
+                                    + tokens::SPACE_8,
+                            )
+                        });
                     this.open_item_menu(index, position, true, w, cx);
                     cx.stop_propagation();
                     w.prevent_default();
@@ -471,7 +512,20 @@ impl FileManager {
             }))
             .flex_1()
             .min_h_0()
-            .px(px(8.));
+            .px(if grid {
+                tokens::SPACE_16
+            } else {
+                tokens::SPACE_8
+            })
+            .pt(if grid {
+                tokens::SPACE_16
+            } else {
+                tokens::SPACE_4
+            })
+            .when(grid, |list| {
+                list.border_t(tokens::BORDER)
+                    .border_color(rgb(Color::Border))
+            });
         if self.special.is_none() {
             if drop_feedback {
                 // Keep the outline's state out of the virtual list's element IDs.
@@ -512,11 +566,8 @@ impl FileManager {
                 "This folder is empty.".into()
             };
             list = list.child(
-                column()
-                    .m_auto()
-                    .items_center()
-                    .gap_2()
-                    .child(caption(message))
+                EmptyFiles::layout(crate::appearance::ui())
+                    .child(message)
                     .when(unavailable && !self.loading, |body| {
                         body.child(
                             Description::new("retry-folder", Role::Button, "Try Again").press(
@@ -562,7 +613,7 @@ impl FileManager {
                     "files",
                     self.entries.len().div_ceil(columns),
                     cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
-                        if range.contains(&0) {
+                        if (grid && !range.is_empty()) || range.contains(&0) {
                             this.first_row_frame(w);
                         }
                         let accessible = this.accessibility.is_listening();
@@ -572,10 +623,11 @@ impl FileManager {
                             dragging,
                             drop_feedback,
                             accessible,
-                            focused: this.focus.is_focused(w)
+                            focused: (this.focus.is_focused(w) || this.preview.is_some())
                                 && !crate::dialog::active(w, cx)
                                 && w.is_window_active(),
-                            compact: this.compact(w),
+                            tile_stride: FileTile::stride(this.contents_width(w), columns),
+                            ui: crate::appearance::file_ui(),
                             column_widths: this.table_columns(w),
                             now: (!grid || accessible).then(chrono::Local::now),
                         };
@@ -586,6 +638,11 @@ impl FileManager {
                                 let end = (start + columns).min(this.entries.len());
                                 let row = row()
                                     .w_full()
+                                    .when(grid, |row| {
+                                        row.items_start()
+                                            .h(tokens::FILE_TILE_STRIDE)
+                                            .gap(tokens::SPACE_6)
+                                    })
                                     .children((start..end).map(|i| this.entry(i, &layout, cx)));
                                 // X11 sends a conventional wheel detent as three lines.
                                 // Pointing devices with continuous deltas keep GPUI's handling.
@@ -604,10 +661,10 @@ impl FileManager {
                                                 return;
                                             };
                                             let max_y = (sizes.contents.height - sizes.item.height)
-                                                .max(px(0.));
+                                                .max(Pixels::ZERO);
                                             let old = scroll.base_handle.offset();
-                                            let next =
-                                                (old.y + px(40.) * lines.y).clamp(-max_y, px(0.));
+                                            let next = (old.y + tokens::X11_WHEEL_LINE * lines.y)
+                                                .clamp(-max_y, Pixels::ZERO);
                                             scroll.base_handle.set_offset(gpui::point(old.x, next));
                                             cx.stop_propagation();
                                             if old.y != next {
@@ -632,6 +689,12 @@ impl FileManager {
                             .collect()
                     }),
                 )
+                .when(grid, |list| {
+                    list.with_item_size(gpui::size(
+                        (self.contents_width(window) - tokens::SPACE_16 * 2.).max(Pixels::ZERO),
+                        tokens::FILE_TILE_STRIDE,
+                    ))
+                })
                 .track_scroll(self.scroll.clone())
                 .flex_1(),
             );
@@ -667,27 +730,28 @@ impl FileManager {
             let note = "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once.";
             area = area.child(
                 Description::new("listing-limit", Role::Status, note)
-                    .wrap(caption(note).px(px(12.)).py(px(5.))),
+                    .wrap(caption(note).px(tokens::SPACE_12).py(tokens::SPACE_5)),
             );
         }
         let listing_tree = Description::new("file-contents", Role::Grid, name)
             .focused_with(self.focus.clone())
             .properties(|node| {
-                if self.special.is_none() {
-                    node.set_multiselectable();
-                }
+                node.set_multiselectable();
                 if grid {
                     node.set_row_count(self.entries.len().div_ceil(columns));
                     node.set_column_count(columns);
                 } else {
                     node.set_row_count(self.entries.len() + 1);
-                    node.set_column_count(if self.special == Some(SpecialPlace::Recents) {
+                    let count = if self.special == Some(SpecialPlace::Recents) {
                         3
-                    } else if self.compact(window) {
-                        2
                     } else {
-                        4
-                    });
+                        1 + self
+                            .table_columns(window)
+                            .into_iter()
+                            .filter(|width| *width > Pixels::ZERO)
+                            .count()
+                    };
+                    node.set_column_count(count);
                 }
                 if let Some(entry) = self.cursor.and_then(|index| self.entries.get(index)) {
                     node.set_active_descendant(row_id(&entry.path));
@@ -707,8 +771,8 @@ impl FileManager {
                     } else {
                         page
                     };
-                    let max_scroll = (size.contents.height - page).max(px(0.));
-                    let y = (offset.y + delta).clamp(-max_scroll, px(0.));
+                    let max_scroll = (size.contents.height - page).max(Pixels::ZERO);
+                    let y = (offset.y + delta).clamp(-max_scroll, Pixels::ZERO);
                     if y != offset.y {
                         scroll.base_handle.set_offset(gpui::point(offset.x, y));
                         cx.notify();
@@ -719,7 +783,6 @@ impl FileManager {
         frame.child(listing_tree).child(self.path_bar(window, cx))
     }
 }
-
 #[derive(Default)]
 pub(crate) struct TypeSelect {
     prefix: String,

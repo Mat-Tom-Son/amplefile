@@ -108,7 +108,7 @@ def dialog(executable, seconds):
                 at.process(executable, folder, stderr=log) as desktop:
             try:
                 at.focus_window("AmpleFile", (1280, 800))
-                at.activate(at.named("Go to Folder", "button", at.named("Path", "landmark")))
+                at.activate(at.named("Go to Folder", "button", at.named(folder.name, "frame")))
                 modal = at.named("Go to Folder", "dialog")
                 entry = at.named("Folder or file path", "combo box", modal)
                 assert entry.queryComponent().grabFocus()

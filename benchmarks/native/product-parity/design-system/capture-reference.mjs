@@ -107,7 +107,19 @@ try {
     }
   };
   const escape = () => key("Escape", "Escape", 27);
+  const list = [".fm-list-head", ".fm-col", ".fm-sort-arrow", ".fm-rows", ".fm-row",
+    ".fm-row.is-selected", ".fm-cell", ".fm-row-icon", ".fm-row-name"];
+  const path = [".fm-pathbar", ".fm-goto-button", ".fm-crumbs", ".fm-crumb", ".fm-crumb-sep", ".fm-status"];
   const selectors = {
+    fileList: [...list, ...path],
+    fileIcons: [".fm-grid", ".fm-grid-row", ".fm-tile", ".fm-tile-icon", ".fm-tile-caption",
+      ".fm-tile-name", ".fm-tile.is-selected .fm-tile-name", ...path],
+    folderTabs: [".fm-tab-bar", ".fm-tab-list", ".fm-tab", ".fm-tab-main", ".fm-tab-icon",
+      ".fm-tab-title", ".fm-tab-close", ".fm-round-tool"],
+    search: [".fm-scope", ".fm-pill", ".fm-search-note", ".fm-ask-row", ".fm-best", ".fm-best-h",
+      ".fm-best-hit", ".fm-best-icon", ".fm-best-text", ".fm-best-meta", ".fm-best-excerpt", ...list, ...path],
+    searchText: [".fm-col-match mark"],
+    recents: [...list, ...path, ".fm-empty"],
     info: [
       ".fm-toolbar", ".fm-capsule", ".fm-tool", ".fm-tool svg", ".fm-search", ".fm-sidebar",
       ".fm-sidebar-heading", ".fm-heading-add", ".fm-heading-add svg", ".fm-chats-disclosure",
@@ -145,8 +157,10 @@ try {
       ".fm-goto-list", ".modal-title", ".ui-control", ".fm-btn"],
     connect: [".text-input-modal", ".modal-title", ".modal-title h2", ".text-input-modal-content",
       ".text-input-modal-footer", ".settings-field", ".settings-field input", ".ui-control"],
-    preview: [".fm-preview", ".fm-btn", ".fm-btn.is-small", ".fm-capbtn"],
-    trash: [".fm-btn", ".fm-btn.is-danger"],
+    preview: [".fm-preview", ".fm-preview-bar", ".fm-preview-name", ".fm-preview-body",
+      ".fm-preview-text", ".fm-btn", ".fm-btn.is-small", ".fm-preview-close"],
+    trash: [".fm-trash", ".fm-trash-bar", ".fm-trash-about", ".fm-trash-actions", ".fm-empty",
+      ".fm-btn", ".fm-btn.is-danger", ...list, ...path],
   };
   const fixtureData = { release: "linux-0.4.1", viewport: [1280, 800], runs: [] };
   const collect = async (run, name, landmark) => {
@@ -170,13 +184,23 @@ try {
             label: (node.getAttribute("aria-label") ?? node.textContent).trim().replace(/\s+/g, " ").slice(0, 100),
             classes: node.getAttribute("class") ?? "",
             rect: [x, y, width, height].map(round),
-            style: Object.fromEntries(props.map(prop => [prop, css[prop]])),
+            style: Object.fromEntries([
+              ...props,
+              ...(selector === ".fm-col-match mark" ? ["backgroundColor"] : []),
+              ...(selector === ".fm-preview-text" ? ["fontFamily"] : []),
+            ].map(prop => [prop, css[prop]])),
           };
         })]];
       }));
     }, selectors[name]);
     assert.ok(records[landmark]?.length, `Missing ${landmark} in ${name}`);
-    run.states[name] = records;
+    const fileStates = ["fileList", "fileIcons", "folderTabs", "search", "recents", "preview", "trash"];
+    run.states[name] = fileStates.includes(name)
+      ? Object.fromEntries(Object.entries(records).map(([selector, elements]) => [
+          selector,
+          elements.slice(0, selector.startsWith(".fm-col") ? 4 : 2),
+        ]))
+      : records;
     if (["info", "nested", "chat", "menu", "settings", "connect", "dialog"].includes(name)) {
       const { data } = await cdp("Page.captureScreenshot", { format: "png" });
       const path = join(out, `${run.theme}-${run.scale}-${name}.png`);
@@ -278,6 +302,27 @@ try {
       await click(".text-input-modal-footer button", "Cancel");
       await click(".fm-row");
       await collect(sample, "item", ".fm-crow");
+      await collect(sample, "fileList", ".fm-row.is-selected");
+      await click('button[aria-label="Icons"]');
+      await click(".fm-tile-name", "weekend checklist.md");
+      await collect(sample, "fileIcons", ".fm-tile.is-selected .fm-tile-name");
+      await click('button[aria-label="List"]');
+      await evalJs(() => {
+        const input = document.querySelector(".fm-search input");
+        input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "weekend");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await collect(sample, "search", ".fm-scope");
+      await evalJs(() => {
+        const input = document.querySelector(".fm-search input");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "drawer slides");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await wait(".fm-col-match mark");
+      await collect(sample, "searchText", ".fm-col-match mark");
+      await click('button[aria-label="Clear search"]');
+      await escape();
       await click(".fm-row-name", "weekend checklist.md");
       await key(" ", "Space", 32);
       await collect(sample, "preview", ".fm-btn.is-small");
@@ -293,7 +338,17 @@ try {
         context.fillRect(0, 0, 1, 1);
         return [...context.getImageData(0, 0, 1, 1).data];
       });
+      await click(".fm-sidebar-item", "Recents");
+      await collect(sample, "recents", ".fm-list-head");
       await click(".fm-sidebar-node .fm-sidebar-name", "Home projects");
+      await cdp("Input.dispatchKeyEvent", {
+        type: "keyDown", key: "t", code: "KeyT", windowsVirtualKeyCode: 84, modifiers: 2,
+      });
+      await cdp("Input.dispatchKeyEvent", {
+        type: "keyUp", key: "t", code: "KeyT", windowsVirtualKeyCode: 84, modifiers: 2,
+      });
+      await collect(sample, "folderTabs", ".fm-tab");
+      await click('.fm-tab.is-on .fm-tab-close');
       await click(".fm-sidebar-foot > .fm-sidebar-item", "Settings");
       await click("#settings-tab-about");
       await click(".settings-window button", "Take the Tour");

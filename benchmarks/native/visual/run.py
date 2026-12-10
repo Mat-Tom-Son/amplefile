@@ -16,6 +16,7 @@ from fixture import HERE, STANDARD, prepare, seed_file_manager, seed_release, wr
 ROOT = HERE.parents[2]
 TARGET = ROOT / "target" / "visual"
 SCREEN = "-noreset -screen 0 1440x900x24 -dpi 96"
+COLD_STATES = {"first-launch", "connect-ai"}
 
 
 def environment(profile, tmp, settings):
@@ -69,7 +70,7 @@ def start_services(log):
                     "5", "org.a11y.atspi.Registry"], check=True)
 
 
-def inner(theme, text_size, build, phase, profile, source, output, only):
+def inner(theme, build, phase, profile, source, output, only, text_size):
     from atspi import on_screen, wait
     from journey import Journey
 
@@ -91,9 +92,9 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
                 wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
                 if build == "release" and phase in ("cold", "prepare", "child-chat"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
-                                    HERE / "renderer.mjs", source, profile, theme, text_size,
-                                    "seed" if phase == "prepare" else phase], check=True,
-                                   timeout=60)
+                                    HERE / "renderer.mjs", source, profile, theme,
+                                    "seed" if phase == "prepare" else phase, text_size], check=True,
+                                    timeout=60 if only == {"sidebar"} else 45)
                     time.sleep(1.2)
                 journey.maximize()
                 wait("a populated AmpleFile window", lambda: sum(
@@ -124,16 +125,16 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
                             app.wait()
 
 
-def session(profile, source, theme, text_size, build, phase, output, settings, only):
+def session(profile, source, theme, build, phase, output, settings, only, text_size):
     with tempfile.TemporaryDirectory(prefix="afvis.", dir="/tmp") as tmp:
         env = environment(profile, tmp, settings)
         if only == {"sidebar"} and build == "rust":
             env.update(AMPLEFILE_VISUAL_SIDEBAR="1", LP_NUM_THREADS="2")
-        display = str(1000 + secrets.randbelow(30000))
+        display = str(5000 + secrets.randbelow(25000))
         command = ["/usr/bin/python3", HERE.parent / "journey-process.py", "dbus-run-session",
                    f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-n", display, "-s", SCREEN,
-                   "/usr/bin/python3", __file__, "--inner", theme, text_size, build, phase, profile, source, output,
-                   ",".join(only)]
+                   "/usr/bin/python3", __file__, "--inner", theme, build, phase, profile, source, output,
+                   ",".join(only), text_size]
         output.mkdir(parents=True, exist_ok=True)
         with (output / f"{phase}-driver.log").open("w") as log:
             child = subprocess.Popen(command, env=env, cwd=profile, stdout=log, stderr=log)
@@ -152,7 +153,7 @@ def session(profile, source, theme, text_size, build, phase, output, settings, o
 def compare_run(work, themes, only, args, settings, failed):
     from compare import compile_report
 
-    result = compile_report(work, themes, only, args.tolerances, args.publish, settings, failed)
+    result = compile_report(work, themes, only, args.tolerances, args.publish, settings, failed, args.evidence_dir)
     if only != {"sidebar"} or failed:
         return result
 
@@ -163,27 +164,73 @@ def compare_run(work, themes, only, args, settings, failed):
     return int(bool(violations))
 
 
+def capture_states(profile, snapshot, source, theme, build, output, settings, only, states, text_size):
+    wanted = (only or set(states)) - COLD_STATES
+    pending = only - COLD_STATES
+    for attempt in range(3):
+        shutil.rmtree(profile)
+        shutil.copytree(snapshot, profile, symlinks=True)
+        (profile / "runtime").mkdir(mode=0o700)
+        status = session(profile, source, theme, build, "states", output, settings, pending, text_size)
+        pending = {state for state in wanted if not all(
+            (output / f"{state}.{extension}").is_file() for extension in ("json", "png")
+        )}
+        if not pending or attempt == 2:
+            return status
+        print(f"Retrying {theme}/{build}: {', '.join(sorted(pending))}", file=sys.stderr)
+        for log in output.glob("states-*.log"):
+            log.rename(output / f"attempt-{attempt + 1}-{log.name}")
+
+
+def prepare_seed(profile, source, theme, output, settings, only, text_size):
+    for attempt in range(3):
+        prepare(profile, theme, seeded=True, text_size=text_size,
+                ranked_search=not only or "best-matches" in only)
+        if not only or "settings-file-manager" in only:
+            seed_file_manager(profile)
+        try:
+            seed_release(profile, source, settings["VISUAL_NODE"],
+                         environment(profile, "/tmp", settings), only)
+        except subprocess.TimeoutExpired:
+            if attempt == 2:
+                raise
+        else:
+            status = session(profile, source, theme, "release", "prepare", output, settings, only, text_size)
+            if not status or attempt == 2:
+                return status
+            for log in output.glob("prepare-*.log"):
+                log.rename(output / f"attempt-{attempt + 1}-{log.name}")
+        print(f"Retrying {theme}/release/prepare in a fresh profile", file=sys.stderr)
+        shutil.rmtree(profile)
+
+
 def main():
     if sys.argv[1:2] == ["--inner"]:
-        theme, text_size, build, phase, profile, source, output, only = sys.argv[2:]
-        return inner(theme, text_size, build, phase, Path(profile), Path(source), Path(output),
-                     set(filter(None, only.split(","))))
+        theme, build, phase, profile, source, output, only, text_size = sys.argv[2:]
+        return inner(theme, build, phase, Path(profile), Path(source), Path(output),
+                     set(filter(None, only.split(","))), text_size)
 
     from compare import provenance
     from journey import STATES
 
     parser = argparse.ArgumentParser(description=__doc__)
+    size = parser.add_mutually_exclusive_group()
+    size.add_argument("--text-scale", choices=("1.0", "1.2"))
+    size.add_argument("--text-size", choices=("standard", "large"))
     parser.add_argument("--theme", choices=("dark", "light"), action="append")
-    parser.add_argument("--text-size", choices=("standard", "large"), default="standard")
     parser.add_argument("--state", choices=STATES, action="append")
     parser.add_argument("--measure-chat", action="store_true",
                         help="Save computed styles from the released Chat renderer")
     parser.add_argument("--tolerances", type=Path, default=HERE / "tolerances.json")
     parser.add_argument("--replay", type=Path, help="Regenerate comparisons from an existing target/visual run")
-    parser.add_argument("--publish", action="store_true", help="Write compressed evidence to the source tree")
+    publishing = parser.add_mutually_exclusive_group()
+    publishing.add_argument("--publish", action="store_true", help="Write the full Standard comparison to the source tree")
+    publishing.add_argument("--evidence-dir", type=Path, help="Write masked compressed evidence for the selected states")
     args = parser.parse_args()
+    args.text_size = args.text_size or ("large" if args.text_scale == "1.2" else "standard")
     if args.publish and (args.theme or args.state or args.text_size != "standard"):
-        parser.error("--publish requires the full Standard Text Size matrix")
+        parser.error("--publish requires the full matrix at Standard Text Size")
+    text_size = args.text_size
     themes, only = args.theme or ["dark", "light"], set(args.state or [])
     settings = {f"VISUAL_{key}": Path(os.environ[f"VISUAL_{key}"]).resolve()
                 for key in ("RELEASE", "RUST", "NODE", "XDOTOOL", "OPENBOX")}
@@ -202,8 +249,7 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="run-", dir=TARGET))
     print(f"Visual evidence: {work} (Text Size {args.text_size})", flush=True)
     provenance(work, settings)
-    scale = "1.2" if args.text_size == "large" else "1.0"
-    write_json(work / "text-scale.json", {"scale": scale, "textSize": args.text_size})
+    write_json(work / "text-scale.json", {"text_scale": 1.2 if text_size == "large" else 1.0})
     source, profile = work / "release-source", work / "profile"
     export_reference(source)
     failures = []
@@ -211,32 +257,23 @@ def main():
     try:
         for theme in themes:
             capture_root = work / "raw" / theme
-            cold = {"first-launch", "connect-ai"}
-            if not only or only & cold:
+            if not only or only & COLD_STATES:
                 for build in ("release", "rust"):
-                    prepare(profile, theme, seeded=False, text_size=args.text_size)
-                    failures.append(session(profile, source, theme, args.text_size, build, "cold",
-                                            capture_root / build, settings, only))
+                    prepare(profile, theme, seeded=False, text_size=text_size)
+                    failures.append(session(profile, source, theme, build, "cold",
+                                            capture_root / build, settings, only, text_size))
                     shutil.rmtree(profile)
-            if only and only <= cold:
+            if only and only <= COLD_STATES:
                 continue
-            prepare(profile, theme, seeded=True, text_size=args.text_size)
-            if not only or "settings-file-manager" in only:
-                seed_file_manager(profile)
-            seed_release(profile, source, settings["VISUAL_NODE"],
-                         environment(profile, "/tmp", settings), only)
-            failures.append(session(profile, source, theme, args.text_size, "release", "prepare",
-                                    capture_root / "release", settings, only))
+            failures.append(prepare_seed(profile, source, theme, capture_root / "release",
+                                         settings, only, text_size))
             snapshot = work / "seed"
             shutil.copytree(profile, snapshot, symlinks=True, ignore=shutil.ignore_patterns(
                 "Singleton*", "DevToolsActivePort", "runtime", "Cache", "GPUCache", "Dawn*",
                 "Cookies*", "lock", "*.sock", "active.json", "act-token.json"))
             for build in ("release", "rust"):
-                shutil.rmtree(profile)
-                shutil.copytree(snapshot, profile, symlinks=True)
-                (profile / "runtime").mkdir(mode=0o700)
-                failures.append(session(profile, source, theme, args.text_size, build, "states",
-                                        capture_root / build, settings, only))
+                failures.append(capture_states(profile, snapshot, source, theme, build,
+                                                capture_root / build, settings, only, STATES, text_size))
             shutil.rmtree(profile)
             shutil.rmtree(snapshot)
     finally:

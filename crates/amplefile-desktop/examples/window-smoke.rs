@@ -673,7 +673,7 @@ fn sample_pdf(path: &Path) -> Result<()> {
     fs::write(path, out)?;
     Ok(())
 }
-fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3]) -> bool {
+fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3], tolerance: u8) -> bool {
     Command::new("import")
         .args([
             "-window",
@@ -685,10 +685,18 @@ fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3]) -> bool {
             "rgb:-",
         ])
         .output()
-        .is_ok_and(|r| r.status.success() && r.stdout.as_slice() == want)
+        .is_ok_and(|r| {
+            r.status.success()
+                && r.stdout.len() == want.len()
+                && r.stdout
+                    .iter()
+                    .zip(want)
+                    .all(|(&a, b)| a.abs_diff(b) <= tolerance)
+        })
 }
 fn preview_color(w: &str, want: [u8; 3]) -> bool {
-    sample_color(w, 635, 420, want)
+    // Sampling a scaled preview can move a channel by one level on X11.
+    sample_color(w, 635, 420, want, 1)
 }
 fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
@@ -772,7 +780,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     assert_eq!(first["first"], "appearance");
     assert_eq!(first["count"], 11);
     wait_until(
-        || sample_color(&id, 848, 781, [30, 30, 33]),
+        || sample_color(&id, 848, 781, [30, 30, 33], 0),
         "painted file manager",
     )?;
     capture(&id, evidence, "ordinary.png")?;
@@ -795,14 +803,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     let composer_region = Some((977, 709, 1267, 753));
     click_label_in(&id, evidence, &["Work", "in"], None, composer_region, "1")?;
     xd(&["type", "--clearmodifiers", "New draft"])?;
-    click_label_in(
-        &id,
-        evidence,
-        &["New", "draft"],
-        None,
-        composer_region,
-        "1",
-    )?;
+    click_label_in(&id, evidence, &["New", "draft"], None, composer_region, "1")?;
     xd(&["key", "ctrl+a", "BackSpace"])?;
     let folder = amplefile_core::Registry::load(&profile)?
         .context(&sample)
@@ -1144,10 +1145,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         accessibility.activate(atspi::Role::Button, "Clear search")?;
+        xd(&["key", "Escape"])?;
         let file = accessibility.find(atspi::Role::TableRow, "DESIGN.md")?;
-        accessibility
-            .find(atspi::Role::Entry, "Search ThinkPad-Desktop")?
-            .grab_focus(&accessibility.bus)?;
         file.activate(&accessibility.bus)?;
         wait_until(
             || file.is_selected(&accessibility.bus).unwrap_or(false),
@@ -1235,7 +1234,13 @@ fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         accessibility.activate(atspi::Role::CheckBox, "Workshop notes")?;
-        accessibility.activate(atspi::Role::Button, "Send Answer")?;
+        accessibility
+            .find_when(atspi::Role::Button, "Send Answer", |button| {
+                const ENABLED: u32 = 1 << 8;
+                let states: Vec<u32> = button.call("GetState", &())?;
+                Ok(states.first().is_some_and(|bits| bits & ENABLED != 0))
+            })?
+            .activate(&accessibility.bus)?;
     }
     let mut messages = vec![];
     let reply = wait_until(
