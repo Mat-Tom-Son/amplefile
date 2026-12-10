@@ -60,16 +60,16 @@ Each score is the fraction of named on-screen AT-SPI rows that pair within the h
 
 The visual gate remains open. Chromium and AccessKit expose several equivalent controls with different roles or names. Chromium's Settings scroll bounds also describe different extents. The preview File Manager and Command Line panes reflect the development identity. Visible differences remain in pane copy, provider and model states, and some dialog spacing and icon treatment.
 
-The Standard Connect Your AI frame and first provider row have identical bounds in both themes. The Large frame is 4 px taller in Rust. The dark Standard update frame and heading match exactly, with both footer buttons within 1 px.
+The Standard Connect Your AI frame and first provider row have identical bounds in both themes. The Large frame is 4 px taller in Rust. The dark Standard update frame and heading match exactly, with both footer buttons within 1 px. The Standard Go to Folder field, list and all three completion rows have identical bounds. The Large completion rows are within 2 px. The committed images mask local paths before publication.
 
 The aggregate scores use scenes with a before and after capture. The original development baseline has no update restart measurement. The paired update evidence uses the 0.4.1 RPM and the isolated 0.4.2-1 Rust candidate. [Capture identities](builds.json) · [Measurements](measurements.json)
 
 | Theme | Text Size | Before | After |
 | --- | --- | ---: | ---: |
-| Dark | 1.0 | 4.6% | 26.1% |
+| Dark | 1.0 | 4.6% | 26.3% |
 | Light | 1.0 | 5.2% | 26.3% |
 | Dark | 1.2 | 11.9% | 26.0% |
-| Light | 1.2 | 11.9% | 25.9% |
+| Light | 1.2 | 11.9% | 26.0% |
 
 | Text scale | Theme | Surface | Before | After | Within / Outside / 0.4.1 Only / Rust Only | Pair |
 | --- | --- | --- | ---: | ---: | ---: | --- |
@@ -88,7 +88,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.0 | Dark | New Folder | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/dark-1.0/new-folder-pair.png) |
 | 1.0 | Dark | New Connected Folder | 9.1% | 54.5% | 6 / 1 / 4 / 0 | [Pair](pairs/dark-1.0/new-connected-folder-pair.png) |
 | 1.0 | Dark | Delete | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.0/delete-pair.png) |
-| 1.0 | Dark | Go to Folder | 6.7% | 16.7% | 2 / 2 / 7 / 1 | [Pair](pairs/dark-1.0/go-to-folder-pair.png) |
+| 1.0 | Dark | Go to Folder | 6.7% | 26.7% | 4 / 1 / 6 / 4 | [Pair](pairs/dark-1.0/go-to-folder-pair.png) |
 | 1.0 | Dark | Move Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/dark-1.0/move-conflict-pair.png) |
 | 1.0 | Dark | Copy Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/dark-1.0/copy-conflict-pair.png) |
 | 1.0 | Dark | Customize Connected Folder | 0.5% | 5.4% | 5 / 58 / 28 / 2 | [Pair](pairs/dark-1.0/customize-pair.png) |
@@ -154,7 +154,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.2 | Light | New Folder | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/light-1.2/new-folder-pair.png) |
 | 1.2 | Light | New Connected Folder | 9.1% | 54.5% | 6 / 1 / 4 / 0 | [Pair](pairs/light-1.2/new-connected-folder-pair.png) |
 | 1.2 | Light | Delete | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/delete-pair.png) |
-| 1.2 | Light | Go to Folder | 6.7% | 18.2% | 2 / 2 / 2 / 5 | [Pair](pairs/light-1.2/go-to-folder-pair.png) |
+| 1.2 | Light | Go to Folder | 6.7% | 26.7% | 4 / 1 / 6 / 4 | [Pair](pairs/light-1.2/go-to-folder-pair.png) |
 | 1.2 | Light | Move Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/light-1.2/move-conflict-pair.png) |
 | 1.2 | Light | Copy Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/light-1.2/copy-conflict-pair.png) |
 | 1.2 | Light | Customize Connected Folder | 1.1% | 4.3% | 4 / 58 / 28 / 3 | [Pair](pairs/light-1.2/customize-pair.png) |

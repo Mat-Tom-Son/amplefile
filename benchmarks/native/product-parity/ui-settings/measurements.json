@@ -13,10 +13,10 @@
         "rust only": 128
       },
       "after": {
-        "within": 213,
-        "outside": 87,
-        "reference only": 417,
-        "rust only": 99
+        "within": 215,
+        "outside": 86,
+        "reference only": 416,
+        "rust only": 102
       }
     },
     "light-1.0": {
@@ -55,10 +55,10 @@
         "rust only": 111
       },
       "after": {
-        "within": 211,
-        "outside": 88,
-        "reference only": 412,
-        "rust only": 103
+        "within": 213,
+        "outside": 87,
+        "reference only": 416,
+        "rust only": 102
       }
     }
   },
@@ -81,7 +81,9 @@
       },
       "samePixels": 42.718,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -101,7 +103,9 @@
       },
       "samePixels": 41.739,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -121,7 +125,9 @@
       },
       "samePixels": 43.918,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -141,7 +147,9 @@
       },
       "samePixels": 47.387,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -161,7 +169,9 @@
       },
       "samePixels": 47.473,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -181,7 +191,9 @@
       },
       "samePixels": 47.316,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -201,7 +213,9 @@
       },
       "samePixels": 41.574,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -219,9 +233,11 @@
         "reference only": 27,
         "rust only": 13
       },
-      "samePixels": 41.171,
-      "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "samePixels": 43.838,
+      "referenceCapture": "run-w4aqddhn",
+      "rustCapture": "run-w4aqddhn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -241,7 +257,9 @@
       },
       "samePixels": 45.235,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -261,7 +279,9 @@
       },
       "samePixels": 43.334,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -281,7 +301,9 @@
       },
       "samePixels": 46.982,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -301,7 +323,9 @@
       },
       "samePixels": 4.672,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -321,7 +345,9 @@
       },
       "samePixels": 39.602,
       "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "rustCapture": "run-a7yg884d",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -341,7 +367,9 @@
       },
       "samePixels": 39.456,
       "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "rustCapture": "run-a7yg884d",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -361,7 +389,9 @@
       },
       "samePixels": 46.297,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -374,14 +404,16 @@
         "rust only": 4
       },
       "after": {
-        "within": 2,
-        "outside": 2,
-        "reference only": 7,
-        "rust only": 1
+        "within": 4,
+        "outside": 1,
+        "reference only": 6,
+        "rust only": 4
       },
-      "samePixels": 59.553,
-      "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "samePixels": 66.663,
+      "referenceCapture": "run-1amprrth",
+      "rustCapture": "run-1amprrth",
+      "beforeReferenceCapture": "run-x6p_qa0n",
+      "beforeRustCapture": "run-x6p_qa0n"
     },
     {
       "theme": "dark",
@@ -401,7 +433,9 @@
       },
       "samePixels": 47.865,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -421,7 +455,9 @@
       },
       "samePixels": 47.859,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "dark",
@@ -441,7 +477,9 @@
       },
       "samePixels": 46.435,
       "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "rustCapture": "run-a7yg884d",
+      "beforeReferenceCapture": "run-fniswqh8",
+      "beforeRustCapture": "run-fniswqh8"
     },
     {
       "theme": "dark",
@@ -461,7 +499,9 @@
       },
       "samePixels": 42.336,
       "referenceCapture": "run-hpdcl__p",
-      "rustCapture": "run-hpdcl__p"
+      "rustCapture": "run-hpdcl__p",
+      "beforeReferenceCapture": "run-l6cazirl",
+      "beforeRustCapture": "run-l6cazirl"
     },
     {
       "theme": "dark",
@@ -481,7 +521,9 @@
       },
       "samePixels": 4.86,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-zbrzg18k",
+      "beforeRustCapture": "run-zbrzg18k"
     },
     {
       "theme": "dark",
@@ -496,7 +538,9 @@
       },
       "samePixels": 4.445,
       "referenceCapture": "ui-update-capture",
-      "rustCapture": "ui-update-capture"
+      "rustCapture": "ui-update-capture",
+      "beforeReferenceCapture": null,
+      "beforeRustCapture": null
     },
     {
       "theme": "light",
@@ -516,7 +560,9 @@
       },
       "samePixels": 42.913,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -536,7 +582,9 @@
       },
       "samePixels": 41.953,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -556,7 +604,9 @@
       },
       "samePixels": 44.442,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -576,7 +626,9 @@
       },
       "samePixels": 46.876,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -596,7 +648,9 @@
       },
       "samePixels": 46.91,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -616,7 +670,9 @@
       },
       "samePixels": 46.794,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -636,7 +692,9 @@
       },
       "samePixels": 41.668,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -654,9 +712,11 @@
         "reference only": 27,
         "rust only": 13
       },
-      "samePixels": 41.178,
-      "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "samePixels": 43.432,
+      "referenceCapture": "run-w4aqddhn",
+      "rustCapture": "run-w4aqddhn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -676,7 +736,9 @@
       },
       "samePixels": 45.337,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -696,7 +758,9 @@
       },
       "samePixels": 42.834,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -716,7 +780,9 @@
       },
       "samePixels": 46.594,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -736,7 +802,9 @@
       },
       "samePixels": 8.178,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -756,7 +824,9 @@
       },
       "samePixels": 38.408,
       "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "rustCapture": "run-a7yg884d",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -776,7 +846,9 @@
       },
       "samePixels": 38.045,
       "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "rustCapture": "run-a7yg884d",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -796,7 +868,9 @@
       },
       "samePixels": 45.918,
       "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "rustCapture": "run-a7yg884d",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -814,9 +888,11 @@
         "reference only": 6,
         "rust only": 4
       },
-      "samePixels": 79.273,
-      "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "samePixels": 80.798,
+      "referenceCapture": "run-1amprrth",
+      "rustCapture": "run-1amprrth",
+      "beforeReferenceCapture": "run-x6p_qa0n",
+      "beforeRustCapture": "run-x6p_qa0n"
     },
     {
       "theme": "light",
@@ -836,7 +912,9 @@
       },
       "samePixels": 46.38,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -856,7 +934,9 @@
       },
       "samePixels": 46.374,
       "referenceCapture": "run-w4lg2bsn",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -876,7 +956,9 @@
       },
       "samePixels": 40.714,
       "referenceCapture": "run-a7yg884d",
-      "rustCapture": "run-a7yg884d"
+      "rustCapture": "run-a7yg884d",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -896,7 +978,9 @@
       },
       "samePixels": 41.14,
       "referenceCapture": "run-hpdcl__p",
-      "rustCapture": "run-hpdcl__p"
+      "rustCapture": "run-hpdcl__p",
+      "beforeReferenceCapture": "run-l6cazirl",
+      "beforeRustCapture": "run-l6cazirl"
     },
     {
       "theme": "light",
@@ -916,7 +1000,9 @@
       },
       "samePixels": 9.196,
       "referenceCapture": "run-0h7gn_ms",
-      "rustCapture": "run-w4lg2bsn"
+      "rustCapture": "run-w4lg2bsn",
+      "beforeReferenceCapture": "run-gf69k9dh",
+      "beforeRustCapture": "run-gf69k9dh"
     },
     {
       "theme": "light",
@@ -931,7 +1017,9 @@
       },
       "samePixels": 4.971,
       "referenceCapture": "ui-update-capture",
-      "rustCapture": "ui-update-capture"
+      "rustCapture": "ui-update-capture",
+      "beforeReferenceCapture": null,
+      "beforeRustCapture": null
     },
     {
       "theme": "dark",
@@ -951,7 +1039,9 @@
       },
       "samePixels": 40.707,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -971,7 +1061,9 @@
       },
       "samePixels": 39.922,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -991,7 +1083,9 @@
       },
       "samePixels": 42.658,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1011,7 +1105,9 @@
       },
       "samePixels": 46.904,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1031,7 +1127,9 @@
       },
       "samePixels": 46.963,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1051,7 +1149,9 @@
       },
       "samePixels": 47.007,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1071,7 +1171,9 @@
       },
       "samePixels": 39.41,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1089,9 +1191,11 @@
         "reference only": 27,
         "rust only": 13
       },
-      "samePixels": 39.936,
-      "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "samePixels": 40.989,
+      "referenceCapture": "run-n8xafu5v",
+      "rustCapture": "run-n8xafu5v",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1111,7 +1215,9 @@
       },
       "samePixels": 44.44,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1131,7 +1237,9 @@
       },
       "samePixels": 43.558,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1151,7 +1259,9 @@
       },
       "samePixels": 46.544,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1171,7 +1281,9 @@
       },
       "samePixels": 37.272,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1191,7 +1303,9 @@
       },
       "samePixels": 37.602,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1211,7 +1325,9 @@
       },
       "samePixels": 37.427,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1231,7 +1347,9 @@
       },
       "samePixels": 44.936,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1249,9 +1367,11 @@
         "reference only": 6,
         "rust only": 4
       },
-      "samePixels": 66.99,
-      "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "samePixels": 65.022,
+      "referenceCapture": "run-drp18ik8",
+      "rustCapture": "run-drp18ik8",
+      "beforeReferenceCapture": "run-_7z6h0qs",
+      "beforeRustCapture": "run-_7z6h0qs"
     },
     {
       "theme": "dark",
@@ -1271,7 +1391,9 @@
       },
       "samePixels": 47.12,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1291,7 +1413,9 @@
       },
       "samePixels": 47.112,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1311,7 +1435,9 @@
       },
       "samePixels": 45.336,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1331,7 +1457,9 @@
       },
       "samePixels": 42.094,
       "referenceCapture": "run-wc_liyk3",
-      "rustCapture": "run-wc_liyk3"
+      "rustCapture": "run-wc_liyk3",
+      "beforeReferenceCapture": "run-36tvozm5",
+      "beforeRustCapture": "run-36tvozm5"
     },
     {
       "theme": "dark",
@@ -1351,7 +1479,9 @@
       },
       "samePixels": 4.873,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "dark",
@@ -1366,7 +1496,9 @@
       },
       "samePixels": 5.297,
       "referenceCapture": "ui-update-capture-large",
-      "rustCapture": "ui-update-capture-large"
+      "rustCapture": "ui-update-capture-large",
+      "beforeReferenceCapture": null,
+      "beforeRustCapture": null
     },
     {
       "theme": "light",
@@ -1386,7 +1518,9 @@
       },
       "samePixels": 40.9,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1406,7 +1540,9 @@
       },
       "samePixels": 40.275,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1426,7 +1562,9 @@
       },
       "samePixels": 43.301,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1446,7 +1584,9 @@
       },
       "samePixels": 46.406,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1466,7 +1606,9 @@
       },
       "samePixels": 46.433,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1486,7 +1628,9 @@
       },
       "samePixels": 46.501,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1506,7 +1650,9 @@
       },
       "samePixels": 39.39,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1524,9 +1670,11 @@
         "reference only": 27,
         "rust only": 13
       },
-      "samePixels": 39.926,
-      "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "samePixels": 40.9,
+      "referenceCapture": "run-n8xafu5v",
+      "rustCapture": "run-n8xafu5v",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1546,7 +1694,9 @@
       },
       "samePixels": 44.59,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1566,7 +1716,9 @@
       },
       "samePixels": 43.636,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1586,7 +1738,9 @@
       },
       "samePixels": 46.179,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1606,7 +1760,9 @@
       },
       "samePixels": 36.526,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1626,7 +1782,9 @@
       },
       "samePixels": 36.705,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1646,7 +1804,9 @@
       },
       "samePixels": 36.238,
       "referenceCapture": "ui-settings-reference-supplement-large",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1666,7 +1826,9 @@
       },
       "samePixels": 44.099,
       "referenceCapture": "ui-settings-reference-supplement-large",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1679,14 +1841,16 @@
         "rust only": 4
       },
       "after": {
-        "within": 2,
-        "outside": 2,
-        "reference only": 2,
-        "rust only": 5
+        "within": 4,
+        "outside": 1,
+        "reference only": 6,
+        "rust only": 4
       },
-      "samePixels": 71.499,
-      "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "samePixels": 78.963,
+      "referenceCapture": "run-drp18ik8",
+      "rustCapture": "run-drp18ik8",
+      "beforeReferenceCapture": "run-_7z6h0qs",
+      "beforeRustCapture": "run-_7z6h0qs"
     },
     {
       "theme": "light",
@@ -1706,7 +1870,9 @@
       },
       "samePixels": 45.535,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1726,7 +1892,9 @@
       },
       "samePixels": 45.527,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1746,7 +1914,9 @@
       },
       "samePixels": 40.13,
       "referenceCapture": "run-kvjv82d8",
-      "rustCapture": "run-kvjv82d8"
+      "rustCapture": "run-kvjv82d8",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1766,7 +1936,9 @@
       },
       "samePixels": 40.92,
       "referenceCapture": "run-wc_liyk3",
-      "rustCapture": "run-wc_liyk3"
+      "rustCapture": "run-wc_liyk3",
+      "beforeReferenceCapture": "run-36tvozm5",
+      "beforeRustCapture": "run-36tvozm5"
     },
     {
       "theme": "light",
@@ -1786,7 +1958,9 @@
       },
       "samePixels": 9.2,
       "referenceCapture": "run-8qe97pbb",
-      "rustCapture": "run-8qe97pbb"
+      "rustCapture": "run-8qe97pbb",
+      "beforeReferenceCapture": "run-zpk166bb",
+      "beforeRustCapture": "run-zpk166bb"
     },
     {
       "theme": "light",
@@ -1801,7 +1975,9 @@
       },
       "samePixels": 5.778,
       "referenceCapture": "ui-update-capture-large",
-      "rustCapture": "ui-update-capture-large"
+      "rustCapture": "ui-update-capture-large",
+      "beforeReferenceCapture": null,
+      "beforeRustCapture": null
     }
   ]
 }
