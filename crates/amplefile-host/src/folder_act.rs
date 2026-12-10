@@ -7,6 +7,7 @@ use amplefile_engine::Harness;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io;
+use std::path::PathBuf;
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
@@ -108,9 +109,28 @@ impl FolderAct {
         }
     }
 }
-pub fn folder_ref(f: &ConnectedFolder) -> Value {
-    json!({"id":f.id,"name":f.name,"connectedFolderRoot":f.root})
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderReference {
+    pub id: String,
+    pub name: String,
+    pub connected_folder_root: PathBuf,
 }
+
+impl From<&ConnectedFolder> for FolderReference {
+    fn from(folder: &ConnectedFolder) -> Self {
+        Self {
+            id: folder.id.clone(),
+            name: folder.name.clone(),
+            connected_folder_root: folder.root.clone(),
+        }
+    }
+}
+
+pub fn folder_ref(folder: &ConnectedFolder) -> Value {
+    json!(FolderReference::from(folder))
+}
+
 impl Server {
     pub(crate) fn folder_act(
         &self,
@@ -125,7 +145,9 @@ impl Server {
             crate::Surface::Cli => crate::select_cli_folder(&registry, &selector)?,
             _ => registry.select(&selector)?,
         };
-        if !(matches!(act, FolderAct::UnregisterFolder) && f.location.storage == "linked") {
+        if !(matches!(act, FolderAct::UnregisterFolder)
+            && f.location.storage == amplefile_core::FolderStorage::Linked)
+        {
             let _ = Registry::repair_identity(&self.root, f);
         }
         let root = &f.root;

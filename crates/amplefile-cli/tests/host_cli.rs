@@ -1235,7 +1235,9 @@ fn preview_help_and_replay_recovery_name_the_preview_command() -> io::Result<()>
         replay["error"]["message"]
             .as_str()
             .unwrap()
-            .contains(&format!("amplefile-native receipts show --id {id}"))
+            .ends_with(&format!(
+                "so it was not run again. 'amplefile-native receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again."
+            ))
     );
     Ok(())
 }

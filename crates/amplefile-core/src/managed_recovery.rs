@@ -3,7 +3,7 @@
 //! copy before publishing it and claiming the original for release.
 use crate::{
     ConnectedFolder, FolderLocation,
-    checkpoint::{
+    checkpoint::entries::{
         Stage, VerifiedPair, clear_stage, discard_duplicate_with_verification, fingerprint,
         prepare_verified_copy,
     },
@@ -278,7 +278,8 @@ fn registered(state: &Path, change: &Change) -> io::Result<(Value, bool)> {
     let f = &change.folder;
     let (raw, data) = registry_data(state)?;
     let existing = data.connected_folders.iter().find(|r| r.id == f.id);
-    if existing.is_some_and(|r| r.root != f.root || r.location.storage != "managed")
+    if existing
+        .is_some_and(|r| r.root != f.root || r.location.storage != crate::FolderStorage::Managed)
         || data
             .connected_folders
             .iter()
@@ -322,7 +323,7 @@ fn finish(
     let f = &change.folder;
     let physical_parent = managed_parent_path(state, &f.root)?;
     if !valid_id(&f.id)
-        || f.location.storage != "managed"
+        || f.location.storage != crate::FolderStorage::Managed
         || leaf(Path::new(&change.leaf))? != change.leaf
     {
         return Err(invalid(
@@ -839,11 +840,10 @@ fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
     let (_, data) = registry_data(state)?;
     let parent = managed_parent_path(state, &f.root)?;
     let physical = parent.join(leaf(&f.root)?);
-    if f.location.storage != "managed"
-        || !data
-            .connected_folders
-            .iter()
-            .any(|r| r.id == f.id && r.root == f.root && r.location.storage == "managed")
+    if f.location.storage != crate::FolderStorage::Managed
+        || !data.connected_folders.iter().any(|r| {
+            r.id == f.id && r.root == f.root && r.location.storage == crate::FolderStorage::Managed
+        })
         || data
             .pending_removals
             .iter()
@@ -1049,7 +1049,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         root: path.clone(),
         location: FolderLocation {
             kind: "local".into(),
-            storage: "managed".into(),
+            storage: crate::FolderStorage::Managed,
             provider_hint: None,
         },
         created_at: identity.created_at,

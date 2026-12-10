@@ -46,7 +46,7 @@ mod native {
         } else {
             path
         };
-        // GObject registrations require the library to stay loaded.
+        // SAFETY: load the system libsecret ABI and keep it loaded for its GObject registrations.
         unsafe { Library::new(path) }
             .map_err(|_| "Install the desktop Secret Service library to save provider keys.")
     }
@@ -58,7 +58,7 @@ mod native {
     }
     impl Service {
         fn open(name: &CStr, attribute: &CStr, flags: c_int) -> io::Result<Self> {
-            // libsecret's stable v1 ABI. Look up each exported function with its
+            // SAFETY: each symbol is from libsecret's stable v1 ABI and uses its
             // C signature. All calls below are synchronous, on this stack only.
             unsafe {
                 let lib = LIB
@@ -96,6 +96,7 @@ mod native {
             if error.is_null() {
                 Ok(())
             } else {
+                // SAFETY: libsecret returned this non-null GError and transfers it to the caller.
                 unsafe { (self.free_error)(error) };
                 Err(io::Error::other(
                     "Unlock the desktop keyring and try again.",
@@ -105,6 +106,7 @@ mod native {
     }
     impl Drop for Service {
         fn drop(&mut self) {
+            // SAFETY: the Service owns one reference from secret_schema_new.
             unsafe { (self.release)(self.schema) }
         }
     }
@@ -177,6 +179,7 @@ mod native {
     }
     fn lookup(service: &Service, attribute: &CStr, name: &CStr) -> io::Result<Option<String>> {
         let mut error = ptr::null_mut();
+        // SAFETY: lookup uses the matching libsecret signature, a live schema and C strings.
         unsafe {
             let lookup = service
                 .lib
@@ -210,6 +213,7 @@ mod native {
         let service = Service::open(c"com.amplefile.ImageProvider", c"account", 0)?;
         let name = CString::new(account)?;
         let mut error = ptr::null_mut();
+        // SAFETY: the schema and C strings live through the synchronous call and the GError slot is writable.
         unsafe {
             if let Some(key) = value {
                 let key = CString::new(key)?;

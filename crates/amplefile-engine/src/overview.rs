@@ -11,9 +11,6 @@ use std::{
     path::Path,
 };
 
-fn items<'a>(v: &'a Value, k: &str) -> impl Iterator<Item = &'a Value> {
-    v[k].as_array().into_iter().flatten()
-}
 fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
@@ -120,13 +117,7 @@ impl Engine {
         let make = |id: String, at: &str, k: &str, msg: &str, owner: Option<&str>, refs: Value| {
             item(id, at, k, msg, owner, &names, refs)
         };
-        let mut unavailable = BTreeSet::new();
-        let mut running = vec![];
-        let mut needs = vec![];
-        let mut changes = vec![];
-        let mut active = HashSet::new();
-        let mut group = HashSet::new();
-        let mut live_chats = HashSet::new();
+        let mut sections = OverviewSections::default();
         let (requests, questions) = {
             let g = lock(&self.inner.graph);
             (g.list(None), g.open_questions())
@@ -134,44 +125,82 @@ impl Engine {
         let tasks = match self.list(None) {
             Ok(v) => v,
             Err(_) => {
-                unavailable.extend(["kernel-tasks", "settled-turns"]);
+                sections
+                    .unavailable
+                    .extend(["kernel-tasks", "settled-turns"]);
                 vec![]
             }
         };
-        for t in tasks.iter().filter(|t| !t.status.is_terminal()) {
-            active.insert(t.request.id.to_string());
-            live_chats.insert(t.request.chat_id.clone());
-        }
+        let active = tasks
+            .iter()
+            .filter(|turn| !turn.status.is_terminal())
+            .map(|turn| turn.request.id.to_string())
+            .collect();
+        let live_chats = tasks
+            .iter()
+            .filter(|turn| !turn.status.is_terminal())
+            .map(|turn| turn.request.chat_id.clone())
+            .collect();
+        let grouped = sections.add_requests(&make, requests, questions, &active);
+        sections.add_turns(&make, &tasks, &grouped);
+        sections.add_released_turns(&make, root);
+        sections.add_folder_changes(&make, root, &reg, &live_chats);
+        sections.add_act_receipts(&make, root);
+        sections.add_automation_runs(&make, root);
+        sections.finish(root, &at)
+    }
+}
+
+type MakeItem<'a> = dyn Fn(String, &str, &str, &str, Option<&str>, Value) -> Value + 'a;
+
+#[derive(Default)]
+struct OverviewSections {
+    running: Vec<Value>,
+    needs: Vec<Value>,
+    changes: Vec<Value>,
+    unavailable: BTreeSet<&'static str>,
+}
+
+impl OverviewSections {
+    fn add_requests(
+        &mut self,
+        make: &MakeItem<'_>,
+        requests: Vec<crate::requests::RequestRecord>,
+        questions: BTreeMap<String, crate::requests::Question>,
+        active: &HashSet<String>,
+    ) -> HashSet<String> {
+        let mut group = HashSet::new();
         let indices = requests
             .iter()
-            .map(|r| (field(r, "requestId"), r))
+            .map(|r| (r.request_id.as_deref().unwrap_or(""), r))
             .collect::<BTreeMap<_, _>>();
         for r in &requests {
-            let rid = field(r, "requestId");
-            let f = r["owner"]["connectedFolderId"].as_str();
-            let chat = &r["owner"]["conversationId"];
-            let first = items(r, "turns").next().map(|t| &t["taskId"]);
+            let rid = r.request_id.as_deref().unwrap_or("");
+            let f = r.owner().connected_folder_id.as_deref();
+            let chat = &r.owner().conversation_id;
+            let first = r.turns.iter().next().map(|t| &t.task_id);
             let refs = json!({"requestId":rid,"taskId":first,"conversationId":chat});
-            let top = r["kind"] == "agent"
-                || ["childRequestIds", "questionIds", "results"]
-                    .iter()
-                    .any(|k| items(r, k).next().is_some());
-            if top && matches!(r["state"].as_str(), Some("working" | "handed_off")) {
+            let top = r.kind.as_deref() == Some("agent")
+                || r.child_request_ids.iter().next().is_some()
+                || r.question_ids.iter().next().is_some()
+                || r.results.iter().next().is_some();
+            if top && matches!(r.state.as_deref(), Some("working" | "handed_off")) {
                 let mut children = 0;
-                for v in items(r, "turns").chain(
-                    items(r, "childRequestIds")
-                        .filter_map(|id| indices.get(id.as_str()?))
-                        .flat_map(|c| items(c, "turns")),
+                for v in r.turns.iter().chain(
+                    r.child_request_ids
+                        .iter()
+                        .filter_map(|id| indices.get(id.as_str()))
+                        .flat_map(|c| c.turns.iter()),
                 ) {
-                    let id = field(v, "taskId");
+                    let id = v.task_id.as_deref().unwrap_or("");
                     if active.contains(id) {
-                        if !items(r, "turns").any(|t| t["taskId"] == id) {
+                        if !r.turns.iter().any(|t| t.task_id.as_deref() == Some(id)) {
                             children += 1;
                         }
                         group.insert(id.to_owned());
                     }
                 }
-                let mut headline = if r["state"] == "handed_off" {
+                let mut headline = if r.state.as_deref() == Some("handed_off") {
                     "Handed off"
                 } else {
                     "Handling your request"
@@ -183,25 +212,28 @@ impl Engine {
                         if children == 1 { "" } else { "s" }
                     ));
                 }
-                running.push(make(
+                self.running.push(make(
                     format!("agent-requests:{rid}"),
-                    field(r, "createdAt"),
+                    r.created_at.as_deref().unwrap_or(""),
                     "agent-request",
                     &headline,
                     f,
                     refs.clone(),
                 ));
             }
-            for q in items(r, "questionIds").filter_map(|id| questions.get(id.as_str()?)) {
-                if q["respondent"] != "person" {
+            for q in r.question_ids.iter().filter_map(|id| questions.get(id)) {
+                if q.respondent.as_deref() != Some("person") {
                     continue;
                 }
                 let mut refs = refs.clone();
-                refs["questionId"] = q["questionId"].clone();
-                refs["taskId"] = q["taskId"].clone();
-                needs.push(make(
-                    format!("agent-requests:{rid}:question:{}", field(q, "questionId")),
-                    field(q, "askedAt"),
+                refs["questionId"] = json!(q.question_id);
+                refs["taskId"] = json!(q.task_id);
+                self.needs.push(make(
+                    format!(
+                        "agent-requests:{rid}:question:{}",
+                        q.question_id.as_deref().unwrap_or("")
+                    ),
+                    q.asked_at.as_deref().unwrap_or(""),
                     "request-question",
                     if f.is_some() {
                         "A Worker is waiting on your answer"
@@ -212,7 +244,7 @@ impl Engine {
                     refs,
                 ));
             }
-            let headline = match r["state"].as_str() {
+            let headline = match r.state.as_deref() {
                 Some("done") => "Request done",
                 Some("partial") => "Request partly done",
                 Some("failed") => "Request failed",
@@ -221,9 +253,9 @@ impl Engine {
                 _ => "",
             };
             if top && !headline.is_empty() {
-                changes.push(make(
+                self.changes.push(make(
                     format!("agent-requests:{rid}"),
-                    field(r, "settledAt"),
+                    r.settled_at.as_deref().unwrap_or(""),
                     "request-settled",
                     headline,
                     f,
@@ -231,14 +263,23 @@ impl Engine {
                 ));
             }
         }
-        for t in &tasks {
+        group
+    }
+
+    fn add_turns(
+        &mut self,
+        make: &MakeItem<'_>,
+        tasks: &[crate::TurnRecord],
+        group: &HashSet<String>,
+    ) {
+        for t in tasks {
             let id = t.request.id.to_string();
             let f = t.connected_folder_id.as_deref();
             let refs = json!({"taskId":id,"conversationId":t.request.chat_id});
             if let Some(i) = &t.interaction {
                 let mut refs = refs.clone();
                 refs["questionId"] = json!(i.id);
-                needs.push(make(
+                self.needs.push(make(
                     format!(
                         "agent-requests:{}:interaction:{}",
                         t.request_id.as_deref().unwrap_or(&id),
@@ -258,7 +299,7 @@ impl Engine {
                     } else {
                         ("assistant-turn", "Worker turn running")
                     };
-                    running.push(make(
+                    self.running.push(make(
                         format!("kernel-tasks:{id}"),
                         &stamp(t.started_at_ms),
                         kind,
@@ -275,7 +316,7 @@ impl Engine {
                     TurnStatus::Stopped => "aborted",
                     _ => continue,
                 };
-                changes.push(make(
+                self.changes.push(make(
                     format!("settled-turns:{id}"),
                     &stamp(t.ended_at_ms.unwrap_or(t.started_at_ms)),
                     "turn-settled",
@@ -285,6 +326,9 @@ impl Engine {
                 ));
             }
         }
+    }
+
+    fn add_released_turns(&mut self, make: &MakeItem<'_>, root: &Path) {
         let mut old = BTreeMap::new();
         for file in ["turns.1.jsonl", "turns.jsonl"] {
             if journal(&root.join("turns").join(file), |v| {
@@ -294,13 +338,13 @@ impl Engine {
             })
             .is_err()
             {
-                unavailable.insert("settled-turns");
+                self.unavailable.insert("settled-turns");
             }
         }
         for (id, t) in old {
             let state = field(&t, "status");
             if matches!(state, "succeeded" | "failed" | "interrupted" | "aborted") {
-                changes.push(make(
+                self.changes.push(make(
                     format!("settled-turns:{id}"),
                     field(&t, "updatedAt"),
                     "turn-settled",
@@ -310,12 +354,21 @@ impl Engine {
                 ));
             }
         }
+    }
+
+    fn add_folder_changes(
+        &mut self,
+        make: &MakeItem<'_>,
+        root: &Path,
+        reg: &Registry,
+        live_chats: &HashSet<String>,
+    ) {
         for f in reg.folders() {
             let own = Some(f.id.as_str());
             match amplefile_core::list_checkpoints(root, &f.root) {
                 Ok(checkpoints) => {
                     for c in checkpoints {
-                        changes.push(make(
+                        self.changes.push(make(
                             format!("history-checkpoints:{}:{}", f.id, c.checkpoint_id),
                             &c.created_at,
                             "checkpoint-saved",
@@ -329,13 +382,13 @@ impl Engine {
                     }
                 }
                 Err(_) => {
-                    unavailable.insert("history-checkpoints");
+                    self.unavailable.insert("history-checkpoints");
                 }
             }
             let chats = match amplefile_core::list_chats(&f.root) {
                 Ok(v) => v,
                 Err(_) => {
-                    unavailable.insert("chats");
+                    self.unavailable.insert("chats");
                     continue;
                 }
             };
@@ -346,7 +399,7 @@ impl Engine {
                 let messages = match amplefile_core::read_chat(&f.root, id) {
                     Ok(v) => v,
                     Err(_) => {
-                        unavailable.insert("chats");
+                        self.unavailable.insert("chats");
                         continue;
                     }
                 };
@@ -363,7 +416,7 @@ impl Engine {
                             .is_some_and(|s| !s.trim().is_empty())
                     })
                 {
-                    needs.push(make(
+                    self.needs.push(make(
                         format!("chats:{id}:question"),
                         &m.created_at,
                         "chat-question",
@@ -396,7 +449,7 @@ impl Engine {
                         }
                         _ => continue,
                     };
-                    changes.push(make(
+                    self.changes.push(make(
                         format!("chats:{id}:{}", m.id),
                         &m.created_at,
                         kind,
@@ -407,6 +460,9 @@ impl Engine {
                 }
             }
         }
+    }
+
+    fn add_act_receipts(&mut self, make: &MakeItem<'_>, root: &Path) {
         for base in ["cli/receipts", "native-host"] {
             for file in ["act.1.jsonl", "act.jsonl"] {
                 if journal(&root.join(base).join(file), |v| {
@@ -426,7 +482,7 @@ impl Engine {
                     } else {
                         format!("{command} failed")
                     };
-                    changes.push(make(
+                    self.changes.push(make(
                         format!("act-receipts:{}", field(&v, "requestId")),
                         field(&v, "at"),
                         "act-performed",
@@ -442,10 +498,13 @@ impl Engine {
                 })
                 .is_err()
                 {
-                    unavailable.insert("act-receipts");
+                    self.unavailable.insert("act-receipts");
                 }
             }
         }
+    }
+
+    fn add_automation_runs(&mut self, make: &MakeItem<'_>, root: &Path) {
         let mut runs = BTreeMap::new();
         let mut hops = BTreeMap::<String, BTreeMap<String, String>>::new();
         for p in ["receipts.1.jsonl", "receipts.jsonl"] {
@@ -462,7 +521,7 @@ impl Engine {
             })
             .is_err()
             {
-                unavailable.insert("automation-runs");
+                self.unavailable.insert("automation-runs");
             }
         }
         for (id, r) in runs {
@@ -473,7 +532,7 @@ impl Engine {
                 .map(|s| format!("Automation \u{22}{}\u{22}", clip(s)))
                 .unwrap_or_else(|| "Automation run".into());
             if outcome == "accepted" {
-                running.push(make(
+                self.running.push(make(
                     format!("automation-runs:{id}"),
                     field(&r, "at"),
                     "automation-run",
@@ -490,7 +549,7 @@ impl Engine {
                         steps.len()
                     ));
                 }
-                changes.push(make(
+                self.changes.push(make(
                     format!("automation-runs:{id}"),
                     field(&r, "at"),
                     "automation-run-settled",
@@ -500,6 +559,15 @@ impl Engine {
                 ));
             }
         }
+    }
+
+    fn finish(self, root: &Path, at: &str) -> io::Result<Value> {
+        let Self {
+            running,
+            needs,
+            changes,
+            unavailable,
+        } = self;
         let (running, rt) = cap(running, 256, true);
         let (needs, nt) = cap(needs, 256, false);
         let mut kinds = BTreeMap::<String, Vec<Value>>::new();

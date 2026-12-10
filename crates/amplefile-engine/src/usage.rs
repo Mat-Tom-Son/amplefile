@@ -2,7 +2,7 @@
 //! lifetime session totals are not per-turn billing.
 use crate::Harness;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io, path::Path};
 
@@ -270,19 +270,5 @@ impl PiUsage {
         }
         self.totals
             .finish(Harness::Pi, self.model.as_deref().or(model), self.amount)
-    }
-}
-pub(super) fn accumulate(record: &mut Value, usage: &TurnUsage) {
-    for (key, n) in [
-        ("turns", 1),
-        ("inputTokens", usage.input_tokens),
-        ("outputTokens", usage.output_tokens),
-    ] {
-        record[key] = json!(record[key].as_u64().unwrap_or(0).saturating_add(n));
-    }
-    record["amountUsdComplete"] =
-        json!(record["amountUsdComplete"] == true && usage.amount_usd.is_some());
-    if let Some(n) = usage.amount_usd {
-        record["amountUsd"] = json!(record["amountUsd"].as_f64().unwrap_or(0.0) + n);
     }
 }

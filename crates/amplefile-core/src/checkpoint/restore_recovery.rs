@@ -94,5 +94,4 @@ pub(super) fn crash_after_withdrawal() {
 }
 
 #[cfg(test)]
-#[path = "restore_recovery/tests.rs"]
 mod tests;

@@ -1,0 +1,57 @@
+use std::{fmt, io};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FolderSelectionError {
+    AmbiguousName,
+    Missing,
+}
+
+impl fmt::Display for FolderSelectionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::AmbiguousName => {
+                "Several Connected Folders have that name. Use an id or an absolute path."
+            }
+            Self::Missing => "Connected Folder not found.",
+        })
+    }
+}
+
+impl std::error::Error for FolderSelectionError {}
+
+impl From<FolderSelectionError> for io::Error {
+    fn from(error: FolderSelectionError) -> Self {
+        let kind = match error {
+            FolderSelectionError::AmbiguousName => io::ErrorKind::InvalidData,
+            FolderSelectionError::Missing => io::ErrorKind::NotFound,
+        };
+        Self::new(kind, error)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SearchQueryError {
+    Empty,
+    TooLong,
+    Budget { maximum: usize },
+}
+
+impl fmt::Display for SearchQueryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("Enter something to search for."),
+            Self::TooLong => f.write_str("Search text is too long."),
+            Self::Budget { maximum } => {
+                write!(f, "Search page budget must be between 1 and {maximum}.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SearchQueryError {}
+
+impl From<SearchQueryError> for io::Error {
+    fn from(error: SearchQueryError) -> Self {
+        Self::new(io::ErrorKind::InvalidData, error)
+    }
+}

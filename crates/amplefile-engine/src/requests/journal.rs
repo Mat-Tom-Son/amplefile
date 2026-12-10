@@ -1,11 +1,9 @@
 //! Read, publish and compact request journals. Startup repairs saved state without dispatch.
-use super::{Graph, Store, invalid, now, rows, safe_id, same_task, stamp, store, string};
+use super::*;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap},
     fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::Path,
 };
@@ -21,9 +19,12 @@ fn private_dir(dir: &Path) -> io::Result<()> {
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct Changes {
-    pub(super) records: Vec<Value>,
-    pub(super) questions: Vec<Value>,
-    pub(super) results: Vec<Value>,
+    #[serde(serialize_with = "serialize_rows")]
+    pub(super) records: Vec<RequestRecord>,
+    #[serde(serialize_with = "serialize_rows")]
+    pub(super) questions: Vec<Question>,
+    #[serde(serialize_with = "serialize_rows")]
+    pub(super) results: Vec<ResultRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) native_owner: Option<String>,
 }
@@ -42,21 +43,23 @@ impl Graph {
         };
         private_dir(&g.base)?;
         private_dir(&g.owners)?;
-        for (journal, key, kind) in [
-            ("requests", "requestId", "req"),
-            ("questions", "questionId", "q"),
-        ] {
-            for suffix in [".1.jsonl", ".jsonl"] {
-                let path = g.base.join(format!("{journal}{suffix}"));
-                for row in crate::journal::open_rows(&path)? {
-                    let v = row?;
-                    if v[key].as_str().is_some_and(|s| safe_id(s, kind)) {
-                        if key == "requestId" {
-                            g.index(v)?
-                        } else {
-                            g.questions.insert(string(&v, key)?, v);
-                        }
-                    }
+        for suffix in [".1.jsonl", ".jsonl"] {
+            let path = g.base.join(format!("requests{suffix}"));
+            for row in crate::journal::open_typed_rows::<RequestRecord>(&path)? {
+                let row = row?;
+                if row
+                    .request_id
+                    .as_deref()
+                    .is_some_and(|id| safe_id(id, "req"))
+                {
+                    g.index(row)?;
+                }
+            }
+            let path = g.base.join(format!("questions{suffix}"));
+            for row in crate::journal::open_typed_rows::<Question>(&path)? {
+                let row = row?;
+                if let Some(id) = row.question_id.as_deref().filter(|id| safe_id(id, "q")) {
+                    g.questions.insert(id.to_owned(), row);
                 }
             }
         }
@@ -75,10 +78,10 @@ impl Graph {
         }
         Ok(())
     }
-    fn index(&mut self, v: Value) -> io::Result<()> {
-        let id = string(&v, "requestId")?;
-        for turn in rows(&v, "turns") {
-            if let Some(task) = turn["taskId"].as_str() {
+    fn index(&mut self, v: RequestRecord) -> io::Result<()> {
+        let id = required(&v.request_id, "requestId")?.to_owned();
+        for turn in v.turns.iter() {
+            if let Some(task) = turn.task_id.as_deref() {
                 self.tasks.insert(task.to_owned(), id.clone());
             }
         }
@@ -90,52 +93,27 @@ impl Graph {
             if !change
                 .records
                 .iter()
-                .any(|record| record["requestId"] == id)
+                .any(|record| record.request_id.as_deref() == Some(id))
             {
                 return Err(invalid("Invalid native request owner."));
             }
             self.mark_native_owner(id)?;
         }
         for result in &change.results {
-            let request = string(result, "requestId")?;
-            let id = string(result, "resultId")?;
-            if !safe_id(&request, "req") || !safe_id(&id, "res") {
+            let request = required(&result.request_id, "requestId")?;
+            let id = required(&result.result_id, "resultId")?;
+            if !safe_id(request, "req") || !safe_id(id, "res") {
                 return Err(invalid("Invalid result identity."));
             }
             let dir = self.base.join("results").join(request);
             private_dir(&dir)?;
-            store::atomic(
-                &dir.join(format!("{id}.json")),
-                &serde_json::to_vec(result)?,
-            )?;
+            store::atomic(&dir.join(format!("{id}.json")), &canonical_bytes(result)?)?;
         }
         let journals = ["questions.jsonl", "requests.jsonl"];
-        let mut sizes = [0; 2];
-        for (index, rows) in [&change.questions, &change.records].into_iter().enumerate() {
-            if rows.is_empty() {
-                continue;
-            }
-            let mut f = OpenOptions::new()
-                .read(true)
-                .append(true)
-                .create(true)
-                .mode(0o600)
-                .open(self.base.join(journals[index]))?;
-            if f.metadata()?.len() > 0 {
-                f.seek(SeekFrom::End(-1))?;
-                let mut last = [0];
-                f.read_exact(&mut last)?;
-                if last[0] != b'\n' {
-                    f.write_all(b"\n")?;
-                }
-            }
-            for record in rows {
-                serde_json::to_writer(&f, record)?;
-                f.write_all(b"\n")?;
-            }
-            f.sync_all()?;
-            sizes[index] = f.metadata()?.len();
-        }
+        let sizes = [
+            append_journal(&self.base.join(journals[0]), &change.questions)?,
+            append_journal(&self.base.join(journals[1]), &change.records)?,
+        ];
         File::open(&self.base)?.sync_all()?;
         fs::remove_file(&self.pending)?;
         File::open(
@@ -148,24 +126,22 @@ impl Graph {
             self.index(r)?
         }
         for q in change.questions {
-            self.questions.insert(string(&q, "questionId")?, q);
+            self.questions
+                .insert(required(&q.question_id, "questionId")?.to_owned(), q);
         }
-        for (index, records) in [&self.questions, &self.records].into_iter().enumerate() {
-            if sizes[index] <= self.compact_after[index] {
-                continue;
-            }
-            let path = self.base.join(journals[index]);
-            let size = match compact_journal(&path, records) {
-                Ok(size) => size,
-                Err(error) => {
-                    // The appended update is already durable. Shape a later retry
-                    // without telling the caller that its accepted action failed.
-                    eprintln!("AmpleFile could not compact {}: {error}", journals[index]);
-                    sizes[index]
-                }
-            };
-            self.compact_after[index] =
-                JOURNAL_COMPACT_BYTES.max(size.saturating_add(JOURNAL_COMPACT_BYTES / 2));
+        if sizes[0] > self.compact_after[0] {
+            self.compact_after[0] = next_compaction(
+                &self.base.join(journals[0]),
+                &self.questions,
+                sizes[0],
+                |q| q.updated_at.as_deref(),
+            );
+        }
+        if sizes[1] > self.compact_after[1] {
+            self.compact_after[1] =
+                next_compaction(&self.base.join(journals[1]), &self.records, sizes[1], |r| {
+                    r.updated_at.as_deref()
+                });
         }
         Ok(())
     }
@@ -183,15 +159,17 @@ impl Graph {
         self.repair_native_owners(store)?;
         let mut tasks = vec![];
         for r in self.records.values().filter(|v| {
-            v["requestId"]
-                .as_str()
+            v.request_id
+                .as_deref()
                 .is_some_and(|s| self.owners.join(s).is_file())
         }) {
-            for turn in rows(r, "turns")
-                .filter(|t| matches!(t["state"].as_str(), Some("accepted" | "running")))
+            for turn in r
+                .turns
+                .iter()
+                .filter(|t| matches!(t.state.as_deref(), Some("accepted" | "running")))
             {
-                if let Some(task) = turn["taskId"].as_str().and_then(|s| s.parse().ok()) {
-                    tasks.push((string(r, "requestId")?, task))
+                if let Some(task) = turn.task_id.as_deref().and_then(|s| s.parse().ok()) {
+                    tasks.push((required(&r.request_id, "requestId")?.to_owned(), task))
                 }
             }
         }
@@ -201,15 +179,16 @@ impl Graph {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     let mut r = self.records[&req].clone();
                     let at = stamp(now());
-                    if let Some(turn) = r["turns"]
-                        .as_array_mut()
+                    if let Some(turn) = r
+                        .turns
+                        .as_mut()
                         .and_then(|ts| ts.iter_mut().find(|t| same_task(t, task)))
                     {
-                        turn["state"] = "interrupted".into();
-                        turn["settledAt"] = json!(at);
-                        turn["error"] = "The host exited before dispatch.".into();
+                        turn.state = "interrupted".into();
+                        turn.settled_at = at.clone().into();
+                        turn.error = "The host exited before dispatch.".into();
                     }
-                    r["reconciledAt"] = json!(at);
+                    r.reconciled_at = at.into();
                     self.commit(Changes {
                         records: vec![r],
                         ..Default::default()
@@ -223,15 +202,15 @@ impl Graph {
             .records
             .values()
             .filter(|r| {
-                r["requestId"]
-                    .as_str()
+                r.request_id
+                    .as_deref()
                     .is_some_and(|s| self.owners.join(s).is_file())
                     && matches!(
-                        r["state"].as_str(),
+                        r.state.as_deref(),
                         Some("working" | "handed_off" | "waiting")
                     )
             })
-            .filter_map(|r| r["requestId"].as_str().map(str::to_owned))
+            .filter_map(|r| r.request_id.as_deref().map(str::to_owned))
             .collect::<Vec<_>>();
         for id in ids {
             self.refresh(&id)?
@@ -255,27 +234,30 @@ impl Graph {
         // claiming it. A matching saved native turn proves the continuation.
         for row in self.records.values().filter(|row| {
             matches!(
-                row["state"].as_str(),
+                row.state.as_deref(),
                 Some("working" | "handed_off" | "waiting")
             )
         }) {
-            let id = string(row, "requestId")?;
-            if self.owners.join(&id).is_file() {
+            let id = required(&row.request_id, "requestId")?;
+            if self.owners.join(id).is_file() {
                 continue;
             }
-            let continued_here = rows(row, "turns")
-                .filter(|turn| turn["role"] == "continuation")
-                .filter_map(|turn| turn["taskId"].as_str()?.parse().ok())
+            let continued_here = row
+                .turns
+                .iter()
+                .filter(|turn| turn.role.as_deref() == Some("continuation"))
+                .filter_map(|turn| turn.task_id.as_deref()?.parse().ok())
                 .any(|task| {
                     store.get(task).is_ok_and(|turn| {
-                        turn.request_id.as_deref() == Some(id.as_str())
-                            && row["owner"]["conversationId"] == turn.request.chat_id
-                            && row["owner"]["connectedFolderId"].as_str()
+                        turn.request_id.as_deref() == Some(id)
+                            && row.owner().conversation_id.as_deref()
+                                == Some(turn.request.chat_id.as_str())
+                            && row.owner().connected_folder_id.as_deref()
                                 == turn.connected_folder_id.as_deref()
                     })
                 });
             if continued_here {
-                self.mark_native_owner(&id)?;
+                self.mark_native_owner(id)?;
             }
         }
         Ok(())
@@ -286,43 +268,46 @@ impl Graph {
             .records
             .values()
             .filter(|row| {
-                row["schema"] == "amplefile.request.v1"
-                    && row["requestId"]
-                        .as_str()
+                row.schema.as_deref() == Some("amplefile.request.v1")
+                    && row
+                        .request_id
+                        .as_deref()
                         .is_some_and(|id| !self.owners.join(id).is_file())
                     && matches!(
-                        row["state"].as_str(),
+                        row.state.as_deref(),
                         Some("working" | "handed_off" | "waiting")
                     )
             })
             .collect();
         requests.sort_unstable_by_key(|row| {
             (
-                std::cmp::Reverse(row["depth"].as_u64()),
-                row["createdAt"].as_str(),
-                row["requestId"].as_str(),
+                std::cmp::Reverse(row.depth.as_ref()),
+                row.created_at.as_deref(),
+                row.request_id.as_deref(),
             )
         });
         let wanted = requests
             .iter()
-            .flat_map(|row| rows(row, "turns"))
-            .filter(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
-            .filter_map(|turn| turn["taskId"].as_str())
+            .flat_map(|row| row.turns.iter())
+            .filter(|turn| matches!(turn.state.as_deref(), Some("running" | "accepted")))
+            .filter_map(|turn| turn.task_id.as_deref())
             .collect();
         let journal = store.journal.latest_for(&wanted)?;
         let requests: Vec<_> = requests
             .iter()
-            .filter_map(|row| row["requestId"].as_str().map(str::to_owned))
+            .filter_map(|row| row.request_id.as_deref().map(str::to_owned))
             .collect();
         let at = stamp(now());
         for request in requests {
             let mut row = self.records[&request].clone();
             if !matches!(
-                row["state"].as_str(),
+                row.state.as_deref(),
                 Some("working" | "handed_off" | "waiting")
-            ) || row["reconciledAt"].as_str().is_some()
-                && !rows(&row, "turns")
-                    .any(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
+            ) || row.reconciled_at.as_deref().is_some()
+                && !row
+                    .turns
+                    .iter()
+                    .any(|turn| matches!(turn.state.as_deref(), Some("running" | "accepted")))
             {
                 continue;
             }
@@ -338,88 +323,170 @@ impl Graph {
 }
 
 fn reconcile_released_request(
-    row: &mut Value,
-    journal: &HashMap<String, Value>,
+    row: &mut RequestRecord,
+    journal: &HashMap<String, crate::turn_journal::ReleasedTurn>,
     at: &str,
 ) -> io::Result<()> {
     const INTERRUPTED: &str = "AmpleFile closed before this turn finished.";
-    let scope = row["owner"]["connectedFolderId"]
-        .as_str()
+    let scope = row
+        .owner()
+        .connected_folder_id
+        .as_deref()
         .unwrap_or("amplefile-agent")
         .to_owned();
-    let chat = string(&row["owner"], "conversationId")?;
-    let mut usage = row["usage"].clone();
-    if let Some(turns) = row["turns"].as_array_mut() {
+    let chat = required(&row.owner().conversation_id, "conversationId")?.to_owned();
+    if let Some(turns) = row.turns.as_mut() {
         for turn in turns
             .iter_mut()
-            .filter(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
+            .filter(|turn| matches!(turn.state.as_deref(), Some("running" | "accepted")))
         {
-            let recovered = turn["taskId"]
-                .as_str()
+            let recovered = turn
+                .task_id
+                .as_deref()
                 .and_then(|task| journal.get(task))
                 .filter(|turn| {
-                    turn["connectedFolderId"] == scope
-                        && turn["conversationId"] == chat
+                    turn.connected_folder_id.as_deref() == Some(scope.as_str())
+                        && turn.conversation_id.as_deref() == Some(chat.as_str())
                         && matches!(
-                            turn["status"].as_str(),
+                            turn.status.as_deref(),
                             Some("succeeded" | "failed" | "aborted" | "interrupted")
                         )
                 });
             if let Some(recovered) = recovered {
-                turn["state"] = recovered["status"].clone();
-                turn["settledAt"] = recovered["updatedAt"].as_str().unwrap_or(at).into();
-                for field in ["messageId", "error"] {
-                    if recovered[field].is_string() {
-                        turn[field] = recovered[field].clone();
-                    }
+                turn.state = recovered.status.clone().into();
+                turn.settled_at = recovered.updated_at.as_deref().unwrap_or(at).into();
+                if let Some(message) = &recovered.message_id {
+                    turn.message_id = message.clone().into();
                 }
-                if let Ok(meter) = serde_json::from_value(recovered["usage"].clone()) {
-                    crate::usage::accumulate(&mut usage, &meter);
+                if let Some(error) = &recovered.error {
+                    turn.error = error.clone().into();
+                }
+                if let Some(meter) = &recovered.usage {
+                    row.usage.get_or_insert_default().accumulate(meter);
                 }
             } else {
-                turn["state"] = "interrupted".into();
-                turn["settledAt"] = at.into();
-                turn["error"] = INTERRUPTED.into();
+                turn.state = "interrupted".into();
+                turn.settled_at = at.into();
+                turn.error = INTERRUPTED.into();
             }
         }
     }
-    row["usage"] = usage;
-    if let Some(jobs) = row["jobs"].as_array_mut() {
-        for job in jobs.iter_mut().filter(|job| job["state"] == "running") {
-            job["state"] = "interrupted".into();
-            job["settledAt"] = at.into();
+    if row.usage.is_missing() {
+        row.usage = Field::Null;
+    }
+    if let Some(jobs) = row.jobs.as_mut() {
+        for job in jobs
+            .iter_mut()
+            .filter(|job| job.state.as_deref() == Some("running"))
+        {
+            job.state = "interrupted".into();
+            job.settled_at = at.into();
         }
     }
-    if row["engineChild"].is_object() && row["turns"][0]["state"] == "interrupted" {
-        row["engineChild"]["status"] = "interrupted".into();
-        row["engineChild"]["summary"] = INTERRUPTED.into();
+    if row
+        .turns
+        .iter()
+        .next()
+        .and_then(|turn| turn.state.as_deref())
+        == Some("interrupted")
+        && let Some(child) = row.engine_child.as_mut()
+    {
+        child.status = "interrupted".into();
+        child.summary = INTERRUPTED.into();
     }
-    if row["continuationState"] == "pending" {
-        row["continuationState"] = "failed".into();
+    if row.continuation_state.as_deref() == Some("pending") {
+        row.continuation_state = "failed".into();
     }
-    row["reconciledAt"] = at.into();
-    row["updatedAt"] = at.into();
+    row.reconciled_at = at.into();
+    row.updated_at = at.into();
     Ok(())
 }
 
-fn compact_journal(path: &Path, records: &BTreeMap<String, Value>) -> io::Result<u64> {
+/// Keep the native record encoding, even when another crate enables
+/// serde_json's insertion-order support through Cargo feature unification.
+fn canonical_row(record: &impl Serialize) -> serde_json::Result<Value> {
+    let mut row = serde_json::to_value(record)?;
+    row.sort_all_objects();
+    Ok(row)
+}
+
+fn canonical_bytes(record: &impl Serialize) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&canonical_row(record)?)
+}
+
+// The pending transaction has a fixed outer field order and canonical rows.
+fn serialize_rows<T: Serialize, S: serde::Serializer>(
+    rows: &[T],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let rows = rows
+        .iter()
+        .map(canonical_row)
+        .collect::<serde_json::Result<Vec<_>>>()
+        .map_err(serde::ser::Error::custom)?;
+    rows.serialize(serializer)
+}
+
+fn append_journal(path: &Path, rows: &[impl Serialize]) -> io::Result<u64> {
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(path)?;
+    if file.metadata()?.len() > 0 {
+        file.seek(SeekFrom::End(-1))?;
+        let mut last = [0];
+        file.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            file.write_all(b"\n")?;
+        }
+    }
+    for row in rows {
+        file.write_all(&canonical_bytes(row)?)?;
+        file.write_all(b"\n")?;
+    }
+    file.sync_all()?;
+    Ok(file.metadata()?.len())
+}
+
+fn next_compaction<T: Serialize>(
+    path: &Path,
+    records: &BTreeMap<String, T>,
+    size: u64,
+    updated_at: impl Fn(&T) -> Option<&str>,
+) -> u64 {
+    let size = match compact_journal(path, records, updated_at) {
+        Ok(size) => size,
+        Err(error) => {
+            // Appends are already durable. Schedule a later retry without
+            // reporting an accepted action as failed.
+            eprintln!("AmpleFile could not compact {}: {error}", path.display());
+            size
+        }
+    };
+    JOURNAL_COMPACT_BYTES.max(size.saturating_add(JOURNAL_COMPACT_BYTES / 2))
+}
+
+fn compact_journal<T: Serialize>(
+    path: &Path,
+    records: &BTreeMap<String, T>,
+    updated_at: impl Fn(&T) -> Option<&str>,
+) -> io::Result<u64> {
     // Only readable, validated records enter the maps. Compaction drops
     // unparseable lines from the active generation.
-    let directory = path
-        .parent()
-        .ok_or_else(|| invalid("Missing request journal directory."))?;
-    let mut snapshot = tempfile::NamedTempFile::new_in(directory)?;
     let mut rows: Vec<_> = records.iter().collect();
-    rows.sort_unstable_by_key(|(id, row)| (row["updatedAt"].as_str(), *id));
-    for (_, row) in rows {
-        serde_json::to_writer(&mut snapshot, row)?;
-        snapshot.write_all(b"\n")?;
-    }
-    snapshot.as_file().sync_all()?;
-    let size = snapshot.as_file().metadata()?.len();
-    snapshot.persist(path)?;
-    File::open(directory)?.sync_all()?;
-    Ok(size)
+    rows.sort_unstable_by_key(|(id, row)| (updated_at(row), *id));
+    amplefile_core::write_atomic_with(path, |snapshot| {
+        for (_, row) in rows {
+            snapshot.write_all(&canonical_bytes(row)?)?;
+            snapshot.write_all(b"\n")?;
+        }
+        Ok(snapshot.metadata()?.len())
+    })
 }
 
 impl Graph {
@@ -449,7 +516,7 @@ impl Graph {
         }
         self.tasks.retain(|_, rid| !ids.contains(rid));
         self.questions
-            .retain(|_, q| q["requestId"].as_str().is_none_or(|id| !ids.contains(id)));
+            .retain(|_, q| q.request_id.as_deref().is_none_or(|id| !ids.contains(id)));
         remove(path, false)?;
         File::open(
             path.parent()
@@ -467,32 +534,41 @@ impl Graph {
         if self.pending.try_exists()? {
             return Err(invalid("A request transaction needs recovery."));
         }
-        let mut families = BTreeMap::<&str, Vec<&Value>>::new();
+        let mut families = BTreeMap::<&str, Vec<&RequestRecord>>::new();
         for r in self.records.values() {
-            if let Some(root) = r["rootId"].as_str() {
+            if let Some(root) = r.root_id.as_deref() {
                 families.entry(root).or_default().push(r);
             }
         }
-        let eligible = |r: &&Value| {
+        let eligible = |r: &&RequestRecord| {
             matches!(
-                r["state"].as_str(),
+                r.state.as_deref(),
                 Some("done" | "partial" | "failed" | "stopped" | "expired")
-            ) && time(&r["settledAt"]).is_some_and(|t| t <= cutoff)
-                && rows(r, "turns")
-                    .all(|t| !matches!(t["state"].as_str(), Some("accepted" | "running")))
-                && rows(r, "jobs").all(|j| {
-                    j["state"] != "running" && time(&j["settledAt"]).is_some_and(|t| t <= cutoff)
+            ) && r
+                .settled_at
+                .as_deref()
+                .and_then(time)
+                .is_some_and(|t| t <= cutoff)
+                && r.turns
+                    .iter()
+                    .all(|t| !matches!(t.state.as_deref(), Some("accepted" | "running")))
+                && r.jobs.iter().all(|j| {
+                    j.state.as_deref() != Some("running")
+                        && j.settled_at
+                            .as_deref()
+                            .and_then(time)
+                            .is_some_and(|t| t <= cutoff)
                 })
-                && rows(r, "questionIds").all(|id| {
-                    id.as_str()
-                        .and_then(|s| self.questions.get(s))
-                        .is_none_or(|q| q["state"] != "open")
+                && r.question_ids.iter().all(|id| {
+                    self.questions
+                        .get(id)
+                        .is_none_or(|q| q.state.as_deref() != Some("open"))
                 })
         };
         let ids = families
             .values()
             .filter(|group| group.iter().all(eligible))
-            .flat_map(|group| group.iter().filter_map(|r| r["requestId"].as_str()))
+            .flat_map(|group| group.iter().filter_map(|r| r.request_id.as_deref()))
             .collect::<Vec<_>>();
         if ids.is_empty() {
             return Ok(0);
@@ -561,21 +637,27 @@ mod journal_tests {
             rid
         );
         assert!(graph.owners.join(rid).is_file());
-        assert_eq!(graph.questions[qid]["continuationTaskId"], json!(task));
+        assert_eq!(
+            graph.questions[qid].continuation_task_id.as_deref(),
+            Some(task.to_string().as_str())
+        );
 
         let mut request = graph.records[rid].clone();
-        request["turns"][1]["state"] = "succeeded".into();
-        request["continuationState"] = "pending".into();
-        request["reconciledAt"] = Value::Null;
+        request.turns.as_mut().expect("request turns")[1].state = "succeeded".into();
+        request.continuation_state = "pending".into();
+        request.reconciled_at = Field::Null;
         graph.commit(Changes {
             records: vec![request],
             ..Default::default()
         })?;
         drop(graph);
         let reopened = Graph::open(&store, None)?;
-        assert_eq!(reopened.records[rid]["continuationState"], "pending");
-        assert_eq!(reopened.records[rid]["state"], "working");
-        assert_eq!(reopened.records[rid]["turns"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            reopened.records[rid].continuation_state.as_deref(),
+            Some("pending")
+        );
+        assert_eq!(reopened.records[rid].state.as_deref(), Some("working"));
+        assert_eq!(reopened.records[rid].turns.iter().len(), 2);
         record.request_id = Some(rid.into());
         record.status = TurnStatus::Succeeded;
         store.save(&record)?;
@@ -583,7 +665,10 @@ mod journal_tests {
         drop(reopened);
         let repaired = Graph::open(&store, None)?;
         assert!(repaired.owners.join(rid).is_file());
-        assert_eq!(repaired.records[rid]["continuationState"], "pending");
+        assert_eq!(
+            repaired.records[rid].continuation_state.as_deref(),
+            Some("pending")
+        );
         Ok(())
     }
 
@@ -612,14 +697,14 @@ mod journal_tests {
         let large_content = "a".repeat(350_000);
         for revision in 0..25 {
             graph.commit(Changes {
-                records: vec![json!({
+                records: vec![serde_json::from_value(json!({
                     "schema":"amplefile.request.v1","requestId":updated,"state":"done","updatedAt":stamp,
                     "owner":{"conversationId":"live"},"content":format!("{revision}: {large_content}")
-                })],
-                questions: vec![json!({
+                }))?],
+                questions: vec![serde_json::from_value(json!({
                     "schema":"amplefile.question.v1","questionId":question,"requestId":updated,
                     "updatedAt":stamp,"state":"answered","answer":format!("{revision}: {large_content}")
-                })],
+                }))?],
                 ..Default::default()
             })?;
         }
@@ -632,10 +717,60 @@ mod journal_tests {
         drop(graph);
         let reopened = Graph::open(&store, None)?;
         assert_eq!(reopened.records.len(), 2);
-        assert_eq!(reopened.records[old]["owner"]["conversationId"], "retained");
+        assert_eq!(
+            reopened.records[old].owner().conversation_id.as_deref(),
+            Some("retained")
+        );
         let content = format!("24: {large_content}");
-        assert_eq!(reopened.records[updated]["content"], content);
-        assert_eq!(reopened.questions[question]["answer"], content);
+        assert_eq!(
+            reopened.records[updated].content.as_deref(),
+            Some(content.as_str())
+        );
+        assert_eq!(
+            reopened.questions[question].answer.as_deref(),
+            Some(content.as_str())
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod codec_tests {
+    use super::*;
+
+    #[test]
+    fn recorded_release_rows_round_trip_in_the_existing_native_encoding() -> io::Result<()> {
+        fn check<T: serde::de::DeserializeOwned + Serialize>(source: &str) -> io::Result<()> {
+            for line in source.lines() {
+                let mut before: Value = serde_json::from_str(line)?;
+                before.sort_all_objects();
+                let typed: T = serde_json::from_str(line)?;
+                assert_eq!(canonical_bytes(&typed)?, serde_json::to_vec(&before)?);
+            }
+            Ok(())
+        }
+
+        check::<RequestRecord>(include_str!(
+            "../../tests/fixtures/request-journal-0.4.1/requests.jsonl"
+        ))?;
+        check::<Question>(include_str!(
+            "../../tests/fixtures/request-journal-0.4.1/questions.jsonl"
+        ))?;
+        let source = include_str!("../../tests/fixtures/request-journal-0.4.1/result.json");
+        let result: ResultRecord = serde_json::from_str(source)?;
+        let mut before: Value = serde_json::from_str(source)?;
+        before.sort_all_objects();
+        assert_eq!(canonical_bytes(&result)?, serde_json::to_vec(&before)?);
+        Ok(())
+    }
+
+    #[test]
+    fn preserved_fields_survive_the_request_transaction_and_compaction_codec() -> io::Result<()> {
+        let canonical = br#"{"records":[{"jobs":[{"exitCode":null,"jobId":"job-20260101000000-22222222","state":"running"}],"owner":{"conversationId":"sample"},"parentRequestId":null,"requestId":"req-20260101000000-11111111","state":"waiting","usage":{"amountUsd":0}}],"questions":[{"answer":null,"continuationTaskId":null,"questionId":"q-20260101000000-11111111","releaseDetail":{"a":1,"z":2},"state":"open"}],"results":[{"envelope":{"data":{"source":["sample",null]},"outcome":"partial","summary":"Saved work."},"resultId":"res-20260101000000-11111111"}]}"#;
+        let transaction: Changes = serde_json::from_slice(canonical)?;
+        assert!(transaction.records[0].parent_request_id.is_null());
+        assert!(transaction.records[0].parent_task_id.is_missing());
+        assert_eq!(serde_json::to_vec(&transaction)?, canonical);
         Ok(())
     }
 }

@@ -54,6 +54,7 @@ impl Wire {
         #[cfg(target_os = "linux")]
         {
             let parent = std::process::id() as libc::pid_t;
+            // SAFETY: the child configures its death signal and checks its parent via syscalls before exec.
             unsafe {
                 command.pre_exec(move || {
                     if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) < 0 {
@@ -461,10 +462,12 @@ impl Drop for Wire {
         if self.cancelled.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(80));
         }
+        // SAFETY: id is the owned child process group created at launch.
         unsafe {
             libc::kill(-id, libc::SIGTERM);
         }
         std::thread::sleep(Duration::from_millis(60));
+        // SAFETY: the same owned process group is still reserved for cleanup.
         unsafe {
             libc::kill(-id, libc::SIGKILL);
         }
@@ -656,6 +659,7 @@ impl Sink<'_> {
     }
 
     fn bind_picture_activity(&mut self, id: &str, canonical: String) -> io::Result<()> {
+        let _writer = crate::lock(&self.engine.inner.turn_writer);
         let mut state = crate::lock(&self.engine.inner.state);
         let Some(active) = state.active.get_mut(&self.id) else {
             return Ok(());
@@ -685,7 +689,9 @@ impl Sink<'_> {
             } else {
                 crate::generated_image::push_activity(record, image);
             }
-            self.engine.inner.store.save(record)?;
+            let record = record.clone();
+            drop(state);
+            self.engine.inner.store.save(&record)?;
         }
         self.picture_calls.insert(id.to_owned(), canonical);
         Ok(())
