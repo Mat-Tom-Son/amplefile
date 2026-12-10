@@ -1,8 +1,8 @@
 Check	Result	Evidence
 cargo fmt --all	Pass	Exit 0
-python3 -I scripts/check-ui-geometry.py	Pass	452 legacy calls across 36 files
+python3 -I scripts/check-ui-geometry.py	Pass	151 legacy calls across 25 files
 cargo check --workspace --all-targets --locked --offline -j 3	Pass	Exit 0
 cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings	Pass	Exit 0
-cargo test --workspace --locked --offline -j 2 --no-fail-fast	Pass	661 passed, 21 ignored, 34 standalone protocol checks passed
+cargo test --workspace --locked --offline -j 2 --no-fail-fast	Pass	662 passed, 21 ignored, 34 standalone protocol checks passed
 python3 -I scripts/check-gpui-vendor.py	Pass	GPUI 0.2.2 matches the cached archive and recorded patches
 python3 -I vendor/rav1d/check.py <cached rav1d-1.1.0.crate>	Pass	76 files match the cached archive and recorded changes

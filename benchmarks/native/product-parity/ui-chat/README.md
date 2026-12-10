@@ -265,9 +265,9 @@ drive inventories. The published pair crops to the Chat pane.
 
 ### Qualification after the Settings merge
 
-The branch includes `26258a83`, the Settings merge `87190641`, and the
-vendor hygiene merge `ca566a08`. The screenshots use the builds before
-the warning-only vendor changes.
+The branch includes `26258a83`, the Settings merge `87190641`, the
+vendor hygiene merge `ca566a08`, and the File List merge `7c9b69c8`.
+The four-appearance captures preceded the vendor and File List merges.
 The two full X11 sweeps emitted all 44 pairs at Standard (1.0) and Large
 (1.2). Every pair places 0.4.1 on the left. The published images crop to
 the Chat or popover under review. The harness scores use the full window.
@@ -311,9 +311,9 @@ from the full sweep. Rust completed both answers in all four final
 rechecks.
 
 Formatting, geometry lint, the workspace check, strict Clippy, and the
-complete workspace test suite passed after the vendor merge. The workspace
-reported 661 passing tests, 21 ignored tests, and 34 successful standalone
-Engine protocol checks. Development builds used
+complete workspace test suite passed again after the File List merge.
+That run reported 662 passing tests, 21 ignored tests, and 34 successful
+standalone Engine protocol checks. Development builds used
 `CARGO_PROFILE_DEV_DEBUG=line-tables-only`. Test builds left
 `CARGO_PROFILE_TEST_DEBUG` unset, producing a 95,311,744-byte Engine
 protocol executable. [Build and test commands](final/checks.tsv)
