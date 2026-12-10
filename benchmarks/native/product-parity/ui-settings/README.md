@@ -171,3 +171,22 @@ The aggregate scores use scenes with a before and after capture. Both update mea
 | 1.2 | Light | Connect Your AI | 2.5% | 14.7% | 5 / 3 / 23 / 3 | [Pair](pairs/light-1.2/connect-ai-pair.png) |
 | 1.2 | Light | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/recently-deleted-confirmation-pair.png) |
 | 1.2 | Light | Restart to Update | 10.0% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/update-restart-pair.png) |
+
+## Qualification
+
+The release-identity File Manager fixture matched the three enabled Turn On buttons within 2 px in every capture. Both builds show the released introduction and a neutral selected tab. The first selected Appearance tab also has no blue outline on entry. Keyboard navigation retains its visible focus indicator.
+
+The full window sweep passed 44 of 46 on the first run. Isolated retries passed Attachment and Pointer Feedback after the drivers read the full chip label and targeted the current composer bounds. The six Settings journeys and all 27 AT-SPI walks passed. The workspace suite passed with test debug info unset, and the desktop suite passed again after the final shared Settings change.
+
+```sh
+cargo fmt --all
+python3 -I scripts/check-ui-geometry.py
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings
+env -u CARGO_PROFILE_TEST_DEBUG cargo test --workspace --locked --offline -j 4 --no-fail-fast
+benchmarks/native/run-all-journeys.sh 'settings-*'
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop all
+benchmarks/native/run-all-journeys.sh 'window-*'
+benchmarks/native/run-all-journeys.sh window-attach
+benchmarks/native/run-all-journeys.sh window-pointer-feedback
+```

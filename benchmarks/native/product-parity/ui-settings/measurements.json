@@ -79,9 +79,9 @@
         "reference only": 36,
         "rust only": 14
       },
-      "samePixels": 42.692,
-      "referenceCapture": "run-y7pcvw7c",
-      "rustCapture": "run-y7pcvw7c",
+      "samePixels": 42.69,
+      "referenceCapture": "run-obz5bg06",
+      "rustCapture": "run-obz5bg06",
       "beforeReferenceCapture": "run-gf69k9dh",
       "beforeRustCapture": "run-gf69k9dh"
     },
@@ -563,9 +563,9 @@
         "reference only": 36,
         "rust only": 14
       },
-      "samePixels": 42.823,
-      "referenceCapture": "run-y7pcvw7c",
-      "rustCapture": "run-y7pcvw7c",
+      "samePixels": 42.859,
+      "referenceCapture": "run-obz5bg06",
+      "rustCapture": "run-obz5bg06",
       "beforeReferenceCapture": "run-gf69k9dh",
       "beforeRustCapture": "run-gf69k9dh"
     },
@@ -1026,8 +1026,8 @@
         "rust only": 1
       },
       "samePixels": 4.971,
-      "referenceCapture": "ui-update-capture",
-      "rustCapture": "ui-update-capture",
+      "referenceCapture": "ui-update-final",
+      "rustCapture": "ui-update-final",
       "beforeReferenceCapture": "ui-update-before",
       "beforeRustCapture": "ui-update-before"
     },
@@ -1047,9 +1047,9 @@
         "reference only": 36,
         "rust only": 14
       },
-      "samePixels": 40.721,
-      "referenceCapture": "run-heazou6z",
-      "rustCapture": "run-heazou6z",
+      "samePixels": 40.666,
+      "referenceCapture": "run-zml0usor",
+      "rustCapture": "run-zml0usor",
       "beforeReferenceCapture": "run-zpk166bb",
       "beforeRustCapture": "run-zpk166bb"
     },
@@ -1465,9 +1465,9 @@
         "reference only": 23,
         "rust only": 3
       },
-      "samePixels": 42.094,
-      "referenceCapture": "run-wc_liyk3",
-      "rustCapture": "run-wc_liyk3",
+      "samePixels": 42.104,
+      "referenceCapture": "run-b2_riwqa",
+      "rustCapture": "run-b2_riwqa",
       "beforeReferenceCapture": "run-36tvozm5",
       "beforeRustCapture": "run-36tvozm5"
     },
@@ -1509,9 +1509,9 @@
         "reference only": 4,
         "rust only": 1
       },
-      "samePixels": 5.297,
-      "referenceCapture": "ui-update-capture-large",
-      "rustCapture": "ui-update-capture-large",
+      "samePixels": 5.475,
+      "referenceCapture": "ui-update-final-large",
+      "rustCapture": "ui-update-final-large",
       "beforeReferenceCapture": "ui-update-before-large",
       "beforeRustCapture": "ui-update-before-large"
     },
@@ -1531,9 +1531,9 @@
         "reference only": 36,
         "rust only": 14
       },
-      "samePixels": 40.909,
-      "referenceCapture": "run-heazou6z",
-      "rustCapture": "run-heazou6z",
+      "samePixels": 40.937,
+      "referenceCapture": "run-zml0usor",
+      "rustCapture": "run-zml0usor",
       "beforeReferenceCapture": "run-zpk166bb",
       "beforeRustCapture": "run-zpk166bb"
     },
@@ -1949,9 +1949,9 @@
         "reference only": 23,
         "rust only": 3
       },
-      "samePixels": 40.92,
-      "referenceCapture": "run-wc_liyk3",
-      "rustCapture": "run-wc_liyk3",
+      "samePixels": 40.924,
+      "referenceCapture": "run-b2_riwqa",
+      "rustCapture": "run-b2_riwqa",
       "beforeReferenceCapture": "run-36tvozm5",
       "beforeRustCapture": "run-36tvozm5"
     },
