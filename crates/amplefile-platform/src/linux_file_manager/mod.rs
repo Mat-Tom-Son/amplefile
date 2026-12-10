@@ -54,7 +54,7 @@ fn problem(v: impl ToString) -> io::Error {
     io::Error::other(v.to_string())
 }
 impl LinuxFileManager {
-    pub fn open(launcher: &Path, profile: &Path) -> io::Result<Self> {
+    pub fn open(launcher: &Path, profile: &Path) -> crate::PlatformResult<Self> {
         Self::open_with_file_manager(launcher, profile, None)
     }
 
@@ -62,7 +62,7 @@ impl LinuxFileManager {
         launcher: &Path,
         profile: &Path,
         open_files: Option<OpenFiles>,
-    ) -> io::Result<Self> {
+    ) -> crate::PlatformResult<Self> {
         let resolved = launcher.canonicalize()?;
         let launcher = if launcher == Path::new(crate::identity::INSTALLED_DESKTOP) {
             launcher.to_owned()
@@ -103,7 +103,7 @@ impl LinuxFileManager {
         Ok(this)
     }
 
-    fn update_file_manager_bus(&self) -> io::Result<()> {
+    fn update_file_manager_bus(&self) -> crate::PlatformResult<()> {
         let Some(open_files) = &self.0.open_files else {
             return Ok(());
         };
@@ -120,7 +120,7 @@ impl LinuxFileManager {
         Ok(())
     }
 
-    pub fn status(&self) -> io::Result<Status> {
+    pub fn status(&self) -> crate::PlatformResult<Status> {
         let handler = self.0.paths.handler()?;
         let open_folders = handler.as_deref() == Some(DESKTOP_ID);
         let folder_handler_name = handler
@@ -155,7 +155,7 @@ impl LinuxFileManager {
             file_picker_behind_release: picker.behind_release,
         })
     }
-    pub fn set(&self, setting: Setting, enabled: bool) -> io::Result<Status> {
+    pub fn set(&self, setting: Setting, enabled: bool) -> crate::PlatformResult<Status> {
         let _guard = self.0.changing.lock().map_err(problem)?;
         let _file = self.0.paths.lock()?;
         match setting {
@@ -168,7 +168,7 @@ impl LinuxFileManager {
             }
             Setting::ShowFiles => {
                 if self.0.open_files.is_none() {
-                    return Err(problem("Change this setting in the released AmpleFile."));
+                    return Err(problem("Change this setting in the released AmpleFile.").into());
                 }
                 if show_files::set(&self.0.paths, &self.0.launcher, enabled)? {
                     let _ = bus::reload();

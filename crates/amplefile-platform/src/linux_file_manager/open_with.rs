@@ -510,11 +510,11 @@ fn fill_icons(
     }
 }
 
-pub fn launch(app: &Application, file: &Path) -> io::Result<()> {
+pub fn launch(app: &Application, file: &Path) -> crate::PlatformResult<()> {
     launch_entry(&app.entry, file)
 }
 
-pub fn launch_picked(path: &Path, file: &Path) -> io::Result<()> {
+pub fn launch_picked(path: &Path, file: &Path) -> crate::PlatformResult<()> {
     if path.extension().is_some_and(|ext| ext == "desktop") {
         return launch_entry(path, file);
     }
@@ -524,13 +524,13 @@ pub fn launch_picked(path: &Path, file: &Path) -> io::Result<()> {
         .to_string_lossy();
     check_file(file)?;
     if !path.is_absolute() || !executable(path) {
-        return Err(open_error(&label, None));
+        return Err(open_error(&label, None).into());
     }
     spawn_picked(launch_command(path).arg(file), &label)
 }
 
-fn spawn_picked(command: &mut Command, name: &str) -> io::Result<()> {
-    let reaper = children::reaper().map_err(|e| open_error(name, Some(e)))?;
+fn spawn_picked(command: &mut Command, name: &str) -> crate::PlatformResult<()> {
+    let reaper = children::reaper().map_err(|e| open_error(name, Some(e.into())))?;
     let child = command.spawn().map_err(|e| open_error(name, Some(e)))?;
     if let Err(mut failed) = reaper.send(child) {
         let _ = failed.0.wait();
@@ -538,9 +538,11 @@ fn spawn_picked(command: &mut Command, name: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn check_file(file: &Path) -> io::Result<()> {
+fn check_file(file: &Path) -> crate::PlatformResult<()> {
     if !file.is_absolute() || !file.is_file() {
-        return Err(io::Error::other("Choose a file that is still available."));
+        return Err(crate::PlatformError::failure(
+            "Choose a file that is still available.",
+        ));
     }
     Ok(())
 }
@@ -554,7 +556,7 @@ fn open_error(name: &str, error: Option<io::Error>) -> io::Error {
     io::Error::other(message)
 }
 
-fn launch_entry(path: &Path, file: &Path) -> io::Result<()> {
+fn launch_entry(path: &Path, file: &Path) -> crate::PlatformResult<()> {
     check_file(file)?;
     let app = path
         .is_absolute()
@@ -571,12 +573,12 @@ fn launch_entry(path: &Path, file: &Path) -> io::Result<()> {
         return if status.success() {
             Ok(())
         } else {
-            Err(open_error(&app.name, None))
+            Err(open_error(&app.name, None).into())
         };
     }
-    let args = exec::arguments(&app, file).map_err(|e| open_error(&app.name, Some(e)))?;
+    let args = exec::arguments(&app, file).map_err(|e| open_error(&app.name, Some(e.into())))?;
     let Some((program, rest)) = args.split_first() else {
-        return Err(open_error(&app.name, None));
+        return Err(open_error(&app.name, None).into());
     };
     let mut command = if setting(&app.text, ENTRY, "Terminal") == Some("true") {
         let terminal = find_executable(Path::new("xdg-terminal-exec")).ok_or_else(|| {

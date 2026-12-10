@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-pub(super) fn reaper() -> io::Result<&'static mpsc::Sender<Child>> {
+pub(super) fn reaper() -> crate::PlatformResult<&'static mpsc::Sender<Child>> {
     static REAPER: OnceLock<io::Result<mpsc::Sender<Child>>> = OnceLock::new();
     REAPER
         .get_or_init(|| {
@@ -19,6 +19,7 @@ pub(super) fn reaper() -> io::Result<&'static mpsc::Sender<Child>> {
         })
         .as_ref()
         .map_err(|error| io::Error::new(error.kind(), error.to_string()))
+        .map_err(Into::into)
 }
 
 fn wait(requests: mpsc::Receiver<Child>) {
