@@ -76,6 +76,9 @@ also emits an active-descendant event when its highlighted suggestion changes.
 The Action, item, folder and drive menus share the file window's menu surface
 and rows. The shared UI also draws model and Context popovers, notices, tooltips
 and the tour. [Overlay measurements and window captures](../benchmarks/native/product-parity/ui-menus/README.md)
+The Linux title bar puts the AmpleFile icon and name before the application
+menu. The guided tour shades the file window below the menu bar.
+[File-window polish and paired captures](../benchmarks/native/product-parity/ui-leftovers/README.md)
 **View → Actual Size**, **Zoom In**, and **Zoom Out** adjust the shared
 content scale of Linux file windows and the Agent. New windows open at
 the current scale. Ctrl+0 resets it to exactly 100%. Ctrl+Plus and
