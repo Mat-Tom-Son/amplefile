@@ -726,6 +726,16 @@ impl Render for DialogLayer {
                                     .label(label.clone())
                                     .disabled(!enabled)
                                     .command_variant(*variant)
+                                    .when(danger && enabled, |button| {
+                                        use crate::appearance::{is_light, theme};
+                                        button
+                                            .bg(gpui::rgb(if is_light() {
+                                                theme::LIGHT_DIALOG_DANGER
+                                            } else {
+                                                theme::DARK_DIALOG_DANGER
+                                            }))
+                                            .text_color(gpui::rgb(theme::ON_ACCENT))
+                                    })
                                     .on_click(move |_, w, cx| submit(w, cx)),
                             ),
                     );

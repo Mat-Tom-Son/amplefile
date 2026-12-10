@@ -3,6 +3,8 @@ use gpui::{Pixels, Rgba, px, rgb};
 
 pub const ACCENT: u32 = 0x0a64d6;
 pub const ON_ACCENT: u32 = 0xffffff;
+pub const LIGHT_DIALOG_DANGER: u32 = 0xd70015;
+pub const DARK_DIALOG_DANGER: u32 = 0xff453a;
 pub const SUGGESTED_PROMPT_ACCENT: u32 = 0x7aa7c7;
 pub const TOUR_OUTLINE_TINT: u32 = 0xffffff;
 const REVIEW_BACKDROP_LIGHT: u32 = 0x17202f57;

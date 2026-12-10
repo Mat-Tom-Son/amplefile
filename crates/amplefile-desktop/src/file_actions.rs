@@ -80,8 +80,17 @@ struct NameForm {
 }
 
 impl Render for NameForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = crate::appearance::ui();
+        let input = Field::input(
+            ui,
+            FieldKind::Dialog,
+            Input::new(&self.input).disabled(self.working.get()),
+        )
+        .when(
+            self.input.read(cx).focus_handle(cx).is_focused(w),
+            |input| Field::focused(ui, input),
+        );
         let mut body = DialogFrame::fields()
             .when_some(self.description.clone(), |body, description| {
                 body.child(DialogFrame::paragraph(ui, description))
@@ -89,17 +98,7 @@ impl Render for NameForm {
             .child(DialogFrame::labeled_field(
                 ui,
                 self.label,
-                crate::semantics::input(
-                    "item-name",
-                    self.label,
-                    &self.input,
-                    cx,
-                    Field::input(
-                        ui,
-                        FieldKind::Dialog,
-                        Input::new(&self.input).disabled(self.working.get()),
-                    ),
-                ),
+                crate::semantics::input("item-name", self.label, &self.input, cx, input),
             ));
         if let Some(error) = &self.error {
             body = body.child(

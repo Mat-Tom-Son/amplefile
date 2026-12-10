@@ -169,14 +169,7 @@ impl Customize {
                         .w(CUSTOMIZE_MODEL_WIDTH)
                         .max_w(gpui::relative(0.66))
                         .accessible_as(accesskit::Role::Button, label.clone())
-                        .child(Select::label_with_indicator(
-                            ui,
-                            label,
-                            crate::controls::Chevron::catalog(
-                                "customize-model-chevron",
-                                picker.open,
-                            ),
-                        ))
+                        .child(Select::label(ui, label))
                         .disabled(picker.loading || picker.saving)
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.models.open = !view.models.open;

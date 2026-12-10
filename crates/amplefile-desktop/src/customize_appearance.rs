@@ -47,12 +47,12 @@ impl Customize {
         let style = self.folder_style();
         let ui = crate::appearance::ui();
         CustomizePane::identity(ui)
-            .child(styled_glyph(
+            .child(CustomizePane::folder_preview(styled_glyph(
                 true,
                 true,
                 Some(&style),
                 f32::from(CUSTOMIZE_FOLDER_GLYPH),
-            ))
+            )))
             .child(
                 v_flex()
                     .flex_1()
@@ -84,7 +84,7 @@ impl Customize {
                                 .on_click(cx.listener(|view, _, w, cx| view.save_name(w, cx))),
                         )
                     }))
-                    .child(self.appearance_options(cx)),
+                    .child(h_flex().child(self.appearance_options(cx))),
             )
     }
 
@@ -93,9 +93,12 @@ impl Customize {
         let undo = self.can_undo;
         let reset = !self.appearance.is_null();
         Button::new("appearance-options")
-            .design(ButtonSize::Compact)
-            .compact()
+            .design(ButtonSize::Settings)
             .label("Appearance Options")
+            .child(amplefile_desktop::ui::icons::glyph(
+                "chevron-down",
+                SMALL_ICON,
+            ))
             .accessible()
             .disabled(self.busy)
             .dropdown_menu("Appearance Options", move |menu, _, _| {

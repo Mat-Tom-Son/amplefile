@@ -105,7 +105,7 @@ impl DialogFrame {
                 ui.metrics
                     .text(div(), Text::Settings)
                     .min_w_0()
-                    .flex_1()
+                    .when(compact, |title| title.flex_1())
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
@@ -200,7 +200,11 @@ impl Field {
             FieldKind::Settings => (ui.metrics.settings_field(), RADIUS_CONTROL),
             FieldKind::Dialog => (ui.metrics.dialog_field(), RADIUS_CONTROL),
             FieldKind::Message => (ui.metrics.message_field(), RADIUS_MESSAGE),
-            FieldKind::Customize | FieldKind::Multiline => (CUSTOMIZE_FIELD_HEIGHT, RADIUS_CONTROL),
+            FieldKind::Customize => (CUSTOMIZE_FIELD_HEIGHT, RADIUS_CONTROL),
+            FieldKind::Multiline => (
+                ui.metrics.line(Text::DialogParagraph) * 3. + (SPACE_7 + BORDER) * 2.,
+                RADIUS_CONTROL,
+            ),
             FieldKind::Path => {
                 return ui
                     .metrics
@@ -210,7 +214,14 @@ impl Field {
             }
         };
         ui.metrics
-            .text(input, Text::Settings)
+            .text(
+                input,
+                if matches!(kind, FieldKind::Multiline) {
+                    Text::DialogParagraph
+                } else {
+                    Text::Settings
+                },
+            )
             .w_full()
             .min_h(height)
             .when(!matches!(kind, FieldKind::Multiline), |input| {
@@ -226,6 +237,21 @@ impl Field {
             .bg(ui.palette.field)
             .border_color(ui.palette.field_border)
             .text_color(ui.palette.text)
+    }
+
+    pub fn focused<S: Styled>(ui: Ui, input: S) -> S {
+        input
+            .border_color(ui.palette.accent)
+            .shadow(vec![gpui::BoxShadow {
+                color: Rgba {
+                    a: 0.2,
+                    ..ui.palette.accent
+                }
+                .into(),
+                offset: gpui::point(Pixels::ZERO, Pixels::ZERO),
+                blur_radius: Pixels::ZERO,
+                spread_radius: SPACE_3,
+            }])
     }
 
     pub fn render(

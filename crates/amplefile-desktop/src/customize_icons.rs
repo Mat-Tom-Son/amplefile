@@ -100,10 +100,10 @@ impl Picker {
         cx: &Context<Customize>,
     ) -> gpui::Div {
         let ui = crate::appearance::ui();
-        let selected = view.selected_icon();
+        let selected = view.selected_icon().unwrap_or("folder");
         let mut grid = CustomizePane::icon_grid(viewport);
         for &icon in self.visible() {
-            let active = selected == Some(icon.name.as_str());
+            let active = selected == icon.name.as_str();
             grid = grid.child(
                 CustomizePane::icon_cell(
                     Button::new(SharedString::from(icon.name.clone())).ghost(),

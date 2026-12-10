@@ -201,10 +201,18 @@ impl CustomizePane {
             .gap(SPACE_16)
             .flex_shrink_0()
             .px(SPACE_24)
-            .pt(SPACE_2)
-            .pb(SPACE_16)
+            .pt(SPACE_10)
+            .pb(SPACE_18)
             .border_b(BORDER)
             .border_color(ui.palette.card_border)
+    }
+
+    pub fn folder_preview(icon: impl IntoElement) -> Div {
+        row()
+            .w(CUSTOMIZE_FOLDER_PREVIEW)
+            .flex_shrink_0()
+            .justify_center()
+            .child(icon)
     }
 
     pub fn sections(scroll: &ScrollHandle) -> Stateful<Div> {
@@ -345,6 +353,7 @@ impl SettingsRow {
         ui.metrics
             .text(div(), Text::Compact)
             .px(SPACE_4)
+            .min_h(ICON_GUTTER)
             .font_weight(FontWeight::SEMIBOLD)
             .child(label.into())
     }
@@ -387,6 +396,7 @@ impl Select {
             .max_w_full()
             .h(ui.metrics.settings_button())
             .px(SPACE_10)
+            .justify_start()
             .rounded(RADIUS_CONTROL)
             .bg(ui.palette.control)
             .text_color(ui.palette.text)
@@ -406,7 +416,7 @@ impl Select {
         indicator: impl IntoElement,
     ) -> Div {
         row()
-            .w_full()
+            .flex_1()
             .min_w_0()
             .gap(SPACE_8)
             .child(ui.ellipsis(value, Text::Settings).flex_1())
