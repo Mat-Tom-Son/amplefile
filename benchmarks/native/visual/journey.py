@@ -380,6 +380,9 @@ class Journey:
                 self.click("Color Mode", "combo box")
                 self.key("End", "Return")
             if self.text_size == "large":
+                pane = self.find("Appearance", "scroll pane")
+                left, top, width, _ = pane.box
+                self.click_at(left + width // 2, top + 320, button=5, repeat=3)
                 self.click("Text Size", "combo box")
                 self.key("End", "Return")
             self.click("Close Settings", "button")

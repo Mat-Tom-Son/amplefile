@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Pair the released Child Chat fixture with the Rust Engine journey."""
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -47,8 +48,12 @@ def crop_pair(left, right, output):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--text-size", choices=("standard", "large"), action="append")
+    args = parser.parse_args()
     root = NATIVE.parents[1]
-    work = Path(sys.argv[1]).resolve()
+    work = args.output.resolve()
     if not work.is_relative_to(root / "target"):
         raise ValueError("Child Chat captures require a scratch directory under target/")
     work.mkdir(parents=True)
@@ -56,7 +61,7 @@ def main():
                 for name in ("RELEASE", "RUST", "OPENBOX", "XDOTOOL")}
     settings["VISUAL_NODE"] = os.environ.get("VISUAL_NODE") or shutil.which("node")
     settings["VISUAL_MEASURE_CHAT"] = "1"
-    for size in ("standard", "large"):
+    for size in args.text_size or ("standard", "large"):
         for theme in ("dark", "light"):
             run = work / size / theme
             run.mkdir(parents=True)
