@@ -61,7 +61,7 @@ accessibility tree.
 
 The Rust Development executable that produced the pairs has SHA-256
 `8afe61918e188d964dd0b33f9e6a041b81cef70bccbafb58121d4c5d70d69c23`.
-The File Manager Settings shows its development-specific description.
+The File Manager page shows its development-specific description.
 
 The bundled static semibold face is derived from Inter 4.001 with the weight
 axis pinned to 600 using HarfBuzz 14.1.0. [Generator](instantiate-semibold.py)
@@ -88,3 +88,15 @@ axis pinned to 600 using HarfBuzz 14.1.0. [Generator](instantiate-semibold.py)
 | Go to Folder | [Pair](pairs/1.0/light/go-to-folder-pair.png) | [Pair](pairs/1.0/dark/go-to-folder-pair.png) | [Pair](pairs/1.2/light/go-to-folder-pair.png) | [Pair](pairs/1.2/dark/go-to-folder-pair.png) |
 | List Selection | [Pair](pairs/1.0/light/list-selection-pair.png) | [Pair](pairs/1.0/dark/list-selection-pair.png) | [Pair](pairs/1.2/light/list-selection-pair.png) | [Pair](pairs/1.2/dark/list-selection-pair.png) |
 | Icons Selection | [Pair](pairs/1.0/light/icons-selection-pair.png) | [Pair](pairs/1.0/dark/icons-selection-pair.png) | [Pair](pairs/1.2/light/icons-selection-pair.png) | [Pair](pairs/1.2/dark/icons-selection-pair.png) |
+
+## Integrated verification
+
+Merge `8eec40ad` includes `codex/rust-rebuild` at `5e6f60ca`. The focused
+pixel checks passed again for Light 1.2 in `run-nrdxtvhb` and Dark 1.0 in
+`run-odl56m1y`. The integrated Rust desktop SHA-256 is
+`f29f6ed2edb1bef21b60f0d95b5f121f7f81a1329aa71de1431646b13116d2a0`.
+
+The `window`, `dialogs`, `domain-controls`, and `chooser` AT-SPI walks
+passed against the merged build. The workspace suite passed with
+`CARGO_PROFILE_TEST_DEBUG` unset and the pinned Reader models available in
+the read-only cache. The Engine protocol harness was 95,311,744 bytes.
