@@ -15,9 +15,10 @@ WORK = Path(sys.argv[1])
 STATE = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
 REPO = Path(sys.argv[3])
 PAGES = (
-    "appearance", "providers", "models", "computer-control", "search",
-    "automations", "command-line", "file-manager", "recently-deleted",
-    "shortcut-keys", "about",
+    ("appearance", "Appearance"), ("providers", "AI Providers"), ("models", "AI Models"),
+    ("computer-control", "Computer Control"), ("search", "Search"), ("automations", "Automations"),
+    ("command-line", "Command Line"), ("file-manager", "File Manager"),
+    ("recently-deleted", "Recently Deleted"), ("shortcut-keys", "Shortcut Keys"), ("about", "About"),
 )
 
 
@@ -37,8 +38,12 @@ def center_pixels():
 
 
 def pages(window, prefix):
-    for index, page in enumerate(PAGES):
-        click(284, 132 + 29 * index)
+    for index, (page, label) in enumerate(PAGES):
+        if prefix == "native":
+            accessible_control("--activate", "page tab", label)
+            accessible_control("--selected", "page tab", label)
+        else:
+            click(284, 132 + 29 * index)
         time.sleep(0.6)
         capture(window, f"{prefix}-{page}")
 
@@ -477,11 +482,12 @@ def exercise_native():
             x, y, width, height = map(int, bounds.split())
             click(x + width // 2, y + height // 2)
             accessible_control("--selected", "list item", title)
+            return x + width, y
 
-        select_automation("Scheduled Review")
+        rail_right, _ = select_automation("Scheduled Review")
         time.sleep(0.6)
         capture(win, "native-automation-pointer")
-        select_automation("Review New Notes")
+        _, inspector_top = select_automation("Review New Notes")
         keys("Down")
         accessible_control("--selected", "list item", "Scheduled Review")
         time.sleep(0.6)
@@ -490,9 +496,11 @@ def exercise_native():
         accessible_control("--selected", "list item", "Review New Notes")
         time.sleep(0.6)
         capture(win, "native-watching")
+
         def inspector_pixels(name):
             return subprocess.check_output([
-                "magick", WORK / f"{name}.png", "-crop", "320x100+615+140", "+repage", "rgb:-"
+                "magick", WORK / f"{name}.png", "-crop",
+                f"320x100+{rail_right + 12}+{inspector_top}", "+repage", "rgb:-",
             ])
         scheduled = inspector_pixels("native-automation-pointer")
         assert scheduled == inspector_pixels("native-automation-next"), "Down did not reach the same Automation as pointer selection"
