@@ -159,7 +159,11 @@ class Journey:
 
     def standard(self):
         self.place("Project Notes")
-        self.find(r"Field Brief\.pdf", x=(220, 1120))
+        try:
+            self.find(r"Field Brief\.pdf", x=(228, 1120), seconds=3)
+        except RuntimeError:
+            self.place("Project Notes")
+            self.find(r"Field Brief\.pdf", x=(228, 1120))
 
     def connected(self):
         listing = r"Field notes\.txt|Archives|Field Studies"
