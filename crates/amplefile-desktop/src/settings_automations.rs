@@ -16,8 +16,8 @@ impl Settings {
             return body
                 .child(
                     settings_card()
-                        .p_3()
-                        .gap_2()
+                        .p(SPACE_12)
+                        .gap(SPACE_8)
                         .child(
                             Description::new("automation-read-error", Role::Alert, error)
                                 .properties(|node| node.set_live(accesskit::Live::Assertive))
@@ -61,7 +61,7 @@ impl Settings {
                 Description::new("automation-proposals", Role::Heading, title)
                     .wrap(settings_heading(title)),
             );
-            let mut card = settings_card().p_3().gap_2();
+            let mut card = settings_card().p(SPACE_12).gap(SPACE_8);
             for (i, proposal) in proposals.iter().enumerate() {
                 let Some(file) = proposal["fileName"].as_str() else {
                     continue;
@@ -74,7 +74,7 @@ impl Settings {
                     };
                     card = card.child(
                         col()
-                            .gap_1()
+                            .gap(SPACE_4)
                             .child(settings_heading(file.to_owned()))
                             .child(semantics::text(
                                 ("proposal-problem", i),
@@ -115,7 +115,7 @@ impl Settings {
                 } else {
                     card = card.child(
                         col()
-                            .gap_1()
+                            .gap(SPACE_4)
                             .child(settings_heading(file.to_owned()))
                             .child(semantics::text(
                                 ("proposal-problem", i),
@@ -135,11 +135,11 @@ impl Settings {
             .map(Vec::as_slice)
             .unwrap_or_default();
         if rows.is_empty() {
-            return body.child(settings_card().p_3().child(note("No automations yet. To set one up, open View → AmpleFile Agent and ask it. Say what should happen, when, and in which Connected Folders."))).child(self.limits(cx));
+            return body.child(settings_card().p(SPACE_12).child(note("No automations yet. To set one up, open View → AmpleFile Agent and ask it. Say what should happen, when, and in which Connected Folders."))).child(self.limits(cx));
         }
         let details = &self.data["details"];
         if let Some(problem) = details["modelProblem"].as_str() {
-            body = body.child(settings_card().p_3().child(note(problem.to_owned())));
+            body = body.child(settings_card().p(SPACE_12).child(note(problem.to_owned())));
         }
         let selected = details["automationId"].as_str();
         let filters = self.automation_filters();
@@ -171,7 +171,7 @@ impl Settings {
         let list_width = SettingsPane::automation_rail_width(width);
         let mut choices = col()
             .w(list_width)
-            .gap_1()
+            .gap(SPACE_4)
             .flex_shrink_0()
             .track_focus(&self.automation_list_focus.clone().tab_stop(true))
             .on_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, _, cx| {
@@ -234,11 +234,11 @@ impl Settings {
                             col()
                                 .w(list_width - SPACE_24)
                                 .min_w_0()
-                                .gap_0()
+                                .gap(gpui::Pixels::ZERO)
                                 .child(
                                     row()
                                         .justify_between()
-                                        .gap_2()
+                                        .gap(SPACE_8)
                                         .child(div().min_w_0().flex_1().truncate().child(title))
                                         .child(note(status).flex_shrink_0()),
                                 )
@@ -262,8 +262,8 @@ impl Settings {
             let enabled = health == "enabled";
 
             let mut panel = settings_card()
-                .p_3()
-                .gap_2()
+                .p(SPACE_12)
+                .gap(SPACE_8)
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
                 .child(note(format!(
                     "{} · {}",
@@ -401,7 +401,7 @@ impl Settings {
                     ),
                 )
                 .child(settings_heading("Recent Runs"));
-            let mut history = settings_card().p_3().gap_2();
+            let mut history = settings_card().p(SPACE_12).gap(SPACE_8);
             if self.data["history"]["damagedLineCount"]
                 .as_u64()
                 .unwrap_or(0)
@@ -434,7 +434,7 @@ impl Settings {
                 );
                 history = history.child(disclosure.when(open, |disclosure| {
                     disclosure.body(
-                        col().gap_2().children(
+                        col().gap(SPACE_8).children(
                             progress::lines(run, &self.data["connectedFolders"])
                                 .into_iter()
                                 .enumerate()

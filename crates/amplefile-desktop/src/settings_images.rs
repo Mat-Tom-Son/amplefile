@@ -196,7 +196,7 @@ impl Settings {
                 Description::new("image-provider-read-error", Role::Alert, error.to_owned())
                     .properties(|node| node.set_live(accesskit::Live::Assertive))
                     .wrap(
-                        col().gap_1().child(note(error.to_owned())).child(
+                        col().gap(SPACE_4).child(note(error.to_owned())).child(
                             Button::new("retry-image-providers")
                                 .design(ButtonSize::Settings)
                                 .label("Try Again")

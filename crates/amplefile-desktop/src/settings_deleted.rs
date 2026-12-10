@@ -237,7 +237,7 @@ impl Settings {
                         cx.listener(move |s, _, w, cx| s.confirm_deleted_item(id.clone(), w, cx)),
                     ),
             );
-            let mut panel = col().mt_2().gap_1().child(actions);
+            let mut panel = col().mt(SPACE_8).gap(SPACE_4).child(actions);
             for (index, detail) in details(e).into_iter().enumerate() {
                 panel = panel.child(semantics::text(
                     (

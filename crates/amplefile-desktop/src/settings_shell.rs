@@ -135,7 +135,7 @@ impl Settings {
             body = body.child(
                 Description::new("settings-read-error", Role::Alert, error.clone())
                     .properties(|node| node.set_live(accesskit::Live::Assertive))
-                    .wrap(col().gap_1().child(note(error.clone())).when(
+                    .wrap(col().gap(SPACE_4).child(note(error.clone())).when(
                         self.page != Page::CommandLine || self.data.is_null(),
                         |body| {
                             body.child(
@@ -383,9 +383,9 @@ impl Settings {
                             }),
                         )
                         .when(self.icon_credits, |disclosure| disclosure.body(
-                            col().gap_2()
+                            col().gap(SPACE_8)
                                 .child(note("File type and folder icons come from vscode-icons by Roberto Huertas and contributors (MIT), adapted for inline rendering with simplified paths."))
-                                .child(row().gap_2()
+                                .child(row().gap(SPACE_8)
                                     .child(Button::new("vscode-icon-project").compact().ghost().label("vscode-icons")
                                         .on_click(|_, _, cx| cx.open_url("https://github.com/vscode-icons/vscode-icons")))
                                     .child(Button::new("vscode-icon-license").compact().ghost().label("MIT")

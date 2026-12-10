@@ -8,7 +8,7 @@ fn mib(n: usize) -> String {
 }
 fn group(name: &'static str, entries: Vec<(&'static str, String)>) -> impl IntoElement {
     let mut panel = col()
-        .mt_2()
+        .mt(SPACE_8)
         .child(div().font_weight(FontWeight::SEMIBOLD).child(name));
     for (i, (label, value)) in entries.into_iter().enumerate() {
         panel = panel.child(semantics::text(
@@ -102,7 +102,7 @@ impl Settings {
             }),
         );
         if !open {
-            return col().mt_3().child(disclosure);
+            return col().mt(SPACE_12).child(disclosure);
         }
         let mut groups = groups();
         let enabled = self.data["continuationsEnabled"].as_bool().unwrap_or(true);
@@ -133,6 +133,6 @@ impl Settings {
                     .accessible()
                     .on_click(cx.listener(|s, _, _, cx| s.load(Page::RecentlyDeleted, false, cx))),
             );
-        col().mt_3().child(disclosure.body(panel))
+        col().mt(SPACE_12).child(disclosure.body(panel))
     }
 }

@@ -281,7 +281,7 @@ impl Render for Conflicts {
             let view = cx.weak_entity();
             body = body.child(
                 h_flex()
-                    .gap_2()
+                    .gap(SPACE_8)
                     .justify_between()
                     .child(caption.clone())
                     .child(
@@ -308,7 +308,7 @@ impl Render for Conflicts {
         if remaining > 1 {
             body = body.child(
                 h_flex()
-                    .gap_2()
+                    .gap(SPACE_8)
                     .child(
                         Button::new("apply-conflicts")
                             .accessible_as(

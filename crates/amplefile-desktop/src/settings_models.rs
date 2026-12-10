@@ -171,7 +171,7 @@ impl Settings {
                     .wrap(
                         col()
                             .w(columns.picker_width().max(SETTINGS_MODEL_PICKER_MIN_WIDTH))
-                            .gap_1()
+                            .gap(SPACE_4)
                             .child(semantics::input(
                                 "settings-model-search",
                                 "Search Models",

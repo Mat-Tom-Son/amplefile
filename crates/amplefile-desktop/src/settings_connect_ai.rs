@@ -186,7 +186,9 @@ impl Render for ConnectAi {
                             .id("finish-ai-focus")
                             .track_focus(&self.done_focus)
                             .map(|target| Select::focus_target(crate::appearance::ui(), target))
-                            .focus(|style| style.border_1().border_color(rgb(Color::AccentText)))
+                            .focus(|style| {
+                                style.border(BORDER).border_color(rgb(Color::AccentText))
+                            })
                             .on_key_down(|event: &gpui::KeyDownEvent, w, cx| {
                                 if matches!(event.keystroke.key.as_ref(), "enter" | "space") {
                                     dialog::close(w, cx);

@@ -608,7 +608,7 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
         .child(
             row()
                 .justify_between()
-                .child(settings_heading("Smart Search").px_0())
+                .child(settings_heading("Smart Search").px(gpui::Pixels::ZERO))
                 .child(switch),
         )
         .child(note(if enabled {

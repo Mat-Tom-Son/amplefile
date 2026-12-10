@@ -425,7 +425,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                     let copied = command.clone();
                     result.child(
                         col()
-                            .gap_1()
+                            .gap(SPACE_4)
                             .child(
                                 div()
                                     .font_family(crate::appearance::code_family())
@@ -648,7 +648,7 @@ fn provider_row_layout(
             _ => detail,
         };
         return col()
-            .gap_0()
+            .gap(gpui::Pixels::ZERO)
             .border_b_1()
             .border_color(crate::appearance::rgb(Color::Border))
             .child(

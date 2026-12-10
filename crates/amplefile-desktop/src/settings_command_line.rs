@@ -173,7 +173,7 @@ impl Settings {
                     "The skill file",
                 )
                 .properties(|node| node.set_description(skill_text.to_owned()))
-                .wrap(div().p_2().child(skill_text.to_owned())),
+                .wrap(div().p(SPACE_8).child(skill_text.to_owned())),
             );
         }
         panel

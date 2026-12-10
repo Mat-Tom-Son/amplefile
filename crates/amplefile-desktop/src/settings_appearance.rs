@@ -318,8 +318,8 @@ impl Settings {
                     section =
                         section.child(
                             row()
-                                .px_3()
-                                .py_1()
+                                .px(SPACE_12)
+                                .py(SPACE_4)
                                 .justify_end()
                                 .flex_wrap()
                                 .child(div().size(ICON_GUTTER).rounded_sm().bg(gpui::rgb(value)))
@@ -464,8 +464,8 @@ fn preview() -> Div {
     let ui = app::ui();
     let file_line = |name: &'static str, date: &'static str, icon: &'static str, selected: bool| {
         row()
-            .gap_1()
-            .px_1()
+            .gap(SPACE_4)
+            .px(SPACE_4)
             .h(AppearancePreview::file_height(ui))
             .rounded_sm()
             .when(selected, |r| {
@@ -491,16 +491,16 @@ fn preview() -> Div {
             )
     };
     let sidebar = col()
-        .gap_1()
+        .gap(SPACE_4)
         .w(AppearancePreview::SIDEBAR)
-        .p_2()
+        .p(SPACE_8)
         .flex_shrink_0()
         .rounded_md()
         .bg(crate::appearance::rgb(Color::Sidebar))
         .child(note("Connected Folders"))
         .child(
             row()
-                .gap_1()
+                .gap(SPACE_4)
                 .child(
                     gpui::svg()
                         .path("folder")
@@ -511,7 +511,7 @@ fn preview() -> Div {
         )
         .child(
             row()
-                .gap_1()
+                .gap(SPACE_4)
                 .child(
                     gpui::svg()
                         .path("folder")
@@ -523,8 +523,8 @@ fn preview() -> Div {
     let table = col()
         .min_w_0()
         .flex_1()
-        .gap_1()
-        .p_1()
+        .gap(SPACE_4)
+        .p(SPACE_4)
         .child(
             row().child(div().flex_1().child(note("Name"))).child(
                 div()
@@ -545,15 +545,15 @@ fn preview() -> Div {
             .min_w_0()
             .flex_1()
             .max_w(AppearancePreview::REPLY_COLUMN)
-            .gap_1()
-            .p_2()
+            .gap(SPACE_4)
+            .p(SPACE_8)
             .bg(crate::appearance::rgb(Color::Panel))
             .font_family(app::reading_family())
             .map(|label| AppearancePreview::reading_text(label, app::reading_size()))
             .child(
                 div()
                     .w_full()
-                    .p_1()
+                    .p(SPACE_4)
                     .rounded_md()
                     .bg(app::chat_bubble())
                     .child("Plan a workshop for 12 people."),
@@ -566,9 +566,9 @@ fn preview() -> Div {
             .child(
                 div()
                     .rounded_full()
-                    .border_1()
+                    .border(BORDER)
                     .border_color(crate::appearance::rgb(Color::Border))
-                    .px_2()
+                    .px(SPACE_8)
                     .child(note("Reply")),
             );
     AppearancePreview::layout(ui, rgb(Color::Window))

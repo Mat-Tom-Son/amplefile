@@ -1,6 +1,6 @@
 use super::*;
 use crate::appearance::theme::Color;
-use amplefile_desktop::ui::tokens::SETTINGS_COMMAND_WIDTH;
+use amplefile_desktop::ui::tokens::{SETTINGS_COMMAND_WIDTH, SPACE_4, SPACE_8, SPACE_12};
 use amplefile_platform::linux_file_manager::{
     LinuxFileManager, Setting, ShowFiles, ShowFilesState,
 };
@@ -173,15 +173,15 @@ fn show_files_row(
         .and_then(|(_, _, checked)| amplefile_core::identity::RELEASED_LINUX.then_some(!checked));
     crate::semantics::Description::new("show-files-settings", accesskit::Role::Group, LABEL).wrap(
         gpui::div()
-            .p_3()
+            .p(SPACE_12)
             .flex()
-            .gap_3()
+            .gap(SPACE_12)
             .items_center()
             .child(
                 gpui::div()
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap(SPACE_4)
                     .min_w_0()
                     .flex_1()
                     .child(
@@ -323,7 +323,7 @@ pub fn render(
     let mut block = div()
         .flex()
         .flex_col()
-        .gap_2()
+        .gap(SPACE_8)
         .child(if amplefile_core::identity::RELEASED_LINUX {
             "Choose how other apps can use AmpleFile."
         } else {
@@ -376,9 +376,9 @@ pub fn render(
         let mut text = div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(SPACE_4)
             .min_w_0()
-            .w_0()
+            .w(gpui::Pixels::ZERO)
             .flex_1()
             .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
             .child(crate::settings::note(description));
@@ -417,9 +417,9 @@ pub fn render(
                 )
                 .wrap(
                     div()
-                        .p_3()
+                        .p(SPACE_12)
                         .flex()
-                        .gap_3()
+                        .gap(SPACE_12)
                         .items_center()
                         .child(text)
                         .child(crate::semantics::text(
