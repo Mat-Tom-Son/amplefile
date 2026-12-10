@@ -261,7 +261,7 @@ impl FileManager {
             .w_full()
             .items_center()
             .px(tokens::SPACE_16)
-            .pt(tokens::SPACE_6)
+            .pt(tokens::SPACE_6 + tokens::BORDER)
             .child(
                 row()
                     .w_full()

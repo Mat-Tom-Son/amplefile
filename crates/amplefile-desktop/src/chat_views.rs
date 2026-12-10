@@ -1169,6 +1169,32 @@ impl FileManager {
             format!("Change the model saved for {owner}. Selected model: {caption_text}")
         };
         let expanded = picker.open;
+        let info = !self.agent && self.chat.tab == PanelTab::Info;
+        let label = if info {
+            let ui = crate::appearance::ui();
+            ui.metrics
+                .text(row(), tokens::Text::Caption)
+                // The kit's custom 20 px size supplies 4 px on each side.
+                .px(if setup {
+                    tokens::SPACE_5
+                } else {
+                    tokens::SPACE_2
+                })
+                .gap(tokens::SPACE_4)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(ui.palette.muted)
+                .child(div().min_w_0().truncate().child(caption_text))
+                .when(!setup, |label| {
+                    label.child(icon(
+                        "chevron-down",
+                        f32::from(tokens::COMPOSER_META_ICON),
+                        MUTED,
+                    ))
+                })
+                .into_any_element()
+        } else {
+            caption(caption_text).truncate().into_any_element()
+        };
         let control = Button::new("harness-picker")
             .accessible_as(Role::Button, name)
             .accessible_properties(move |node| {
@@ -1185,7 +1211,12 @@ impl FileManager {
             .compact()
             .ghost()
             .disabled(self.chat.running().is_some() || self.chat.busy)
-            .child(caption(caption_text).truncate());
+            .when(info, |control| {
+                control
+                    .with_size(tokens::COMPOSER_META_HEIGHT)
+                    .h(tokens::COMPOSER_META_HEIGHT)
+            })
+            .child(label);
         if picker.needs_setup() {
             return row().child(
                 control
@@ -1201,7 +1232,9 @@ impl FileManager {
                     "chat-models",
                     picker.open,
                     control
-                        .child(icon("chevron-down", 12., MUTED))
+                        .when(!info, |control| {
+                            control.child(icon("chevron-down", 12., MUTED))
+                        })
                         .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
                             if matches!(event, gpui::ClickEvent::Keyboard(_)) {
                                 v.show_models(false, w, cx);
