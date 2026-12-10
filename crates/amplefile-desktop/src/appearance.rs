@@ -150,6 +150,9 @@ pub fn ui() -> amplefile_desktop::ui::Ui {
             link: rgb(Color::AccentText),
             on_accent: gpui::rgb(accent.on_solid),
             danger: rgb(Color::DangerText),
+            window: rgb(Color::Window),
+            panel: rgb(Color::Panel),
+            line: rgb(Color::Border),
             card: rgb(Color::Card),
             card_border: rgb(Color::CardBorder),
             field: rgb(Color::Field),
@@ -159,6 +162,17 @@ pub fn ui() -> amplefile_desktop::ui::Ui {
         },
         reduce_motion: reduce_motion(),
     }
+}
+
+/// The file-window overlays use the Finder accent for the default theme.
+pub fn overlay_ui() -> amplefile_desktop::ui::Ui {
+    let mut ui = ui();
+    let preferences = settings();
+    if preferences.palette == Palette::Original && preferences.accent == Accent::System {
+        ui.palette.accent = gpui::rgb(theme::ACCENT);
+        ui.palette.on_accent = gpui::rgb(theme::ON_ACCENT);
+    }
+    ui
 }
 
 pub fn row_height() -> f32 {

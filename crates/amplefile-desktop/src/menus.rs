@@ -2,12 +2,12 @@
 use crate::controls::Button;
 use crate::semantics::{Click, Description};
 use accesskit::Role;
-use amplefile_desktop::ui::{IconButton, IconButtonSize, icons, tokens};
+use amplefile_desktop::ui::{IconButton, IconButtonSize, MenuSurface, tokens};
 use gpui::{
     AnyElement, App, Context, Corner, DismissEvent, ElementId, Entity, FocusHandle, Focusable,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
     RenderOnce, SharedString, StyleRefinement, Styled, Subscription, WeakEntity, Window, anchored,
-    canvas, deferred, div, prelude::*, px,
+    canvas, deferred, div, prelude::*,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -207,40 +207,20 @@ impl RenderOnce for MenuButton {
                 }
             })
             .click(click.clone());
+        let ui = crate::appearance::ui();
         let button = if let Some((glyph, size)) = self.glyph {
-            IconButton::new(crate::appearance::ui(), self.id, self.label, glyph)
+            IconButton::new(ui, self.id, self.label, glyph)
                 .size(size)
                 .selected(open)
                 .build()
         } else {
-            let text = self.caption.unwrap_or(self.label);
-            div()
-                .id(self.id)
-                .flex()
-                .items_center()
-                .gap(tokens::SPACE_4)
-                .px(tokens::SPACE_7)
-                .py(tokens::SPACE_4)
-                .rounded_md()
-                .when(self.role == Role::ComboBox, |button| {
-                    button.border_1().border_color(crate::appearance::rgb(
-                        crate::appearance::theme::Color::Border,
-                    ))
-                })
-                .child(text)
-                .when(self.role == Role::ComboBox, |button| {
-                    button.child(icons::glyph("chevron-down", tokens::SPACE_12))
-                })
-                .when(open, |button| {
-                    button.bg(crate::appearance::rgb(
-                        crate::appearance::theme::Color::ButtonHover,
-                    ))
-                })
-                .hover(|style| {
-                    style.bg(crate::appearance::rgb(
-                        crate::appearance::theme::Color::ButtonHover,
-                    ))
-                })
+            MenuSurface::trigger(
+                ui,
+                self.id,
+                self.caption.unwrap_or(self.label),
+                open,
+                self.role == Role::ComboBox,
+            )
         };
         let inset_focus = self.reveal.is_some();
         let button = button
@@ -264,11 +244,11 @@ impl RenderOnce for MenuButton {
                 if inset_focus {
                     style.inset_outline(tokens::BORDER, accent)
                 } else {
-                    style.border_1().border_color(accent)
+                    style.border(tokens::BORDER).border_color(accent)
                 }
             })
             .on_click(move |e, w, cx| click(e, w, cx))
-            .children(popup.map(|menu| anchor_dropdown(menu, px(25.))));
+            .children(popup.map(anchor_dropdown));
         desc.wrap(button)
     }
 }
@@ -336,15 +316,17 @@ fn toggle(
     })
 }
 
-fn anchor_dropdown(menu: Entity<PopupMenu>, offset: Pixels) -> impl IntoElement {
-    deferred(
-        anchored()
-            .anchor(Corner::TopLeft)
-            .snap_to_window_with_margin(px(8.))
-            .offset(gpui::point(px(0.), offset))
-            .child(menu),
+fn anchor_dropdown(menu: Entity<PopupMenu>) -> impl IntoElement {
+    div().absolute().left_0().top(gpui::relative(1.)).child(
+        deferred(
+            anchored()
+                .anchor(Corner::TopLeft)
+                .snap_to_window_with_margin(MenuSurface::WINDOW_INSET)
+                .offset(gpui::point(Pixels::ZERO, MenuSurface::ANCHOR_GAP))
+                .child(menu),
+        )
+        .with_priority(1),
     )
-    .with_priority(1)
 }
 
 #[derive(IntoElement)]
@@ -387,7 +369,7 @@ impl RenderOnce for Dropdown {
             .accessible_as(Role::Button, self.label)
             .accessible_properties(move |node| popup_properties(node, open))
             .on_click(move |e, w, cx| click(e, w, cx))
-            .children(popup.map(|menu| anchor_dropdown(menu, px(28.))))
+            .children(popup.map(anchor_dropdown))
     }
 }
 
@@ -443,7 +425,7 @@ impl<E: ParentElement + Styled + IntoElement + 'static> RenderOnce for ContextMe
                 anchored()
                     .position(current.position)
                     .anchor(Corner::TopLeft)
-                    .snap_to_window_with_margin(px(8.))
+                    .snap_to_window_with_margin(MenuSurface::WINDOW_INSET)
                     .child(menu),
             )
             .with_priority(1)

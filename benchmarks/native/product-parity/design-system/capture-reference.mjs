@@ -123,6 +123,16 @@ try {
     chat: [".fm-ph", ".fm-ph-t", ".fm-capbtn", ".fm-chat-name", ".fm-chat .composer", ".composer-input-shell",
       ".composer-input-shell textarea", ".composer-panel-meta", ".send-button", ".ui-control"],
     menu: [".fm-menu", ".fm-menu-i", ".fm-menu-sep"],
+    contextMenu: [".fm-menu", ".fm-menu-i", ".fm-menu-sep"],
+    welcome: [".fm-tour-card", ".fm-tour-content", ".fm-tour .amplefile-lockup",
+      ".fm-tour-content > p", ".fm-tour footer", ".fm-tour-dots", ".fm-tour-dots i", ".fm-tour footer button"],
+    tourIntro: [".fm-tour-card", ".fm-tour-content", ".fm-tour h2", ".fm-tour-content > p",
+      ".fm-tour footer", ".fm-tour footer button"],
+    contextUsage: [".composer-context-menu", ".composer-command-menu-heading",
+      ".composer-context-body", ".composer-context-summary", ".composer-context-detail", ".composer-context-compact"],
+    composerModels: [".composer-model-menu", ".composer-model-options", ".composer-model-provider",
+      ".composer-model-options button", ".composer-model-settings", ".composer-model-filter"],
+    notices: [".toast-stack", ".toast", ".toast-icon", ".toast-icon svg", ".toast-text", ".toast-dismiss"],
     item: [".fm-card", ".fm-crow", ".fm-crow-l", ".fm-crow-v", ".fm-capbtn", ".fm-btn"],
     settings: [".settings-window", ".modal-title", ".settings-tab", ".settings-page-title",
       ".appearance-settings-row", ".appearance-settings-row select", ".appearance-settings-save input", ".ui-control"],
@@ -226,10 +236,31 @@ try {
       await click(".fm-sidebar-node .fm-sidebar-name", "Home projects");
       await click(".fm-chat-row .fm-chat-name", "Draft a reply to the contractor");
       await collect(sample, "chat", ".composer-input-shell");
+      if (await present(".conversation-context-meter")) {
+        await click(".conversation-context-meter");
+        await collect(sample, "contextUsage", ".composer-context-menu");
+        await escape();
+      }
+      if (await present(".composer-model-chip.configured")) {
+        await click(".composer-model-chip.configured");
+        await collect(sample, "composerModels", ".composer-model-menu");
+        await escape();
+      }
       await click(".fm-ph > .fm-capbtn");
       await click(".fm-toolbar button[aria-label='Action']");
       await collect(sample, "menu", ".fm-menu-i");
       await escape();
+      await evalJs(() => {
+        const name = [...document.querySelectorAll(".fm-row-name")]
+          .find(node => node.textContent.trim() === "weekend checklist.md");
+        const { x, y, width, height } = name.getBoundingClientRect();
+        name.dispatchEvent(new MouseEvent("contextmenu", {
+          bubbles: true, button: 2, clientX: x + width / 2, clientY: y + height / 2,
+        }));
+      });
+      await collect(sample, "contextMenu", ".fm-menu-i");
+      await click(".fm-menu-i", "Copy File Path");
+      await collect(sample, "notices", ".toast");
       await click(".fm-heading-add", "Add a Connected Folder");
       await click(".fm-menu-i", "New Connected Folder…");
       await collect(sample, "connect", ".text-input-modal-footer");
@@ -252,6 +283,13 @@ try {
         return [...context.getImageData(0, 0, 1, 1).data];
       });
       await click(".fm-sidebar-node .fm-sidebar-name", "Home projects");
+      await click(".fm-sidebar-foot > .fm-sidebar-item", "Settings");
+      await click("#settings-tab-about");
+      await click(".settings-window button", "Take the Tour");
+      await collect(sample, "welcome", ".fm-tour-card");
+      await click(".fm-tour footer button", "Start Tour");
+      await collect(sample, "tourIntro", ".fm-tour-card");
+      await escape();
     }
   }
 

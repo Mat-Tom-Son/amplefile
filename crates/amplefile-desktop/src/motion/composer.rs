@@ -1,11 +1,12 @@
 //! Controlled model and Context popovers share placement and paint lifetime.
 use super::{MenuEntrance, OutgoingOverlay, OverlayExit, appearance};
 use crate::controls::Button;
+use amplefile_desktop::ui::{PopoverSurface, tokens::SPACE_6};
 use gpui::{
     AnyElement, App, Bounds, Corner, ElementId, FocusHandle, PaintCapture, Pixels, Window, canvas,
     deferred, div, point, prelude::*, px,
 };
-use gpui_component::{StyledExt, popover::Popover};
+use gpui_component::popover::Popover;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -53,7 +54,7 @@ impl MotionPopover {
             content: None,
             panel: None,
             right: false,
-            gap: px(6.),
+            gap: SPACE_6,
             replaced: false,
         }
     }
@@ -176,11 +177,8 @@ impl RenderOnce for MotionPopover {
             .when_some(self.focus, |popover, focus| popover.track_focus(&focus))
             .when_some(self.content, |popover, content| {
                 popover.child(
-                    div()
+                    PopoverSurface::frame(div(), appearance::ui(), available - gap)
                         .id("motion-popover-surface")
-                        .popover_style(cx)
-                        .p_3()
-                        .max_h((available - gap - px(8.)).max(px(36.)))
                         .overflow_y_scroll()
                         .paint_transform(transform)
                         .opacity(opacity)

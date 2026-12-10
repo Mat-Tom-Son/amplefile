@@ -499,9 +499,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             } else {
                 format!("Version {version}")
             };
-            return result.tooltip(move |w, cx| {
-                gpui_component::tooltip::Tooltip::new(detail.clone()).build(w, cx)
-            });
+            return result.tooltip(move |_, cx| crate::controls::tooltip(detail.clone(), cx));
         }
         result
     }

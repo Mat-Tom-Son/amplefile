@@ -1,8 +1,8 @@
 use super::*;
 use crate::appearance::theme::Color;
-use crate::controls::ControlFeedback;
 use crate::semantics::{self, Description};
 use accesskit::Role;
+use amplefile_desktop::ui::{PopoverSurface, tokens::*};
 use amplefile_engine::HarnessReadiness;
 use gpui::KeyDownEvent;
 use gpui_component::input::Input;
@@ -114,14 +114,7 @@ impl ModelPicker {
     }
 }
 fn heading(label: impl Into<SharedString>) -> Div {
-    div()
-        .pt(px(4.))
-        .pb(px(2.))
-        .px(px(7.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(crate::appearance::rgb(Color::TextMuted))
-        .child(label.into())
+    PopoverSurface::heading(crate::appearance::ui(), label)
 }
 impl FileManager {
     pub(crate) fn open_composer_settings(
@@ -164,6 +157,7 @@ impl FileManager {
     }
 
     pub(crate) fn model_picker(&self, cx: &Context<Self>) -> Div {
+        let ui = crate::appearance::ui();
         let picker = &self.chat.models;
         let query = if picker.filterable() {
             picker.filter.read(cx).value().trim().to_lowercase()
@@ -174,7 +168,7 @@ impl FileManager {
             .flex()
             .flex_col()
             .min_h_0()
-            .gap(px(4.))
+            .gap(SPACE_4)
             .track_focus(&picker.focus)
             .child(
                 Description::new(
@@ -196,12 +190,8 @@ impl FileManager {
         let mut actions = Vec::new();
         let mut scroll_rows = Vec::new();
         let mut line = 0;
-        let mut list = div()
-            .id("composer-model-options")
-            .min_h_0()
-            .max_h(px(260.))
-            .overflow_y_scroll()
-            .track_scroll(&picker.scroll);
+        let mut list =
+            PopoverSurface::model_list("composer-model-options").track_scroll(&picker.scroll);
         for (group_index, (label, show_heading, items)) in
             picker.groups(&query, !self.agent).into_iter().enumerate()
         {
@@ -246,43 +236,19 @@ impl FileManager {
                 } else {
                     desc
                 };
-                list = list.child(
-                    desc.press(
-                        div()
-                            .id(("composer-model", index))
-                            .w_full()
-                            .min_w_0()
-                            .h(px(27.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .px(px(7.))
-                            .rounded(px(5.))
-                            .map(|d| {
-                                if picker.cursor == Some(index) {
-                                    d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
-                                } else if item.selected {
-                                    d.filled_feedback(crate::appearance::rgb(
-                                        Color::SelectedSurface,
-                                    ))
-                                } else {
-                                    d.control_feedback()
-                                }
-                            })
-                            .child(div().flex_1().min_w_0().truncate().child(item.title))
-                            .when_some(item.status, |d, status| {
-                                d.child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(crate::appearance::rgb(Color::TextMuted))
-                                        .child(status),
-                                )
-                            }),
-                        cx.listener(move |this, _, w, cx| {
-                            this.pick_composer_option(action.clone(), w, cx)
-                        }),
+                list = list.child(desc.press(
+                    PopoverSurface::option(
+                        ui,
+                        ("composer-model", index),
+                        item.title,
+                        item.status,
+                        item.selected,
+                        picker.cursor == Some(index),
                     ),
-                );
+                    cx.listener(move |this, _, w, cx| {
+                        this.pick_composer_option(action.clone(), w, cx)
+                    }),
+                ));
             }
         }
         if actions.is_empty() {
@@ -304,7 +270,7 @@ impl FileManager {
                 model_info(&picker.catalog, choice).and_then(|m| m.reasoning.as_ref())
         {
             let current = choice.thinking.as_ref().or(reasoning.initial.as_ref());
-            let mut levels = div().flex().flex_wrap().gap(px(3.)).px(px(4.));
+            let mut levels = div().flex().flex_wrap().gap(SPACE_3).px(SPACE_4);
             for level in &reasoning.levels {
                 let index = actions.len();
                 let mut next = choice.clone();
@@ -419,47 +385,6 @@ impl FileManager {
     }
 }
 
-fn context_ring(percent: Option<f32>) -> Div {
-    let color = rgb(if percent.is_some_and(|p| p >= 85.) {
-        Color::WarningText
-    } else {
-        Color::TextMuted
-    });
-    div()
-        .size(px(13.))
-        .rounded_full()
-        .border_1()
-        .border_color(color)
-        .child(
-            gpui::canvas(
-                |_, _, _| (),
-                move |bounds, (), window, _| {
-                    let Some(p) = percent.filter(|p| *p > 0.) else {
-                        return;
-                    };
-                    let radius = f32::from(bounds.size.width) / 2.;
-                    let center = bounds.center();
-                    let steps = ((p / 100.) * 24.).ceil() as usize;
-                    let mut path = gpui::PathBuilder::fill();
-                    path.move_to(center);
-                    for i in 0..=steps {
-                        let angle = std::f32::consts::TAU * (p / 100.) * (i as f32 / steps as f32)
-                            - std::f32::consts::FRAC_PI_2;
-                        path.line_to(
-                            center
-                                + gpui::point(px(angle.cos() * radius), px(angle.sin() * radius)),
-                        );
-                    }
-                    path.close();
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, color);
-                    }
-                },
-            )
-            .size_full(),
-        )
-}
-
 impl FileManager {
     fn current_model_turn(&self) -> Option<&amplefile_engine::TurnRecord> {
         let selected = self.chat.models.selected.as_ref()?;
@@ -557,7 +482,7 @@ impl FileManager {
         .detach();
         cx.notify();
     }
-    pub(crate) fn context_details(&self) -> (String, Option<f32>) {
+    fn context_details(&self) -> Option<(f32, String)> {
         if let Some(r) = self.current_model_turn()
             && let Some(usage) = r.context_usage
         {
@@ -570,21 +495,23 @@ impl FileManager {
             });
             if let Some(capacity) = capacity.filter(|c| *c > 0) {
                 let percent = (100. * usage.used as f64 / capacity as f64).clamp(0., 100.) as f32;
-                return (
+                return Some((
+                    percent,
                     format!(
-                        "{percent:.0}% used · {} of {} tokens",
+                        "{} of {} tokens",
                         format_tokens(usage.used),
                         format_tokens(capacity)
                     ),
-                    Some(percent),
-                );
+                ));
             }
         }
-        ("Updates after the next reply".into(), None)
+        None
     }
     pub(crate) fn context_control(&self, cx: &Context<Self>) -> impl IntoElement {
         use gpui_component::Disableable;
-        let (label, percent) = self.context_details();
+        let details = self.context_details();
+        let percent = details.as_ref().map(|(percent, _)| *percent);
+        let ui = crate::appearance::overlay_ui();
         let compacting = self
             .chat
             .turns
@@ -602,10 +529,10 @@ impl FileManager {
             .map(|n| format!("{} tokens processed in this Chat", format_tokens(n)));
         let usage = if compacting {
             "Compacting conversation context".into()
-        } else if percent.is_none() {
-            "Usage updates after the next reply".into()
+        } else if let Some((percent, detail)) = &details {
+            format!("{percent:.0}% used · {detail}")
         } else {
-            label.clone()
+            "Usage updates after the next reply".into()
         };
         let tooltip = processed.as_ref().map_or_else(
             || usage.clone(),
@@ -632,64 +559,83 @@ impl FileManager {
             .ghost()
             .compact()
             .small()
-            .gap(px(4.))
+            .h(SPACE_20)
+            .px(SPACE_4)
             .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(crate::appearance::rgb(Color::TextMuted))
-                    .child(if compacting {
+                ui.ellipsis(
+                    if compacting {
                         "Compacting…"
                     } else {
                         "Context"
-                    }),
+                    },
+                    Text::Compact,
+                )
+                .text_color(ui.palette.muted),
             )
-            .child(context_ring(percent));
-        let title = if compacting {
-            "Compacting…".into()
+            .child(PopoverSurface::context_meter(
+                rgb(if percent.is_some_and(|used| used >= 85.) {
+                    Color::WarningText
+                } else {
+                    Color::TextMuted
+                }),
+                percent,
+            ));
+        let pending = if compacting {
+            "Compacting…"
         } else {
-            label
+            "Updates after the next reply"
         };
-        let details = div()
-            .w(px(216.))
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(semantics::text(
+        let summary = if let Some((percent, text)) = details {
+            semantics::text(
                 "context-detail",
-                title.clone(),
-                heading(title),
-            ))
+                format!("{percent:.0}% {text}"),
+                PopoverSurface::context_summary(ui, percent, text),
+            )
+        } else {
+            semantics::text(
+                "context-detail",
+                pending,
+                PopoverSurface::context_line(ui, pending, true),
+            )
+        };
+        let body = PopoverSurface::context_body()
+            .child(summary)
+            .when_some(percent, |details, percent| {
+                let color = if percent >= 85. {
+                    rgb(Color::WarningText)
+                } else {
+                    ui.palette.accent
+                };
+                details.child(PopoverSurface::context_bar(ui, percent, color))
+            })
             .when_some(processed, |details, line| {
                 details.child(semantics::text(
                     "context-processed",
                     line.clone(),
-                    crate::views::caption(line),
+                    PopoverSurface::context_line(ui, line, false),
                 ))
-            })
-            .when_some(percent, |d, p| {
-                d.child(
-                    div()
-                        .h(px(4.))
-                        .bg(crate::appearance::rgb(Color::Border))
-                        .rounded_full()
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(p / 100.))
-                                .rounded_full()
-                                .bg(crate::appearance::rgb(Color::AccentText)),
-                        ),
-                )
-            })
+            });
+        let details = div()
+            .flex()
+            .flex_col()
+            .w(PopoverSurface::CONTEXT_WIDTH - SPACE_6 * 2.)
+            .child(body)
             .child(
                 Button::new("compact-chat")
                     .accessible_as(Role::Button, "Compact Chat")
                     .compact()
                     .small()
+                    .h(PopoverSurface::CONTEXT_ACTION_HEIGHT)
+                    .mx(SPACE_8)
+                    .mt(SPACE_2)
+                    .mb(SPACE_8)
                     .disabled(!self.can_compact_chat())
                     .tooltip(self.compaction_hint())
                     .when(compacting, |button| {
-                        button.child(crate::controls::spinner("compact-chat-busy", 13.))
+                        button.child(crate::controls::spinner(
+                            "compact-chat-busy",
+                            SPACE_12.into(),
+                        ))
                     })
                     .child(if compacting {
                         "Compacting"
@@ -704,7 +650,11 @@ impl FileManager {
             button,
             cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)),
         )
-        .composer(self.chat.models.panel_bounds.get(), true, px(9.))
+        .composer(
+            self.chat.models.panel_bounds.get(),
+            true,
+            PopoverSurface::TRIGGER_GAP,
+        )
         .replaced_by_menu(self.chat.models.open)
         .when(expanded, |popover| {
             popover.child(

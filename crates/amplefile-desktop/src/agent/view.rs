@@ -17,7 +17,6 @@ impl FileManager {
 
     fn agent_header(&self, cx: &Context<Self>) -> gpui::Div {
         use crate::views::{row, with_separator};
-        use gpui_component::tooltip::Tooltip;
 
         let history = self
             .agent_history
@@ -40,7 +39,7 @@ impl FileManager {
                 .text_color(rgb(Color::TextMuted))
                 .hover(|style| style.bg(rgb(Color::CapHover)).text_color(rgb(Color::Text)))
                 .child(crate::motion::chat::control_icon(glyph, 14.))
-                .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
                 .map(|mut cap| {
                     cap.interactivity()
                         .set_style_transition(crate::controls::transition(110, None));
@@ -87,7 +86,7 @@ impl FileManager {
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(title.clone())
                         .when(!history, |label| {
-                            label.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                            label.tooltip(move |_, cx| crate::controls::tooltip(title.clone(), cx))
                         }),
                 ),
             )

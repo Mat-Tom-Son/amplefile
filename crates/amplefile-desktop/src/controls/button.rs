@@ -115,7 +115,10 @@ impl Button {
         self
     }
     pub fn tooltip(mut self, value: impl Into<SharedString>) -> Self {
-        self.kit = self.kit.tooltip(value);
+        let label = value.into();
+        self.kit
+            .interactivity()
+            .tooltip(move |_, cx| super::tooltip(label.clone(), cx));
         self
     }
     pub fn on_hover(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {

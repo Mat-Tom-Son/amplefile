@@ -3,16 +3,22 @@
 mod button;
 mod ellipsis;
 pub mod icons;
+mod menu;
+mod overlays;
 mod rows;
 mod surfaces;
 pub mod tokens;
+mod tour;
 
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
+pub use menu::MenuSurface;
+pub use overlays::{CompletionList, ModelCatalog, NoticeCard, PopoverSurface, Tooltip};
 pub use rows::{
     InfoRow, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
 };
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};
+pub use tour::{TourCard, TourCardKind, TourPlacement};
 
 use gpui::{Div, Rgba, SharedString, div, prelude::*};
 use tokens::{Metrics, Text};
@@ -32,6 +38,9 @@ pub struct Palette {
     pub link: Rgba,
     pub on_accent: Rgba,
     pub danger: Rgba,
+    pub window: Rgba,
+    pub panel: Rgba,
+    pub line: Rgba,
     pub card: Rgba,
     pub card_border: Rgba,
     pub field: Rgba,

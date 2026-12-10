@@ -58,7 +58,7 @@ fn close() -> impl IntoElement {
         })
         .transition_feedback(110, Some(crate::controls::CONTROL_PRESS_SCALE))
         .child(gpui::svg().path("close").size(px(14.)))
-        .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close Settings").build(w, cx));
+        .tooltip(|_, cx| crate::controls::tooltip("Close Settings", cx));
     Description::new("close-settings", Role::Button, "Close Settings")
         .press(button, |_, w, cx| crate::dialog::close(w, cx))
 }

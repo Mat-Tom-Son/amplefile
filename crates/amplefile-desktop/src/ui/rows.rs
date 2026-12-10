@@ -231,12 +231,18 @@ impl MenuRow {
         label: impl Into<SharedString>,
         enabled: bool,
     ) -> Stateful<Div> {
+        Self::layout(ui, id, enabled).child(label.into())
+    }
+
+    pub fn layout(ui: Ui, id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
         let palette = ui.palette;
-        row()
+        ui.metrics
+            .text(row(), Text::Body)
             .id(id)
             .w_full()
             .min_h(ui.metrics.menu_row())
             .px(SPACE_10)
+            .gap(SPACE_5)
             .rounded(RADIUS_SMALL)
             .text_color(if enabled {
                 palette.text
@@ -247,7 +253,6 @@ impl MenuRow {
                 row.hover(|style| style.bg(palette.accent).text_color(palette.on_accent))
                     .focus(|style| style.bg(palette.accent).text_color(palette.on_accent))
             })
-            .child(ui.ellipsis(label, Text::Body))
     }
 }
 
