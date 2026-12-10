@@ -132,7 +132,8 @@ impl Picker {
         let content = v_flex()
             .gap(SPACE_10)
             .px(SPACE_14)
-            .py(SPACE_12)
+            .pt(SPACE_12)
+            .pb(SPACE_18)
             .child(crate::semantics::input(
                 "connected-folder-icon-search",
                 "Search Connected Folder icons",

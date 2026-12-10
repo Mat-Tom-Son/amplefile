@@ -1,8 +1,8 @@
 //! Index History text once so the window only shapes visible rows.
-use super::ROW_HEIGHT;
+use amplefile_desktop::ui::tokens::HISTORY_CODE_ROW_HEIGHT;
 use gpui::{
     IntoElement, ListHorizontalSizingBehavior, ParentElement, SharedString, Styled,
-    UniformListScrollHandle, div, px, uniform_list,
+    UniformListScrollHandle, div, uniform_list,
 };
 use serde::{Deserialize, Deserializer};
 use std::sync::Arc;
@@ -84,7 +84,7 @@ impl HistoryText {
                         (label, i),
                         line.clone(),
                         div()
-                            .h(px(ROW_HEIGHT))
+                            .h(HISTORY_CODE_ROW_HEIGHT)
                             .font_family("monospace")
                             .whitespace_nowrap()
                             .child(line),
@@ -97,7 +97,7 @@ impl HistoryText {
         .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
         .flex_shrink_0()
         .w_full()
-        .h(px(rows.clamp(1, TEXT_VIEW_ROWS) as f32 * ROW_HEIGHT))
+        .h(HISTORY_CODE_ROW_HEIGHT * rows.clamp(1, TEXT_VIEW_ROWS) as f32)
     }
 }
 

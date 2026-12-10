@@ -4,10 +4,9 @@ use crate::{
     folder_panel::FolderStyle,
     views::{caption, styled_glyph},
 };
-use amplefile_desktop::ui::{Button as DesignButton, ButtonVariant};
 use gpui::Focusable as _;
 use gpui_component::{
-    Selectable as _,
+    Icon, Selectable as _, Sizable,
     color_picker::{ColorPicker, ColorPickerEvent},
     h_flex, v_flex,
 };
@@ -156,7 +155,17 @@ impl Customize {
             },
         ));
         let hex = format!("#{current:06X}");
-        let picker = ColorPicker::new(&self.color);
+        let picker = CustomizePane::custom_color_pill(
+            ui,
+            ColorPicker::new(&self.color)
+                .with_size(CUSTOM_COLOR_ICON_SLOT)
+                .icon(CustomizePane::custom_color_dot(
+                    ui,
+                    Icon::empty().path("color-dot"),
+                    gpui::rgb(current),
+                ))
+                .label(hex.clone()),
+        );
         let focus = picker.focus_handle(cx);
         let activate: crate::semantics::Click = std::rc::Rc::new({
             let focus = focus.clone();
@@ -183,22 +192,13 @@ impl Customize {
             node.set_description(hex.clone());
         })
         .focused_with(focus)
-        .click(activate.clone())
+        .click(activate)
         // The shared picker handles Confirm but only binds Escape. The
         // component library's Dialog context supplies the Enter binding.
         .wrap(
             h_flex()
                 .id("custom-color-trigger")
                 .key_context("Dialog")
-                .gap(SPACE_8)
-                .child(
-                    DesignButton::new(ui, "custom-color-value", hex)
-                        .variant(ButtonVariant::Tool)
-                        .size(ButtonSize::Compact)
-                        .build()
-                        .into_element()
-                        .on_click(move |event, w, cx| activate(event, w, cx)),
-                )
                 .child(picker),
         );
         let custom = SettingsRow::render(ui, "Custom Color", None, trigger, true);

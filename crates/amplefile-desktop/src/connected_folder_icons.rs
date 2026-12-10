@@ -1,7 +1,7 @@
 //! The release's Connected Folder symbol catalog, including legacy names.
 pub(super) use amplefile_core::folder_icons::{Icon, groups, resolve};
 use amplefile_core::folder_icons::{icon_by_name, icons};
-use gpui::{IntoElement, Styled, px, svg};
+use gpui::{IntoElement, Pixels, Styled, svg};
 
 pub(super) const PAGE_SIZE: usize = 96;
 
@@ -57,11 +57,16 @@ pub(super) fn search(query: &str, group: &str) -> Vec<&'static Icon> {
     results.into_iter().map(|(_, icon)| icon).collect()
 }
 
-pub(super) fn glyph(name: &str, filled: bool, size: f32, color: gpui::Rgba) -> impl IntoElement {
+pub(super) fn glyph(
+    name: &str,
+    filled: bool,
+    size: impl Into<Pixels>,
+    color: gpui::Rgba,
+) -> impl IntoElement {
     let style = if filled { "filled" } else { "regular" };
     svg()
         .path(format!("connected-folder-icons/{style}/{name}"))
-        .size(px(size))
+        .size(size.into())
         .flex_shrink_0()
         .text_color(color)
 }

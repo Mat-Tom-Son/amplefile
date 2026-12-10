@@ -6,9 +6,12 @@ use crate::{
     semantics::{Click, Description},
 };
 use accesskit::Role;
+use amplefile_desktop::ui::tokens::{
+    DISCLOSURE_CHEVRON, DISCLOSURE_HEIGHT, RADIUS_COMPACT, SPACE_6, SPACE_8,
+};
 use gpui::{
     AnyElement, App, ElementId, PaintCapture, PaintSnapshot, Pixels, SharedString, Window, canvas,
-    div, point, prelude::*, px, svg,
+    div, point, prelude::*, svg,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -51,7 +54,7 @@ impl RenderOnce for Chevron {
         });
         svg()
             .path(self.glyph)
-            .size(px(12.))
+            .size(DISCLOSURE_CHEVRON)
             .flex_shrink_0()
             .text_color(appearance::rgb(Color::TextMuted))
             .with_transformation(gpui::Transformation::rotate(gpui::Radians(
@@ -141,10 +144,10 @@ impl RenderOnce for Disclosure {
             .tab_index(0)
             .flex()
             .items_center()
-            .gap(px(6.))
-            .h(px(26.))
-            .px(px(8.))
-            .rounded(px(6.))
+            .gap(SPACE_6)
+            .h(DISCLOSURE_HEIGHT)
+            .px(SPACE_8)
+            .rounded(RADIUS_COMPACT)
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_default()

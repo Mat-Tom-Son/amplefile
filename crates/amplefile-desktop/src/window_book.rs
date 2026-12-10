@@ -1,6 +1,10 @@
 use super::*;
+use amplefile_desktop::ui::tokens::{
+    FILE_WINDOW_CASCADE, FILE_WINDOW_HEIGHT, FILE_WINDOW_MIN_HEIGHT, FILE_WINDOW_MIN_WIDTH,
+    FILE_WINDOW_WIDTH,
+};
 use amplefile_platform::OpenTarget;
-use gpui::{AnyWindowHandle, Global, WeakEntity, point};
+use gpui::{AnyWindowHandle, Global, Pixels, WeakEntity, point};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -28,11 +32,16 @@ impl SavedWindow {
         }
     }
     fn bounds(&self, cx: &App) -> WindowBounds {
-        let centered = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+        let centered = Bounds::centered(None, size(FILE_WINDOW_WIDTH, FILE_WINDOW_HEIGHT), cx);
         let bounds = self
             .bounds
             .filter(|v| v.iter().all(|n| n.is_finite()) && v[2] >= 400. && v[3] >= 300.)
-            .map(|v| Bounds::new(point(px(v[0]), px(v[1])), size(px(v[2]), px(v[3]))))
+            .map(|v| {
+                Bounds::new(
+                    point(Pixels::from(v[0]), Pixels::from(v[1])),
+                    size(Pixels::from(v[2]), Pixels::from(v[3])),
+                )
+            })
             .filter(|b| cx.displays().iter().any(|d| d.bounds().intersects(b)))
             .unwrap_or(centered);
         if self.maximized {
@@ -268,7 +277,7 @@ fn cascade_bounds(
     display: Bounds<gpui::Pixels>,
     taken: &[gpui::Point<gpui::Pixels>],
 ) -> Bounds<gpui::Pixels> {
-    let step = px(28.);
+    let step = FILE_WINDOW_CASCADE;
     bounds.size.width = bounds.size.width.min(display.size.width);
     bounds.size.height = bounds.size.height.min(display.size.height);
     let max_x = display.right() - bounds.size.width;
@@ -329,7 +338,7 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
         window_bounds: Some(bounds),
         #[cfg(target_os = "linux")]
         window_decorations: Some(gpui::WindowDecorations::Client),
-        window_min_size: Some(size(px(740.), px(420.))),
+        window_min_size: Some(size(FILE_WINDOW_MIN_WIDTH, FILE_WINDOW_MIN_HEIGHT)),
         titlebar: Some(TitlebarOptions {
             title: Some("AmpleFile".into()),
             ..Default::default()
@@ -637,12 +646,18 @@ mod restoration_tests {
 
     #[test]
     fn cascade_moves_past_taken_positions_and_stays_on_the_display() {
-        let display = Bounds::new(point(px(0.), px(0.)), size(px(1440.), px(900.)));
-        let front = Bounds::new(point(px(80.), px(50.)), size(px(1280.), px(800.)));
+        let display = Bounds::new(
+            point(Pixels::ZERO, Pixels::ZERO),
+            size(1440_f32.into(), 900_f32.into()),
+        );
+        let front = Bounds::new(
+            point(80_f32.into(), 50_f32.into()),
+            size(FILE_WINDOW_WIDTH, FILE_WINDOW_HEIGHT),
+        );
         let first = cascade_bounds(front, display, &[front.origin]);
-        assert_eq!(first.origin, point(px(108.), px(78.)));
+        assert_eq!(first.origin, point(108_f32.into(), 78_f32.into()));
         let next = cascade_bounds(front, display, &[front.origin, first.origin]);
-        assert_eq!(next.origin, point(px(136.), px(28.)));
+        assert_eq!(next.origin, point(136_f32.into(), 28_f32.into()));
         assert_eq!(next.size, front.size);
     }
 

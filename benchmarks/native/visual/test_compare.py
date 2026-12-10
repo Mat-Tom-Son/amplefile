@@ -5,7 +5,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from compare import USER, assignment, compare_elements, privacy_boxes, underlay_boxes
+from PIL import Image, ImageDraw
+
+from compare import USER, assignment, compare_elements, images, privacy_boxes, underlay_boxes
 
 
 def node(name, box, font=None, mapped=True):
@@ -14,6 +16,24 @@ def node(name, box, font=None, mapped=True):
 
 
 class ComparisonTest(unittest.TestCase):
+    def test_path_sheet_redaction_keeps_the_completion_fill(self):
+        entry = dict(node("Folder or file path", (15, 4, 45, 8)), role="combo box")
+        completions = dict(node("Completions", (15, 15, 45, 30)), role="list box")
+        nodes = [entry, completions]
+        well = (25, 25, 28)
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root)
+            raw = work / "app.png"
+            fixture = Image.new("RGB", (90, 60), (58, 58, 60))
+            draw = ImageDraw.Draw(fixture)
+            draw.rectangle((15, 15, 59, 44), fill=well)
+            draw.rectangle((23, 21, 51, 39), fill=(255, 255, 255))
+            fixture.save(raw)
+            images(raw, raw, work / "path", work, nodes, nodes, ([], []))
+            with Image.open(work / "path-pair.png") as pair:
+                left, right = (pair.convert("RGB").getpixel(point) for point in [(25, 20), (85, 20)])
+                self.assertEqual((left, right), (well, well))
+
     def test_trash_description_masks_only_the_original_location_column(self):
         header = dict(node("Original Location", (560, 142, 290, 26)), role="column header", path=[0, 1])
         listing = dict(node("Trash contents", (228, 169, 892, 703)), role="list box", path=[0, 2])

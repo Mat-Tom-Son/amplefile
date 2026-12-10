@@ -234,8 +234,7 @@ impl FileManager {
         if !viewport.contains(&event.position)
             || sizes.contents.height > sizes.item.height
                 && event.position.x
-                    >= viewport.right()
-                        - (crate::appearance::theme::SCROLLBAR_WIDTH - tokens::SPACE_8)
+                    >= viewport.right() - (tokens::SCROLLBAR_WIDTH - tokens::SPACE_8)
         {
             return;
         }

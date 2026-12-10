@@ -27,6 +27,7 @@ pub const RADIUS_SOFT: Pixels = px(8.);
 pub const RADIUS_SMALL: Pixels = px(5.);
 pub const RADIUS_COMPACT: Pixels = px(6.);
 pub const RADIUS_CONTROL: Pixels = px(7.);
+pub const RADIUS_PANEL_NOTICE: Pixels = px(8.);
 pub const RADIUS_CARD: Pixels = px(10.);
 pub const RADIUS_DIALOG: Pixels = px(12.);
 pub const RADIUS_MENU: Pixels = px(9.);
@@ -75,6 +76,9 @@ pub const UPDATE_HIDE_INSET: Pixels = SPACE_4;
 pub const SWITCH_WIDTH: Pixels = px(34.);
 pub const SWITCH_HEIGHT: Pixels = px(20.);
 pub const SWITCH_KNOB: Pixels = px(16.);
+pub const SWITCH_KNOB_INSET: Pixels = SPACE_2;
+pub const DISCLOSURE_HEIGHT: Pixels = px(26.);
+pub const DISCLOSURE_CHEVRON: Pixels = SPACE_12;
 pub const DIALOG_WIDTH: Pixels = px(420.);
 pub const DIALOG_BUTTON_WIDTH: Pixels = px(84.);
 pub const DIALOG_VIEWPORT_INSET: Pixels = px(48.);
@@ -90,6 +94,8 @@ pub const CUSTOMIZE_SECTION_GAP: Pixels = px(22.);
 pub const CUSTOMIZE_ICON_SIZE: Pixels = px(22.);
 pub const CUSTOMIZE_ICON_CELL: Pixels = px(38.);
 pub const CUSTOMIZE_COLOR_HEIGHT: Pixels = px(34.);
+pub const CUSTOM_COLOR_HEIGHT: Pixels = px(26.);
+pub const CUSTOM_COLOR_ICON_SLOT: Pixels = SPACE_20;
 pub const REVIEW_DIALOG_WIDTH: Pixels = px(680.);
 pub const PATH_SHEET_WIDTH: Pixels = px(560.);
 pub const PATH_SHEET_TOP: Pixels = px(72.);
@@ -215,10 +221,52 @@ pub const TRASH_COMPACT_DATE: Pixels = px(140.);
 pub const INFO_THUMBNAIL_FRAME: Pixels = px(124.);
 pub const INFO_PLACE_ICON: Pixels = px(36.);
 pub const LINUX_TITLEBAR_HEIGHT: Pixels = px(39.);
+pub const WINDOW_BRAND_ICON: Pixels = SPACE_24;
+pub const WINDOW_BUTTON_SIZE: Pixels = px(24.);
+pub const FILE_WINDOW_WIDTH: Pixels = px(1280.);
+pub const FILE_WINDOW_HEIGHT: Pixels = px(800.);
+pub const FILE_WINDOW_MIN_WIDTH: Pixels = px(740.);
+pub const FILE_WINDOW_MIN_HEIGHT: Pixels = px(420.);
+pub const FILE_WINDOW_CASCADE: Pixels = px(28.);
+pub const SIDEBAR_MIN_WIDTH: Pixels = px(168.);
+pub const SIDEBAR_WIDTH: Pixels = px(228.);
+pub const SIDEBAR_MAX_WIDTH: Pixels = px(360.);
+pub const INSPECTOR_MIN_WIDTH: Pixels = px(270.);
+pub const INSPECTOR_WIDTH: Pixels = px(320.);
+pub const INSPECTOR_MAX_WIDTH: Pixels = px(600.);
+pub const FILE_PANE_MIN_WIDTH: Pixels = px(360.);
+pub const DIVIDER_HIT_WIDTH: Pixels = SPACE_8;
+pub const DIVIDER_KEY_STEP: Pixels = SPACE_8;
+pub const DIVIDER_KEY_LARGE_STEP: Pixels = px(32.);
+pub const SCROLLBAR_WIDTH: Pixels = SPACE_10;
+pub const SCROLLBAR_INSET: Pixels = SPACE_3;
+pub const SCROLLBAR_MIN_THUMB: Pixels = px(42.);
+pub const SCROLLBAR_NEAR: Pixels = SPACE_24;
+pub const FILE_PICKER_WIDTH: Pixels = px(850.);
+pub const FILE_PICKER_HEIGHT: Pixels = px(550.);
+pub const FILE_PICKER_COMPACT_WIDTH: Pixels = px(620.);
+pub const FILE_PICKER_SIDEBAR_WIDTH: Pixels = px(179.);
+pub const FILE_PICKER_LOCKUP_WIDTH: Pixels = px(130.);
+pub const FILE_PICKER_HEADER_HEIGHT: Pixels = px(25.);
+pub const FILE_PICKER_ROW_HEIGHT: Pixels = px(26.);
+pub const FILE_PICKER_FOOT_HEIGHT: Pixels = px(66.);
+pub const FILE_PICKER_MODIFIED_WIDTH: Pixels = px(138.);
+pub const FILE_PICKER_SIZE_WIDTH: Pixels = px(74.);
+pub const FILE_PICKER_KIND_WIDTH: Pixels = px(106.);
+pub const ACTIVITY_SLOT: Pixels = SPACE_12;
+pub const ACTIVITY_DOT: Pixels = SPACE_6;
+pub const ACTIVITY_RING_BORDER: Pixels = px(1.5);
+pub const ACTIVITY_HALO_SPREAD: Pixels = SPACE_3;
+pub const INDEX_RING_SIZE: Pixels = SMALL_ICON;
+pub const INDEX_RING_STROKE: Pixels = SPACE_2;
+pub const FILE_JOB_PROGRESS_WIDTH: Pixels = px(72.);
+pub const FILE_JOB_PROGRESS_HEIGHT: Pixels = SPACE_4;
 pub const INFO_THUMBNAIL_HEIGHT: Pixels = px(120.);
 pub const INFO_FOLDER_ART: Pixels = px(92.);
 pub const INSPECTOR_EMPTY_WIDTH: Pixels = px(175.);
 pub const HISTORY_CHANGE_HEIGHT: Pixels = px(23.);
+pub const HISTORY_CODE_ROW_HEIGHT: Pixels = px(22.);
+pub const HISTORY_UNDO_BOTTOM: Pixels = px(44.);
 pub const SEARCH_PILL_HEIGHT: Pixels = px(22.);
 pub const PATH_SEPARATOR_ICON: Pixels = px(10.);
 pub const FILE_EMPTY_INSET: Pixels = px(48.);
@@ -290,6 +338,7 @@ pub enum Text {
     QuestionInput,
     Description,
     DialogParagraph,
+    WindowBrand,
 }
 
 impl Text {
@@ -304,7 +353,7 @@ impl Text {
             | Self::DialogParagraph
             | Self::QuestionInput
             | Self::TourBody => 13.,
-            Self::QuestionPrompt => 14.,
+            Self::WindowBrand | Self::QuestionPrompt => 14.,
             Self::Title => 15.,
             Self::Heading | Self::TourTitle => 17.,
             Self::Display => 20.,
@@ -313,6 +362,7 @@ impl Text {
 
     const fn leading(self) -> f32 {
         match self {
+            Self::WindowBrand => 1.,
             Self::Display => 1.2,
             Self::Title | Self::TourTitle => TITLE_LEADING,
             Self::TourBody => 1.48,

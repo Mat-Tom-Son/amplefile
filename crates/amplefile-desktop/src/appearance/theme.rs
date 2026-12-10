@@ -1,5 +1,5 @@
 //! Original file-manager values from the shared 0.4.1 Finder stylesheet.
-use gpui::{Pixels, Rgba, px, rgb};
+use gpui::{Rgba, rgb};
 
 pub const ACCENT: u32 = 0x0a64d6;
 pub const ON_ACCENT: u32 = 0xffffff;
@@ -13,6 +13,7 @@ pub const CATALOG_SHADOW: u32 = 0x0f172a29;
 pub const NOTICE_SHADOW: u32 = 0x00000033;
 pub const TOOLTIP_FILL: u32 = 0x000000;
 pub const TOOLTIP_INK: u32 = 0xffffff;
+pub const LIGHT_SECONDARY_OUTLINE: u32 = 0x00000024;
 const REVIEW_BACKDROP_LIGHT: u32 = 0x17202f57;
 const REVIEW_BACKDROP_DARK: u32 = 0x020617ad;
 
@@ -47,6 +48,7 @@ pub enum Color {
     ButtonHover,
     RowHover,
     CapHover,
+    SegmentedTrough,
     ScrollbarThumb,
     AccentText,
     ActiveSelection,
@@ -69,8 +71,6 @@ pub enum Color {
     DocumentPaper,
     DocumentRule,
     DocumentInk,
-    BrandManila,
-    BrandSignal,
     PreviewWorkshop,
     PreviewGarden,
 }
@@ -135,8 +135,6 @@ pub const FOLDER_ART: (u32, u32) = (0x4a9de6, 0x62b3f4);
 pub const DOCUMENT_PAPER: u32 = 0xf2f3fa;
 pub const DOCUMENT_RULE: u32 = 0xc2c5d3;
 pub const DOCUMENT_INK: u32 = 0x787b91;
-pub const BRAND_MANILA: u32 = 0xeec165;
-pub const BRAND_SIGNAL: u32 = 0x376ec5;
 pub const PREVIEW_WORKSHOP: u32 = 0xb897d7;
 pub const PREVIEW_GARDEN: u32 = 0x76b39a;
 pub const PREVIEW_SYSTEM_ACCENT: u32 = ACCENT;
@@ -240,11 +238,6 @@ pub fn tint(light: bool, light_alpha: f32, dark_alpha: f32) -> Rgba {
         }
     }
 }
-
-pub const SCROLLBAR_WIDTH: Pixels = px(10.);
-pub const SCROLLBAR_INSET: Pixels = px(3.);
-pub const SCROLLBAR_MIN_THUMB: Pixels = px(42.);
-pub const SCROLLBAR_NEAR: Pixels = px(24.);
 
 pub fn scrollbar_thumb(light: bool, strong: bool) -> Rgba {
     match (light, strong) {

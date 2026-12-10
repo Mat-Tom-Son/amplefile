@@ -28,6 +28,7 @@ pub(crate) struct Button {
     label: Option<SharedString>,
     children: Vec<AnyElement>,
     variant: ButtonVariant,
+    designed: bool,
     disabled: bool,
     press_scale: Option<f32>,
     timing: (u64, ControlEasing),
@@ -47,6 +48,7 @@ impl Button {
             label: None,
             children: Vec::new(),
             variant: ButtonVariant::Secondary,
+            designed: false,
             disabled: false,
             press_scale: Some(super::CONTROL_PRESS_SCALE),
             timing: (110, crate::motion::ease_out),
@@ -60,7 +62,8 @@ impl Button {
     }
     /// Apply design-system geometry while keeping toolkit keyboard activation
     /// and the focus handle shared with menus and accessibility.
-    pub fn design(self, size: amplefile_desktop::ui::ButtonSize) -> Self {
+    pub fn design(mut self, size: amplefile_desktop::ui::ButtonSize) -> Self {
+        self.designed = true;
         size.style(crate::appearance::ui(), self)
     }
     pub fn without_press_scale(mut self) -> Self {
@@ -210,6 +213,9 @@ impl Button {
 
 impl RenderOnce for Button {
     fn render(mut self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        if self.designed && matches!(self.variant, ButtonVariant::Secondary) {
+            self.kit = amplefile_desktop::ui::secondary_outline(crate::appearance::ui(), self.kit);
+        }
         // The kit gives the button's children the hover foreground. Pin app
         // labels to their semantic ink while preserving native disabled ink.
         let desc = self.semantics.take().and_then(|(role, label)| {

@@ -6,6 +6,26 @@ use gpui::{
 };
 use std::time::Duration;
 
+pub fn secondary_outline<S: Styled + FluentBuilder>(ui: Ui, control: S) -> S {
+    control.when(ui.palette.secondary_outline.a > 0., |control| {
+        let ink = ui.palette.secondary_outline.into();
+        control.shadow(vec![
+            gpui::BoxShadow {
+                color: ink,
+                offset: gpui::point(Pixels::ZERO, Pixels::ZERO),
+                blur_radius: Pixels::ZERO,
+                spread_radius: HAIRLINE,
+            },
+            gpui::BoxShadow {
+                color: ink,
+                offset: gpui::point(Pixels::ZERO, SPACE_1),
+                blur_radius: SPACE_2,
+                spread_radius: Pixels::ZERO,
+            },
+        ])
+    })
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum ButtonVariant {
     Primary,
@@ -200,6 +220,14 @@ impl Button {
             .when(tile, |button| {
                 button.border(BORDER).border_color(p.card_border)
             })
+            .when(
+                !tile
+                    && matches!(
+                        self.variant,
+                        ButtonVariant::Secondary | ButtonVariant::Danger
+                    ),
+                |button| secondary_outline(ui, button),
+            )
             .children(self.leading)
             .child(self.ui.ellipsis(self.label, text))
             .when_some(self.tooltip, |button, label| {

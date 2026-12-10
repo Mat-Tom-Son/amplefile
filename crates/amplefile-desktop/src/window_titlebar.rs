@@ -1,16 +1,17 @@
 //! Window controls use the desktop's layout while the file window owns menus.
 use crate::appearance::theme::Color;
 use crate::{appearance, controls::ControlFeedback};
-use amplefile_platform::WindowButton;
-use gpui::{
-    App, ClickEvent, Div, MouseButton, ParentElement, Styled, Window, div, prelude::*, px, svg,
+use amplefile_desktop::ui::{
+    WindowBrand,
+    tokens::{LINUX_TITLEBAR_HEIGHT, SMALL_ICON, SPACE_4, SPACE_8, SPACE_10, WINDOW_BUTTON_SIZE},
 };
+use amplefile_platform::WindowButton;
+use gpui::{App, ClickEvent, MouseButton, ParentElement, Styled, Window, div, prelude::*, svg};
 use gpui_component::InteractiveElementExt;
 
 pub(super) fn titlebar(
     window: &mut Window,
     cx: &mut App,
-    badge: Div,
     menus: impl IntoElement,
 ) -> impl IntoElement {
     let buttons = appearance::window_buttons();
@@ -20,9 +21,14 @@ pub(super) fn titlebar(
         .id("title-bar")
         .flex()
         .items_center()
-        .h(amplefile_desktop::ui::tokens::LINUX_TITLEBAR_HEIGHT)
-        .px(px(8.))
-        .gap_2()
+        .h(LINUX_TITLEBAR_HEIGHT)
+        .pl(if buttons.left.iter().any(Option::is_some) {
+            SPACE_4
+        } else {
+            SPACE_10
+        })
+        .pr(SPACE_4)
+        .gap(SPACE_8)
         .flex_shrink_0()
         .bg(crate::appearance::rgb(Color::Chrome))
         .text_color(crate::appearance::rgb(Color::ChromeText))
@@ -35,7 +41,12 @@ pub(super) fn titlebar(
                 .flatten()
                 .map(|button| control(button, maximized)),
         )
-        .child(badge)
+        .child(crate::semantics::text(
+            "window-brand",
+            "AmpleFile",
+            WindowBrand::render(appearance::ui(), appearance::rgb(Color::ChromeText))
+                .font_family(appearance::interface_semibold_family()),
+        ))
         .child(menus)
         .child(
             div()
@@ -79,7 +90,7 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
     };
     let control = div()
         .id(name)
-        .size(px(24.))
+        .size(WINDOW_BUTTON_SIZE)
         .flex()
         .items_center()
         .justify_center()
@@ -88,7 +99,7 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
         .child(
             svg()
                 .path(icon)
-                .size(px(14.))
+                .size(SMALL_ICON)
                 .text_color(appearance::rgb(Color::ChromeText)),
         )
         .tooltip(move |_, cx| crate::controls::tooltip(name, cx));

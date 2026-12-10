@@ -10,11 +10,11 @@ mod view;
 
 use crate::{appearance, places::Sort, semantics};
 use amplefile_core::{EntryKind, FileEntry};
+use amplefile_desktop::ui::tokens::{FILE_PICKER_HEIGHT, FILE_PICKER_WIDTH};
 use amplefile_platform::linux_file_manager::picker::{self, Event, Mode, Request, Selection};
 use gpui::{
     Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollHandle,
-    ScrollStrategy, UniformListScrollHandle, Window, WindowBounds, WindowOptions, prelude::*, px,
-    size,
+    ScrollStrategy, UniformListScrollHandle, Window, WindowBounds, WindowOptions, prelude::*, size,
 };
 use gpui_component::{
     Root,
@@ -542,7 +542,7 @@ pub fn run() {
                                 app_id: Some(picker_parent::APP_ID.into()),
                                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                                     None,
-                                    size(px(850.), px(550.)),
+                                    size(FILE_PICKER_WIDTH, FILE_PICKER_HEIGHT),
                                     cx,
                                 ))),
                                 ..Default::default()

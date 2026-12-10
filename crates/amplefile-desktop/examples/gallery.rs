@@ -1,13 +1,14 @@
 //! Inspect the file-window components at both qualified text sizes and themes.
 use amplefile_desktop::ui::{
     BestMatch, Button, ButtonSize, ButtonVariant, Card, ChatHeader, ChatPicture, ChildChatRow,
-    Chip, ColumnHeader, CompletionList, ComposerMenu, ComposerMeta, DialogFrame, Field, FieldKind,
-    FileRow, FileTile, FolderTabs, IconButton, IconButtonSize, InfoRow, ItemInfo, ListRow, MenuRow,
-    MenuSurface, ModelCatalog, NavRow, NavRowKind, NoticeCard, NumberField, Palette, PathBar,
-    PathSheetFrame, PopoverSurface, PresetSwatch, PreviewFrame, ProviderChoice, SearchAsk,
-    SearchMatch, SearchScope, SectionHeader, SegmentedControl, Select, SettingsPane, SettingsRow,
-    ShortcutRow, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, Transcript, TrashBar, Ui,
-    UpdateRow, WorkQuestion, WorkSteps, chat_heading_label, icons, tokens::*,
+    Chip, ColumnHeader, CompletionList, ComposerMenu, ComposerMeta, CustomizePane, DialogFrame,
+    Field, FieldKind, FileRow, FileTile, FolderTabs, IconButton, IconButtonSize, InfoRow, ItemInfo,
+    ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow, NavRowKind, NoticeCard, NumberField,
+    Palette, PathBar, PathSheetFrame, PopoverSurface, PresetSwatch, PreviewFrame, ProviderChoice,
+    SearchAsk, SearchMatch, SearchScope, SectionHeader, SegmentedControl, Select, SettingsPane,
+    SettingsRow, ShortcutRow, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, Transcript,
+    TrashBar, Ui, UpdateRow, WindowBrand, WorkQuestion, WorkSteps, chat_heading_label, icons,
+    tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, ScrollHandle, Window, WindowBounds, WindowOptions,
@@ -88,6 +89,11 @@ impl Gallery {
                     card_border: color("card_border"),
                     field: color("field"),
                     field_border: color("field_border"),
+                    secondary_outline: if theme == "light" {
+                        gpui::rgba(0x00000024)
+                    } else {
+                        gpui::rgba(0)
+                    },
                     switch_on: color("switch_on"),
                     switch_thumb: color("switch_thumb"),
                 },
@@ -271,6 +277,28 @@ impl Gallery {
             .flex_shrink_0()
             .bg(self.panel)
             .p(SPACE_16)
+            .child(
+                WindowBrand::render(ui, ui.palette.text).when(cfg!(target_os = "linux"), |brand| {
+                    brand.font_family(amplefile_desktop::ui::INTER_SEMIBOLD_FAMILY)
+                }),
+            )
+            .child(
+                ItemInfo::tab_trough(INFO_TABS_WIDTH, ui.palette.capsule).child(
+                    ItemInfo::tab_thumb(ui, (INFO_TABS_WIDTH - SPACE_4) / 2., 0.),
+                ),
+            )
+            .child(CustomizePane::custom_color_pill(
+                ui,
+                div()
+                    .flex()
+                    .items_center()
+                    .child(CustomizePane::custom_color_dot(
+                        ui,
+                        icons::glyph("color-dot", CUSTOM_COLOR_ICON_SLOT * 0.75),
+                        gpui::rgb(0x0e7490),
+                    ))
+                    .child("#0E7490"),
+            ))
             .gap(SPACE_16)
             .child(
                 div()
@@ -677,6 +705,15 @@ impl Gallery {
                 FileTile::caption_position()
                     .child(FileTile::caption(ui, true, false).child("Project Notes")),
             );
+        let long_tile =
+            FileTile::layout(FILE_TILE_COLUMN + SPACE_6)
+                .child(FileTile::artwork(ui, false).child(icon("documents", FILE_TILE_ICON)))
+                .child(FileTile::caption_position().child(
+                    FileTile::caption(ui, false, false).child(FileTile::label(
+                        "Summary of observations from the field expedition.txt",
+                        false,
+                    )),
+                ));
         let path = PathBar::layout(ui, border)
             .child(PathBar::go_to(ui, "gallery-go-to"))
             .child(
@@ -757,7 +794,14 @@ impl Gallery {
             .overflow_hidden()
             .child(tabs)
             .child(list)
-            .child(div().px(SPACE_16).child(tile))
+            .child(
+                div()
+                    .flex()
+                    .gap(SPACE_6)
+                    .px(SPACE_16)
+                    .child(tile)
+                    .child(long_tile),
+            )
             .child(path)
             .child(search)
             .child(trash)
@@ -996,6 +1040,9 @@ fn main() {
         .with_assets(icons::Icons)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
+            if let Err(error) = amplefile_desktop::ui::load_interface_fonts(cx) {
+                eprintln!("Could not load the gallery interface fonts: {error}");
+            }
             let height = if std::env::args().any(|argument| argument == "--settings") {
                 830.
             } else {

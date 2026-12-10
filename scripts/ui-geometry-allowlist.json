@@ -1,27 +1,6 @@
 {
-  "accessibility.rs": 2,
-  "appearance.rs": 1,
-  "appearance/theme.rs": 4,
   "attachments.rs": 7,
-  "connected_folder_icons.rs": 1,
-  "controls.rs": 15,
-  "controls/disclosure.rs": 5,
-  "controls/scrollbar.rs": 3,
-  "file_icons.rs": 1,
-  "file_jobs.rs": 6,
-  "history_comparison.rs": 10,
-  "history_panel.rs": 5,
-  "history_text.rs": 2,
-  "linux_picker.rs": 2,
-  "linux_picker/view.rs": 13,
   "motion.rs": 18,
   "motion/tab_strip.rs": 1,
-  "panel_search.rs": 5,
-  "panes.rs": 2,
-  "sidebar/activity.rs": 4,
-  "transcript.rs": 10,
-  "transfers.rs": 2,
-  "version_history.rs": 8,
-  "window_book.rs": 21,
-  "window_titlebar.rs": 3
+  "transcript.rs": 10
 }

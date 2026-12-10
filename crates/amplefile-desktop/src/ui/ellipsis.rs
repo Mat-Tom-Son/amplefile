@@ -1,8 +1,11 @@
 use gpui::{
-    App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement,
-    LayoutId, Pixels, ShapedLine, SharedString, Style, TextAlign, TextStyle, Window, size,
+    App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
+    IntoElement, LayoutId, Pixels, ShapedLine, SharedString, Style, TextAlign, TextStyle, Window,
+    size,
 };
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 #[derive(Clone)]
 pub(super) struct Mark {
@@ -36,6 +39,25 @@ pub(super) struct LabelLayout {
 }
 
 impl LabelLayout {
+    fn new(text: &SharedString, mark: Option<Mark>, window: &Window) -> Self {
+        let style = window.text_style();
+        let rem = window.rem_size();
+        let font_size = style.font_size.to_pixels(rem);
+        let line_height = style.line_height.to_pixels(style.font_size, rem);
+        let text = if text.contains(['\r', '\n']) {
+            text.replace(['\r', '\n'], " ").into()
+        } else {
+            text.clone()
+        };
+        Self {
+            line: Self::shape(&style, font_size, text, mark.as_ref(), window),
+            style,
+            font_size,
+            line_height,
+            mark,
+        }
+    }
+
     fn shape(
         style: &TextStyle,
         font_size: Pixels,
@@ -62,7 +84,13 @@ impl LabelLayout {
             .shape_line(text, font_size, &runs, None)
     }
 
-    fn fit(&self, width: Pixels, trim_start: bool, window: &Window) -> Option<ShapedLine> {
+    fn fit(
+        &self,
+        width: Pixels,
+        trim_start: bool,
+        trim_spaces: bool,
+        window: &Window,
+    ) -> Option<ShapedLine> {
         if self.line.width <= width {
             return Some(self.line.clone());
         }
@@ -98,7 +126,13 @@ impl LabelLayout {
                     self.line.text.len() - cut,
                 )
             } else {
-                (format!("{}…", &self.line.text[..cut]), cut)
+                let prefix = &self.line.text[..cut];
+                let prefix = if trim_spaces {
+                    prefix.trim_end()
+                } else {
+                    prefix
+                };
+                (format!("{prefix}…"), prefix.len())
             };
             let mark = self.mark.as_ref().and_then(|mark| {
                 let range = if trim_start {
@@ -153,17 +187,9 @@ impl Element for Ellipsis {
         window: &mut Window,
         _: &mut App,
     ) -> (LayoutId, LabelLayout) {
-        let style = window.text_style();
-        let rem = window.rem_size();
-        let font_size = style.font_size.to_pixels(rem);
-        let line_height = style.line_height.to_pixels(style.font_size, rem);
-        let text = if self.text.contains(['\r', '\n']) {
-            self.text.replace(['\r', '\n'], " ").into()
-        } else {
-            self.text.clone()
-        };
-        let line = LabelLayout::shape(&style, font_size, text, self.mark.as_ref(), window);
-        let width = line.width.ceil();
+        let label = LabelLayout::new(&self.text, self.mark.clone(), window);
+        let width = label.line.width.ceil();
+        let line_height = label.line_height;
         let layout = window.request_measured_layout(
             Style {
                 flex_grow: 1.,
@@ -172,16 +198,7 @@ impl Element for Ellipsis {
             },
             move |known, _, _, _| size(known.width.unwrap_or(width), line_height),
         );
-        (
-            layout,
-            LabelLayout {
-                line,
-                style,
-                font_size,
-                line_height,
-                mark: self.mark.clone(),
-            },
-        )
+        (layout, label)
     }
 
     fn prepaint(
@@ -193,7 +210,7 @@ impl Element for Ellipsis {
         window: &mut Window,
         _: &mut App,
     ) -> Option<ShapedLine> {
-        layout.fit(bounds.size.width, self.trim_start, window)
+        layout.fit(bounds.size.width, self.trim_start, false, window)
     }
 
     fn paint(
@@ -219,6 +236,164 @@ impl Element for Ellipsis {
             }
             if let Err(error) = line.paint(origin, layout.line_height, window, cx) {
                 eprintln!("Could not paint a control label: {error}");
+            }
+        }
+    }
+}
+
+/// Wrap the filename once, then shape the second line and its ellipsis
+/// together so each line has its own centered origin.
+pub(super) struct TileLabel(pub SharedString);
+
+type CaptionLines = [Option<ShapedLine>; 2];
+
+impl LabelLayout {
+    fn caption(&self, width: Pixels, window: &Window) -> CaptionLines {
+        if self.line.width <= width {
+            return [Some(self.line.clone()), None];
+        }
+        let text = &self.line.text;
+        let run = self.style.to_run(text.len());
+        let wrapped = window.text_system().shape_text(
+            text.clone(),
+            self.font_size,
+            &[run],
+            Some(width),
+            Some(2),
+        );
+        let cut = wrapped.ok().and_then(|lines| {
+            let line = lines.first()?;
+            let boundary = line.wrap_boundaries().first()?;
+            let cut = line.runs()[boundary.run_ix].glyphs[boundary.glyph_ix].index;
+            (cut > 0 && text.is_char_boundary(cut)).then_some(cut)
+        });
+        let Some(cut) = cut else {
+            return [self.fit(width, false, true, window), None];
+        };
+        let first = Self::shape(
+            &self.style,
+            self.font_size,
+            text[..cut].trim_end().to_owned().into(),
+            None,
+            window,
+        );
+        let rest = Self {
+            line: Self::shape(
+                &self.style,
+                self.font_size,
+                text[cut..].trim_start().to_owned().into(),
+                None,
+                window,
+            ),
+            style: self.style.clone(),
+            font_size: self.font_size,
+            line_height: self.line_height,
+            mark: None,
+        };
+        [Some(first), rest.fit(width, false, true, window)]
+    }
+}
+
+pub(super) struct TileLayout {
+    label: LabelLayout,
+    measured: RefCell<Option<(Pixels, CaptionLines)>>,
+}
+
+impl IntoElement for TileLabel {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for TileLabel {
+    type RequestLayoutState = Rc<TileLayout>;
+    type PrepaintState = CaptionLines;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let state = Rc::new(TileLayout {
+            label: LabelLayout::new(&self.0, None, window),
+            measured: RefCell::new(None),
+        });
+        let measure = state.clone();
+        let layout =
+            window.request_measured_layout(Style::default(), move |known, available, window, _| {
+                let intrinsic = measure.label.line.width.ceil();
+                let width = known.width.unwrap_or_else(|| match available.width {
+                    AvailableSpace::Definite(width) => width.min(intrinsic),
+                    _ => intrinsic,
+                });
+                let mut measured = measure.measured.borrow_mut();
+                let lines = if let Some((measured_width, lines)) = measured.as_ref()
+                    && *measured_width == width
+                {
+                    lines
+                } else {
+                    &measured
+                        .insert((width, measure.label.caption(width, window)))
+                        .1
+                };
+                size(
+                    width,
+                    measure.label.line_height * if lines[1].is_some() { 2. } else { 1. },
+                )
+            });
+        (layout, state)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        _: &mut App,
+    ) -> CaptionLines {
+        state
+            .measured
+            .borrow_mut()
+            .take()
+            .filter(|(width, _)| *width == bounds.size.width)
+            .map_or_else(
+                || state.label.caption(bounds.size.width, window),
+                |(_, lines)| lines,
+            )
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        lines: &mut CaptionLines,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for (index, line) in lines.iter().enumerate() {
+            if let Some(line) = line {
+                let mut origin = bounds.origin;
+                origin.x += (bounds.size.width - line.width).max(Pixels::ZERO) / 2.;
+                origin.y += state.label.line_height * index as f32;
+                if let Err(error) = line.paint(origin, state.label.line_height, window, cx) {
+                    eprintln!("Could not paint a file caption: {error}");
+                }
             }
         }
     }

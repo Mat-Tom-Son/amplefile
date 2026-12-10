@@ -105,6 +105,16 @@ pub fn issue() -> Option<String> {
 pub fn interface_family() -> SharedString {
     RESOLVED.with_borrow(|fonts| fonts.ui.clone())
 }
+
+pub(crate) fn interface_semibold_family() -> SharedString {
+    let family = interface_family();
+    if cfg!(target_os = "linux") && family.eq_ignore_ascii_case("Inter") {
+        // The Linux text system does not select Inter's variable weight axis.
+        amplefile_desktop::ui::INTER_SEMIBOLD_FAMILY.into()
+    } else {
+        family
+    }
+}
 pub fn reading_family() -> SharedString {
     RESOLVED.with_borrow(|fonts| fonts.reading.clone())
 }
@@ -182,6 +192,11 @@ pub fn ui() -> amplefile_desktop::ui::Ui {
             card_border: rgb(Color::CardBorder),
             field: rgb(Color::Field),
             field_border: rgb(Color::FieldBorder),
+            secondary_outline: if is_light() {
+                gpui::rgba(theme::LIGHT_SECONDARY_OUTLINE)
+            } else {
+                gpui::rgba(0)
+            },
             switch_on: rgb(Color::SwitchOn),
             switch_thumb: gpui::rgb(theme::ON_ACCENT),
         },
@@ -433,6 +448,13 @@ fn resolve(role: theme::Color, p: Appearance, device: Device, colors: Colors) ->
                 text_mix(0.11)
             };
         }
+        Color::SegmentedTrough => {
+            return if original {
+                theme::tint(light, 0.055, 0.08)
+            } else {
+                text_mix(0.06)
+            };
+        }
         Color::ControlSelected => return theme::selected_control(light, original, fg),
         Color::ScrollbarThumb => {
             if original {
@@ -475,8 +497,6 @@ fn resolve(role: theme::Color, p: Appearance, device: Device, colors: Colors) ->
         Color::DocumentPaper => theme::DOCUMENT_PAPER,
         Color::DocumentRule => theme::DOCUMENT_RULE,
         Color::DocumentInk => theme::DOCUMENT_INK,
-        Color::BrandManila => theme::BRAND_MANILA,
-        Color::BrandSignal => theme::BRAND_SIGNAL,
         Color::PreviewWorkshop => theme::PREVIEW_WORKSHOP,
         Color::PreviewGarden => theme::PREVIEW_GARDEN,
     };
@@ -633,7 +653,7 @@ fn apply(p: Appearance, cx: &mut App) {
     t.colors.link = rgb(Color::AccentText).into();
     t.font_family = interface_family();
     t.mono_font_family = code_family();
-    t.font_size = px(text_size());
+    t.font_size = geometry().font(amplefile_desktop::ui::tokens::Text::Body);
     t.colors.background = bg.into();
     t.colors.foreground = fg.into();
     t.colors.muted_foreground = muted.into();
@@ -726,12 +746,7 @@ pub fn refresh_saved(state: &Path, cx: &mut App) {
     }
 }
 pub fn load(state: &Path, cx: &mut App) {
-    if let Err(error) =
-        cx.text_system()
-            .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-                "../assets/InterVariable.ttf"
-            ))])
-    {
+    if let Err(error) = amplefile_desktop::ui::load_interface_fonts(cx) {
         eprintln!("Could not load the bundled interface font: {error}");
     }
     FILES.set([

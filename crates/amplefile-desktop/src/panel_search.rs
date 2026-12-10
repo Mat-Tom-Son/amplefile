@@ -3,6 +3,7 @@ use crate::appearance::theme::Color;
 use amplefile_core::{
     ConnectedFolder, IndexActivity, IndexPhase, IndexWork, SmartSearchStatus, smart_search_status,
 };
+use amplefile_desktop::ui::tokens::{ICON, INDEX_RING_SIZE, INDEX_RING_STROKE};
 use amplefile_host::HostClient;
 use std::{io, path::Path, time::Duration};
 
@@ -145,12 +146,12 @@ impl Phase {
     }
 
     pub(super) fn mark(self, id: impl Into<gpui::ElementId>) -> gpui::Div {
-        use gpui::{Animation, AnimationExt, ParentElement, Styled, div, px};
+        use gpui::{Animation, AnimationExt, ParentElement, Styled, div};
         let glyph = match self {
             Self::Off => "subtract-circle",
             Self::Waiting | Self::Queued | Self::Reserved | Self::Pending => "clock",
             Self::Running(_) => {
-                let ring = div().size(px(16.)).flex().items_center().justify_center();
+                let ring = div().size(ICON).flex().items_center().justify_center();
                 // 0.4.1 stops the ring and draws it solid under Reduce Motion
                 // (`file-manager-index.css`, `.fm-index-ring`).
                 if crate::appearance::reduce_motion() {
@@ -182,13 +183,13 @@ fn ring_angles(progress: f32) -> (f32, f32) {
 }
 
 fn ring_canvas(progress: f32, still: bool) -> gpui::Canvas<()> {
-    use gpui::{PathBuilder, Styled, canvas, point, px};
+    use gpui::{PathBuilder, Pixels, Styled, canvas, point};
 
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
             let center = bounds.center();
-            let radius = px(6.);
+            let radius = (INDEX_RING_SIZE - INDEX_RING_STROKE) / 2.;
             let mut color = crate::appearance::rgb(Color::IndexBusy);
             let solid = color;
             if !still {
@@ -205,16 +206,16 @@ fn ring_canvas(progress: f32, still: bool) -> gpui::Canvas<()> {
             let radii = point(radius, radius);
             for (from, to, large, color) in [(end, start, true, color), (start, end, false, solid)]
             {
-                let mut arc = PathBuilder::stroke(px(2.));
+                let mut arc = PathBuilder::stroke(INDEX_RING_STROKE);
                 arc.move_to(xy(from));
-                arc.arc_to(radii, px(0.), large, true, xy(to));
+                arc.arc_to(radii, Pixels::ZERO, large, true, xy(to));
                 if let Ok(path) = arc.build() {
                     window.paint_path(path, color);
                 }
             }
         },
     )
-    .size(px(14.))
+    .size(INDEX_RING_SIZE)
 }
 
 pub(super) fn phase_label(phase: IndexPhase) -> &'static str {

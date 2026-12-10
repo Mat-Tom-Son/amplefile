@@ -148,16 +148,19 @@ impl TourCard {
     }
 
     pub fn spotlight(
+        top: Pixels,
         target: Option<Bounds<Pixels>>,
         dim: Rgba,
         highlight: Rgba,
         halo: Rgba,
         live: bool,
     ) -> Div {
+        let layer = || div().absolute().inset_0().top(top).overflow_hidden();
         let shade = || div().absolute().occlude().bg(dim);
         let Some(spot) = target.map(|target| target.dilate(Self::SPOT_INSET)) else {
-            return shade().inset_0();
+            return layer().child(shade().inset_0());
         };
+        let spot = Bounds::new(spot.origin - gpui::point(Pixels::ZERO, top), spot.size);
         let outline = canvas(
             |bounds, _, _| bounds,
             move |_, bounds, window, _| {
@@ -172,9 +175,7 @@ impl TourCard {
         )
         .absolute()
         .inset_0();
-        div()
-            .absolute()
-            .inset_0()
+        layer()
             .child(
                 shade()
                     .top_0()

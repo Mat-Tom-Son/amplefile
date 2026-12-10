@@ -1,7 +1,7 @@
 //! Shared file glyphs from the released renderer.
 use amplefile_core::{ConnectedFolder, EntryKind, FileEntry};
 use amplefile_desktop::ui::FileArtwork;
-use gpui::{Img, Resource, SharedString, prelude::*, px};
+use gpui::{Img, Pixels, Resource, SharedString, prelude::*};
 use regex::bytes::{RegexSet, RegexSetBuilder};
 use serde::Deserialize;
 use std::{
@@ -99,7 +99,7 @@ impl FileIcon {
         }
     }
 
-    pub(super) fn draw(&self, size: f32) -> Img {
+    pub(super) fn draw(&self, size: impl Into<Pixels>) -> Img {
         let asset = if crate::appearance::is_light() {
             self.light.as_ref().unwrap_or(&self.dark)
         } else {
@@ -108,13 +108,13 @@ impl FileIcon {
         gpui::img(gpui::ImageSource::Resource(Resource::Embedded(
             asset.clone(),
         )))
-        .size(px(size))
+        .size(size.into())
         .flex_shrink_0()
         .object_fit(gpui::ObjectFit::Contain)
     }
 }
 
-pub fn file(path: &Path, size: f32) -> Img {
+pub fn file(path: &Path, size: impl Into<Pixels>) -> Img {
     FileIcon::resolve(path).draw(size)
 }
 

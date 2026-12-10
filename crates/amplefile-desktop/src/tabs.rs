@@ -1007,32 +1007,12 @@ impl Render for FileTabs {
             }));
         #[cfg(target_os = "linux")]
         {
-            use gpui::Styled;
-            let badge = div()
-                .w(tokens::SPACE_20)
-                .h(tokens::SPACE_14)
-                .ml(tokens::SPACE_4)
-                .mr(tokens::SPACE_6)
-                .rounded(tokens::SPACE_3)
-                .bg(rgb(Color::BrandManila))
-                .flex()
-                .justify_end()
-                .items_end()
-                .pr(tokens::SPACE_2)
-                .pb(tokens::SPACE_2)
-                .child(
-                    div()
-                        .size(tokens::SPACE_5)
-                        .rounded_full()
-                        .bg(rgb(Color::BrandSignal)),
-                );
             body = crate::application_menu::window_actions(body);
             if let Some(view) = self.front_view() {
                 let menus = crate::application_menu::bar(&view, self.show_bar, cx);
                 body = body.child(crate::window_titlebar::titlebar(
                     window,
                     cx,
-                    badge,
                     menus.into_any_element(),
                 ));
             }
