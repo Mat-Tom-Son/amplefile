@@ -32,6 +32,9 @@ the Worker header and field geometry. The Agent reached the right edge of
 the window, with a remaining 40 px vertical offset. The strict gate still
 found whole-window geometry and accessibility differences. Both builds
 answered the live question and continued the original turn in both themes.
+Separate release and Rust captures document the folded and expanded historical
+work trail introduced in the base branch. [Historical Chat pairs](../../visual/missing-features-2.md#original-lane-captures)
+
 The media fixture reached the image, then the Rust driver timed out waiting
 for the Markdown label. Rust had exposed the linked file's filename.
 
@@ -82,7 +85,8 @@ The harness launches with private HOME and XDG directories, Xvfb, and D-Bus.
 for text_size in standard large; do
   benchmarks/native/visual/run.sh --text-size "$text_size" --measure-chat \
     --state worker-chat --state message-suggestions --state model-picker \
-    --state context-control --state agent-popover
+    --state context-control --state agent-popover \
+    --state worker-chat-media --state older-chat --state older-chat-steps
 done
 ```
 

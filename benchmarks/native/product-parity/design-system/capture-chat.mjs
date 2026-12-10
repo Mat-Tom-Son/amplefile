@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const [state, output] = process.argv.slice(2);
-const selectors = {
+const states = {
   "worker-chat": [
     ".fm-ph", ".fm-ph-t", ".fm-ph > .fm-capbtn", ".fm-chat .message-list",
     ".fm-chat .message.user", ".fm-chat .message-surface", ".fm-chat .message-body",
@@ -36,7 +36,8 @@ const selectors = {
     ".popover-header-actions", ".popover-transcript", ".agent-composer", ".composer-field",
     ".composer-field textarea", ".composer-controls", ".composer-model-chip", ".composer-action",
   ],
-}[state];
+};
+const selectors = states[["older-chat", "older-chat-steps"].includes(state) ? "worker-chat" : state];
 if (!selectors) process.exit(0);
 const [port] = (await readFile(join(process.env.AMPLEFILE_DESKTOP_STATE_DIR, "DevToolsActivePort"), "utf8")).split("\n");
 assert.match(port, /^\d+$/);
