@@ -1,0 +1,56 @@
+diff --git a/include/dav1d/picture.rs b/include/dav1d/picture.rs
+index 8003d6ec..0492de8c 100644
+--- a/include/dav1d/picture.rs
++++ b/include/dav1d/picture.rs
+@@ -260,5 +260,5 @@ impl Rav1dPictureDataComponent {
+     }
+
+-    pub fn with_offset<BD: BitDepth>(&self) -> Rav1dPictureDataComponentOffset {
++    pub fn with_offset<BD: BitDepth>(&self) -> Rav1dPictureDataComponentOffset<'_> {
+         Rav1dPictureDataComponentOffset {
+             data: self,
+@@ -531,5 +531,5 @@ impl From<Rav1dPicture> for Dav1dPicture {
+
+ impl Rav1dPicture {
+-    pub fn lf_offsets<BD: BitDepth>(&self, y: c_int) -> [Rav1dPictureDataComponentOffset; 3] {
++    pub fn lf_offsets<BD: BitDepth>(&self, y: c_int) -> [Rav1dPictureDataComponentOffset<'_>; 3] {
+         // Init loopfilter offsets. Point the chroma offsets in 4:0:0 to the luma
+         // plane here to avoid having additional in-loop branches in various places.
+diff --git a/src/cdf.rs b/src/cdf.rs
+index 226c08a7..e5b96bd5 100644
+--- a/src/cdf.rs
++++ b/src/cdf.rs
+@@ -154,5 +154,5 @@ impl CdfThreadContext {
+     }
+
+-    pub fn cdf_write(&self) -> RwLockWriteGuard<CdfContext> {
++    pub fn cdf_write(&self) -> RwLockWriteGuard<'_, CdfContext> {
+         match self {
+             Self::QCat(_) => panic!("Expected a Cdf"),
+diff --git a/src/internal.rs b/src/internal.rs
+index 7c864988..91af2171 100644
+--- a/src/internal.rs
++++ b/src/internal.rs
+@@ -715,11 +715,4 @@ pub struct Rav1dFrameContextLf {
+ }
+
+-#[derive(Default)]
+-#[repr(C)]
+-pub struct Rav1dFrameContextTaskThreadPendingTasks {
+-    pub head: Rav1dTaskIndex,
+-    pub tail: Rav1dTaskIndex,
+-}
+-
+ #[derive(Default)]
+ #[repr(C)]
+diff --git a/src/wrap_fn_ptr.rs b/src/wrap_fn_ptr.rs
+index 3836dd95..9fdeb352 100644
+--- a/src/wrap_fn_ptr.rs
++++ b/src/wrap_fn_ptr.rs
+@@ -54,5 +54,5 @@ macro_rules! wrap_fn_ptr {
+             /// (type-safe for sure, and increasingly fully safe)
+             /// interface for calling a `fn` ptr.
+-            #[derive(Clone, Copy, PartialEq, Eq)]
++            #[derive(Clone, Copy)]
+             #[repr(transparent)]
+             pub struct Fn(FnPtr);

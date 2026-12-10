@@ -122,7 +122,11 @@ follows patch dependencies.
     inside the element and interpolate their thickness and color with resolved
     style transitions. Their paint leaves layout and hitboxes fixed.
 
-28. [X11 floating popover placement](patches/chat-28-x11-popover-placement.patch)
+28. [Explicit Taffy grid literal types](patches/vendor-hygiene-28-taffy-f32.patch)
+    keep repeated grid tracks at `minmax(0, 1fr)` without relying on Rust's
+    deprecated `f32` fallback for generic numeric arguments.
+
+29. [X11 floating popover placement](patches/chat-29-x11-popover-placement.patch)
     advertises the requested position of immovable floating windows to the
     window manager through ICCCM normal hints.
 
