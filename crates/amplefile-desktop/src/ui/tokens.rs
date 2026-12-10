@@ -18,6 +18,9 @@ pub const SPACE_14: Pixels = px(14.);
 pub const SPACE_16: Pixels = px(16.);
 pub const SPACE_18: Pixels = px(18.);
 pub const SPACE_20: Pixels = px(20.);
+pub const SPACE_24: Pixels = px(24.);
+pub const SPACE_28: Pixels = px(28.);
+pub const SPACE_30: Pixels = px(30.);
 
 pub const SPACE_24: Pixels = px(24.);
 pub const RADIUS_TIGHT: Pixels = px(4.);
@@ -75,6 +78,48 @@ pub const SWITCH_HEIGHT: Pixels = px(20.);
 pub const SWITCH_KNOB: Pixels = px(16.);
 pub const DIALOG_WIDTH: Pixels = px(420.);
 pub const DIALOG_BUTTON_WIDTH: Pixels = px(84.);
+pub const DIALOG_VIEWPORT_INSET: Pixels = px(48.);
+pub const CONNECT_AI_WIDTH: Pixels = px(480.);
+pub const CONFLICT_DIALOG_WIDTH: Pixels = px(560.);
+pub const CONFLICT_ITEM_LABEL_WIDTH: Pixels = px(112.);
+pub const CUSTOMIZE_WIDTH: Pixels = px(720.);
+pub const CUSTOMIZE_HEIGHT: Pixels = px(780.);
+pub const CUSTOMIZE_FOLDER_GLYPH: Pixels = px(84.);
+pub const CUSTOMIZE_FOLDER_PREVIEW: Pixels = px(76.);
+pub const CUSTOMIZE_MODEL_WIDTH: Pixels = px(320.);
+pub const CUSTOMIZE_SECTION_GAP: Pixels = px(22.);
+pub const CUSTOMIZE_ICON_SIZE: Pixels = px(22.);
+pub const CUSTOMIZE_ICON_CELL: Pixels = px(38.);
+pub const CUSTOMIZE_COLOR_HEIGHT: Pixels = px(34.);
+pub const REVIEW_DIALOG_WIDTH: Pixels = px(680.);
+pub const PATH_SHEET_WIDTH: Pixels = px(560.);
+pub const PATH_SHEET_TOP: Pixels = px(72.);
+pub const PATH_SHEET_MAX_HEIGHT: Pixels = px(380.);
+pub const PATH_SHEET_FIELD_HEIGHT: Pixels = px(52.);
+pub const PATH_SHEET_SCROLL_CLEARANCE: Pixels = px(120.);
+pub const SETTINGS_WIDTH: Pixels = px(880.);
+pub const SETTINGS_HEIGHT: Pixels = px(640.);
+pub const SETTINGS_RAIL_WIDTH: Pixels = px(196.);
+pub const SETTINGS_HEADER_HEIGHT: Pixels = px(52.);
+pub const SETTINGS_NARROW_WIDTH: Pixels = px(700.);
+pub const SETTINGS_SELECT_WIDTH: Pixels = px(205.);
+pub const SETTINGS_MODEL_MENU_WIDTH: Pixels = px(270.);
+pub const SETTINGS_MODEL_LIST_HEIGHT: Pixels = px(220.);
+pub const SETTINGS_MODEL_PICKER_MIN_WIDTH: Pixels = px(230.);
+pub const SETTINGS_RETENTION_WIDTH: Pixels = px(58.);
+pub const SETTINGS_RETENTION_HEIGHT: Pixels = px(32.);
+pub const SETTINGS_COMMAND_WIDTH: Pixels = px(128.);
+pub const SETTINGS_AUTOMATION_SIDEBAR: Pixels = px(220.);
+pub const SETTINGS_AUTOMATION_SPLIT: Pixels = px(490.);
+pub const ABOUT_ICON_SIZE: Pixels = px(96.);
+pub const PROVIDER_ACTION_MIN_WIDTH: Pixels = px(76.);
+pub const PROVIDER_DETAIL_ACTION_MIN_WIDTH: Pixels = px(96.);
+pub const CONNECT_AI_MODEL_HEIGHT: Pixels = px(58.);
+pub const CUSTOMIZE_FIELD_HEIGHT: Pixels = px(28.);
+pub const COLOR_VALUE_WIDTH: Pixels = px(102.);
+pub const PRESET_FIELD_MIN_WIDTH: Pixels = px(160.);
+pub const RETENTION_SAVE_MIN_WIDTH: Pixels = px(44.);
+pub const ABOUT_TOUR_WIDTH: Pixels = px(110.);
 pub const SEND_SIZE: Pixels = px(28.);
 pub const COMPOSER_META_HEIGHT: Pixels = SPACE_20;
 pub const COMPOSER_META_ICON: Pixels = px(11.);
@@ -166,30 +211,40 @@ pub enum Text {
     Emphasis,
     Title,
     Heading,
+    Display,
     TourTitle,
     TourBody,
     Settings,
     Prompt,
+    Description,
+    DialogParagraph,
 }
 
 impl Text {
     const fn base(self) -> f32 {
         match self {
             Self::Caption => 11.,
-            Self::Compact => 12.,
-            Self::Body | Self::Emphasis | Self::Settings | Self::TourBody => 13.,
+            Self::Compact | Self::Description => 12.,
+            Self::Body
+            | Self::Emphasis
+            | Self::Settings
+            | Self::DialogParagraph
+            | Self::TourBody => 13.,
             Self::Prompt => 14.,
             Self::Title => 15.,
             Self::Heading | Self::TourTitle => 17.,
+            Self::Display => 20.,
         }
     }
 
     const fn leading(self) -> f32 {
         match self {
+            Self::Display => 1.2,
             Self::Title | Self::TourTitle => TITLE_LEADING,
             Self::TourBody => 1.48,
             Self::Settings => SETTINGS_LEADING,
             Self::Prompt => 1.55,
+            Self::Description | Self::DialogParagraph => 1.45,
             _ => BODY_LEADING,
         }
     }
@@ -238,6 +293,26 @@ impl Metrics {
 
     pub fn settings_button(self) -> Pixels {
         self.control(26., Text::Settings)
+    }
+
+    pub fn settings_row(self) -> Pixels {
+        px(40.) * self.density.factor()
+    }
+
+    pub fn shortcut_row(self) -> Pixels {
+        px(32.) * self.density.factor()
+    }
+
+    pub fn settings_detail_row(self) -> Pixels {
+        px(36.) * self.density.factor()
+    }
+
+    pub fn automation_tile(self) -> Pixels {
+        self.font(Text::Body) * 4.5 + SPACE_8
+    }
+
+    pub fn completion_row(self) -> Pixels {
+        self.scaled(28.)
     }
 
     pub fn tile(self) -> Pixels {
@@ -311,5 +386,77 @@ impl Metrics {
 
     pub fn settings_field(self) -> Pixels {
         self.control(34., Text::Settings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_and_path_tokens_follow_measured_release_geometry() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../benchmarks/native/product-parity/design-system/linux-0.4.1-geometry.json"
+        ))
+        .expect("measured release fixture");
+        let runs = fixture["runs"].as_array().expect("release runs");
+        for run in runs {
+            let metrics = Metrics {
+                text_scale: if run["scale"] == 1 {
+                    TextScale::Standard
+                } else {
+                    TextScale::Large
+                },
+                ..Metrics::default()
+            };
+            let geometry = &run["states"];
+            for (state, selector, dimension, token) in [
+                ("settings", ".settings-window", 2, SETTINGS_WIDTH),
+                ("settings", ".settings-window", 3, SETTINGS_HEIGHT),
+                (
+                    "settings",
+                    ".settings-page-title",
+                    3,
+                    SETTINGS_HEADER_HEIGHT,
+                ),
+                ("settings", ".settings-tab", 3, metrics.nav_row()),
+                (
+                    "settings",
+                    ".appearance-settings-row",
+                    3,
+                    metrics.settings_row(),
+                ),
+                (
+                    "settings",
+                    ".appearance-settings-row select",
+                    2,
+                    SETTINGS_SELECT_WIDTH,
+                ),
+                (
+                    "settings",
+                    ".appearance-settings-row select",
+                    3,
+                    metrics.settings_button(),
+                ),
+                (
+                    "settings",
+                    ".appearance-settings-save input",
+                    3,
+                    metrics.settings_field(),
+                ),
+                ("dialog", ".fm-goto", 2, PATH_SHEET_WIDTH),
+                ("dialog", ".fm-goto-field", 3, PATH_SHEET_FIELD_HEIGHT),
+                ("dialog", ".fm-goto-row", 3, metrics.completion_row()),
+            ] {
+                let measured = geometry[state][selector][0]["rect"][dimension]
+                    .as_f64()
+                    .expect("measured rectangle");
+                assert!(
+                    (f64::from(f32::from(token)) - measured).abs() <= 0.1,
+                    "{selector} at scale {}, expected {measured}px, got {token:?}",
+                    run["scale"],
+                );
+            }
+        }
     }
 }

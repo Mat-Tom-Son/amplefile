@@ -47,87 +47,25 @@ pub(super) fn read_rows(
     Ok(rows)
 }
 
-/// The release's two-column model table keeps every selector aligned, including Image Model.
-#[derive(Clone, Copy)]
-pub(super) struct ModelColumns {
-    label: gpui::Pixels,
-    picker: gpui::Pixels,
-    compact: bool,
+pub(super) fn model_trigger(
+    columns: ModelColumns,
+    id: impl Into<gpui::ElementId>,
+    name: String,
+    provider: Option<gpui::SharedString>,
+    enabled: bool,
+) -> Button {
+    let ui = crate::appearance::ui();
+    let width = columns.picker_width();
+    Select::style(ui, Button::new(id))
+        .w(width)
+        .child(
+            Select::label_with_secondary_text(ui, name.clone(), provider)
+                .w(Select::content_width(width)),
+        )
+        .tooltip(name)
+        .disabled(!enabled)
 }
-impl ModelColumns {
-    pub fn for_width(width: f32) -> Self {
-        let compact = width < 430.;
-        let label = (width * if compact { 0.34 } else { 0.32 }).round();
-        let picker = (width - label - if compact { 30. } else { 116. }).max(60.);
-        Self {
-            label: px(label),
-            picker: px(picker),
-            compact,
-        }
-    }
-    pub(super) fn label(&self) -> Div {
-        col()
-            .w(self.label - px(10.))
-            .min_w_0()
-            .flex_shrink_0()
-            .gap(px(1.))
-    }
-    pub(super) fn controls(&self) -> Div {
-        div()
-            .flex()
-            .gap(px(if self.compact { 4. } else { 8. }))
-            .min_w_0()
-            .map(|d| {
-                if self.compact {
-                    d.flex_col().items_start()
-                } else {
-                    d.items_center()
-                }
-            })
-    }
-    pub(super) fn trigger(
-        &self,
-        id: impl Into<gpui::ElementId>,
-        name: String,
-        enabled: bool,
-        open: bool,
-    ) -> Button {
-        let id = id.into();
-        let caret = gpui::SharedString::from(format!("catalog-chevron:{id:?}"));
-        Button::new(id)
-            .small()
-            .compact()
-            .w(self.picker)
-            .h(px(28.))
-            .justify_start()
-            .bg(crate::appearance::rgb(Color::Button))
-            .border_1()
-            .border_color(crate::appearance::rgb(Color::Border))
-            .rounded(px(7.))
-            .child(
-                row()
-                    .w(self.picker - px(18.))
-                    .justify_between()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(rgb(if enabled {
-                                Color::Text
-                            } else {
-                                Color::TextMuted
-                            }))
-                            .text_size(px(crate::appearance::text_size()))
-                            .child(name.clone()),
-                    )
-                    .child(crate::controls::Chevron::catalog(caret, open)),
-            )
-            .tooltip(name)
-            .disabled(!enabled)
-    }
-}
+
 impl Settings {
     pub(super) fn open_model_row(
         &mut self,
@@ -168,7 +106,7 @@ impl Settings {
     pub(super) fn model(&self, width: f32, cx: &Context<Self>) -> Div {
         let columns = ModelColumns::for_width(width);
         let ready = self.catalog.iter().any(HarnessModels::ready);
-        let mut content = col().gap(px(18.));
+        let mut content = col().gap(SPACE_18);
         if self.model_rows.is_empty() && self.busy {
             return content
                 .child(
@@ -199,8 +137,8 @@ impl Settings {
             let target =
                 ready && self.model_destination.is_some() && self.model_destination == model.scope;
             let value = label.clone();
-            let trigger = columns
-                .trigger(("settings-model-row", i), label, ready, open)
+            let provider = model.choice.as_ref().map(|choice| choice.id.label().into());
+            let trigger = model_trigger(columns, ("settings-model-row", i), label, provider, ready)
                 .accessible_as(Role::ComboBox, model.label.clone())
                 .accessible_properties(move |node| {
                     node.set_has_popup(accesskit::HasPopup::Listbox);
@@ -232,14 +170,18 @@ impl Settings {
                     .with_parent(page_panel_id())
                     .wrap(
                         col()
-                            .w(columns.picker.max(px(230.)))
-                            .gap_1()
+                            .w(columns.picker_width().max(SETTINGS_MODEL_PICKER_MIN_WIDTH))
+                            .gap(SPACE_4)
                             .child(semantics::input(
                                 "settings-model-search",
                                 "Search Models",
                                 &self.filter,
                                 cx,
-                                Input::new(&self.filter),
+                                Field::input(
+                                    crate::appearance::ui(),
+                                    FieldKind::Settings,
+                                    Input::new(&self.filter),
+                                ),
                             ))
                             .child(models::options(
                                 &self.catalog,
@@ -262,13 +204,13 @@ impl Settings {
             };
             let name = col()
                 .min_w_0()
-                .gap(px(1.))
+                .gap(SPACE_1)
                 .child(
                     div()
                         .font_weight(FontWeight::MEDIUM)
                         .child(model.label.clone()),
                 )
-                .child(note(description).text_size(px(12.)));
+                .child(note(description));
             let label = columns.label().child(
                 row()
                     .items_start()
@@ -287,14 +229,7 @@ impl Settings {
                 .id(("model-destination", i))
                 .when(target, |row| {
                     let focus = &self.model_destination_focus;
-                    row.relative()
-                        .track_focus(focus)
-                        .rounded(px(7.))
-                        .focus(|style| {
-                            style
-                                .border_1()
-                                .border_color(crate::appearance::rgb(Color::AccentText))
-                        })
+                    Select::focus_target(crate::appearance::ui(), row.relative().track_focus(focus))
                         .on_key_down(cx.listener(move |s, event: &gpui::KeyDownEvent, w, cx| {
                             if s.model_destination_focus.is_focused(w)
                                 && matches!(event.keystroke.key.as_ref(), "enter" | "space")
@@ -344,6 +279,7 @@ impl Settings {
                 .when(model.overridden, |r| {
                     r.child(
                         Button::new(("reset-model", i))
+                            .design(ButtonSize::Compact)
                             .small()
                             .compact()
                             .ghost()
@@ -359,15 +295,8 @@ impl Settings {
                     )
                 });
             group = group.child(
-                row()
-                    .px(px(12.))
-                    .py(px(9.))
-                    .min_h(px(46.))
-                    .gap(px(12.))
-                    .when(i != 0 && i != 2, |r| {
-                        r.border_t_1()
-                            .border_color(crate::appearance::rgb(Color::Border))
-                    })
+                columns
+                    .row(crate::appearance::ui(), i != 0 && i != 2)
                     .child(label)
                     .child(controls),
             );
@@ -375,8 +304,8 @@ impl Settings {
         if self.model_rows.len() > 2 {
             content = content.child(
                 col()
-                    .gap(px(6.))
-                    .child(settings_heading("Connected Folders").ml(px(4.)))
+                    .gap(SPACE_6)
+                    .child(settings_heading("Connected Folders"))
                     .child(group),
             );
         } else {
@@ -386,9 +315,9 @@ impl Settings {
         let images = self.image_choices().len() > 1;
         if !ready || !images || self.data["selectedAvailable"] == false {
             content = content.child(
-                col()
-                    .items_start()
-                    .gap(px(4.))
+                row()
+                    .flex_wrap()
+                    .gap(SPACE_8)
                     .when(!ready, |d| {
                         let device = if cfg!(target_os = "macos") {
                             "Mac"
@@ -404,6 +333,7 @@ impl Settings {
                     })
                     .child(
                         Button::new("open-model-providers")
+                            .design(ButtonSize::Compact)
                             .small()
                             .compact()
                             .ghost()
@@ -419,6 +349,7 @@ impl Settings {
         if self.error.is_some() && !self.read_failed {
             content = content.child(
                 Button::new("refresh-models")
+                    .design(ButtonSize::Compact)
                     .small()
                     .compact()
                     .label("Try Again")

@@ -23,6 +23,7 @@ class Element:
     font_runs: list | None = None
     description: str = ""
     expanded: bool | None = None
+    sensitive: bool = False
 
     def record(self):
         return asdict(self)
@@ -85,7 +86,8 @@ def elements(pid, detailed=False, mapped_sizes=None):
                     else None)
         rows.append(Element(role, name, box, path, showing, states.contains(at.STATE_SELECTED),
                             states.contains(at.STATE_FOCUSED), mapped, text, fonts,
-                            node.description if detailed and role != "password text" else "", expanded))
+                            node.description if detailed and role != "password text" else "", expanded,
+                            states.contains(at.STATE_SENSITIVE)))
         for index in range(node.childCount):
             child = node.getChildAtIndex(index)
             if child is not None:

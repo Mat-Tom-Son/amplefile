@@ -3,6 +3,8 @@ use super::*;
 use amplefile_host::{HostClient, ManagementAct, Surface};
 use std::io;
 
+const COMPLETION_LIMIT: usize = 12;
+
 pub(super) struct Destination {
     pub(super) folder: PathBuf,
     pub(super) selected: Option<PathBuf>,
@@ -154,41 +156,44 @@ pub(super) fn complete(base: &Path, value: &str, show_hidden: bool) -> Vec<Compl
     let Ok(entries) = std::fs::read_dir(parent) else {
         return vec![];
     };
-    // Retain only the first page in name order, irrespective of directory size.
-    let mut page = std::collections::BTreeMap::new();
+    // Keep a single page in the release order, folders first and then by name.
+    let collation = places::collator();
+    let mut page: Vec<(String, Completion)> = Vec::with_capacity(COMPLETION_LIMIT);
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name();
-        let lower = name.to_string_lossy().to_lowercase();
-        if !lower.starts_with(&prefix)
+        let label = name.to_string_lossy();
+        if !label.to_lowercase().starts_with(&prefix)
             || !amplefile_core::entry_visible(parent, &name, show_hidden || prefix.starts_with('.'))
         {
             continue;
         }
-        let key = (lower, name);
-        if page.len() == 12 && page.last_key_value().is_some_and(|(last, _)| &key >= last) {
-            continue;
-        }
-        if entry.file_type().is_ok_and(|t| t.is_symlink())
+        let file_type = entry.file_type();
+        if file_type.as_ref().is_ok_and(|t| t.is_symlink())
             && path
                 .canonicalize()
                 .is_ok_and(|p| amplefile_core::is_reserved_path(&p))
         {
             continue;
         }
-        let directory = path.is_dir();
-        page.insert(
-            key,
-            Completion {
-                path,
-                folder: directory,
-            },
+        let folder = file_type.as_ref().map_or_else(
+            |_| path.is_dir(),
+            |kind| kind.is_dir() || (kind.is_symlink() && path.is_dir()),
         );
-        if page.len() > 12 {
-            page.pop_last();
+        let index = page.partition_point(|(name, item)| {
+            folder
+                .cmp(&item.folder)
+                .then_with(|| collation.compare(name, &label))
+                .is_le()
+        });
+        if index < COMPLETION_LIMIT {
+            if page.len() == COMPLETION_LIMIT {
+                page.pop();
+            }
+            page.insert(index, (label.into_owned(), Completion { path, folder }));
         }
     }
-    page.into_values().collect()
+    page.into_iter().map(|(_, item)| item).collect()
 }
 
 #[cfg(test)]
@@ -231,5 +236,20 @@ mod tests {
         for prefix in [".amplefile", "alias", "alias/private"] {
             assert!(locate(root.path(), prefix).is_err());
         }
+    }
+
+    #[test]
+    fn completions_list_folders_first_and_sort_numbers_naturally() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("Draft 1.txt"), []).unwrap();
+        fs::create_dir(root.path().join("Draft 10")).unwrap();
+        fs::create_dir(root.path().join("Draft 2")).unwrap();
+
+        let rows = complete(root.path(), "draft", false);
+        let names: Vec<_> = rows
+            .iter()
+            .map(|item| item.path.file_name().unwrap().to_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Draft 2", "Draft 10", "Draft 1.txt"]);
     }
 }

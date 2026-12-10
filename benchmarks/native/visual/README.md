@@ -18,8 +18,8 @@ are unavailable on PATH. No system installation is needed for that setup.
 Use the checkout's existing linker environment when building on Fedora.
 The baseline uses the debug desktop with the Rust development identity.
 
-- A full run exercises 53 states in dark and light at 1440 × 900, 96 DPI
-  and 100% app scale. The file window is maximized by the same EWMH
+- A full run exercises the states in `run.sh --help` in dark and light at
+  1440 × 900, 96 DPI and Standard Text Size. The file window is maximized by the same EWMH
   request. Settings, dialogs and the Agent retain the bounds picked by the
   app. Each uses Inter for interface text and the Original palette with a
   standard text size. Reduce Motion is set so frames measure settled layout.

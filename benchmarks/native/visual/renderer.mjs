@@ -26,7 +26,7 @@ for (let i = 0; i < 80 && !target; i++) {
     const [port] = (await readFile(join(state, "DevToolsActivePort"), "utf8")).split("\n");
     assert.match(port, /^\d+$/);
     const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`, {
-      signal: AbortSignal.timeout(1000),
+      signal: AbortSignal.timeout(1500),
     })).json();
     target = pages.find(page => page.type === "page" && new URL(page.url).pathname === "/index.html"
       && page.url.startsWith("amplefile-desktop://app/"));
@@ -36,7 +36,7 @@ for (let i = 0; i < 80 && !target; i++) {
 assert.ok(target, "The released renderer did not open");
 const socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(Error("Could not seed renderer preferences")), 5000);
+  const timer = setTimeout(() => reject(Error("Could not seed renderer preferences")), 15000);
   socket.addEventListener("open", () => socket.send(JSON.stringify({
     id: 1, method: "Runtime.evaluate", params: { returnByValue: true, expression:
       `Object.entries(${JSON.stringify(preferences)}).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));

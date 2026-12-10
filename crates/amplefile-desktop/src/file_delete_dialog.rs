@@ -1,7 +1,7 @@
 use crate::{FileManager, dialog::FileDialog};
 use amplefile_core::{ConnectedFolder, EntryKind, FileEntry};
 use amplefile_host::WindowAction;
-use gpui::{Context, Window, div, prelude::*};
+use gpui::{Context, Window};
 use gpui_component::button::ButtonVariant;
 use std::path::{Path, PathBuf};
 
@@ -33,7 +33,7 @@ impl FileManager {
             return;
         };
         let owner = cx.weak_entity();
-        FileDialog::new(question.title, move || div().child(question.body))
+        FileDialog::message(question.title, question.body)
             .confirm(question.label, ButtonVariant::Danger, move |window, cx| {
                 let _ = owner.update(cx, |view, cx| {
                     view.window_action(action.clone(), window, cx)

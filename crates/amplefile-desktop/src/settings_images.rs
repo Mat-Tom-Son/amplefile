@@ -182,23 +182,23 @@ impl Settings {
     }
     pub(super) fn image_providers(&self, cx: &Context<Self>) -> Div {
         let mut section = col()
-            .gap(px(8.))
+            .gap(SPACE_8)
             .child(
                 Description::new("image-providers-heading", Role::Heading, "Image Providers")
                     .wrap(settings_heading("Image Providers")),
             )
-            .child(
-                note("Optional. Codex makes pictures with your ChatGPT sign-in when it’s ready.")
-                    .text_size(px(crate::appearance::text_size() - 1.)),
-            );
+            .child(note(
+                "Optional. Codex makes pictures with your ChatGPT sign-in when it’s ready.",
+            ));
         let error = self.data["error"].as_str();
         if let Some(error) = error {
             section = section.child(
                 Description::new("image-provider-read-error", Role::Alert, error.to_owned())
                     .properties(|node| node.set_live(accesskit::Live::Assertive))
                     .wrap(
-                        col().gap_1().child(note(error.to_owned())).child(
+                        col().gap(SPACE_4).child(note(error.to_owned())).child(
                             Button::new("retry-image-providers")
+                                .design(ButtonSize::Settings)
                                 .label("Try Again")
                                 .accessible()
                                 .disabled(self.busy)
@@ -213,7 +213,7 @@ impl Settings {
             return section.when(error.is_none(), |section| {
                 section.child(
                     row()
-                        .gap(px(6.))
+                        .gap(SPACE_6)
                         .child(crate::controls::spinner("image-providers-busy", 16.))
                         .child(note("Loading Image Providers…")),
                 )
@@ -240,6 +240,7 @@ impl Settings {
                     .child(note("Image keys changed in another window."))
                     .child(
                         Button::new("reload-image-key")
+                            .design(ButtonSize::Compact)
                             .compact()
                             .label("Reload")
                             .accessible()
@@ -302,8 +303,7 @@ impl Settings {
                         row.child(semantics::text(("image-key-downgrade", i), message, note(message)))
                     })
                     .child(
-                        note(if saved { "New API Key" } else { "API Key" })
-                            .text_size(px(crate::appearance::text_size() - 1.)),
+                        note(if saved { "New API Key" } else { "API Key" }),
                     )
                     .child(
                         row()
@@ -314,7 +314,7 @@ impl Settings {
                                         format!("{name} API Key"),
                                         &self.images.key,
                                         cx,
-                                        Input::new(&self.images.key).disabled(self.images.saving),
+                                        Field::input(crate::appearance::ui(), FieldKind::Settings, Input::new(&self.images.key).disabled(self.images.saving)),
                                     )
                                     .properties(|node| {
                                         node.set_role(Role::PasswordInput);
@@ -328,6 +328,7 @@ impl Settings {
                             )
                             .child(
                                 Button::new(("image-key-show", i))
+                                    .design(ButtonSize::Compact)
                                     .compact()
                                     .ghost()
                                     .xsmall()
@@ -372,6 +373,7 @@ impl Settings {
                         .child(div().flex_1())
                         .child(
                             Button::new(("image-key-cancel", i))
+                                .design(ButtonSize::Compact)
                                 .accessible()
                                 .compact()
                                 .label("Cancel")
@@ -402,9 +404,7 @@ impl Settings {
             if let Some((who, feedback)) = &self.images.feedback
                 && who == &id
             {
-                provider_row = provider_row.child(
-                    note(feedback.clone()).text_size(px(crate::appearance::text_size() - 1.)),
-                );
+                provider_row = provider_row.child(note(feedback.clone()));
             }
             list = list.child(provider_row);
         }
@@ -440,7 +440,7 @@ impl Settings {
     }
     pub(super) fn image_models(
         &self,
-        columns: model_page::ModelColumns,
+        columns: amplefile_desktop::ui::ModelColumns,
         cx: &Context<Self>,
     ) -> Div {
         let choices = self.image_choices();
@@ -451,27 +451,27 @@ impl Settings {
             .unwrap_or("Automatic");
         let i = self.model_rows.len();
         let open = self.model_row == Some(i);
-        let trigger = columns
-            .trigger(
-                "image-model-menu",
-                label.to_owned(),
-                choices.len() > 1,
-                open,
-            )
-            .accessible_as(Role::ComboBox, "Image Model")
-            .accessible_properties({
-                let label = label.to_owned();
-                move |node| {
-                    node.set_expanded(open);
-                    node.set_has_popup(accesskit::HasPopup::Listbox);
-                    node.set_value(label);
-                }
-            })
-            .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
-                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                    s.open_model_row(i, !open, w, cx);
-                }
-            }));
+        let trigger = model_page::model_trigger(
+            columns,
+            "image-model-menu",
+            label.to_owned(),
+            None,
+            choices.len() > 1,
+        )
+        .accessible_as(Role::ComboBox, "Image Model")
+        .accessible_properties({
+            let label = label.to_owned();
+            move |node| {
+                node.set_expanded(open);
+                node.set_has_popup(accesskit::HasPopup::Listbox);
+                node.set_value(label);
+            }
+        })
+        .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
+            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                s.open_model_row(i, !open, w, cx);
+            }
+        }));
         let mut menu = crate::motion::MotionPopover::new(
             "image-model-picker",
             open,
@@ -482,11 +482,7 @@ impl Settings {
         .track_focus(&self.filter.read(cx).focus_handle(cx));
         if open {
             let query = self.filter.read(cx).value().to_lowercase();
-            let mut list = col()
-                .id("image-options")
-                .max_h(px(220.))
-                .overflow_y_scroll()
-                .gap_0();
+            let mut list = ListBox::scrollable("image-options").max_h(SETTINGS_MODEL_LIST_HEIGHT);
             let mut any = false;
             for (
                 n,
@@ -526,13 +522,17 @@ impl Settings {
                     .with_parent(page_panel_id())
                     .wrap(
                         col()
-                            .w(px(270.))
+                            .w(SETTINGS_MODEL_MENU_WIDTH)
                             .child(semantics::input(
                                 "image-model-search",
                                 "Search Models",
                                 &self.filter,
                                 cx,
-                                Input::new(&self.filter),
+                                Field::input(
+                                    crate::appearance::ui(),
+                                    FieldKind::Settings,
+                                    Input::new(&self.filter),
+                                ),
                             ))
                             .child(
                                 Description::new("image-model-list", Role::ListBox, "Image Models")
@@ -542,10 +542,8 @@ impl Settings {
             );
         }
         let mut panel = settings_card().child(
-            row()
-                .px(px(12.))
-                .py(px(9.))
-                .gap(px(12.))
+            columns
+                .row(crate::appearance::ui(), false)
                 .child(columns.label().child("Image Model"))
                 .child(columns.controls().child(menu)),
         );

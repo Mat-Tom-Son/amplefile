@@ -1,5 +1,6 @@
 //! File-window components based on the released Linux interface.
 
+mod appearance;
 mod button;
 mod conversation;
 mod ellipsis;
@@ -7,10 +8,12 @@ pub mod icons;
 mod menu;
 mod overlays;
 mod rows;
+mod settings;
 mod surfaces;
 pub mod tokens;
 mod tour;
 
+pub use appearance::{AppearancePreview, PresetSwatch};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
 pub use conversation::{
     ChatHeader, ChatPicture, ChildChatRow, ComposerMenu, ComposerMeta, Transcript, WorkQuestion,
@@ -22,7 +25,11 @@ pub use rows::{
     InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
 };
-pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};
+pub use settings::{
+    CustomizePane, ModelColumns, NumberField, ProviderChoice, SegmentedControl, Select,
+    SettingsPane, SettingsRow, ShortcutRow,
+};
+pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind, ListBox, PathSheetFrame};
 pub use tour::{TourCard, TourCardKind, TourPlacement};
 
 use gpui::{Div, Rgba, SharedString, div, prelude::*};
@@ -71,6 +78,12 @@ impl Ui {
     /// Single-line labels used by the release's text-overflow: ellipsis rules.
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
         self.ellipsized(value.into(), style, false)
+    }
+
+    /// .fm-goto-path keeps the name and nearest parents at the end.
+    pub fn path_label(self, path: impl Into<SharedString>) -> Div {
+        self.ellipsized(path.into(), Text::Compact, true)
+            .text_right()
     }
 
     fn ellipsized(self, value: SharedString, style: Text, trim_start: bool) -> Div {

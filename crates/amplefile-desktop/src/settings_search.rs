@@ -285,7 +285,7 @@ pub(crate) fn progress_bar(id: String, label: String, progress: IndexProgress) -
     description.wrap(
         div()
             .w_full()
-            .h(px(6.))
+            .h(SPACE_6)
             .relative()
             .overflow_hidden()
             .rounded_full()
@@ -602,12 +602,13 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
             move |checked, w, cx| change(checked, w, cx),
         ));
     let card = settings_card()
-        .p(px(14.))
-        .gap(px(6.))
+        .px(SPACE_14)
+        .py(SPACE_8)
+        .gap(SPACE_2)
         .child(
             row()
                 .justify_between()
-                .child(settings_heading("Smart Search"))
+                .child(settings_heading("Smart Search").px(gpui::Pixels::ZERO))
                 .child(switch),
         )
         .child(note(if enabled {
@@ -615,7 +616,7 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
         } else {
             "Name and text search are available."
         }));
-    let mut body = col().gap(px(18.)).child(card);
+    let mut body = col().gap(SPACE_18).child(card);
     if enabled {
         if let Some(error) = settings.data["foldersError"].as_str() {
             body = body
@@ -634,6 +635,7 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                 .child(
                     row().child(
                         Button::new("retry-search-folders")
+                            .design(ButtonSize::Settings)
                             .label("Try Again")
                             .accessible()
                             .disabled(settings.busy)
@@ -656,8 +658,8 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
             let name = folder.name.clone();
             let label = folder.phase.label();
             let mut card = settings_card()
-                .p(px(14.))
-                .gap(px(6.))
+                .p(SPACE_14)
+                .gap(SPACE_6)
                 .child(settings_heading(folder.name))
                 .child(
                     Description::new("search-folder-status", Role::Status, label)

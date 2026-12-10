@@ -75,7 +75,7 @@ fn connected_menu(
         .entry(PopupMenuItem::new(item).on_click(move |_, w, cx| {
             let view = view.clone();
             let folder = folder.clone();
-            crate::dialog::FileDialog::new(format!("{confirm} {}?", folder.name), move || body)
+            crate::dialog::FileDialog::message(format!("{confirm} {}?", folder.name), body)
                 .confirm(confirm, ButtonVariant::Danger, move |_, cx| {
                     if let Some(owner) = view.upgrade() {
                         let state = owner.read(cx).state.clone();
