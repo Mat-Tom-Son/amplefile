@@ -99,7 +99,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+Down"])?;
     empty_folder()?;
     xd(&["key", "ctrl+v"])?;
-    accessibility.find(atspi::Role::Notification, "Copy files or folders before pasting.")?;
+    accessibility.find(
+        atspi::Role::Notification,
+        "Copy files or folders before pasting.",
+    )?;
     empty_folder()?;
     xd(&["key", "ctrl+bracketleft"])?;
     click_entry("Source.txt", "3")?;
