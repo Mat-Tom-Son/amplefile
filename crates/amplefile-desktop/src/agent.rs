@@ -11,6 +11,7 @@ use amplefile_host::HostClient;
 use gpui::Global;
 pub(super) use history::{Edit as HistoryEdit, History};
 pub const SCOPE: &str = "amplefile-agent";
+pub(crate) const MESSAGE_HINT: &str = "Message AmpleFile Agent";
 actions!(management, [OpenAgent, ToggleAgent]);
 struct AgentHandle(gpui::AnyWindowHandle, gpui::WeakEntity<FileManager>);
 impl Global for AgentHandle {}
@@ -250,9 +251,9 @@ impl FileManager {
         self.agent_state.load_error = None;
         self.chat.tab = chat::PanelTab::Chat;
         self.chat.busy = true;
-        self.chat.input.update(cx, |s, cx| {
-            s.set_placeholder("Message the AmpleFile Agent", w, cx)
-        });
+        self.chat
+            .input
+            .update(cx, |s, cx| s.set_placeholder(MESSAGE_HINT, w, cx));
         let state = self.state.clone();
         let executor = cx.background_executor().clone();
         let work = executor.clone().spawn(async move {

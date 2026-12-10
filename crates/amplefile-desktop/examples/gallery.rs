@@ -583,7 +583,13 @@ impl Gallery {
                         ui,
                         FieldKind::Message,
                         "Message AmpleFile Agent",
-                        None::<Div>,
+                        Some(ComposerMeta::agent_command(
+                            ui,
+                            "Send Message",
+                            ui.palette.selected,
+                            false,
+                            false,
+                        )),
                     ))
                     .child(ComposerMeta::place(ComposerMeta::layout().child(
                         ComposerMeta::model(ui, "agent-model", model, true, false, false, false),

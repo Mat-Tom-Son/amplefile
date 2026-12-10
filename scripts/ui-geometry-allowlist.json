@@ -4,7 +4,7 @@
   "appearance/theme.rs": 4,
   "attachments.rs": 7,
   "connected_folder_icons.rs": 1,
-  "controls.rs": 17,
+  "controls.rs": 15,
   "controls/disclosure.rs": 5,
   "controls/scrollbar.rs": 3,
   "file_icons.rs": 1,

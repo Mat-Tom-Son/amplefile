@@ -1,5 +1,5 @@
 use super::{
-    Button, ButtonSize, ButtonVariant, Ui, button::feedback, column, icons, row, tokens::*,
+    Button, ButtonSize, ButtonVariant, Tooltip, Ui, button::feedback, column, icons, row, tokens::*,
 };
 use gpui::{
     BoxShadow, Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, Styled, div,
@@ -55,7 +55,7 @@ impl ChatHeader {
                     SPACE_12,
                 )),
             ui,
-            open.then_some(ui.palette.hover),
+            open.then_some(ui.palette.capsule),
             false,
             Some(0.95),
         )
@@ -223,6 +223,50 @@ impl ComposerMenu {
 pub struct ComposerMeta;
 
 impl ComposerMeta {
+    /// The Agent's .composer-action keeps its glyph visible when disabled.
+    pub fn agent_command(
+        ui: Ui,
+        label: &'static str,
+        idle_fill: Rgba,
+        running: bool,
+        enabled: bool,
+    ) -> Stateful<Div> {
+        row()
+            .id("send-stop")
+            .justify_center()
+            .size(SEND_SIZE)
+            .rounded(RADIUS_CAPSULE)
+            .text_color(if enabled {
+                ui.palette.on_accent
+            } else {
+                ui.palette.muted
+            })
+            .bg(if enabled {
+                ui.palette.accent
+            } else {
+                idle_fill
+            })
+            .when(enabled, |button| {
+                button
+                    .cursor_default()
+                    .hover(move |mut style| {
+                        style.paint_brightness = Some(if running { 1.08 } else { 1.06 });
+                        style
+                    })
+                    .when(!running, |button| {
+                        button.active(|mut style| {
+                            style.paint_brightness = Some(0.92);
+                            style
+                        })
+                    })
+            })
+            .child(icons::glyph(
+                if running { "stop" } else { "send" },
+                if running { SPACE_10 } else { SMALL_ICON },
+            ))
+            .tooltip(move |_, cx| Tooltip::view(ui, label, cx))
+    }
+
     pub fn layout() -> Div {
         row().w_full().min_w_0().h(HEADING_ACTION).gap(SPACE_6)
     }

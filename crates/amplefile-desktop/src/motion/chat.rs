@@ -369,7 +369,7 @@ pub fn question_choice(
     use crate::appearance::{rgb, theme::Color};
     use gpui_component::button::{ButtonCustomVariant, ButtonVariant};
 
-    let accent = gpui::rgb(appearance::accent_roles().focus);
+    let accent = appearance::chat_ui().palette.accent;
     let fill = |a| gpui::Rgba { a, ..accent }.into();
     let tint = ButtonCustomVariant::new(cx)
         .color(fill(0.08))
@@ -383,7 +383,7 @@ pub fn question_choice(
 }
 
 pub fn question_choice_inset() -> impl IntoElement {
-    let accent = gpui::rgb(appearance::accent_roles().focus);
+    let accent = appearance::chat_ui().palette.accent;
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {

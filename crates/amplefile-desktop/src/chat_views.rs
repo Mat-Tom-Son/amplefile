@@ -1024,7 +1024,7 @@ impl FileManager {
         let disabled = self.agent_send_pending();
         let input = self.chat.input.read(cx);
         let label = if self.agent {
-            "Message AmpleFile Agent".into()
+            crate::agent::MESSAGE_HINT.into()
         } else if self.chat.tab == PanelTab::Chat || self.reference_summary().0 > 0 {
             self.composer_hint()
         } else {

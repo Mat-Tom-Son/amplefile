@@ -221,7 +221,11 @@ impl FileManager {
                         .w_full()
                         .min_w_0()
                         .child(o.label.clone())
-                        .children(o.description.as_ref().map(|text| caption(text.clone())))
+                        .children(
+                            o.description
+                                .as_ref()
+                                .map(|text| WorkQuestion::heading(ui, text.clone())),
+                        )
                         .children(o.preview.as_ref().map(|text| {
                             caption(text.clone()).font_family(crate::appearance::code_family())
                         })),

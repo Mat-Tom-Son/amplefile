@@ -125,45 +125,14 @@ pub(crate) fn agent_composer_button(
     running: bool,
     enabled: bool,
 ) -> Stateful<Div> {
-    let accent = appearance::accent_roles();
-    div()
-        .id("send-stop")
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(28.))
-        .rounded_full()
-        .text_color(if enabled {
-            gpui::rgb(accent.on_solid)
-        } else {
-            appearance::rgb(Color::TextMuted)
-        })
-        .bg(if enabled {
-            gpui::rgb(accent.solid)
-        } else {
-            appearance::rgb(Color::ControlSelected)
-        })
-        .when(enabled, |button| {
-            button
-                .cursor_default()
-                .hover(move |mut style| {
-                    style.paint_brightness = Some(if running { 1.08 } else { 1.06 });
-                    style
-                })
-                .when(!running, |button| {
-                    button.active(|mut style| {
-                        style.paint_brightness = Some(0.92);
-                        style
-                    })
-                })
-        })
-        .transition_feedback(110, enabled.then_some(CONTROL_PRESS_SCALE))
-        .child(
-            svg()
-                .path(if running { "stop" } else { "send" })
-                .size(px(if running { 10. } else { 14. })),
-        )
-        .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
+    amplefile_desktop::ui::ComposerMeta::agent_command(
+        appearance::ui(),
+        label,
+        appearance::rgb(Color::ControlSelected),
+        running,
+        enabled,
+    )
+    .transition_feedback(110, enabled.then_some(CONTROL_PRESS_SCALE))
 }
 
 pub(crate) fn text_button(
