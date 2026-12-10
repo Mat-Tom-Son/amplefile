@@ -1,10 +1,18 @@
 //! Drive rows, their navigation menu and mount and eject controls.
 use super::*;
-use amplefile_desktop::ui::{icons, tokens};
+use amplefile_desktop::ui::{NavRow, NavRowKind, SectionHeader, tokens};
 
 impl FileManager {
-    pub(super) fn sidebar_drives(&self, cx: &Context<Self>) -> impl IntoElement {
-        let mut drives = column().child(section("Drives"));
+    pub(super) fn sidebar_drives(
+        &self,
+        width: gpui::Pixels,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let ui = crate::appearance::ui();
+        let mut drives = column()
+            .w(width)
+            .flex_shrink_0()
+            .child(SectionHeader::render(ui, "Drives", None::<Div>));
         use crate::drives::DriveInventory;
         let ejecting = DriveInventory::ejecting(cx);
         let rows = DriveInventory::rows(cx);
@@ -38,34 +46,30 @@ impl FileManager {
                 }
             });
             let tooltip_name = drive.name.clone();
-            let entry = row()
-                .id(key)
-                .flex_1()
-                .min_w_0()
-                .h(px(29.))
-                .gap(px(8.))
-                .pl(px(12.))
-                .pr(px(4.))
-                .rounded(px(6.))
-                .tooltip(move |w, cx| {
-                    let tooltip = capacity.as_ref().map_or_else(
-                        || tooltip_name.clone(),
-                        |space| format!("{tooltip_name}\n{space}"),
-                    );
-                    Tooltip::new(tooltip).build(w, cx)
-                })
-                .child(icon("drive", 17., BLUE))
-                .child(div().min_w_0().truncate().child(drive.name.clone()));
+            let entry = NavRow::render(
+                ui,
+                key,
+                NavRowKind::Place { depth: 0 },
+                active,
+                place_icon("drive"),
+                ui.ellipsis(drive.name.clone(), tokens::Text::Body),
+            )
+            .when(drive.ejectable && mounted, |row| {
+                row.pr(tokens::NAV_EJECT_END)
+            })
+            .tooltip(move |w, cx| {
+                let tooltip = capacity.as_ref().map_or_else(
+                    || tooltip_name.clone(),
+                    |space| format!("{tooltip_name}\n{space}"),
+                );
+                Tooltip::new(tooltip).build(w, cx)
+            });
             let eject = (drive.ejectable && mounted).then(|| {
                 let id = gpui::SharedString::from(format!("drive-eject:{}", drive.id));
-                let button = div()
-                    .id(id.clone())
-                    .mr(px(8.))
-                    .rounded(px(4.))
-                    .px(px(3.))
-                    .control_feedback()
-                    .child(icons::glyph("eject", tokens::SMALL_ICON))
-                    .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx));
+                let button = IconButton::new(ui, id.clone(), "Eject", "eject")
+                    .size(IconButtonSize::Heading)
+                    .disabled(pending || ejecting)
+                    .build();
                 let eject = Description::new(id, Role::Button, format!("Eject {}", drive.name));
                 let target = drive.clone();
                 if pending || ejecting {
@@ -81,6 +85,7 @@ impl FileManager {
                                 this.drive_action(target.clone(), true, w, cx)
                             }),
                         )
+                        .inset_focus()
                         .into_any_element()
                 }
             });
@@ -93,7 +98,7 @@ impl FileManager {
                 let target = path.clone();
                 sidebar_navigation(
                     desc,
-                    entry.control_feedback(),
+                    entry,
                     Location::Folder(path.clone()),
                     move |this, w, cx| this.go(path.clone(), w, cx),
                     cx,
@@ -105,20 +110,20 @@ impl FileManager {
                 .into_any_element()
             } else {
                 desc.press(
-                    entry.control_feedback(),
+                    entry,
                     cx.listener(move |this, _, w, cx| {
                         this.drive_action(drive.clone(), false, w, cx)
                     }),
                 )
+                .inset_focus()
                 .into_any_element()
             };
             drives = drives.child(
-                row()
+                div()
+                    .relative()
                     .w_full()
-                    .rounded(px(6.))
-                    .when(active, |row| row.bg(rgb(selection_marker(true))))
                     .child(entry)
-                    .children(eject),
+                    .children(eject.map(|action| NavRow::action(action, tokens::SPACE_6))),
             );
         }
         Description::new("sidebar-drives", Role::Group, "Drives").wrap(drives)

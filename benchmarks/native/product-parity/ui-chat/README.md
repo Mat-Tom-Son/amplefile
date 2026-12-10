@@ -79,8 +79,8 @@ to the extracted executable, `VISUAL_RUST` to the candidate, and
 The harness launches with private HOME and XDG directories, Xvfb, and D-Bus.
 
 ```sh
-for scale in 1.0 1.2; do
-  benchmarks/native/visual/run.sh --text-scale "$scale" --measure-chat \
+for text_size in standard large; do
+  benchmarks/native/visual/run.sh --text-size "$text_size" --measure-chat \
     --state worker-chat --state message-suggestions --state model-picker \
     --state context-control --state agent-popover
 done

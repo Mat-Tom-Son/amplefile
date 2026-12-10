@@ -84,6 +84,7 @@ pub fn asset(path: &str) -> Option<&'static [u8]> {
         "branch-fork" => include_bytes!("../../assets/fluent/branch-fork.svg"),
         "back" => include_bytes!("../../assets/fluent/back.svg"),
         "chat-archive" => include_bytes!("../../assets/fluent/chat-archive.svg"),
+        "caret-right" => include_bytes!("../../assets/fluent/caret-right.svg"),
         "chat" => include_bytes!("../../assets/fluent/chat.svg"),
         "checkbox-checked" => include_bytes!("../../assets/fluent/checkbox-checked.svg"),
         "checkbox-unchecked" => include_bytes!("../../assets/fluent/checkbox-unchecked.svg"),

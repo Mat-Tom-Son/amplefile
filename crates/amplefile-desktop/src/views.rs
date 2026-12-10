@@ -211,10 +211,6 @@ pub(super) fn caption(text: impl Into<SharedString>) -> Div {
         .text_color(rgb(MUTED))
         .child(text.into())
 }
-pub(super) fn selection_marker(active: bool) -> Color {
-    if active { ACTIVE } else { SIDE }
-}
-
 impl FileManager {
     fn info(&mut self, width: f32, disclosure: f32, cx: &mut Context<Self>) -> Div {
         if self.is_trash() {

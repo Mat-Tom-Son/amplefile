@@ -4,6 +4,9 @@ Phase 1 measures the Linux 0.4.1 file manager, adds shared GPUI components, and
 uses them in the sidebar pilot, Info actions, Worker message box, and toolbar.
 The existing Appearance roles supply the app colors.
 
+The sidebar alignment round adds four pairs from a shared Research Atlas
+profile and a 2 px horizontal geometry gate. [Sidebar alignment](sidebar/README.md)
+
 ## Release contract
 
 [Computed geometry](linux-0.4.1-geometry.json) records each matching element

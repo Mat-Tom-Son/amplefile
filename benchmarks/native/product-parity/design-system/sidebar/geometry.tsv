@@ -1,0 +1,349 @@
+variant	element	part	release x	release width	Rust x	Rust width	x delta	width delta
+light-1	Sidebar	box	0	228	0	228	0	0
+light-1	Recents	box	10	207	10	207	0	0
+light-1	Recents	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Recents	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	Recents	title	57	152	57.0	152.0	0.0	0.0
+light-1	Trash	box	10	207	10	207	0	0
+light-1	Trash	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Trash	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	Trash	title	57	152	57.0	152.0	0.0	0.0
+light-1	Standard Folders	heading	10	207	10.0	207.0	0.0	0.0
+light-1	Standard Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+light-1	Add a Folder to the Sidebar	box	195	20	195	20	0	0
+light-1	Desktop	box	10	207	10	207	0	0
+light-1	Desktop	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Desktop	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	Desktop	title	57	152	57.0	152.0	0.0	0.0
+light-1	Documents	box	10	207	10	207	0	0
+light-1	Documents	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Documents	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	Documents	title	57	152	57.0	152.0	0.0	0.0
+light-1	Downloads	box	10	207	10	207	0	0
+light-1	Downloads	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Downloads	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	Downloads	title	57	152	57.0	152.0	0.0	0.0
+light-1	Pictures	box	10	207	10	207	0	0
+light-1	Pictures	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Pictures	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	Pictures	title	57	152	57.0	152.0	0.0	0.0
+light-1	home	box	10	207	10	207	0	0
+light-1	home	icon	31	18	31.0	18.0	0.0	0.0
+light-1	home	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	home	title	57	152	57.0	152.0	0.0	0.0
+light-1	Project Notes	box	10	207	10	207	0	0
+light-1	Project Notes	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Project Notes	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	Project Notes	title	57	152	57.0	152.0	0.0	0.0
+light-1	Connected Folders	heading	10	207	10.0	207.0	0.0	0.0
+light-1	Connected Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+light-1	Add a Connected Folder	box	195	20	195	20	0	0
+light-1	Hide Connected Folders inside Research Atlas	box	14	15	14	15	0	0
+light-1	Research Atlas	box	10	207	10	207	0	0
+light-1	Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Research Atlas	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+light-1	Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+light-1	Field Studies	box	10	207	10	207	0	0
+light-1	Field Studies	icon	47	18	47.0	18.0	0.0	0.0
+light-1	Field Studies	glyph	47.296875	17.390625	47.0	18.0	-0.297	0.609
+light-1	Field Studies	title	73	136	73.0	136.0	0.0	0.0
+light-1	Drives	heading	10	207	10.0	207.0	0.0	0.0
+light-1	Drives	heading-title	18	197	18.0	197.0	0.0	0.0
+light-1	File System	box	10	207	10	207	0	0
+light-1	File System	icon	31	18	31.0	18.0	0.0	0.0
+light-1	File System	glyph	32	16	32.0	16.0	0.0	0.0
+light-1	File System	title	57	152	57.0	152.0	0.0	0.0
+light-1	Chats	heading	10	207	10.0	207.0	0.0	0.0
+light-1	Chats	box	14	173	14	173	0	0
+light-1	Chats	heading-chevron	53	12	53.0	12.0	0.0	0.0
+light-1	New Chat	box	191	24	191	24	0	0
+light-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	box	10	207	10	207	0	0
+light-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+light-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+light-1	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	box	191	24	191	24	0	0
+light-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	box	10	207	10	207	0	0
+light-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+light-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+light-1	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas	box	191	24	191	24	0	0
+light-1	Compare the North and South Field Studies Before the Workshop — Field Studies	box	10	207	10	207	0	0
+light-1	Compare the North and South Field Studies Before the Workshop — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Compare the North and South Field Studies Before the Workshop — Field Studies	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+light-1	Compare the North and South Field Studies Before the Workshop — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+light-1	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	box	191	24	191	24	0	0
+light-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	box	10	207	10	207	0	0
+light-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+light-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+light-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+light-1	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	box	191	24	191	24	0	0
+light-1	Update Pi	box	10	207	10	207	0	0
+light-1	Update Pi	icon	17	18	17.0	18.0	0.0	0.0
+light-1	Update Pi	glyph	22	8	22.0	8.0	0.0	0.0
+light-1	Update Pi	title	43	166	43.0	166.0	0.0	0.0
+light-1	Hide Pi Update	box	193	20	193	20	0	0
+light-1	Settings	box	10	207	10	207	0	0
+light-1	Settings	icon	17	18	17.0	18.0	0.0	0.0
+light-1	Settings	glyph	18	16	18.0	16.0	0.0	0.0
+light-1	Settings	title	43	166	43.0	166.0	0.0	0.0
+dark-1	Sidebar	box	0	228	0	228	0	0
+dark-1	Recents	box	10	207	10	207	0	0
+dark-1	Recents	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Recents	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	Recents	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Trash	box	10	207	10	207	0	0
+dark-1	Trash	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Trash	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	Trash	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Standard Folders	heading	10	207	10.0	207.0	0.0	0.0
+dark-1	Standard Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+dark-1	Add a Folder to the Sidebar	box	195	20	195	20	0	0
+dark-1	Desktop	box	10	207	10	207	0	0
+dark-1	Desktop	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Desktop	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	Desktop	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Documents	box	10	207	10	207	0	0
+dark-1	Documents	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Documents	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	Documents	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Downloads	box	10	207	10	207	0	0
+dark-1	Downloads	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Downloads	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	Downloads	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Pictures	box	10	207	10	207	0	0
+dark-1	Pictures	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Pictures	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	Pictures	title	57	152	57.0	152.0	0.0	0.0
+dark-1	home	box	10	207	10	207	0	0
+dark-1	home	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	home	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	home	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Project Notes	box	10	207	10	207	0	0
+dark-1	Project Notes	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Project Notes	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	Project Notes	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Connected Folders	heading	10	207	10.0	207.0	0.0	0.0
+dark-1	Connected Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+dark-1	Add a Connected Folder	box	195	20	195	20	0	0
+dark-1	Hide Connected Folders inside Research Atlas	box	14	15	14	15	0	0
+dark-1	Research Atlas	box	10	207	10	207	0	0
+dark-1	Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Research Atlas	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+dark-1	Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Field Studies	box	10	207	10	207	0	0
+dark-1	Field Studies	icon	47	18	47.0	18.0	0.0	0.0
+dark-1	Field Studies	glyph	47.296875	17.390625	47.0	18.0	-0.297	0.609
+dark-1	Field Studies	title	73	136	73.0	136.0	0.0	0.0
+dark-1	Drives	heading	10	207	10.0	207.0	0.0	0.0
+dark-1	Drives	heading-title	18	197	18.0	197.0	0.0	0.0
+dark-1	File System	box	10	207	10	207	0	0
+dark-1	File System	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	File System	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1	File System	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Chats	heading	10	207	10.0	207.0	0.0	0.0
+dark-1	Chats	box	14	173	14	173	0	0
+dark-1	Chats	heading-chevron	53	12	53.0	12.0	0.0	0.0
+dark-1	New Chat	box	191	24	191	24	0	0
+dark-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	box	10	207	10	207	0	0
+dark-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+dark-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	box	191	24	191	24	0	0
+dark-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	box	10	207	10	207	0	0
+dark-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+dark-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas	box	191	24	191	24	0	0
+dark-1	Compare the North and South Field Studies Before the Workshop — Field Studies	box	10	207	10	207	0	0
+dark-1	Compare the North and South Field Studies Before the Workshop — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Compare the North and South Field Studies Before the Workshop — Field Studies	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+dark-1	Compare the North and South Field Studies Before the Workshop — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	box	191	24	191	24	0	0
+dark-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	box	10	207	10	207	0	0
+dark-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+dark-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	glyph	31.296875	17.390625	31.0	18.0	-0.297	0.609
+dark-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+dark-1	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	box	191	24	191	24	0	0
+dark-1	Update Pi	box	10	207	10	207	0	0
+dark-1	Update Pi	icon	17	18	17.0	18.0	0.0	0.0
+dark-1	Update Pi	glyph	22	8	22.0	8.0	0.0	0.0
+dark-1	Update Pi	title	43	166	43.0	166.0	0.0	0.0
+dark-1	Hide Pi Update	box	193	20	193	20	0	0
+dark-1	Settings	box	10	207	10	207	0	0
+dark-1	Settings	icon	17	18	17.0	18.0	0.0	0.0
+dark-1	Settings	glyph	18	16	18.0	16.0	0.0	0.0
+dark-1	Settings	title	43	166	43.0	166.0	0.0	0.0
+light-1.2	Sidebar	box	0	228	0	228	0	0
+light-1.2	Recents	box	10	207	10	207	0	0
+light-1.2	Recents	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Recents	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	Recents	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Trash	box	10	207	10	207	0	0
+light-1.2	Trash	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Trash	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	Trash	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Standard Folders	heading	10	207	10.0	207.0	0.0	0.0
+light-1.2	Standard Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+light-1.2	Add a Folder to the Sidebar	box	195	20	195	20	0	0
+light-1.2	Desktop	box	10	207	10	207	0	0
+light-1.2	Desktop	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Desktop	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	Desktop	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Documents	box	10	207	10	207	0	0
+light-1.2	Documents	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Documents	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	Documents	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Downloads	box	10	207	10	207	0	0
+light-1.2	Downloads	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Downloads	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	Downloads	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Pictures	box	10	207	10	207	0	0
+light-1.2	Pictures	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Pictures	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	Pictures	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	home	box	10	207	10	207	0	0
+light-1.2	home	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	home	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	home	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Project Notes	box	10	207	10	207	0	0
+light-1.2	Project Notes	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Project Notes	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	Project Notes	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Connected Folders	heading	10	207	10.0	207.0	0.0	0.0
+light-1.2	Connected Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+light-1.2	Add a Connected Folder	box	195	20	195	20	0	0
+light-1.2	Hide Connected Folders inside Research Atlas	box	14	15	14	15	0	0
+light-1.2	Research Atlas	box	10	207	10	207	0	0
+light-1.2	Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Research Atlas	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+light-1.2	Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Field Studies	box	10	207	10	207	0	0
+light-1.2	Field Studies	icon	47	18	47.0	18.0	0.0	0.0
+light-1.2	Field Studies	glyph	47	20.875	46.0	20.0	-1.0	-0.875
+light-1.2	Field Studies	title	73	136	73.0	136.0	0.0	0.0
+light-1.2	Drives	heading	10	207	10.0	207.0	0.0	0.0
+light-1.2	Drives	heading-title	18	197	18.0	197.0	0.0	0.0
+light-1.2	File System	box	10	207	10	207	0	0
+light-1.2	File System	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	File System	glyph	32	16	32.0	16.0	0.0	0.0
+light-1.2	File System	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Chats	heading	10	207	10.0	207.0	0.0	0.0
+light-1.2	Chats	box	14	173	14	173	0	0
+light-1.2	Chats	heading-chevron	59.15625	12	59.0	12.0	-0.156	0.0
+light-1.2	New Chat	box	191	24	191	24	0	0
+light-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	box	10	207	10	207	0	0
+light-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+light-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	box	191	24	191	24	0	0
+light-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	box	10	207	10	207	0	0
+light-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+light-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas	box	191	24	191	24	0	0
+light-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	box	10	207	10	207	0	0
+light-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+light-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	box	191	24	191	24	0	0
+light-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	box	10	207	10	207	0	0
+light-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+light-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+light-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+light-1.2	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	box	191	24	191	24	0	0
+light-1.2	Update Pi	box	10	207	10	207	0	0
+light-1.2	Update Pi	icon	17	18	17.0	18.0	0.0	0.0
+light-1.2	Update Pi	glyph	22	8	22.0	8.0	0.0	0.0
+light-1.2	Update Pi	title	43	166	43.0	166.0	0.0	0.0
+light-1.2	Hide Pi Update	box	193	20	193	20	0	0
+light-1.2	Settings	box	10	207	10	207	0	0
+light-1.2	Settings	icon	17	18	17.0	18.0	0.0	0.0
+light-1.2	Settings	glyph	18	16	18.0	16.0	0.0	0.0
+light-1.2	Settings	title	43	166	43.0	166.0	0.0	0.0
+dark-1.2	Sidebar	box	0	228	0	228	0	0
+dark-1.2	Recents	box	10	207	10	207	0	0
+dark-1.2	Recents	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Recents	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	Recents	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Trash	box	10	207	10	207	0	0
+dark-1.2	Trash	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Trash	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	Trash	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Standard Folders	heading	10	207	10.0	207.0	0.0	0.0
+dark-1.2	Standard Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+dark-1.2	Add a Folder to the Sidebar	box	195	20	195	20	0	0
+dark-1.2	Desktop	box	10	207	10	207	0	0
+dark-1.2	Desktop	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Desktop	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	Desktop	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Documents	box	10	207	10	207	0	0
+dark-1.2	Documents	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Documents	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	Documents	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Downloads	box	10	207	10	207	0	0
+dark-1.2	Downloads	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Downloads	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	Downloads	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Pictures	box	10	207	10	207	0	0
+dark-1.2	Pictures	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Pictures	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	Pictures	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	home	box	10	207	10	207	0	0
+dark-1.2	home	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	home	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	home	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Project Notes	box	10	207	10	207	0	0
+dark-1.2	Project Notes	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Project Notes	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	Project Notes	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Connected Folders	heading	10	207	10.0	207.0	0.0	0.0
+dark-1.2	Connected Folders	heading-title	18	173	18.0	173.0	0.0	0.0
+dark-1.2	Add a Connected Folder	box	195	20	195	20	0	0
+dark-1.2	Hide Connected Folders inside Research Atlas	box	14	15	14	15	0	0
+dark-1.2	Research Atlas	box	10	207	10	207	0	0
+dark-1.2	Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Research Atlas	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+dark-1.2	Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Field Studies	box	10	207	10	207	0	0
+dark-1.2	Field Studies	icon	47	18	47.0	18.0	0.0	0.0
+dark-1.2	Field Studies	glyph	47	20.875	46.0	20.0	-1.0	-0.875
+dark-1.2	Field Studies	title	73	136	73.0	136.0	0.0	0.0
+dark-1.2	Drives	heading	10	207	10.0	207.0	0.0	0.0
+dark-1.2	Drives	heading-title	18	197	18.0	197.0	0.0	0.0
+dark-1.2	File System	box	10	207	10	207	0	0
+dark-1.2	File System	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	File System	glyph	32	16	32.0	16.0	0.0	0.0
+dark-1.2	File System	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Chats	heading	10	207	10.0	207.0	0.0	0.0
+dark-1.2	Chats	box	14	173	14	173	0	0
+dark-1.2	Chats	heading-chevron	59.15625	12	59.0	12.0	-0.156	0.0
+dark-1.2	New Chat	box	191	24	191	24	0	0
+dark-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	box	10	207	10	207	0	0
+dark-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+dark-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	box	191	24	191	24	0	0
+dark-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	box	10	207	10	207	0	0
+dark-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+dark-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas	box	191	24	191	24	0	0
+dark-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	box	10	207	10	207	0	0
+dark-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+dark-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	box	191	24	191	24	0	0
+dark-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	box	10	207	10	207	0	0
+dark-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	icon	31	18	31.0	18.0	0.0	0.0
+dark-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	glyph	31	20.875	30.0	20.0	-1.0	-0.875
+dark-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	title	57	152	57.0	152.0	0.0	0.0
+dark-1.2	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	box	191	24	191	24	0	0
+dark-1.2	Update Pi	box	10	207	10	207	0	0
+dark-1.2	Update Pi	icon	17	18	17.0	18.0	0.0	0.0
+dark-1.2	Update Pi	glyph	22	8	22.0	8.0	0.0	0.0
+dark-1.2	Update Pi	title	43	166	43.0	166.0	0.0	0.0
+dark-1.2	Hide Pi Update	box	193	20	193	20	0	0
+dark-1.2	Settings	box	10	207	10	207	0	0
+dark-1.2	Settings	icon	17	18	17.0	18.0	0.0	0.0
+dark-1.2	Settings	glyph	18	16	18.0	16.0	0.0	0.0
+dark-1.2	Settings	title	43	166	43.0	166.0	0.0	0.0

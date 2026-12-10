@@ -1,49 +1,59 @@
 use super::{Ui, button::feedback, row, tokens::*};
 use gpui::{Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*};
 
-#[derive(Clone, Copy, Debug)]
-pub enum SectionKind {
-    StandardFolders,
-    ConnectedFolders,
-    Chats,
-}
-
 /// .fm-sidebar-heading, including a slot for the .fm-heading-add action.
 pub struct SectionHeader;
 
 impl SectionHeader {
-    pub fn render(
+    pub fn render(ui: Ui, label: impl Into<SharedString>, action: Option<impl IntoElement>) -> Div {
+        let label = label.into();
+        let title = div().flex_1().min_w_0().truncate().child(label.clone());
+        #[cfg(debug_assertions)]
+        let title = sidebar_column_bounds(title, "heading-title", &label.clone().into());
+        let header = Self::layout(ui, SPACE_8, title, action);
+        #[cfg(debug_assertions)]
+        let header = sidebar_column_bounds(header, "heading", &label.into());
+        header
+    }
+
+    pub fn disclosure(ui: Ui, label: impl IntoElement, action: Option<impl IntoElement>) -> Div {
+        let header = Self::layout(ui, SPACE_4, label, action);
+        #[cfg(debug_assertions)]
+        let header = sidebar_column_bounds(header, "heading", &"Chats".into());
+        header
+    }
+
+    fn layout(
         ui: Ui,
-        kind: SectionKind,
+        inset: gpui::Pixels,
         label: impl IntoElement,
         action: Option<impl IntoElement>,
     ) -> Div {
-        let height = match kind {
-            SectionKind::StandardFolders => ui.metrics.standard_heading(),
-            SectionKind::ConnectedFolders | SectionKind::Chats => ui.metrics.heading(),
-        };
         ui.metrics
             .text(row(), Text::Caption)
-            .h(height)
+            .h(ui.metrics.heading())
             .flex_shrink_0()
             .pt(SPACE_6)
-            .pl(SPACE_8)
+            .pl(inset)
             .pr(SPACE_2)
             .gap(SPACE_4)
             .text_color(ui.palette.subtle)
             .font_weight(FontWeight::SEMIBOLD)
-            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(label)
             .children(action)
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum NavRowKind {
-    Folder { depth: usize },
-    Chat { depth: usize },
+    Place { depth: usize },
+    Chat,
+    ChildChat { depth: usize },
+    Footer,
 }
 
-/// .fm-sidebar-item and .fm-chat-row. The selected surface includes the indent.
+/// .fm-sidebar-item, .fm-chat-row and .fm-update-button share a reserved
+/// leading gutter, a centered icon column and a flexible label column.
 pub struct NavRow;
 
 impl NavRow {
@@ -52,11 +62,58 @@ impl NavRow {
         id: impl Into<ElementId>,
         kind: NavRowKind,
         selected: bool,
+        icon: impl IntoElement,
+        label: Div,
     ) -> Stateful<Div> {
-        let (height, depth) = match kind {
-            NavRowKind::Folder { depth } => (ui.metrics.nav_row(), depth),
-            NavRowKind::Chat { depth } => (ui.metrics.chat_row(), depth),
+        let (height, gutter, icon_width, gap, end) = match kind {
+            NavRowKind::Place { depth } => (
+                ui.metrics.nav_row(),
+                ui.metrics.nav_gutter(depth),
+                ICON_GUTTER,
+                NAV_LABEL_GAP,
+                NAV_END,
+            ),
+            NavRowKind::Chat => (
+                ui.metrics.chat_row(),
+                NAV_GUTTER,
+                ICON_GUTTER,
+                NAV_LABEL_GAP,
+                NAV_END,
+            ),
+            NavRowKind::ChildChat { depth } => (
+                ui.metrics.chat_row(),
+                Self::child_chat_gutter(depth),
+                SMALL_ICON,
+                SPACE_5,
+                SPACE_4,
+            ),
+            NavRowKind::Footer => (
+                ui.metrics.nav_row(),
+                NAV_FOOT_GUTTER,
+                ICON_GUTTER,
+                NAV_LABEL_GAP,
+                NAV_END,
+            ),
         };
+        let id = id.into();
+        #[cfg(debug_assertions)]
+        let icon = if sidebar_probe_enabled() {
+            sidebar_column_bounds(row().flex_shrink_0().child(icon), "glyph", &id)
+                .into_any_element()
+        } else {
+            icon.into_any_element()
+        };
+        let icon = row()
+            .w(icon_width)
+            .flex_shrink_0()
+            .justify_center()
+            .child(icon);
+        let label = label.flex_1().min_w_0();
+        #[cfg(debug_assertions)]
+        let (icon, label) = (
+            sidebar_column_bounds(icon, "icon", &id),
+            sidebar_column_bounds(label, "title", &id),
+        );
         let base = ui
             .metrics
             .text(row(), Text::Body)
@@ -65,11 +122,13 @@ impl NavRow {
             .w_full()
             .min_w_0()
             .flex_shrink_0()
-            .pl(ui.metrics.nav_gutter(depth))
-            .pr(SPACE_8)
-            .gap(SPACE_8)
+            .pl(gutter)
+            .pr(end)
+            .gap(gap)
             .rounded(RADIUS_CONTROL)
-            .text_color(ui.palette.text);
+            .text_color(ui.palette.text)
+            .child(icon)
+            .child(label);
         feedback(
             base,
             ui,
@@ -79,13 +138,69 @@ impl NavRow {
         )
     }
 
-    pub fn icon(child: impl IntoElement) -> Div {
+    /// The caret overlays the leading gutter in the row’s own hit box.
+    pub fn caret(child: impl IntoElement, depth: usize) -> Div {
+        Self::leading_action(child, NAV_CARET_INSET + NAV_INDENT * depth as f32)
+    }
+
+    pub fn branch_caret(child: impl IntoElement, depth: usize) -> Div {
+        let inset = if depth == 0 {
+            gpui::Pixels::ZERO
+        } else {
+            Self::child_chat_gutter(depth) - NAV_GUTTER
+        };
+        Self::leading_action(child, inset)
+    }
+
+    fn child_chat_gutter(depth: usize) -> gpui::Pixels {
+        NAV_CHILD_CHAT_GUTTER + NAV_CHILD_CHAT_INDENT * depth.saturating_sub(1).min(2) as f32
+    }
+
+    fn leading_action(child: impl IntoElement, inset: gpui::Pixels) -> Div {
+        row().absolute().top_0().bottom_0().left(inset).child(child)
+    }
+
+    /// Row actions align at the trailing edge without claiming label width.
+    pub fn action(child: impl IntoElement, inset: gpui::Pixels) -> Div {
         row()
-            .w(ICON_GUTTER)
-            .flex_shrink_0()
-            .justify_center()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(inset)
             .child(child)
     }
+}
+
+// The visual harness checks the actual column bounds, including the unused
+// label space that is invisible in screenshots and omitted by AT-SPI.
+#[cfg(debug_assertions)]
+fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div {
+    if !sidebar_probe_enabled() {
+        return column;
+    }
+    let id = format!("{id:?}");
+    column.relative().child(
+        gpui::canvas(
+            |_, _, _| (),
+            move |bounds, (), _, _| {
+                eprintln!(
+                    "sidebar-layout\t{part}\t{id}\t{}\t{}\t{}\t{}",
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                );
+            },
+        )
+        .absolute()
+        .inset_0(),
+    )
+}
+
+#[cfg(debug_assertions)]
+fn sidebar_probe_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("AMPLEFILE_VISUAL_SIDEBAR").is_some())
 }
 
 /// .fm-row, including alternating and selected file-list rows.
@@ -208,28 +323,15 @@ impl UpdateRow {
         color: gpui::Rgba,
         disabled: bool,
     ) -> Stateful<Div> {
-        let button = row()
-            .id(id)
-            .w_full()
-            .h(ui.metrics.nav_row())
-            .pr(SPACE_8 + HEADING_ACTION)
-            .pl(SPACE_7)
-            .gap(SPACE_8)
-            .rounded(RADIUS_CONTROL)
-            .text_color(if disabled {
-                ui.palette.muted
-            } else {
-                ui.palette.text
-            })
-            .child(NavRow::icon(
-                div().size(UPDATE_DOT).rounded_full().bg(color),
-            ))
-            .child(ui.ellipsis(label, Text::Body).flex_1());
-        if disabled {
-            button
-        } else {
-            feedback(button, ui, None, false, None)
-        }
+        NavRow::render(
+            ui,
+            id,
+            NavRowKind::Footer,
+            false,
+            div().size(UPDATE_DOT).rounded_full().bg(color),
+            ui.ellipsis(label, Text::Body),
+        )
+        .when(disabled, |button| button.text_color(ui.palette.muted))
     }
 
     pub fn layout(main: impl IntoElement, action: Option<impl IntoElement>) -> Stateful<Div> {
@@ -239,14 +341,7 @@ impl UpdateRow {
             .relative()
             .w_full()
             .child(main)
-            .children(action.map(|action| {
-                row()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right(UPDATE_HIDE_INSET)
-                    .child(action)
-            }))
+            .children(action.map(|action| NavRow::action(action, UPDATE_HIDE_INSET)))
     }
 
     pub fn hide(ui: Ui, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
@@ -261,11 +356,17 @@ impl UpdateRow {
 
 /// The .fm-chats-disclosure glyph and label within a SectionHeader.
 pub fn chat_heading_label(ui: Ui, caret: impl IntoElement, count: Option<impl IntoElement>) -> Div {
+    let caret = row().flex_shrink_0().child(caret);
+    #[cfg(debug_assertions)]
+    let caret = sidebar_column_bounds(caret, "heading-chevron", &"Chats".into());
     row()
+        .flex_1()
+        .min_w_0()
         .min_h(CHAT_HEADING_ACTION)
+        .px(SPACE_4)
         .gap(SPACE_4)
         .text_color(ui.palette.subtle)
-        .child(caret)
         .child("Chats")
-        .children(count)
+        .child(caret)
+        .children(count.map(|count| row().ml_auto().child(count)))
 }

@@ -41,11 +41,19 @@ The baseline uses the debug desktop with the Rust development identity.
   uses a short Chromium temporary socket path and leaves sandboxing enabled.
 
 Use `--theme dark --state folder-tabs` for a focused run. Repeat
-`--state` to include several states. Pass `--text-scale 1.2` to run with
+`--state` to include several states. Pass `--text-size large` to run with
 Large Text Size, and `--measure-chat` to record computed styles for the
 released Chat controls alongside the screenshots. Use `--replay target/visual/run-…`
 to compare saved captures again. Add `--publish` to write the complete
 matrix into [report.md](report.md) and [evidence/](evidence/).
+
+The focused `--state sidebar` run opens Research Atlas and checks horizontal
+geometry with a 2 px tolerance. It uses Chromium layout bounds, GPUI paint
+bounds for icon and label columns, and AT-SPI bounds for native controls.
+Build the Rust candidate in the default debug profile to collect the GPUI
+bounds. Pass `--text-size large` for the 1.2 scale. The driver also checks that
+Chat Actions appears on hover, opens by click and right-click, and that the
+Connected Folder caret closes and reopens the nested rows.
 
 ## Read the results
 
