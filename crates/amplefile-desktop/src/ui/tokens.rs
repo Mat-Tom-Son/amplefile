@@ -22,7 +22,6 @@ pub const SPACE_24: Pixels = px(24.);
 pub const SPACE_28: Pixels = px(28.);
 pub const SPACE_30: Pixels = px(30.);
 
-pub const SPACE_24: Pixels = px(24.);
 pub const RADIUS_TIGHT: Pixels = px(4.);
 pub const RADIUS_SOFT: Pixels = px(8.);
 pub const RADIUS_SMALL: Pixels = px(5.);
