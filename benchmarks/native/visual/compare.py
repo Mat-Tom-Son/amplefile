@@ -159,6 +159,8 @@ def public_text(value):
 
 def privacy_boxes(nodes):
     candidates = []
+    drives = [node["path"] for node in nodes if visible(node) and key(node) in
+              {("list", "Drives"), ("panel", "Drives")}]
     for node in nodes:
         if not node["showing"] or not node["mapped"] or not on_screen(node["box"]):
             continue
@@ -166,7 +168,9 @@ def privacy_boxes(nodes):
         if height > 72:
             continue
         text = f"{node['name']} {node['text']}"
-        if public_text(text) != text or node["name"] in (USER, GROUP):
+        device = (node["role"] == "button" and node["name"] != "File System"
+                  and any(node["path"][:len(path)] == path for path in drives))
+        if device or public_text(text) != text or node["name"] in (USER, GROUP):
             candidates.append((node["path"], (x, y, width, height)))
     boxes = [box for path, box in candidates if not any(
         other[:len(path)] == path and len(other) > len(path) for other, _ in candidates)]
