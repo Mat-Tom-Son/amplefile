@@ -120,41 +120,6 @@ pub(crate) fn spinner(id: impl Into<ElementId>, size: f32) -> gpui::AnyElement {
     }
 }
 
-pub(crate) fn icon_button(
-    id: impl Into<ElementId>,
-    label: &'static str,
-    glyph: &'static str,
-    selected: bool,
-    enabled: bool,
-    press: Option<f32>,
-) -> Stateful<Div> {
-    let surface = crate::appearance::rgb(Color::ButtonHover);
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(30.))
-        .rounded_full()
-        .when(selected, |b| b.bg(surface))
-        .map(|b| {
-            if enabled {
-                b.pointer_tint(selected.then_some(surface))
-            } else {
-                b.opacity(0.45)
-            }
-        })
-        .transition_feedback(110, press.filter(|_| enabled))
-        .child(
-            svg()
-                .path(glyph)
-                .size(px(16.))
-                .flex_shrink_0()
-                .text_color(crate::appearance::rgb(Color::Text)),
-        )
-        .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
-}
-
 pub(crate) fn agent_composer_button(
     label: &'static str,
     running: bool,
