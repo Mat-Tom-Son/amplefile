@@ -158,8 +158,8 @@ LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualif
 ## Verification
 
 The full window sweep used the optimized `d2966fe5` build. The later
-captures and AT-SPI sweep used `99b237ce`, after the overlay merge and
-the final `codex/rust-rebuild` merge at `0562a0f2`. GUI journeys pointed
+captures and AT-SPI sweep used `99b237ce`, after merging the overlays
+and `codex/rust-rebuild` at `0562a0f2`. GUI journeys pointed
 `AMPLEFILE_JOURNEY_BUILD` at `target/release` and
 `AMPLEFILE_JOURNEY_RELEASE_DESKTOP` at the extracted 0.4.1 executable.
 They used private display sessions and disposable profiles.
@@ -229,10 +229,17 @@ The fix keeps the same colors in one shared palette and checks the maximum
 across the measured tabs. The rest of the workspace run passed, including the
 200,000-entry archive round trip and 34 Engine harness-protocol scenarios.
 The complete desktop rerun passed 141 tests with one ignored, including
-both corrected checks. The next full workspace run passed 610 tests and
+both corrected checks. The next full workspace run passed 607 tests and
 34 Engine harness-protocol scenarios, with 21 tests ignored and no failures.
 Formatting, the all-target workspace check, the geometry lint and all six
 visual comparison unit tests passed.
 [Initial workspace log](../../../../target/ui-filelist-checks/merged-workspace-tests.log) ·
 [Desktop rerun](../../../../target/ui-filelist-checks/merged-desktop-tests.log) ·
 [Passing workspace log](../../../../target/ui-filelist-checks/final-clean-workspace-tests.log)
+
+The workspace run after the Path, Preview and Search changes passed 611
+tests and all 34 Engine harness-protocol scenarios, with 21 tests ignored.
+It included the 200,000-entry archive round trip and the Unicode Search
+highlight test. The lane then integrated the typed backend and shared AT-SPI
+test roles from `aa1a9a04` in `8e184e20`.
+[Workspace run before the typed backend merge](../../../../target/ui-filelist-checks/final-workspace-tests.log)
