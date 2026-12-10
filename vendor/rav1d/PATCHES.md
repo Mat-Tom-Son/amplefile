@@ -1,4 +1,4 @@
-# Rav1d patch
+# Rav1d patches
 
 This copy retains the Rust sources, manifests, build script, README and BSD
 license from the [rav1d 1.1.0 archive on crates.io](https://static.crates.io/crates/rav1d/rav1d-1.1.0.crate).
@@ -17,6 +17,11 @@ AmpleFile adds `single_frame.rs` and exports it from `lib.rs`. It calls
 the crate's Rust decoder functions for one still frame, so the reader can
 catch unwinds before any panic crosses a C ABI boundary.
 
+[Rust 1.98 compatibility](patches/rust-1.98-warnings.patch) makes three
+elided lifetimes explicit and removes an unused internal task type and
+unused equality derives from decoder function-pointer wrappers.
+
 Run `python3 vendor/rav1d/check.py PATH_TO_RAV1D_1.1.0_CRATE` to check the
-digest, the retained file set, the backport and the local adapter against the
-recorded sources. The checks also run under `python3 -O`.
+digest, the retained file set, the backport, the local adapter, and the
+compatibility patch against the recorded sources. The checks also run under
+`python3 -O`.
