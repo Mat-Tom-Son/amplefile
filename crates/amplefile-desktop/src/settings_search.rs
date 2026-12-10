@@ -5,6 +5,7 @@ use amplefile_core::{
     INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress, Registry,
     SmartSearchMode, smart_search_attention, smart_search_master_enabled, smart_search_status,
 };
+use amplefile_desktop::ui::{Button as UiButton, ButtonVariant, Ui};
 use amplefile_host::{HostClient, WindowAction};
 use gpui::{Animation, AnimationExt, SharedString};
 use gpui_component::Disableable;
@@ -420,6 +421,8 @@ pub(super) struct FolderRow {
     progress: Option<IndexProgress>,
     pub notes: Vec<String>,
     pub files: Vec<(String, String, Action)>,
+    status_action: Option<(&'static str, Action)>,
+    expanded: Option<bool>,
     pub actions: Vec<(&'static str, Action)>,
 }
 
@@ -436,25 +439,25 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
                 progress: None,
                 notes: Vec::new(),
                 files: Vec::new(),
-                actions: vec![("Try Again", Action::Refresh)],
+                status_action: Some(("Try Again", Action::Refresh)),
+                expanded: None,
+                actions: Vec::new(),
             });
         }
         let status = &f["status"];
         let progress: Option<IndexProgress> = serde_json::from_value(f["progress"].clone()).ok();
         let phase = serde_json::from_value(f["phase"].clone()).ok()?;
         let expanded = settings.search_details.contains(id);
-        let mut actions = Vec::new();
-        if status["mode"] == "paused" {
-            actions.push(("Resume", Action::Resume(vec![id.into()])));
+        let status_action = if status["mode"] == "paused" {
+            Some(("Resume", Action::Resume(vec![id.into()])))
         } else if matches!(phase, Phase::Unavailable | Phase::WatchUnavailable) {
-            actions.push(("Try Again", Action::Resume(vec![id.into()])));
+            Some(("Try Again", Action::Resume(vec![id.into()])))
         } else if has_work(f) {
-            actions.push(("Pause", Action::Pause(vec![id.into()])));
-        }
-        actions.push((
-            if expanded { "Hide Details" } else { "Details" },
-            Action::Details(id.into()),
-        ));
+            Some(("Pause", Action::Pause(vec![id.into()])))
+        } else {
+            None
+        };
+        let mut actions = Vec::new();
         let mut notes = Vec::new();
         let mut files = Vec::new();
         if expanded {
@@ -547,6 +550,8 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
             details: expanded.then(|| detail(status)),
             notes,
             files,
+            status_action,
+            expanded: Some(expanded),
             actions,
         })
     })
@@ -569,6 +574,39 @@ fn buttons(
         );
     }
     controls
+}
+
+fn details_button(
+    ui: Ui,
+    id: &str,
+    expanded: bool,
+    busy: bool,
+    cx: &Context<Settings>,
+) -> gpui::AnyElement {
+    let label = if expanded { "Hide Details" } else { "Details" };
+    let key = SharedString::from(format!("search-details-{id}"));
+    let action = Action::Details(id.to_owned());
+    let button = UiButton::new(ui, key.clone(), label)
+        .size(ButtonSize::CompactLink)
+        .variant(ButtonVariant::Link)
+        .disabled(busy)
+        .build();
+    let description =
+        Description::new(key, Role::Button, label).properties(|node| node.set_expanded(expanded));
+    if busy {
+        description
+            .properties(|node| node.set_disabled())
+            .wrap(button)
+            .into_any_element()
+    } else {
+        description
+            .press(
+                button,
+                cx.listener(move |s, _, w, cx| action.apply(s, w, cx)),
+            )
+            .inset_focus()
+            .into_any_element()
+    }
 }
 
 pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
@@ -601,14 +639,21 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
             settings.busy,
             move |checked, w, cx| change(checked, w, cx),
         ));
+    let ui = crate::appearance::ui();
     let card = settings_card()
+        .border_0()
         .px(SPACE_14)
-        .py(SPACE_8)
-        .gap(SPACE_2)
+        .py(SPACE_10)
+        .gap(SPACE_4)
         .child(
             row()
                 .justify_between()
-                .child(settings_heading("Smart Search").px(gpui::Pixels::ZERO))
+                .child(
+                    ui.metrics
+                        .text(div(), Text::Settings)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Smart Search"),
+                )
                 .child(switch),
         )
         .child(note(if enabled {
@@ -655,23 +700,36 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
             body = body.child(buttons("index-toolbar", actions, settings, cx));
         }
         for (index, folder) in folder_rows(settings).enumerate() {
-            let name = folder.name.clone();
             let label = folder.phase.label();
+            let key = SharedString::from(folder.id.clone());
+            let status = Description::new((key.clone(), 0), Role::Status, label)
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(
+                    ui.metrics
+                        .text(div().flex_1().min_w_0(), Text::Compact)
+                        .child(label),
+                );
             let mut card = settings_card()
-                .p(SPACE_14)
+                .px(SPACE_24 + SPACE_2)
+                .pt(SPACE_24)
+                .pb(SPACE_24 + SPACE_2)
                 .gap(SPACE_6)
-                .child(settings_heading(folder.name))
                 .child(
-                    Description::new("search-folder-status", Role::Status, label)
-                        .properties(|node| node.set_live(accesskit::Live::Polite))
-                        .wrap(
-                            row()
-                                .child(folder.phase.mark(SharedString::from(format!(
-                                    "settings-ring-{}",
-                                    folder.id
-                                ))))
-                                .child(note(label)),
-                        ),
+                    row()
+                        .min_h(SPACE_30 * ui.metrics.text_scale.factor())
+                        .gap(SPACE_8)
+                        .child(
+                            folder
+                                .phase
+                                .mark(SharedString::from(format!("settings-ring-{}", folder.id))),
+                        )
+                        .child(status)
+                        .children(folder.status_action.map(|action| {
+                            buttons(&format!("index-status-{index}"), vec![action], settings, cx)
+                        }))
+                        .children(folder.expanded.map(|expanded| {
+                            details_button(ui, &folder.id, expanded, settings.busy, cx)
+                        })),
                 );
             if let Some(progress) = folder.progress {
                 let text = progress_text(&progress);
@@ -709,15 +767,26 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                         .child(note(reason)),
                 );
             }
+            if !folder.actions.is_empty() {
+                card = card.child(buttons(
+                    &format!("index-folder-{index}"),
+                    folder.actions,
+                    settings,
+                    cx,
+                ));
+            }
             body = body.child(
-                Description::new((SharedString::from(folder.id), index), Role::Group, name).wrap(
-                    card.child(buttons(
-                        &format!("index-folder-{index}"),
-                        folder.actions,
-                        settings,
-                        cx,
-                    )),
-                ),
+                crate::views::column()
+                    .pt(SPACE_12)
+                    .child(
+                        Description::new((key.clone(), 1), Role::Heading, folder.name.clone())
+                            .wrap(
+                                settings_heading(folder.name)
+                                    .px(gpui::Pixels::ZERO)
+                                    .min_h(gpui::Pixels::ZERO),
+                            ),
+                    )
+                    .child(Description::new((key, 2), Role::Region, "Smart Search").wrap(card)),
             );
         }
     }

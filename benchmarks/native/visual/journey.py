@@ -573,6 +573,23 @@ class Journey:
         model_button = self.find(model, roles, (1000, 1440), seconds=20)
         activate(model_button)
 
+    def search_settings(self):
+        heading = self.find("Research Atlas", "heading", (500, 1126))
+        card = self.find("Smart Search", "landmark", (500, 1126))
+        status = self.find("Search Is Up to Date", "status bar|static", (500, 1126))
+        details = self.find("Details", "button", (500, 1126))
+        cx, cy, cw, ch = card.box
+        sx, sy, _, sh = status.box
+        dx, dy, dw, dh = details.box
+        heading_bottom = heading.box[1] + heading.box[3]
+        if (abs(heading_bottom - cy) > 2 or not cy <= sy < cy + ch or sh > 24
+                or sx >= dx or not 20 <= cx + cw - (dx + dw) <= 36
+                or abs((sy + sh / 2) - (dy + dh / 2)) > 2):
+            raise RuntimeError("Search Settings should show a folder heading over one status and Details row")
+        activate(details)
+        activate(self.find("Hide Details", "button", (500, 1126)))
+        self.find("Details", "button", (500, 1126))
+
     def open_context(self):
         self.click(r"Context\..*", "button|toggle button", (1000, 1440))
 
@@ -816,6 +833,8 @@ class Journey:
                     self.find("Update Pi|Update", "button", seconds=25)
                     if get(self.rows(), "Check Again|Copy|Show Command", "button"):
                         raise RuntimeError("AI Providers displayed extra Terminal or refresh controls")
+                if label == "Search":
+                    self.search_settings()
             for label, state in zip(SETTINGS, SETTINGS_STATES):
                 self.stage(state, lambda label=label: pane(label), label)
                 if state == "settings-recently-deleted" and (self.output / f"{state}.json").exists():

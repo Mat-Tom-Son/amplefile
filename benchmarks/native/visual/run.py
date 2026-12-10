@@ -189,7 +189,7 @@ def capture_states(profile, snapshot, source, theme, build, output, settings, on
 def prepare_seed(profile, source, theme, output, settings, only, text_size):
     for attempt in range(3):
         prepare(profile, theme, seeded=True, text_size=text_size,
-                ranked_search=not only or "best-matches" in only)
+                ranked_search=not only or bool(only & {"best-matches", "settings-search"}))
         if not only or "settings-file-manager" in only:
             seed_file_manager(profile)
         try:
