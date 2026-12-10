@@ -92,7 +92,7 @@ impl ButtonSize {
                 Text::Emphasis,
             ),
             Self::WorkAnswer => (
-                SEARCH_TOOL_WIDTH,
+                SEARCH_TOOL_WIDTH.max(m.line(Text::Body) + SPACE_8 * 2.),
                 SPACE_12,
                 SPACE_6,
                 RADIUS_CONTROL,

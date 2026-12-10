@@ -133,6 +133,7 @@ pub const DROP_TARGET_OUTLINE: Pixels = px(1.5);
 pub const TITLE_ROW_HEIGHT: Pixels = px(30.);
 pub const QUESTION_FIELD_HEIGHT: Pixels = px(64.);
 pub const WORK_ANSWER_DISABLED_OPACITY: f32 = 0.5;
+pub const WORK_QUESTION_ORIGIN_OPACITY: f32 = 0.7;
 pub const QUESTION_OPTION_HEIGHT: Pixels = px(31.);
 pub const AGENT_HISTORY_ROW_HEIGHT: Pixels = px(39.);
 pub const AGENT_WINDOW_OFFSET: Pixels = px(46.);
@@ -214,7 +215,10 @@ pub enum Text {
     TourTitle,
     TourBody,
     Settings,
-    Prompt,
+    QuestionHeading,
+    QuestionOrigin,
+    QuestionPrompt,
+    QuestionInput,
     Description,
     DialogParagraph,
 }
@@ -223,13 +227,15 @@ impl Text {
     const fn base(self) -> f32 {
         match self {
             Self::Caption => 11.,
-            Self::Compact | Self::Description => 12.,
+            Self::QuestionHeading => 13. * 5. / 6.,
+            Self::Compact | Self::Description | Self::QuestionOrigin => 12.,
             Self::Body
             | Self::Emphasis
             | Self::Settings
             | Self::DialogParagraph
+            | Self::QuestionInput
             | Self::TourBody => 13.,
-            Self::Prompt => 14.,
+            Self::QuestionPrompt => 14.,
             Self::Title => 15.,
             Self::Heading | Self::TourTitle => 17.,
             Self::Display => 20.,
@@ -242,10 +248,18 @@ impl Text {
             Self::Title | Self::TourTitle => TITLE_LEADING,
             Self::TourBody => 1.48,
             Self::Settings => SETTINGS_LEADING,
-            Self::Prompt => 1.55,
+            Self::QuestionOrigin => 1.5,
+            Self::QuestionPrompt => 1.55,
             Self::Description | Self::DialogParagraph => 1.45,
             _ => BODY_LEADING,
         }
+    }
+
+    const fn scales(self) -> bool {
+        !matches!(
+            self,
+            Self::QuestionOrigin | Self::QuestionPrompt | Self::QuestionInput
+        )
     }
 }
 
@@ -257,7 +271,12 @@ pub struct Metrics {
 
 impl Metrics {
     pub fn font(self, style: Text) -> Pixels {
-        px(style.base() * self.text_scale.factor())
+        let scale = if style.scales() {
+            self.text_scale.factor()
+        } else {
+            1.
+        };
+        px(style.base() * scale)
     }
 
     pub fn line(self, style: Text) -> Pixels {

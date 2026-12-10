@@ -490,14 +490,23 @@ impl WorkQuestion {
 
     pub fn prompt(ui: Ui, label: impl Into<SharedString>) -> Div {
         ui.metrics
-            .text(div(), Text::Prompt)
+            .text(div(), Text::QuestionPrompt)
             .font_weight(FontWeight::MEDIUM)
+            .child(label.into())
+    }
+
+    pub fn origin(ui: Ui, label: impl Into<SharedString>) -> Div {
+        ui.metrics
+            .text(div(), Text::QuestionOrigin)
+            .opacity(WORK_QUESTION_ORIGIN_OPACITY)
             .child(label.into())
     }
 
     /// .work-question-field > small uses the document's small-text size.
     pub fn heading(ui: Ui, label: impl Into<SharedString>) -> Div {
-        ui.metrics.text(div(), Text::Caption).child(label.into())
+        ui.metrics
+            .text(div(), Text::QuestionHeading)
+            .child(label.into())
     }
 
     /// .work-primary-button uses the Work accent at the disabled opacity.
@@ -515,7 +524,10 @@ impl WorkQuestion {
     }
 
     pub fn field_input<T: Styled>(ui: Ui, input: T) -> T {
-        ui.metrics.text(input, Text::Body).items_start().p_0()
+        ui.metrics
+            .text(input, Text::QuestionInput)
+            .items_start()
+            .p_0()
     }
 
     pub fn field(ui: Ui) -> Div {

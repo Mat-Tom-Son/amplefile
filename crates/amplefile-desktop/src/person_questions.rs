@@ -175,10 +175,10 @@ impl FileManager {
             let scope = gpui::SharedString::from(format!("person-question-{id}"));
             let ui = crate::appearance::chat_ui();
             let mut card = WorkQuestion::layout(ui.palette.accent)
-                .child(crate::views::caption(format!(
-                    "{} asks",
-                    self.question_origin()
-                )))
+                .child(WorkQuestion::origin(
+                    ui,
+                    format!("{} asks", self.question_origin()),
+                ))
                 .child(crate::semantics::text(
                     (scope.clone(), 0),
                     question.text.clone(),

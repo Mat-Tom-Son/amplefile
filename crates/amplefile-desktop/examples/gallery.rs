@@ -497,6 +497,7 @@ impl Gallery {
                     .child(ChildChatRow::breadcrumb(ui, "parent", "Field Notes"))
                     .child(
                         WorkQuestion::layout(ui.palette.accent)
+                            .child(WorkQuestion::origin(ui, "Field Notes asks"))
                             .child(WorkQuestion::prompt(
                                 ui,
                                 "Which plot should the next visit prioritize?",
