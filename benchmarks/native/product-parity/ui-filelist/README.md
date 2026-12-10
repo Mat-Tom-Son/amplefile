@@ -120,20 +120,26 @@ volume labels. The harness measures the original captures.
 Three alternating baseline and candidate pairs used a shared 100,000-file
 fixture, eight X11 wheel detents per mode, and a 30-second stationary List
 sample per build. Each trial used a fresh profile and private display and
-buses. The optimized baseline was `18d156ed` and the final candidate was
-built at `ac002ffb`. Load at the final wheel trials ranged from 4.24 to 6.37.
+buses. The optimized baseline was `18d156ed`. The latest file-window run used
+`99b237ce` at system load 2.51 to 4.92. The subsequent Preview font change
+only runs when opening a text preview.
 
 | Workload | Baseline median | Candidate median | Median paired change |
 | --- | ---: | ---: | ---: |
-| List wheel to first changed pixels | 25.07 ms | 25.02 ms | −0.10 ms |
-| Icons wheel to first changed pixels | 25.70 ms | 24.95 ms | −0.58 ms |
-| Desktop CPU while stationary | 0.433% | 0.467% | +0.033 pp |
-| Engine CPU while stationary | 0.000% | 0.000% | 0.000 pp |
+| List wheel to first changed pixels | 25.01 ms | 25.56 ms | +0.72 ms |
+| Icons wheel to first changed pixels | 25.22 ms | 25.45 ms | +0.09 ms |
+| Desktop CPU while stationary | 0.267% | 0.300% | +0.033 pp |
+| Engine CPU while stationary | 0.033% | 0.033% | 0.000 pp |
 
-Both wheel changes are smaller than the driver's roughly 8 ms polling
-interval. The desktop CPU difference is one tick over 30 seconds. CPU is
-a percentage of one logical CPU.
-[Final paired samples and binary hashes](performance-overlay.json)
+Both median paired wheel changes are smaller than the driver's roughly 8 ms
+polling interval. The first List pair was 16.56 ms slower. The other two
+List changes were −0.45 ms and +0.72 ms. The median desktop CPU difference is
+one tick over 30 seconds. CPU is a percentage of one logical CPU.
+[Latest paired samples and binary hashes](performance-final.json)
+
+At `ac002ffb`, the median paired changes were −0.10 ms for List and −0.58 ms
+for Icons at load 4.24 to 6.37. Desktop idle increased by one tick and Engine
+idle stayed unchanged. [Overlay integration pairs](performance-overlay.json)
 
 The earlier `d2966fe5` candidate had a +16.11 ms paired List change at
 wheel-trial load of 8.68 to 25.00. A separate 100-detent profile from that
@@ -146,13 +152,14 @@ of 1,048 candidate samples. The final pairs were run under lighter load.
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/design-verified-window/amplefile-desktop target/release/amplefile-desktop \
-  target/ui-filelist-overlay-perf --pairs 3 --seconds 30 --mode list --mode icons
+  target/ui-filelist-final-perf --pairs 3 --seconds 30 --mode list --mode icons
 ```
 
 ## Verification
 
-The optimized desktop, Engine and CLI were built after merging
-`codex/rust-rebuild` at `a0012dfc` in `d2966fe5`. GUI journeys pointed
+The full window sweep used the optimized `d2966fe5` build. The later
+captures and AT-SPI sweep used `99b237ce`, after the overlay merge and
+the final `codex/rust-rebuild` merge at `0562a0f2`. GUI journeys pointed
 `AMPLEFILE_JOURNEY_BUILD` at `target/release` and
 `AMPLEFILE_JOURNEY_RELEASE_DESKTOP` at the extracted 0.4.1 executable.
 They used private display sessions and disposable profiles.
@@ -194,6 +201,13 @@ panel. The listing walk verified the table header and rows under the same
 table and checked the displayed cells, selection and caption clipping.
 [AT-SPI sweep](../../../../target/ui-filelist-checks/merged-accessibility-all.log) ·
 [Request Work retry](../../../../target/ui-filelist-checks/merged-accessibility-request-work.log)
+
+The final sweep also passed all 27 walks. The first five passed before the
+runner exited during Settings Controls. The remaining 22 passed when resumed
+in fresh sessions. The dialogs walk verified that Preview leaves the file row
+and Path landmark accessible while the dialog is open.
+[Final AT-SPI start](../../../../target/ui-filelist-checks/final-accessibility-all.log) ·
+[Resumed AT-SPI walks](../../../../target/ui-filelist-checks/final-accessibility-resume.log)
 
 All 46 window journeys passed across the sweep and four focused retries.
 File Window exercised the relocated tab menu. File Navigation used the
