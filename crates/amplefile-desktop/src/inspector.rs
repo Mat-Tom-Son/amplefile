@@ -454,7 +454,7 @@ impl FileManager {
                     cx.listener(move |this, _, w, cx| {
                         this.measure(path.clone(), cx);
                         // The button is replaced by a status label during measurement.
-                        if this.search.open {
+                        if this.search.has_query {
                             this.search.input.update(cx, |input, cx| input.focus(w, cx));
                         } else {
                             this.focus.focus(w);

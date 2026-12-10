@@ -748,10 +748,10 @@ def search_worker(exe, folder, scratch):
     home = scratch / "home"
 
     def set_query(place, query, scope_all):
-        activate(named("Search", "button"))
+        key("f", "Control_L")
         search = named(f"Search {place}", "entry")
-        activate(named(f"“{place}”", "toggle button"))
         assert search.queryEditableText().setTextContents(query)
+        activate(named(f"“{place}”", "toggle button"))
         if scope_all:
             named(f"No names or text match “{query}”", "status bar")
             assert not any(n.name.startswith("Ask the") for n in tree())
@@ -1690,10 +1690,10 @@ def file_window(exe, folder, scratch):
             activate(create)
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
 
-            activate(named("Search", "button"))
+            key("f", "Control_L")
             search = named(f"Search {folder.name}", "entry")
-            named("All Connected Folders", "toggle button")
             assert search.queryEditableText().setTextContents("Parity note")
+            named("All Connected Folders", "toggle button")
             results = named("Search results", "list box")
             assert [n.name for n in walk(results) if n.getRoleName() == "column header"] == [
                 "Name", "Match", "Connected Folder",
@@ -1899,7 +1899,7 @@ def file_window(exe, folder, scratch):
             recoverable.write_text("Disposable search recovery.\n")
             activate(named("home", "button", named("Sidebar", "landmark")))
             named("home contents", "list box")
-            activate(named("Search", "button"))
+            key("f", "Control_L")
             query = named("Search home", "entry")
             registry = scratch / "state/connected-folder-registry.json"
             saved = registry.read_bytes()
@@ -3422,7 +3422,7 @@ def caret_idle(exe, folder, scratch, chooser_only=False):
         with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as app:
             try:
                 focus_window("AmpleFile", (1100, 740))
-                activate(named("Search", "button"))
+                key("f", "Control_L")
                 search = named(f"Search {folder.name}", "entry")
                 sample("File window Search", app, search, named(folder.name, "frame"), tag)
             finally:

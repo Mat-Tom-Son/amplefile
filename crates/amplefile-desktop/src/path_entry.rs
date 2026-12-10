@@ -59,7 +59,7 @@ impl FileManager {
     ) {
         self.focus.focus(w);
         if target.folder == self.path && self.special.is_none() {
-            if self.search.open {
+            if self.search.has_query {
                 self.search.close(w, cx);
             }
             if self.loading {
