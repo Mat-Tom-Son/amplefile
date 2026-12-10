@@ -63,8 +63,8 @@ surfaces, and the Worker message footer use the measured dimensions.
 Rust product source is `06428092`, which includes the merge of base
 `cf5651ee`. The 0.4.1 screenshot is first in each pair. The gate reported
 1,799 selected element violations across the first sweep. The whole-window
-score includes the file table and sidebar. The separate Standard dark
-suggestions capture reported 111 violations. Both apps showed the generated
+score includes the file table and sidebar. The separate Standard suggestions
+captures reported 111 violations per theme. Both apps showed the generated
 suggestions immediately when returning from History. Rust’s subsequent
 refresh after a fixture change timed out waiting for **Weekly Tidy-Up**.
 
@@ -80,6 +80,7 @@ refresh after a fixture change timed out waiting for **Weekly Tidy-Up**.
 | dark | older-chat-steps | — | 23.5% | 77.9% | [Pair](standard/dark/older-chat-steps-pair.png) · [Geometry](standard/dark/older-chat-steps.tsv) |
 | light | worker-chat | 8.6% | 22.2% | 90.5% | [Pair](standard/light/worker-chat-pair.png) · [Geometry](standard/light/worker-chat.tsv) |
 | light | worker-chat-media | — | 24.4% | 92.2% | [Pair](standard/light/worker-chat-media-pair.png) · [Geometry](standard/light/worker-chat-media.tsv) |
+| light | message-suggestions | 11.8% | 27.9% | 91.9% | [Pair](standard/light/message-suggestions-pair.png) · [Geometry](standard/light/message-suggestions.tsv) |
 | light | model-picker | 10.5% | 25.7% | 86.5% | [Pair](standard/light/model-picker-pair.png) · [Geometry](standard/light/model-picker.tsv) |
 | light | context-control | 9.9% | 25.6% | 90.4% | [Pair](standard/light/context-control-pair.png) · [Geometry](standard/light/context-control.tsv) |
 | light | agent-popover | 8.6% | 25.0% | 94.1% | [Pair](standard/light/agent-popover-pair.png) · [Geometry](standard/light/agent-popover.tsv) |

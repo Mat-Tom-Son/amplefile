@@ -4172,6 +4172,260 @@
             }
           ]
         },
+        "message-suggestions": {
+          ".fm-comp": [
+            {
+              "rect": [
+                1121,
+                662,
+                319,
+                238
+              ],
+              "css": {
+                "display": "block",
+                "width": "319px",
+                "height": "238px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "normal",
+                "padding": "12px 12px 6px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgb(245, 245, 247)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            }
+          ],
+          ".fm-suggests": [
+            {
+              "rect": [
+                1133,
+                674,
+                295,
+                146
+              ],
+              "css": {
+                "display": "flex",
+                "width": "295px",
+                "height": "146px",
+                "minWidth": "0px",
+                "minHeight": "146px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "6px",
+                "padding": "0px",
+                "margin": "0px 0px 10px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            }
+          ],
+          ".fm-suggest": [
+            {
+              "rect": [
+                1133,
+                712,
+                295,
+                32
+              ],
+              "css": {
+                "display": "flex",
+                "width": "295px",
+                "height": "32px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "7px",
+                "padding": "0px 12px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "7px",
+                "backgroundColor": "rgb(255, 255, 255)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "rgba(0, 0, 0, 0.14) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.14) 0px 1px 2px 0px, rgba(0, 0, 0, 0.04) 0px 1px 0px 0px",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            },
+            {
+              "rect": [
+                1133,
+                750,
+                295,
+                32
+              ],
+              "css": {
+                "display": "flex",
+                "width": "295px",
+                "height": "32px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "7px",
+                "padding": "0px 12px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "7px",
+                "backgroundColor": "rgb(255, 255, 255)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "rgba(0, 0, 0, 0.14) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.14) 0px 1px 2px 0px, rgba(0, 0, 0, 0.04) 0px 1px 0px 0px",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            },
+            {
+              "rect": [
+                1133,
+                788,
+                295,
+                32
+              ],
+              "css": {
+                "display": "flex",
+                "width": "295px",
+                "height": "32px",
+                "minWidth": "auto",
+                "minHeight": "auto",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "7px",
+                "padding": "0px 12px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "7px",
+                "backgroundColor": "rgb(255, 255, 255)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "rgba(0, 0, 0, 0.14) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.14) 0px 1px 2px 0px, rgba(0, 0, 0, 0.04) 0px 1px 0px 0px",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            }
+          ],
+          ".fm-field": [
+            {
+              "rect": [
+                1133,
+                830,
+                295,
+                38
+              ],
+              "css": {
+                "display": "flex",
+                "width": "295px",
+                "height": "38px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "6px",
+                "padding": "4px 4px 4px 14px",
+                "margin": "0px",
+                "borderWidth": "1px",
+                "borderRadius": "18px",
+                "backgroundColor": "rgb(255, 255, 255)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            }
+          ],
+          ".composer-panel-meta": [
+            {
+              "rect": [
+                1141,
+                874,
+                278,
+                20
+              ],
+              "css": {
+                "display": "flex",
+                "width": "278px",
+                "height": "20px",
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "maxWidth": "none",
+                "maxHeight": "none",
+                "fontSize": "13px",
+                "fontWeight": "400",
+                "lineHeight": "17.55px",
+                "gap": "6px",
+                "padding": "0px",
+                "margin": "6px 9px 0px 8px",
+                "borderWidth": "0px",
+                "borderRadius": "0px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(29, 29, 31)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            }
+          ],
+          ".composer-model-chip": [
+            {
+              "rect": [
+                1141,
+                874,
+                121.859,
+                20
+              ],
+              "css": {
+                "display": "flex",
+                "width": "121.859px",
+                "height": "20px",
+                "minWidth": "0px",
+                "minHeight": "20px",
+                "maxWidth": "100%",
+                "maxHeight": "none",
+                "fontSize": "11px",
+                "fontWeight": "500",
+                "lineHeight": "14.85px",
+                "gap": "6px",
+                "padding": "0px 6px",
+                "margin": "0px",
+                "borderWidth": "0px",
+                "borderRadius": "5px",
+                "backgroundColor": "rgba(0, 0, 0, 0)",
+                "color": "rgb(93, 93, 98)",
+                "boxShadow": "none",
+                "overflow": "visible",
+                "gridTemplateColumns": "none"
+              }
+            }
+          ]
+        },
         "model-picker": {
           ".composer-model-menu": [
             {
