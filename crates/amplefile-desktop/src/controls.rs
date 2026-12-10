@@ -96,7 +96,7 @@ pub(crate) fn focus_ring(color: impl Into<gpui::Hsla>, spread: f32) -> gpui::Box
 pub(crate) fn spinner(id: impl Into<ElementId>, size: f32) -> gpui::AnyElement {
     use gpui::AnimationExt;
     let glyph = svg()
-        .path("refresh")
+        .path("spinner")
         .size(px(size))
         .flex_shrink_0()
         .text_color(appearance::rgb(Color::TextMuted));

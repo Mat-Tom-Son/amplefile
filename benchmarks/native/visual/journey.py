@@ -119,6 +119,9 @@ class Journey:
                 if line.startswith("sidebar-layout\t"):
                     _, part, key, *box = line.split("\t")
                     columns.setdefault(key, {"id": key})[part] = list(map(float, box))
+                elif line.startswith("sidebar-style\t"):
+                    _, key, *style = line.split("\t")
+                    columns.setdefault(key, {"id": key})["style"] = list(map(float, style))
             if not columns:
                 raise RuntimeError("The sidebar geometry gate requires a debug Rust build")
             write_json(self.output / "sidebar-layout.json", list(columns.values()))

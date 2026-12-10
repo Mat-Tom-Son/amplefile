@@ -4,7 +4,7 @@ use crate::semantics::Description;
 use crate::views::{BLUE, icon, row, styled_glyph, with_separator};
 use accesskit::Role;
 use amplefile_desktop::ui::{IconButton, IconButtonSize, ToolGroup, Ui, tokens::*};
-use gpui::{Div, FontWeight};
+use gpui::{Div, FontWeight, div, relative};
 use gpui_component::Placement;
 
 impl FileManager {
@@ -90,34 +90,54 @@ impl FileManager {
             .pr(SPACE_14)
             .map(|pane| with_separator(pane, Placement::Bottom))
             .child(self.toolbar_navigation(ui, cx));
-        let title = ui
-            .ellipsis(self.place_name(), Text::Title)
-            .flex_1()
-            .font_weight(FontWeight::SEMIBOLD);
-        if self.special.is_some() {
-            return toolbar
-                .child(icon(
-                    if self.is_trash() { "trash" } else { "history" },
-                    f32::from(SPACE_20),
-                    BLUE,
-                ))
-                .child(title)
-                .child(self.toolbar_search(ui, cx))
-                .child(self.toolbar_panel(ui, cx));
-        }
-        let view = cx.weak_entity();
-        let focus = self.focus.clone();
-        toolbar
-            .child(styled_glyph(
+        let title = self.place_name();
+        let title_glyph = if self.special.is_some() {
+            icon(
+                if self.is_trash() {
+                    "place-trash"
+                } else {
+                    "place-recents"
+                },
+                f32::from(SPACE_18),
+                BLUE,
+            )
+            .into_any_element()
+        } else {
+            styled_glyph(
                 true,
                 self.folder.as_ref().is_some_and(|f| f.root == self.path),
                 self.folder
                     .as_ref()
                     .filter(|f| f.root == self.path)
                     .and_then(|f| self.extras.styles.get(&f.id)),
-                f32::from(SPACE_20),
-            ))
-            .child(title)
+                f32::from(ui.metrics.toolbar_folder_icon()),
+            )
+            .into_any_element()
+        };
+        let toolbar = toolbar
+            .child(
+                Description::new("toolbar-title", Role::Heading, title.clone()).wrap(
+                    row()
+                        .ml(TOOLBAR_TITLE_OFFSET)
+                        .max_w(relative(0.42))
+                        .min_w_0()
+                        .gap(SPACE_8)
+                        .child(title_glyph)
+                        .child(
+                            ui.ellipsis(title, Text::Title)
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
+                ),
+            )
+            .child(div().flex_1().min_w_0());
+        if self.special.is_some() {
+            return toolbar
+                .child(self.toolbar_search(ui, cx))
+                .child(self.toolbar_panel(ui, cx));
+        }
+        let view = cx.weak_entity();
+        let focus = self.focus.clone();
+        toolbar
             .when(!self.search.has_query, |toolbar| {
                 toolbar.child(
                     Description::new("folder-view", Role::Group, "View").wrap(ToolGroup::render(

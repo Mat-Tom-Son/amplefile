@@ -149,7 +149,7 @@ impl FileManager {
             .control_feedback()
             .child(
                 svg()
-                    .path("folder-open")
+                    .path("go-to-folder")
                     .size(px(15.))
                     .text_color(rgb(Color::TextMuted)),
             )

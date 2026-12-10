@@ -598,7 +598,7 @@ impl FileManager {
                 self.focus.clone(),
                 menu,
             )
-            .icon("more", IconButtonSize::ChatHeading)
+            .icon("more-16", IconButtonSize::ChatHeading)
             .reveal_in("sidebar-chat-row", row_focus.clone());
             let branch = self.branch_toggle(&folder.id, &id, &record.chat.title, frame_time, cx);
             list = list.child(crate::motion::sidebar_chat_entrance(

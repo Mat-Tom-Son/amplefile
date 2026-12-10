@@ -340,7 +340,7 @@ impl Render for PathSheet {
                             crate::controls::icon_button(
                                 "clear-path",
                                 "Clear",
-                                "close",
+                                "close-12",
                                 false,
                                 true,
                                 None,

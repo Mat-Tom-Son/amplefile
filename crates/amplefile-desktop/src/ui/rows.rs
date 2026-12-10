@@ -182,7 +182,7 @@ fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div
     column.relative().child(
         gpui::canvas(
             |_, _, _| (),
-            move |bounds, (), _, _| {
+            move |bounds, (), window, _| {
                 eprintln!(
                     "sidebar-layout\t{part}\t{id}\t{}\t{}\t{}\t{}",
                     f32::from(bounds.origin.x),
@@ -190,6 +190,17 @@ fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div
                     f32::from(bounds.size.width),
                     f32::from(bounds.size.height),
                 );
+                if part == "heading-title" || part == "heading" {
+                    let style = window.text_style();
+                    let rgb: gpui::Rgba = style.color.into();
+                    eprintln!(
+                        "sidebar-style\t{id}\t{}\t{}\t{}\t{}",
+                        style.font_weight.0,
+                        (rgb.r * 255.).round(),
+                        (rgb.g * 255.).round(),
+                        (rgb.b * 255.).round(),
+                    );
+                }
             },
         )
         .absolute()

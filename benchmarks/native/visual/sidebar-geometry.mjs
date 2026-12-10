@@ -23,12 +23,17 @@ function collect() {
     return [x - origin.x, y - origin.y, width, height];
   };
   const identify = element => element.getAttribute("aria-label") || element.innerText.trim();
+  const typography = element => {
+    const style = getComputedStyle(element);
+    return { color: style.color, fontWeight: style.fontWeight, fontSize: style.fontSize };
+  };
   const controls = [...sidebar.querySelectorAll(
     "button, .fm-sidebar-heading, .fm-sidebar-heading > span, .fm-sidebar-scroll, .fm-sidebar-foot",
   )].map(element => {
     const style = getComputedStyle(element);
     const control = { name: identify(element), classes: element.className, box: box(element),
-                      opacity: Number(style.opacity), paddingLeft: style.paddingLeft };
+                      opacity: Number(style.opacity), paddingLeft: style.paddingLeft,
+                      ...typography(element) };
     if (element.matches(".fm-sidebar-heading > span")) control.part = "heading-title";
     for (const [part, selector] of Object.entries(parts)) {
       const child = element.querySelector(selector);
@@ -37,7 +42,21 @@ function collect() {
     if (element.matches(".fm-chats-disclosure")) control.glyph = box(element.querySelector("svg"));
     return control;
   });
-  return { scale: getComputedStyle(sidebar).getPropertyValue("--fm-scale"), width: origin.width, controls };
+  const surface = (container, selectors) => [...container.querySelectorAll(selectors)].map(element => {
+    const glyph = element.querySelector("svg");
+    return { name: identify(element), classes: element.className, box: box(element),
+             ...typography(element), ...(glyph ? { glyph: box(glyph), glyphColor: getComputedStyle(glyph).color } : {}) };
+  });
+  const toolbar = document.querySelector(".fm-toolbar");
+  const info = document.querySelector(".fm-panel");
+  const browser = toolbar.querySelector('[aria-label="Browser"]')?.parentElement;
+  return {
+    scale: getComputedStyle(sidebar).getPropertyValue("--fm-scale"), width: origin.width,
+    origin: [origin.x, origin.y], controls,
+    toolbar: surface(toolbar, "button, .fm-search, .fm-title, .fm-title-text"),
+    browserSlot: browser ? browser.getBoundingClientRect().width + parseFloat(getComputedStyle(toolbar).gap) : 0,
+    info: info ? surface(info, ".fm-seg-b, .fm-pv, .fm-pv-name, .fm-size-link, .fm-info-tile, .fm-automations-h > button, .fm-crow-btn, .fm-suggest, .fm-send, .fm-field") : [],
+  };
 }
 
 for (const page of pages.filter(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"))) {

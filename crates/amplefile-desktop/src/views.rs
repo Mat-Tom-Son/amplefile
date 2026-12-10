@@ -11,7 +11,7 @@ use crate::controls::{Button, ControlFeedback, icon_button, text_button};
 use crate::semantics::Description;
 use accesskit::Role;
 use amplefile_core::EntryKind;
-use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, tokens};
+use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, Toggle, tokens};
 use gpui::{ClickEvent, Div, ElementId, FontWeight, SharedString, Stateful, div, uniform_list};
 use gpui_component::{Disableable as _, Placement};
 use gpui_component::{input::Input, tooltip::Tooltip};
@@ -261,35 +261,48 @@ impl FileManager {
             .filter(|_| connected)
             .and_then(|f| self.extras.styles.get(&f.id));
         let name = self.place_name();
+        let ui = crate::appearance::ui();
         let mut content = column()
             .w_full()
             .items_center()
-            .px(px(16.))
-            .pt(px(32.))
-            .child(styled_glyph(true, connected, style, 108.))
+            .px(tokens::SPACE_16)
+            .pt(tokens::SPACE_6)
+            .child(
+                row()
+                    .w_full()
+                    .h(tokens::INFO_PREVIEW_HEIGHT)
+                    .justify_center()
+                    .child(styled_glyph(
+                        true,
+                        connected,
+                        style,
+                        f32::from(tokens::INFO_FOLDER_ICON),
+                    )),
+            )
             .child(
                 Description::new("folder-info-heading", Role::Heading, name.clone()).wrap(
-                    row()
+                    ui.metrics
+                        .text(row(), tokens::Text::Title)
                         .w_full()
                         .justify_center()
-                        .mt(px(22.))
-                        .text_size(px(16.))
+                        .mt(tokens::SPACE_8)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(name),
                 ),
             )
             .child(
-                row()
-                    .gap(px(6.))
-                    .mt(px(3.))
-                    .mb(px(16.))
+                ui.metrics
+                    .text(row(), tokens::Text::Compact)
+                    .gap(tokens::SPACE_8)
+                    .mt(tokens::SPACE_3)
+                    .mb(tokens::SPACE_16)
                     .justify_center()
-                    .child(caption(places::item_count(self.entries.len())))
-                    .child(caption("·"))
+                    .text_color(ui.palette.muted)
+                    .child(places::item_count(self.entries.len()))
+                    .child("·")
                     .child(self.size_value(&self.path, cx)),
             );
         if connected {
-            let ui = crate::appearance::ui();
             let mut controls = row().w_full().gap(tokens::SPACE_8).justify_center();
             if self
                 .smart
@@ -327,22 +340,37 @@ impl FileManager {
             let templates = self.suggested_automations();
             if !templates.is_empty() {
                 let expanded = !self.extras.templates_collapsed;
-                let automations = column().w_full().mt(px(10.)).child(
+                let automations = column().w_full().mt(tokens::SPACE_20).child(
                     Description::new("info-automations", Role::Button, "Automations")
                         .properties(|node| node.set_expanded(expanded))
                         .press(
-                            row()
+                            ui.metrics
+                                .text(row(), tokens::Text::Compact)
                                 .id("automation-disclosure")
+                                .w_full()
+                                .h(ui.metrics.automation_heading())
+                                .pl(tokens::SPACE_4)
+                                .pr(tokens::SPACE_6)
+                                .rounded(tokens::RADIUS_COMPACT)
                                 .justify_between()
                                 .control_feedback()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("Automations")
                                 .child(crate::motion::disclosure_chevron(disclosure)),
                             cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
-                        ),
+                        )
+                        .inset_focus(),
                 );
-                let total_height = templates.len() as f32 * 37.;
-                let mut body = column().w_full().gap(px(5.)).pt(px(5.));
+                let row_height = ui.metrics.info_row();
+                let total_height =
+                    row_height * templates.len() as f32 + tokens::SPACE_4 + tokens::BORDER * 2.;
+                let mut body = column()
+                    .w_full()
+                    .mt(tokens::SPACE_4)
+                    .rounded(tokens::RADIUS_CARD)
+                    .border(tokens::BORDER)
+                    .border_color(ui.palette.card_border)
+                    .bg(ui.palette.card);
                 for (i, t) in templates.into_iter().enumerate() {
                     if disclosure == 0. {
                         break;
@@ -353,10 +381,10 @@ impl FileManager {
                     let control = row()
                         .id(("template", i))
                         .w_full()
-                        .h(px(32.))
-                        .px(px(10.))
-                        .rounded(px(7.))
-                        .filled_feedback(rgb(CONTROL))
+                        .h(row_height)
+                        .px(tokens::SPACE_12)
+                        .rounded(tokens::RADIUS_CARD)
+                        .control_feedback()
                         .justify_between()
                         .when_some(
                             t["description"].as_str().map(str::to_owned),
@@ -367,16 +395,7 @@ impl FileManager {
                             },
                         )
                         .child(title.clone())
-                        .child(
-                            row()
-                                .w(px(34.))
-                                .h(px(19.))
-                                .px(px(2.))
-                                .rounded_full()
-                                .when(enabled, |d| d.justify_end())
-                                .bg(rgb(if enabled { Color::SwitchOn } else { ACTIVE }))
-                                .child(div().size(px(15.)).rounded_full().bg(rgb(TEXT))),
-                        );
+                        .child(Toggle::track(ui, enabled));
                     body = if expanded {
                         body.child(
                             Description::new(("info-automation", i), Role::Switch, title)
@@ -397,7 +416,7 @@ impl FileManager {
                         div()
                             .w_full()
                             .overflow_hidden()
-                            .h(px(total_height * disclosure))
+                            .h(total_height * disclosure)
                             .child(body.opacity(disclosure)),
                     ),
                 );
@@ -440,7 +459,8 @@ impl FileManager {
         );
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
-        let tab_width = (self.panel_width(window) - 28.).clamp(4., 240.);
+        let tab_width = (px(self.panel_width(window)) - tokens::SPACE_16 * 2. - tokens::BORDER)
+            .clamp(tokens::SPACE_4, tokens::INFO_TABS_WIDTH);
         let composer_bounds = self.chat.models.panel_bounds.clone();
         let menus_open = self.chat.models.open || self.chat.models.context_open;
         let owner = cx.entity_id();
@@ -474,9 +494,10 @@ impl FileManager {
                         div()
                             .w_full()
                             .flex()
+                            .items_center()
                             .justify_center()
-                            .p(px(14.))
-                            .child(self.inspector_tabs(tab_width, frame.thumb, cx)),
+                            .h(tokens::TOOLBAR_HEIGHT)
+                            .child(self.inspector_tabs(f32::from(tab_width), frame.thumb, cx)),
                     )
                 },
             )

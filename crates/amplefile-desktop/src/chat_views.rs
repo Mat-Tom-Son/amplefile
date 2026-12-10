@@ -820,7 +820,7 @@ impl FileManager {
                         .rounded_full()
                         .control_feedback()
                         .tooltip(move |w, cx| Tooltip::new(back_label).build(w, cx))
-                        .child(icon("back", 16., MUTED)),
+                        .child(icon("back-20", 16., MUTED)),
                     cx.listener(|v, _, w, cx| v.show_folder_panel(v.chat.return_to_history, w, cx)),
                 ),
             )
@@ -916,7 +916,13 @@ impl FileManager {
                 ui,
                 "send-stop",
                 tooltip,
-                if running { "stop" } else { "send" },
+                if running {
+                    "stop"
+                } else if chat_panel {
+                    "send"
+                } else {
+                    "message-send"
+                },
             )
             .size(IconButtonSize::Send)
             .selected(enabled)
@@ -1184,7 +1190,7 @@ impl FileManager {
             return row().child(
                 control
                     .when(self.agent, |button| {
-                        button.child(icon("chevron", 12., MUTED))
+                        button.child(icon("chevron-down", 12., MUTED))
                     })
                     .on_click(cx.listener(|v, _, w, cx| v.show_models(false, w, cx))),
             );
@@ -1195,7 +1201,7 @@ impl FileManager {
                     "chat-models",
                     picker.open,
                     control
-                        .child(icon("chevron", 12., MUTED))
+                        .child(icon("chevron-down", 12., MUTED))
                         .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
                             if matches!(event, gpui::ClickEvent::Keyboard(_)) {
                                 v.show_models(false, w, cx);
