@@ -22,7 +22,7 @@ STATES = (
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
-    "action-menu", "folder-menu", "chat-menu", "path-completions", "notice",
+    "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice",
     "search", "agent-popover", "trash", "recents", "tour", "tour-intro",
     *FEATURE_STATES,
 )
@@ -366,7 +366,18 @@ class Journey:
             marker.unlink()
 
     def open_model(self):
-        self.click(r".*(Field Notes Model|visual-model).*", "button|toggle button", (1000, 1440))
+        self.connected()
+        model = r".*(Field Notes Model|visual-model).*"
+        roles = "button|toggle button"
+        if not get(self.rows(), model, roles, (1000, 1440)):
+            panel = get(self.rows(), "Show Panel|Show or hide the panel", roles)
+            info = get(self.rows(), "Info", "page tab|button|toggle button|radio button", (1000, 1440))
+            if panel and not info:
+                self.click(panel[0].name, roles)
+            if get(self.rows(), "Info", "page tab|button|toggle button|radio button", (1000, 1440)):
+                self.click("Info", "page tab|button|toggle button|radio button", (1000, 1440))
+        self.find(model, roles, (1000, 1440), seconds=20)
+        self.click(model, roles, (1000, 1440))
 
     def open_context(self):
         self.click(r"Context\..*", "button|toggle button", (1000, 1440))
@@ -466,7 +477,7 @@ class Journey:
             self.refresh_warm_suggestions()
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             self.failure("warm-suggestions", error)
-        self.stage("model-picker", lambda: (connected_info(), self.open_model()), "Model for Next Message")
+        self.stage("model-picker", self.open_model, "Model for Next Message")
         self.key("Escape")
 
         def history():
@@ -493,7 +504,10 @@ class Journey:
             "Project Notes", "button|list item|tree item", (0, 228), button=3)),
             "Open in New Tab")
         self.key("Escape")
-        self.stage("chat-menu", self.chat_menu, "Archive")
+        self.stage("drive-menu", lambda: self.click("File System", "button", (0, 228), button=3),
+                   "Open in New Tab", "Open in New Window")
+        self.key("Escape")
+        self.stage("chat-menu", self.chat_menu, "Rename…")
         self.key("Escape")
 
         def context():

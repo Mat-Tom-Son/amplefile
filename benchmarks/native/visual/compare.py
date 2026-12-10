@@ -170,10 +170,9 @@ def privacy_boxes(nodes):
             candidates.append((node["path"], (x, y, width, height)))
     boxes = [box for path, box in candidates if not any(
         other[:len(path)] == path and len(other) > len(path) for other, _ in candidates)]
-    # Go to Folder paints absolute paths alongside the names in Completions.
-    # The Rust list-item names only expose the final path component.
-    if any(visible(node) and key(node) == ("combo box", "Folder or file path")
-           and public_text(node["text"]) != node["text"] for node in nodes):
+    # Go to Folder paints absolute paths in Completions even when the input
+    # contains only a relative path. AT-SPI can expose only the item label.
+    if any(visible(node) and key(node) == ("combo box", "Folder or file path") for node in nodes):
         boxes.extend(tuple(node["box"]) for node in nodes if visible(node)
                      and key(node) == ("list box", "Completions"))
     return boxes
