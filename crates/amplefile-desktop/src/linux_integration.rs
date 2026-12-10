@@ -421,7 +421,11 @@ pub fn render(
         .flex()
         .flex_col()
         .gap(SPACE_30)
-        .child(crate::settings::note(intro).my(SPACE_12))
+        .child(crate::semantics::text(
+            "file-manager-intro",
+            intro,
+            crate::settings::note(intro).my(SPACE_12),
+        ))
         .child(SettingsRow::section(ui, "Other Apps", card))
 }
 pub(super) fn observe(version: u64, cx: &mut Context<crate::settings::Settings>) {
