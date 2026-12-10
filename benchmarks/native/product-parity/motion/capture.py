@@ -606,7 +606,8 @@ def main():
     parser.add_argument("--reduced", action="store_true")
     parser.add_argument("--system-reduced", action="store_true")
     parser.add_argument("--dialog-components", action="store_true")
-    parser.add_argument("--dialog-group", choices=("all", "settings", "menus", "picture", "panels"), default="all")
+    parser.add_argument("--dialog-group", choices=("all", "settings", "menus", "composer", "picture", "panels"),
+                        default="all")
     parser.add_argument("--dialog-size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")

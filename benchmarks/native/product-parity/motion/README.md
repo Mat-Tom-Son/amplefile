@@ -206,6 +206,12 @@ held. Pointer release in its original hitbox still closed the dialog. The
 New Folder hover captured six intermediate fills and fit 110 ms Ease Out.
 [Frame readings](lane-frames.json)
 
+At 900 × 540, the composer's Model and Context popovers opened above their triggers.
+Both popovers' moving edges matched the entrance and exit transforms. Context
+shared its right edge with the trigger, and its pill fill fit 110 ms CSS Ease.
+App and system Reduce Motion both presented the endpoints for Model and
+Context. [Composer frames](lane-frames.json)
+
 The Info captures used a disposable Connected Folder and enabled its first
 Automation through the real switch. The track and the 14 px knob slide fit
 200 ms CSS Ease. Collapsing Automations removed its switches from AT-SPI
@@ -222,6 +228,7 @@ bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --menu --wa
 bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --menu --clamped-menu --warm
 bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --press --dialog-size 900 600
 bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --dialog-components --dialog-group panels
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --dialog-components --dialog-group composer --dialog-size 900 540
 ```
 
 Repeat the menu and panel captures with `--reduced` and `--system-reduced`
@@ -251,6 +258,16 @@ LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualif
   "$baseline" "$candidate" target/motion-release-pairs \
   --mode list --mode icons --pairs 5 --seconds 30
 ```
+
+Three confirmation pairs on `af4a64a3` used the same baseline and 15-second
+idle samples. List measured 24.842 → 24.877 ms (−0.032 ms median paired change)
+and Icons measured 24.873 → 25.605 ms (+0.731 ms). Stationary desktop CPU was
+0.400% in both builds. The median paired CPU change rounded to zero for both
+Desktop and Engine. [Confirmation pairs](lane-performance.json)
+
+A final 30-second pair on `9033a7ad` measured 24.941 → 24.857 ms for List
+and 24.879 → 24.983 ms for Icons. The Desktop used 12 CPU ticks in both
+builds and the Engine used two. [Final pair](lane-performance.json)
 
 ### Lane checks
 
