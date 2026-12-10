@@ -80,7 +80,22 @@ class Journey:
         time.sleep(0.2)
 
     def maximize(self):
-        window = self.xdo("getactivewindow")
+        def visible_window():
+            try:
+                windows = self.xdo("search", "--onlyvisible", "--pid", self.pid).split()
+            except subprocess.CalledProcessError:
+                return None
+            try:
+                active = self.xdo("getactivewindow")
+                if active in windows:
+                    return active
+            except subprocess.CalledProcessError:
+                pass
+            return next((window for window in windows if self.xdo(
+                "getwindowname", window) == "AmpleFile"), None)
+
+        window = wait("the mapped AmpleFile window", visible_window, seconds=18)
+        self.xdo("windowactivate", "--sync", window)
         def maximized():
             wm = subprocess.check_output(["xprop", "-id", window, "_NET_WM_STATE"], text=True)
             return "_NET_WM_STATE_MAXIMIZED_HORZ" in wm and "_NET_WM_STATE_MAXIMIZED_VERT" in wm
