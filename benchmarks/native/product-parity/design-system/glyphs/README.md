@@ -1,5 +1,7 @@
 # Released glyphs and vertical rhythm
 
+[New folder artwork, hover and composer captures](../follow-up/README.md)
+
 Both apps opened the same seeded Research Atlas workspace in a 1440 × 900
 window. The paired images preserve captured pixels. Each icon crop is
 enlarged by 2× with nearest-neighbor sampling.

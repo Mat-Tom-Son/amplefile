@@ -1,0 +1,42 @@
+{
+  "light-1": {
+    "chat_label_clearance_px": {
+      "hover": 4.0,
+      "keyboard_focus": 4.0
+    },
+    "info_max_abs_screen_y_delta_px": 1.625,
+    "composer_max_abs_screen_y_delta_px": 0,
+    "compared_controls": 113,
+    "within_2_px": 110
+  },
+  "dark-1": {
+    "chat_label_clearance_px": {
+      "hover": 4.0,
+      "keyboard_focus": 4.0
+    },
+    "info_max_abs_screen_y_delta_px": 1.625,
+    "composer_max_abs_screen_y_delta_px": 0,
+    "compared_controls": 113,
+    "within_2_px": 110
+  },
+  "light-1.2": {
+    "chat_label_clearance_px": {
+      "hover": 4.0,
+      "keyboard_focus": 4.0
+    },
+    "info_max_abs_screen_y_delta_px": 1.969,
+    "composer_max_abs_screen_y_delta_px": 0,
+    "compared_controls": 113,
+    "within_2_px": 110
+  },
+  "dark-1.2": {
+    "chat_label_clearance_px": {
+      "hover": 4.0,
+      "keyboard_focus": 4.0
+    },
+    "info_max_abs_screen_y_delta_px": 1.969,
+    "composer_max_abs_screen_y_delta_px": 0,
+    "compared_controls": 113,
+    "within_2_px": 110
+  }
+}
