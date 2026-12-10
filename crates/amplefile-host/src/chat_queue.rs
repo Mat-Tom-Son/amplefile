@@ -77,7 +77,7 @@ impl Queues {
 }
 
 impl HostClient {
-    pub fn chat_queue(&self, folder: &str, chat: &str) -> io::Result<ChatQueue> {
+    pub fn chat_queue(&self, folder: &str, chat: &str) -> crate::HostResult<ChatQueue> {
         self.call(Command::ReadChatQueue {
             folder: folder.into(),
             chat: chat.into(),
@@ -90,7 +90,7 @@ impl HostClient {
         chat: &str,
         expected: QueueVersion,
         draft: Option<(Uuid, QueuedMessage)>,
-    ) -> io::Result<QueueEdit> {
+    ) -> crate::HostResult<QueueEdit> {
         self.call(Command::EditChatQueue {
             folder: folder.into(),
             chat: chat.into(),
@@ -126,7 +126,8 @@ impl Server {
                         .get(&(folder, chat))
                         .cloned()
                         .unwrap_or_else(|| queues.empty())
-                }),
+                })
+                .map_err(crate::HostError::from),
         )
     }
 
@@ -136,7 +137,7 @@ impl Server {
         chat: String,
         expected: QueueVersion,
         draft: Option<(Uuid, QueuedMessage)>,
-    ) -> io::Result<QueueEdit> {
+    ) -> crate::HostResult<QueueEdit> {
         let mut queues = self.chat_queues.lock().map_err(|_| unavailable())?;
         let key = (folder, chat);
         let empty = queues.empty();
@@ -149,7 +150,7 @@ impl Server {
             });
         }
         if current.sending {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "The queued message is being sent.",
             ));
@@ -162,7 +163,7 @@ impl Server {
                 || draft.attachments.len() > 32
                 || draft.addressed_connected_folder_ids.len() > 8
             {
-                return Err(io::Error::new(
+                return Err(crate::HostError::with_kind(
                     io::ErrorKind::InvalidInput,
                     "Provide a queued message of up to 1 MiB with up to 32 attachments and 8 Workers.",
                 ));
@@ -173,7 +174,7 @@ impl Server {
                 || active.connected_folder_id.as_deref() != Some(key.0.as_str())
                 || active.request.chat_id != key.1
             {
-                return Err(io::Error::new(
+                return Err(crate::HostError::with_kind(
                     io::ErrorKind::WouldBlock,
                     "No turn is running in this Chat. Send the message now.",
                 ));
@@ -206,12 +207,13 @@ impl Server {
                         let _work = work;
                         owner.send_after(target, task);
                     })
+                    .map_err(Into::into)
             });
             if let Err(error) = spawn {
                 current.draft = None;
                 queues.rows.insert(key, current);
                 self.queue_changed();
-                return Err(error);
+                return Err(error.into());
             }
             queues.waiters.insert(key, task);
         }
@@ -337,7 +339,7 @@ impl Server {
                         .map(|cause| cause.0);
                 }
             }
-            admission
+            admission.map_err(Into::into)
         });
         // A journal error after admission must never put a submitted message back in the queue.
         if accepted || self.engine.get(id).is_ok() {

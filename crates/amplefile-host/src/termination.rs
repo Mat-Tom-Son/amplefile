@@ -29,7 +29,7 @@ extern "C" fn term(_: libc::c_int) {
     }
 }
 
-pub fn watch_termination(notify: impl FnOnce() + Send + 'static) -> io::Result<()> {
+pub fn watch_termination(notify: impl FnOnce() + Send + 'static) -> crate::HostResult<()> {
     let (mut receiver, sender) = UnixStream::pair()?;
     let fd = sender.as_raw_fd();
     SENDER
@@ -46,7 +46,7 @@ pub fn watch_termination(notify: impl FnOnce() + Send + 'static) -> io::Result<(
     unsafe {
         libc::sigemptyset(&mut action.sa_mask);
         if libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) != 0 {
-            return Err(io::Error::last_os_error());
+            return Err(io::Error::last_os_error().into());
         }
     }
     std::thread::Builder::new()

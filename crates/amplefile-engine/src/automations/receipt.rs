@@ -37,7 +37,7 @@ struct Segment {
     readable: bool,
 }
 impl Segment {
-    fn read(file: &File, fingerprint: Fingerprint) -> io::Result<Self> {
+    fn read(file: &File, fingerprint: Fingerprint) -> crate::EngineResult<Self> {
         let mut segment = Self {
             fingerprint,
             unsettled: HashSet::new(),
@@ -88,7 +88,7 @@ pub(super) struct Journal {
     scans: usize,
 }
 impl Journal {
-    pub(super) fn prepare(&mut self, live: &Path) -> io::Result<File> {
+    pub(super) fn prepare(&mut self, live: &Path) -> crate::EngineResult<File> {
         let open = || {
             let file = OpenOptions::new()
                 .read(true)

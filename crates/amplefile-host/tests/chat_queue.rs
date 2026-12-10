@@ -101,7 +101,7 @@ impl Profile {
         Ok(folder["id"].as_str().expect("registration id").into())
     }
 
-    fn start(&self, host: &HostClient, folder: &str) -> io::Result<TurnRecord> {
+    fn start(&self, host: &HostClient, folder: &str) -> amplefile_host::HostResult<TurnRecord> {
         host.start_worker(
             TurnRequest {
                 id: Uuid::new_v4(),

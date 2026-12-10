@@ -9,7 +9,7 @@ pub struct PowerWatch {
 }
 
 impl PowerWatch {
-    pub(crate) fn start(change: impl Fn(bool) + Send + 'static) -> io::Result<Self> {
+    pub(crate) fn start(change: impl Fn(bool) + Send + 'static) -> crate::EngineResult<Self> {
         let connection = Connection::system().map_err(io::Error::other)?;
         let listener = connection.clone();
         let thread = thread::Builder::new()

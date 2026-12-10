@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, ops::Deref};
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) enum Field<T> {
+pub enum Field<T> {
     #[default]
     Missing,
     Null,
@@ -91,7 +91,7 @@ macro_rules! record {
     ($name:ident { $($field:ident: $ty:ty),* $(,)? }) => {
         #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
         #[serde(rename_all = "camelCase", default)]
-        pub(crate) struct $name {
+        pub struct $name {
             $(
                 #[serde(skip_serializing_if = "Field::is_missing")]
                 pub $field: Field<$ty>,
@@ -235,6 +235,85 @@ record!(Job {
     task_id: String,
 });
 
+record!(JobRecord {
+    schema: String,
+    job_id: String,
+    conversation_id: String,
+    task_id: String,
+    request_id: String,
+    name: String,
+    command: String,
+    cwd: std::path::PathBuf,
+    surface: String,
+    state: String,
+    created_at: String,
+    updated_at: String,
+    started_at: String,
+    ended_at: String,
+    settled_at: String,
+    pid: i64,
+    process_started_at: String,
+    timeout_seconds: serde_json::Number,
+    exit_code: i64,
+    signal: String,
+    stopped_by: String,
+    error: String,
+    output: JobOutput,
+    history: JobHistory,
+    delivery: JobDelivery,
+    connected_folder_id: String,
+    connected_folder_name: String,
+    interactive: bool,
+    service: bool,
+    serving: String,
+});
+
+record!(JobDelivery {
+    at: String,
+    by: String,
+    task_id: String,
+});
+
+record!(JobHistory {
+    status: String,
+    reason: String,
+    checkpoint_id: String,
+    file_count: u64,
+    skipped_file_count: usize,
+    skipped_by_reason: BTreeMap<String, usize>,
+});
+
+record!(JobOutput {
+    bytes: u64,
+    lines: u64,
+    dropped_bytes: u64,
+    dropped_lines: u64,
+});
+
+impl JobOutput {
+    pub fn new(bytes: u64, lines: u64, dropped_bytes: u64, dropped_lines: u64) -> Self {
+        Self {
+            bytes: bytes.into(),
+            dropped_bytes: dropped_bytes.into(),
+            dropped_lines: dropped_lines.into(),
+            lines: lines.into(),
+            ..Default::default()
+        }
+    }
+}
+
+impl JobRecord {
+    pub fn output(&self) -> &JobOutput {
+        static EMPTY: JobOutput = JobOutput {
+            bytes: Field::Missing,
+            dropped_bytes: Field::Missing,
+            dropped_lines: Field::Missing,
+            lines: Field::Missing,
+            extra: BTreeMap::new(),
+        };
+        self.output.as_ref().unwrap_or(&EMPTY)
+    }
+}
 record!(Action { at: String });
 record!(AttachmentReference {
     kind: String,
@@ -310,20 +389,8 @@ impl From<&str> for Field<String> {
     }
 }
 
-record!(JobUpdate {
-    created_at: String,
-    exit_code: i64,
-    job_id: String,
-    name: String,
-    request_id: String,
-    service: bool,
-    settled_at: String,
-    state: String,
-    task_id: String,
-});
-
 #[derive(Serialize)]
-pub(crate) struct RequestDetail {
+pub struct RequestDetail {
     pub record: RequestRecord,
     pub questions: Vec<Question>,
     pub results: Vec<ResultRecord>,

@@ -14,18 +14,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn save(path: &Path, value: &Value) -> io::Result<()> {
-    store::atomic(path, &serde_json::to_vec(value)?)
+fn save(path: &Path, value: &Value) -> crate::EngineResult<()> {
+    store::atomic(path, &serde_json::to_vec(value)?).map_err(Into::into)
 }
-fn read(path: &Path) -> io::Result<Option<Value>> {
+fn read(path: &Path) -> crate::EngineResult<Option<Value>> {
     match File::open(path) {
         Ok(f) => Ok(Some(serde_json::from_reader(f)?)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 impl Automations {
-    fn recovery_path(&self, id: Uuid) -> io::Result<PathBuf> {
+    fn recovery_path(&self, id: Uuid) -> crate::EngineResult<PathBuf> {
         let dir = self.inner.root.join("native-engine-v1/deleted-automations");
         fs::DirBuilder::new()
             .recursive(true)
@@ -33,13 +33,13 @@ impl Automations {
             .create(&dir)?;
         Ok(dir.join(format!("{id}.json")))
     }
-    pub fn delete(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+    pub fn delete(&self, receipt: Uuid, surface: &str, id: &str) -> crate::EngineResult<Value> {
         self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let path = self.recovery_path(receipt)?;
         let mut claim = if let Some(v) = read(&path)? {
             if v["record"]["declaration"]["id"] != id {
-                return Err(invalid("This receipt belongs to another Automation."));
+                return Err(invalid("This receipt belongs to another Automation.").into());
             }
             if v["deleted"] == true {
                 return Ok(v["result"].clone());
@@ -54,10 +54,11 @@ impl Automations {
             {
                 return Err(invalid(
                     "Disable this Automation and let its run finish before deleting it.",
-                ));
+                )
+                .into());
             }
             if digest(&normalize_stored(row["declaration"].clone())?)? != row["digest"] {
-                return Err(invalid("The recorded Automation digest changed."));
+                return Err(invalid("The recorded Automation digest changed.").into());
             }
             let result = json!({"automationId":id,"deleted":true,"digest":row["digest"],"finalHealth":row["health"]});
             let v =
@@ -67,9 +68,7 @@ impl Automations {
         };
         if let Ok(current) = record(&state.file, id) {
             if current != &claim["record"] || state.active.values().any(|a| a.automation == id) {
-                return Err(invalid(
-                    "The Automation changed after deletion was prepared.",
-                ));
+                return Err(invalid("The Automation changed after deletion was prepared.").into());
             }
             self.append(json!({
                 "scope": "automation",
@@ -101,19 +100,19 @@ impl Automations {
         receipt: Uuid,
         surface: &str,
         source_receipt: Uuid,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let path = self.recovery_path(source_receipt)?;
         let mut claim = read(&path)?.ok_or_else(super::not_found)?;
         if claim["deleted"] != true {
-            return Err(invalid("This deletion has not finished."));
+            return Err(invalid("This deletion has not finished.").into());
         }
         if let Some(v) = claim.get("restored") {
             if v["requestId"] == receipt.to_string() {
                 return Ok(v.clone());
             }
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::AlreadyExists,
                 "This Automation was already restored.",
             ));
@@ -123,7 +122,7 @@ impl Automations {
         let id = field(&d, "id")?;
         let sum = digest(&d)?;
         if original["digest"] != sum {
-            return Err(invalid("The saved Automation digest changed."));
+            return Err(invalid("The saved Automation digest changed.").into());
         }
         let restored = json!({
             "declaration": d,
@@ -142,11 +141,11 @@ impl Automations {
         });
         let reserved = claim["restoring"].as_str();
         if reserved.is_some_and(|id| id != receipt.to_string()) {
-            return Err(invalid("Another restore already owns this declaration."));
+            return Err(invalid("Another restore already owns this declaration.").into());
         }
         if let Ok(existing) = record(&state.file, id) {
             if reserved.is_none() || existing != &restored {
-                return Err(io::Error::new(
+                return Err(crate::EngineError::with_kind(
                     io::ErrorKind::AlreadyExists,
                     "Another declaration already uses this Automation id.",
                 ));

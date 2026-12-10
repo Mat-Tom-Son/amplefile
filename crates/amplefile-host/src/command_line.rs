@@ -30,12 +30,12 @@ fn same_command(path: &Path, binary: &Path) -> bool {
     executable(path) && fs::canonicalize(path).ok().as_deref() == Some(binary)
 }
 
-fn agent_directory(home: &Path, target: &str) -> io::Result<PathBuf> {
+fn agent_directory(home: &Path, target: &str) -> crate::HostResult<PathBuf> {
     let dir = match target {
         "codex" => ".codex",
         "claude" => ".claude",
         _ => {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::InvalidInput,
                 "Choose Codex or Claude Code.",
             ));
@@ -44,40 +44,41 @@ fn agent_directory(home: &Path, target: &str) -> io::Result<PathBuf> {
     Ok(home.join(dir))
 }
 
-fn skill(home: &Path, target: &str) -> io::Result<PathBuf> {
+fn skill(home: &Path, target: &str) -> crate::HostResult<PathBuf> {
     Ok(agent_directory(home, target)?
         .join("skills")
         .join(NATIVE_NAME)
         .join("SKILL.md"))
 }
 
-fn containing_directory(path: &Path) -> io::Result<&Path> {
+fn containing_directory(path: &Path) -> crate::HostResult<&Path> {
     path.parent()
         .ok_or_else(|| io::Error::other("The installation path must have a directory."))
+        .map_err(Into::into)
 }
 
-fn read_skill(path: &Path) -> io::Result<Option<String>> {
+fn read_skill(path: &Path) -> crate::HostResult<Option<String>> {
     match fs::symlink_metadata(containing_directory(path)?) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::AlreadyExists,
                 "The Skill location is occupied.",
             ));
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     }
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() && meta.len() <= 1024 * 1024 => {
             Ok(Some(fs::read_to_string(path)?))
         }
-        Ok(_) => Err(io::Error::new(
+        Ok(_) => Err(crate::HostError::with_kind(
             io::ErrorKind::AlreadyExists,
             "The Skill location is occupied.",
         )),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -113,7 +114,7 @@ fn render_skill(command: &Path) -> Option<String> {
 }
 
 impl CommandLine {
-    fn open() -> io::Result<Self> {
+    fn open() -> crate::HostResult<Self> {
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -192,7 +193,7 @@ impl CommandLine {
         }
     }
 
-    fn status(&self) -> io::Result<Value> {
+    fn status(&self) -> crate::HostResult<Value> {
         let text = self.skill_text();
         let mut skills = json!({});
         for target in TARGETS {
@@ -225,7 +226,7 @@ impl CommandLine {
         }))
     }
 
-    fn install(&self, targets: &[String]) -> io::Result<()> {
+    fn install(&self, targets: &[String]) -> crate::HostResult<()> {
         if targets.is_empty() {
             let binary = self
                 .binary
@@ -253,7 +254,7 @@ impl CommandLine {
         for target in targets {
             let path = skill(&self.home, target)?;
             if !agent_directory(&self.home, target)?.is_dir() {
-                return Err(io::Error::new(
+                return Err(crate::HostError::with_kind(
                     io::ErrorKind::NotFound,
                     "Set up the AI agent before adding its Skill.",
                 ));
@@ -264,7 +265,7 @@ impl CommandLine {
                     continue;
                 }
                 if !owned_skill(existing) {
-                    return Err(io::Error::new(
+                    return Err(crate::HostError::with_kind(
                         io::ErrorKind::AlreadyExists,
                         format!("A different Skill occupies {}.", path.display()),
                     ));
@@ -280,7 +281,9 @@ impl CommandLine {
             temp.as_file().sync_all()?;
             if let Some(previous) = existing {
                 if read_skill(&path)?.as_ref() != Some(&previous) {
-                    return Err(io::Error::other("The Skill changed while updating it."));
+                    return Err(crate::HostError::failure(
+                        "The Skill changed while updating it.",
+                    ));
                 }
                 temp.persist(&path)?;
             } else {
@@ -291,7 +294,7 @@ impl CommandLine {
         Ok(())
     }
 
-    fn remove(&self, state: &Path, target: Option<&str>) -> io::Result<()> {
+    fn remove(&self, state: &Path, target: Option<&str>) -> crate::HostResult<()> {
         let path = match target {
             Some(t) => skill(&self.home, t)?,
             None if !self.installed() => self.legacy_link.as_ref().unwrap_or(&self.local).clone(),
@@ -304,7 +307,7 @@ impl CommandLine {
                     .flatten()
                     .is_some_and(|s| owned_skill(&s))
                 {
-                    return Err(io::Error::other(
+                    return Err(crate::HostError::failure(
                         "Remove this copy’s Skills before removing its Terminal command.",
                     ));
                 }
@@ -331,31 +334,32 @@ impl CommandLine {
                         e.kind(),
                         io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty
                     ) => {}
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             }
         }
         Ok(())
     }
 }
 
-pub fn outside_agent_skill() -> io::Result<String> {
+pub fn outside_agent_skill() -> crate::HostResult<String> {
     let setup = CommandLine::open()?;
     setup
         .skill_text()
         .ok_or_else(|| io::Error::other(setup.unavailable()))
+        .map_err(Into::into)
 }
 
-pub(crate) fn status() -> io::Result<Value> {
+pub(crate) fn status() -> crate::HostResult<Value> {
     CommandLine::open()?.status()
 }
 
-pub(crate) fn install(targets: &[String]) -> io::Result<Value> {
+pub(crate) fn install(targets: &[String]) -> crate::HostResult<Value> {
     let setup = CommandLine::open()?;
     setup.install(targets)?;
     CommandLine::open()?.status()
 }
 
-pub(crate) fn remove(state: &Path, target: Option<&str>) -> io::Result<Value> {
+pub(crate) fn remove(state: &Path, target: Option<&str>) -> crate::HostResult<Value> {
     let setup = CommandLine::open()?;
     setup.remove(state, target)?;
     CommandLine::open()?.status()
@@ -365,13 +369,13 @@ fn remove_owned(
     state: &Path,
     path: &Path,
     owned: impl Fn(&Path) -> io::Result<bool>,
-) -> io::Result<()> {
+) -> crate::HostResult<()> {
     if !path.try_exists()? && fs::symlink_metadata(path).is_err() {
         return Ok(());
     }
     let entry = amplefile_platform::Entry::open(path)?;
     if !owned(path)? {
-        return Err(io::Error::other(
+        return Err(crate::HostError::failure(
             "This file belongs to another installation or was edited. It was left in place.",
         ));
     }
@@ -391,12 +395,12 @@ fn remove_owned(
         if moved.is_ok() {
             let _ = fs::remove_dir(dir);
         }
-        return Err(io::Error::other(
+        return Err(crate::HostError::failure(
             "The installation changed while removing it.",
         ));
     }
     fs::remove_file(held)?;
-    fs::File::open(parent)?.sync_all()
+    fs::File::open(parent)?.sync_all().map_err(Into::into)
 }
 
 #[cfg(test)]

@@ -39,7 +39,10 @@ fn bin(p: PathBuf) -> Option<PathBuf> {
 /// RPM removes the old release folder at the end of the transaction. A
 /// Worker can still launch its CLI and tool server until this Engine retires.
 #[cfg(target_os = "linux")]
-pub(crate) fn pin_release_helpers(root: &Path, bundle: &Path) -> io::Result<tempfile::TempDir> {
+pub(crate) fn pin_release_helpers(
+    root: &Path,
+    bundle: &Path,
+) -> crate::EngineResult<tempfile::TempDir> {
     let parent = root.join("engine");
     fs::DirBuilder::new()
         .recursive(true)
@@ -255,7 +258,7 @@ impl Engine {
         }
         executable_from(&self.inner.store.base, h)
     }
-    pub(crate) fn runtime_path(&self) -> io::Result<OsString> {
+    pub(crate) fn runtime_path(&self) -> crate::EngineResult<OsString> {
         let mut dirs = shell_dirs();
         dirs.insert(0, self.inner.store.base.join("engine/tools/pi/bin"));
         if let Some(helpers) = &self.inner.release_helpers {
@@ -280,16 +283,18 @@ impl Engine {
             }
             dirs.insert(0, private_bin);
         }
-        env::join_paths(dirs).map_err(io::Error::other)
+        env::join_paths(dirs)
+            .map_err(io::Error::other)
+            .map_err(Into::into)
     }
 
-    pub(crate) fn helper_executable(&self) -> io::Result<PathBuf> {
+    pub(crate) fn helper_executable(&self) -> crate::EngineResult<PathBuf> {
         match &self.inner.release_helpers {
             Some(helpers) => Ok(helpers.path().join("amplefile-engine")),
-            None => env::current_exe(),
+            None => env::current_exe().map_err(Into::into),
         }
     }
-    pub(crate) fn harness_path(&self, h: Harness, program: &Path) -> io::Result<OsString> {
+    pub(crate) fn harness_path(&self, h: Harness, program: &Path) -> crate::EngineResult<OsString> {
         let path = self.runtime_path()?;
         let tools = self.inner.store.base.join("engine/tools");
         let managed = match h {
@@ -302,7 +307,11 @@ impl Engine {
         }
         Ok(path)
     }
-    pub(crate) fn external_command(&self, h: Harness, program: &Path) -> io::Result<Command> {
+    pub(crate) fn external_command(
+        &self,
+        h: Harness,
+        program: &Path,
+    ) -> crate::EngineResult<Command> {
         let mut cmd = if h == Harness::Antigravity {
             crate::setup::auth::antigravity_command(program, &self.inner.store.base)?
         } else {
@@ -333,7 +342,7 @@ impl Engine {
                     match std::os::unix::fs::symlink(auth, dir.join("auth.json")) {
                         Ok(()) => {}
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                        Err(e) => return Err(e),
+                        Err(e) => return Err(e.into()),
                     }
                 }
             }

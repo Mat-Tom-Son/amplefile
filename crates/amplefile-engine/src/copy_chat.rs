@@ -22,7 +22,7 @@ impl Engine {
         conversation: &str,
         caller: Option<Uuid>,
         agent_parent: Option<Uuid>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let state = lock(&self.inner.state);
         let graph = lock(&self.inner.graph);
         let live = |id: Uuid| {
@@ -34,9 +34,7 @@ impl Engine {
         };
         if let Some(id) = agent_parent {
             if !live(id)?.record.is_agent {
-                return Err(invalid(
-                    "The parent task must belong to the AmpleFile Agent.",
-                ));
+                return Err(invalid("The parent task must belong to the AmpleFile Agent.").into());
             }
             graph.own(id, None)?;
         }
@@ -53,14 +51,14 @@ impl Engine {
         folder: &str,
         chat: &str,
         title: Option<&str>,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         if !amplefile_core::valid_chat_id(chat) {
-            return Err(invalid("Invalid Chat id."));
+            return Err(invalid("Invalid Chat id.").into());
         }
         let registry = Registry::load(&self.inner.store.base)?;
         let source = registry.select(folder)?;
         if self.inner.store.folder_id(&source.root)?.as_deref() != Some(folder) {
-            return Err(invalid("The source Connected Folder changed."));
+            return Err(invalid("The source Connected Folder changed.").into());
         }
         let destination = format!("chat-{receipt}");
         let claim_file = self.inner.store.root.join(format!("copy-{receipt}.json"));
@@ -73,12 +71,12 @@ impl Engine {
                     && t.record.connected_folder_id.as_deref() == Some(folder)
                     && t.record.request.chat_id == chat
             }) {
-                return Err(invalid("This Chat is being compacted."));
+                return Err(invalid("This Chat is being compacted.").into());
             }
             if claim_file.exists() {
                 let earlier: Value = serde_json::from_reader(File::open(&claim_file)?)?;
                 if earlier["claim"] != claim {
-                    return Err(invalid("A different copy uses this request id."));
+                    return Err(invalid("A different copy uses this request id.").into());
                 }
                 if let Some(done) = earlier.get("result") {
                     return Ok(done.clone());
@@ -152,7 +150,12 @@ impl Engine {
         )?;
         Ok(result)
     }
-    fn fork_session(&self, source: &TurnRecord, chat: &str, last: &str) -> io::Result<bool> {
+    fn fork_session(
+        &self,
+        source: &TurnRecord,
+        chat: &str,
+        last: &str,
+    ) -> crate::EngineResult<bool> {
         let harness = source.request.harness;
         let Some(session) = &source.session_id else {
             return Ok(false);
@@ -236,7 +239,7 @@ impl Engine {
         Ok(true)
     }
 }
-fn publish(root: &Path, id: &str, chat: &str, rows: &[ChatMessage]) -> io::Result<()> {
+fn publish(root: &Path, id: &str, chat: &str, rows: &[ChatMessage]) -> crate::EngineResult<()> {
     let flags = OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::RDONLY;
     let dir = fs::open(root, flags, Mode::empty())?;
     let meta = fs::openat(&dir, ".amplefile", flags, Mode::empty())?;
@@ -248,9 +251,7 @@ fn publish(root: &Path, id: &str, chat: &str, rows: &[ChatMessage]) -> io::Resul
     )?;
     let v: Value = serde_json::from_reader(BufReader::new(File::from(manifest)))?;
     if v["id"] != id {
-        return Err(invalid(
-            "The Connected Folder identity changed before copying.",
-        ));
+        return Err(invalid("The Connected Folder identity changed before copying.").into());
     }
     let chats = fs::openat(&meta, "conversations", flags, Mode::empty())?;
     let temp = format!(".copy-{}.tmp", Uuid::new_v4());
@@ -279,5 +280,5 @@ fn publish(root: &Path, id: &str, chat: &str, rows: &[ChatMessage]) -> io::Resul
     if result.is_err() {
         let _ = fs::unlinkat(&chats, temp.as_str(), AtFlags::empty());
     }
-    result
+    result.map_err(Into::into)
 }

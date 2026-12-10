@@ -1,4 +1,5 @@
 //! Machine-local combined stdout and stderr in the release's two-segment format.
+use crate::requests::JobOutput;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File, OpenOptions},
@@ -21,7 +22,7 @@ pub(super) struct Writer {
     dropped: (u64, u64),
 }
 impl Writer {
-    pub fn new(dir: &Path) -> io::Result<Self> {
+    pub fn new(dir: &Path) -> crate::EngineResult<Self> {
         let path = dir.join("output.log");
         let file = OpenOptions::new()
             .write(true)
@@ -40,7 +41,7 @@ impl Writer {
             dropped: (0, 0),
         })
     }
-    pub fn write(&mut self, mut buf: &[u8]) -> io::Result<()> {
+    pub fn write(&mut self, mut buf: &[u8]) -> crate::EngineResult<()> {
         while !buf.is_empty() {
             if self.kept == SEGMENT {
                 self.dropped.0 += self.previous.0;
@@ -68,16 +69,16 @@ impl Writer {
         }
         Ok(())
     }
-    pub fn counters(&self) -> Value {
-        json!({
-            "bytes": self.bytes,
-            "lines": self.nl+u64::from(!self.last_newline),
-            "droppedBytes": self.dropped.0,
-            "droppedLines": self.dropped.1
-        })
+    pub fn counters(&self) -> JobOutput {
+        JobOutput::new(
+            self.bytes,
+            self.nl + u64::from(!self.last_newline),
+            self.dropped.0,
+            self.dropped.1,
+        )
     }
 }
-fn clean(bytes: &[u8]) -> io::Result<String> {
+fn clean(bytes: &[u8]) -> crate::EngineResult<String> {
     static ESCAPES: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =
         std::sync::LazyLock::new(|| {
             regex::Regex::new(
@@ -95,13 +96,13 @@ fn clean(bytes: &[u8]) -> io::Result<String> {
         .collect())
 }
 
-pub(super) fn segments(dir: &Path) -> io::Result<Vec<File>> {
+pub(super) fn segments(dir: &Path) -> crate::EngineResult<Vec<File>> {
     let mut parts = Vec::new();
     for name in ["output.1.log", "output.log"] {
         match File::open(dir.join(name)) {
             Ok(file) => parts.push(file),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         }
     }
     Ok(parts)
@@ -119,16 +120,16 @@ impl Scan {
     pub(super) fn find(
         &mut self,
         parts: Vec<File>,
-        output: &Value,
+        output: &JobOutput,
         offset: Option<u64>,
         pattern: &super::job_pattern::Pattern,
         cancelled: impl Fn() -> bool,
-    ) -> io::Result<Option<(u64, String)>> {
-        let dropped = output["droppedBytes"].as_u64().unwrap_or(0);
-        let total = output["bytes"].as_u64().unwrap_or(0);
+    ) -> crate::EngineResult<Option<(u64, String)>> {
+        let dropped = output.dropped_bytes.as_ref().copied().unwrap_or(0);
+        let total = output.bytes.as_ref().copied().unwrap_or(0);
         if self.line == 0 || self.bytes < dropped {
             self.bytes = dropped;
-            self.line = output["droppedLines"].as_u64().unwrap_or(0) + 1;
+            self.line = output.dropped_lines.as_ref().copied().unwrap_or(0) + 1;
             self.pending.clear();
             self.oversize = false;
         }
@@ -188,12 +189,12 @@ impl Scan {
 
 pub(super) fn read(
     dir: &Path,
-    counters: &Value,
+    counters: &JobOutput,
     offset: Option<u64>,
     limit: Option<u64>,
-) -> io::Result<Value> {
-    let first = counters["droppedLines"].as_u64().unwrap_or(0) + 1;
-    let total = counters["lines"].as_u64().unwrap_or(0);
+) -> crate::EngineResult<Value> {
+    let first = counters.dropped_lines.as_ref().copied().unwrap_or(0) + 1;
+    let total = counters.lines.as_ref().copied().unwrap_or(0);
     let max_lines = limit.unwrap_or(LINES as u64).clamp(1, LINES as u64) as usize;
     let parts = segments(dir)?;
     let (lines, start, end, cut) = if let Some(offset) = offset {
@@ -277,7 +278,7 @@ pub(super) fn read(
             .rev()
             .take(max_lines)
             .map(|b| clean(b.strip_suffix(b"\n").unwrap_or(b)))
-            .collect::<io::Result<Vec<_>>>()?;
+            .collect::<crate::EngineResult<Vec<_>>>()?;
         lines.reverse();
         let end = if lines.is_empty() {
             0
@@ -296,9 +297,9 @@ pub(super) fn read(
         "fromLine": start,
         "toLine": end,
         "totalLines": total,
-        "totalBytes": counters["bytes"],
+        "totalBytes": counters.bytes,
         "droppedLines": first-1,
-        "droppedBytes": counters["droppedBytes"],
+        "droppedBytes": counters.dropped_bytes,
         "truncated": cut||start>first||end<total,
         "nextOffset": if end==0{total+1}else{end+1}
     }))

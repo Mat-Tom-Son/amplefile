@@ -195,7 +195,12 @@ impl Graph {
         }
     }
 
-    fn chat_work(&self, folder: &str, chat: &str, live: bool) -> io::Result<Option<ChatWork>> {
+    fn chat_work(
+        &self,
+        folder: &str,
+        chat: &str,
+        live: bool,
+    ) -> crate::EngineResult<Option<ChatWork>> {
         let Some(record) = self.chat_request(folder, chat) else {
             return Ok(None);
         };
@@ -337,14 +342,14 @@ impl Graph {
         record: &RequestRecord,
         out: &mut Vec<WorkFile>,
         registry: &mut Option<Option<amplefile_core::Registry>>,
-    ) -> io::Result<Option<String>> {
+    ) -> crate::EngineResult<Option<String>> {
         let Some(report) = record.results.iter().last() else {
             return Ok(None);
         };
         let id = required(&record.request_id, "requestId")?;
         let result_id = required(&report.result_id, "resultId")?;
         if !safe_id(id, "req") || !safe_id(result_id, "res") {
-            return Err(invalid("Invalid recorded result id."));
+            return Err(invalid("Invalid recorded result id.").into());
         }
         let result: ResultRecord = serde_json::from_reader(File::open(
             self.base
@@ -398,7 +403,7 @@ impl Engine {
         activity.into_values().collect()
     }
 
-    pub fn chat_work(&self, folder: &str, chat: &str) -> io::Result<Option<ChatWork>> {
+    pub fn chat_work(&self, folder: &str, chat: &str) -> crate::EngineResult<Option<ChatWork>> {
         let live = if folder == "amplefile-agent" {
             lock(&self.inner.state)
                 .active
@@ -416,7 +421,7 @@ impl Engine {
         folder: &str,
         chat: &str,
         request: &str,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         let batch = {
             let graph = lock(&self.inner.graph);
             let record = graph
@@ -426,7 +431,8 @@ impl Engine {
             if outstanding(record) {
                 return Err(invalid(
                     "This work cannot continue here. Open the Chat for its current state.",
-                ));
+                )
+                .into());
             }
             graph.delivery(request, true)?.ok_or_else(missing)?
         };
@@ -437,7 +443,7 @@ impl Engine {
             template.connected_folder_id.as_deref() == Some(folder)
         };
         if !owns_chat || template.request.chat_id != chat {
-            return Err(missing());
+            return Err(missing().into());
         }
         self.launch_delivery(id, template, &batch)
     }

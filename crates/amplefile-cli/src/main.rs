@@ -362,10 +362,10 @@ fn invalid(s: &str) -> CliError {
     CliError::Usage(s.to_owned())
 }
 fn profile() -> CliResult<PathBuf> {
-    env::var_os("AMPLEFILE_CLI_STATE_DIR")
-        .filter(|p| !p.is_empty())
-        .map_or_else(amplefile_core::state_root, std::path::absolute)
-        .map_err(Into::into)
+    match env::var_os("AMPLEFILE_CLI_STATE_DIR").filter(|path| !path.is_empty()) {
+        Some(path) => Ok(std::path::absolute(path)?),
+        None => Ok(amplefile_core::state_root()?),
+    }
 }
 fn client(root: &Path) -> CliResult<HostClient> {
     let timeout = env::var_os("AMPLEFILE_CLI_TIMEOUT_MS")
@@ -460,7 +460,7 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> CliResult<O
                 Some(f) => match client(root) {
                     Ok(host) => host.active_tasks(&f.id)?,
                     Err(CliError::AppClosed) => vec![],
-                    Err(CliError::Source(e)) if e.kind() == io::ErrorKind::NotConnected => vec![],
+                    Err(CliError::Host(e)) if e.kind() == io::ErrorKind::NotConnected => vec![],
                     Err(e) => return Err(e),
                 },
                 None => vec![],

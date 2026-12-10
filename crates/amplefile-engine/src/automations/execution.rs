@@ -13,7 +13,7 @@ impl Automations {
         ctx: &Value,
         row: &Value,
         cancel: &AtomicBool,
-    ) -> io::Result<bool> {
+    ) -> crate::EngineResult<bool> {
         let run = field(ctx, "runId")?;
         let id = field(ctx, "automationId")?;
         let mut created = BTreeMap::new();
@@ -82,10 +82,10 @@ impl Automations {
             }
             self.append(hop)?;
             if let Err(error) = result {
-                failure = Some((field(step, "id")?.to_owned(), error));
+                failure = Some((field(step, "id")?.to_owned(), error.into()));
             }
         }
-        failure.map_or(Ok(partial), |(_, error)| Err(error))
+        failure.map_or(Ok(partial), |(_, error)| Err(error.into()))
     }
     fn step(
         &self,
@@ -94,7 +94,7 @@ impl Automations {
         created: &mut BTreeMap<String, ChatCheckpoints>,
         cancel: &AtomicBool,
         hop: &mut Value,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         match field(s, "kind")? {
             "files" => {
                 let source = self.folder(field(s, "fromConnectedFolder")?)?;
@@ -114,12 +114,12 @@ impl Automations {
                         return Err(invalid(format!(
                             "The turn created or changed {} matching files, more than this handoff's bound of {max_files}.",
                             paths.len()
-                        )));
+                        )).into());
                     }
                     if bytes > max_bytes {
                         return Err(invalid(format!(
                             "The turn's matching files total {bytes} bytes, more than this handoff's bound of {max_bytes}."
-                        )));
+                        )).into());
                     }
                     hop["sourcePaths"] = json!(paths);
                     if paths.is_empty() {
@@ -224,7 +224,7 @@ impl Automations {
                         .get_mut(field(ctx, "runId")?)
                         .ok_or_else(not_found)?;
                     if active.cancel.load(Ordering::Acquire) {
-                        return Err(io::Error::new(
+                        return Err(crate::EngineError::with_kind(
                             io::ErrorKind::Interrupted,
                             "Automation stopped.",
                         ));
@@ -285,7 +285,7 @@ impl Automations {
                         let state = detail.record.state.as_deref();
                         match state {
                             Some("waiting") => {
-                                return Err(io::Error::other(
+                                return Err(crate::EngineError::failure(
                                     "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.",
                                 ));
                             }
@@ -314,7 +314,7 @@ impl Automations {
                         if outcome == "failed" {
                             let detail =
                                 summary.or_else(|| latest.error.as_deref().map(str::to_owned));
-                            return Err(io::Error::other(detail.unwrap_or_else(|| {
+                            return Err(crate::EngineError::failure(detail.unwrap_or_else(|| {
                                 format!("The Worker request ended {}.", state.unwrap_or("failed"))
                             })));
                         }
@@ -363,7 +363,7 @@ impl Automations {
         created: &BTreeMap<String, ChatCheckpoints>,
         step: &str,
         extensions: &Value,
-    ) -> io::Result<amplefile_core::CheckpointHandoff> {
+    ) -> crate::EngineResult<amplefile_core::CheckpointHandoff> {
         let chat = created.get(step).ok_or_else(|| {
             invalid(format!(
                 "The created-files handoff needs chat hop \"{step}\" to have succeeded in this run."
@@ -375,6 +375,7 @@ impl Automations {
         amplefile_core::checkpoint_handoff(&self.inner.root, &chat.folder, before, after, |path| {
             automation_watch::matches_ext(path, extensions)
         })
+        .map_err(Into::into)
     }
     pub(super) fn finish(&self, run: &str, mut r: Value, result: io::Result<bool>) {
         let mut state = lock(&self.inner.state);

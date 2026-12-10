@@ -1,6 +1,5 @@
 //! Rank the Engine and host tools together using the released tool search.
 use serde_json::{Value, json};
-use std::io;
 
 const MAX_RESULTS: usize = 10;
 const PROXY_BUDGET: usize = 8_000;
@@ -16,7 +15,7 @@ const ENGINE_TOOLS: &[&str] = &[
     "amplefile_engine_pending_request",
 ];
 
-fn within_budget(preceding: &[Value], candidate: &Value) -> io::Result<bool> {
+fn within_budget(preceding: &[Value], candidate: &Value) -> crate::EngineResult<bool> {
     // JSON arrays add one byte per comma between results.
     let initial = r#"{"tools":[]}"#.len() + preceding.len();
     let used = preceding.iter().try_fold(initial, |size, tool| {
@@ -25,7 +24,7 @@ fn within_budget(preceding: &[Value], candidate: &Value) -> io::Result<bool> {
     Ok(used + serde_json::to_vec(candidate)?.len() <= PROXY_BUDGET)
 }
 
-pub(super) fn search(tools: Vec<Value>, query: &str, proxy: bool) -> io::Result<Value> {
+pub(super) fn search(tools: Vec<Value>, query: &str, proxy: bool) -> crate::EngineResult<Value> {
     let normalized = query.to_lowercase();
     let terms = normalized
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -105,7 +104,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn engine_and_host_matches_use_release_scores_and_proxy_schema_budget() -> io::Result<()> {
+    fn engine_and_host_matches_use_release_scores_and_proxy_schema_budget() -> std::io::Result<()> {
         let tool = |name, description: &str, size| {
             json!({
                 "name":name, "description":description, "inputSchema":{"example":"a".repeat(size)}
@@ -118,7 +117,7 @@ mod tests {
             tool("tool_call", "Call a tool", 10),
             tool("request_checklist", "Show the task checklist", 40),
         ];
-        let search_names = |q, proxy| -> io::Result<Vec<String>> {
+        let search_names = |q, proxy| -> std::io::Result<Vec<String>> {
             let value = search(catalog.clone(), q, proxy)?;
             Ok(value["tools"]
                 .as_array()

@@ -23,9 +23,9 @@ pub struct SettledChatChange<T> {
 }
 
 impl<T> SettledChatChange<T> {
-    pub fn finish(self) -> io::Result<T> {
+    pub fn finish(self) -> crate::EngineResult<T> {
         (self.stop)();
-        self.result
+        self.result.map_err(Into::into)
     }
 }
 
@@ -47,7 +47,7 @@ impl Engine {
         })
     }
 
-    pub fn record_parent_action(&self, task: Uuid, action: Value) -> io::Result<()> {
+    pub fn record_parent_action(&self, task: Uuid, action: Value) -> crate::EngineResult<()> {
         lock(&self.inner.graph).record_action(task, serde_json::from_value(action)?)
     }
 
@@ -57,7 +57,7 @@ impl Engine {
         folder_id: &str,
         surface: &str,
         parent_task: Option<Uuid>,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_with_identity(
             request,
             Some(folder_id),
@@ -75,7 +75,7 @@ impl Engine {
         request: TurnRequest,
         surface: &str,
         parent_task: Option<Uuid>,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_with_identity(
             request,
             None,
@@ -88,21 +88,20 @@ impl Engine {
             },
         )
     }
-    pub fn stop_agent(&self, task: &str) -> io::Result<Value> {
+    pub fn stop_agent(&self, task: &str) -> crate::EngineResult<Value> {
         let writer = lock(&self.inner.turn_writer);
-        let mut graph = lock(&self.inner.graph);
-        let r = graph.show(task)?;
-        if r["record"]["owner"].get("connectedFolderId").is_some()
-            || !matches!(r["record"]["kind"].as_str(), Some("agent" | "automation"))
+        let snapshot = lock(&self.inner.graph).snapshot(task)?;
+        let r = snapshot.load()?.record;
+        if !r.owner().connected_folder_id.is_missing()
+            || !matches!(r.kind.as_deref(), Some("agent" | "automation"))
         {
-            return Err(invalid("This task belongs to a Worker."));
+            return Err(invalid("This task belongs to a Worker.").into());
         }
         let already_ended = !matches!(
-            r["record"]["state"].as_str(),
+            r.state.as_deref(),
             Some("working" | "waiting" | "handed_off")
         );
-        let tasks = graph.stop_key(task)?;
-        drop(graph);
+        let tasks = lock(&self.inner.graph).stop_key(task)?;
         let (agent_aborted, workers) = {
             let state = lock(&self.inner.state);
             let mut agent_aborted = false;
@@ -118,22 +117,18 @@ impl Engine {
             }
             (agent_aborted, workers)
         };
-        let children: Vec<_> = {
-            let graph = lock(&self.inner.graph);
-            workers
-                .into_iter()
-                .map(|task| {
-                    let name = graph.show(&task.to_string()).ok().and_then(|child| {
-                        child["record"]["owner"]["connectedFolderName"]
-                            .as_str()
-                            .map(str::to_owned)
-                    });
-                    serde_json::json!({
-                        "taskId": task, "connectedFolderName": name, "aborted": true
-                    })
+        let children: Vec<_> = workers
+            .into_iter()
+            .map(|task| {
+                let snapshot = lock(&self.inner.graph).snapshot(&task.to_string()).ok();
+                let name = snapshot
+                    .and_then(|snapshot| snapshot.load().ok())
+                    .and_then(|child| child.record.owner().connected_folder_name.as_ref().cloned());
+                serde_json::json!({
+                    "taskId": task, "connectedFolderName": name, "aborted": true
                 })
-                .collect()
-        };
+            })
+            .collect();
         self.inner.jobs.cancel_tasks(&tasks, "request");
         let shutdown = self.revoke_turns(&mut lock(&self.inner.state), &tasks);
         drop(writer);
@@ -141,7 +136,7 @@ impl Engine {
             stop_helper();
         }
         Ok(serde_json::json!({
-            "taskId": task, "requestId": r["record"]["requestId"],
+            "taskId": task, "requestId": r.request_id,
             "stopped": !already_ended || agent_aborted || !children.is_empty(),
             "ampleFileAgentAborted": agent_aborted,
             "children": children
@@ -152,7 +147,7 @@ impl Engine {
         folder: &str,
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<SettledChatChange<T>> {
+    ) -> crate::EngineResult<SettledChatChange<T>> {
         let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         let busy = state.active.values().any(|a| {
@@ -163,7 +158,7 @@ impl Engine {
             .contains_key(&(folder.to_owned(), chat.to_owned()));
         drop(state);
         if busy || lock(&self.inner.graph).unsettled_chat(Some(folder), Some(chat)) {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "Finish or stop this Chat’s outstanding work before deleting it.",
             ));
@@ -179,7 +174,7 @@ impl Engine {
         &self,
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<SettledChatChange<T>> {
+    ) -> crate::EngineResult<SettledChatChange<T>> {
         let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         let busy = state
@@ -188,7 +183,7 @@ impl Engine {
             .any(|turn| turn.record.is_agent && turn.record.request.chat_id == chat);
         drop(state);
         if busy || lock(&self.inner.graph).unsettled_chat(None, Some(chat)) {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "Finish or stop this Chat's outstanding work before deleting it.",
             ));
@@ -257,7 +252,7 @@ impl Engine {
         task: Uuid,
         owner: Option<&str>,
         items: Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let _writer = lock(&self.inner.turn_writer);
         let state = lock(&self.inner.state);
         if state
@@ -265,7 +260,7 @@ impl Engine {
             .get(&task)
             .is_none_or(|t| t.cancelled.load(Ordering::Acquire))
         {
-            return Err(invalid("The task is no longer running."));
+            return Err(invalid("The task is no longer running.").into());
         }
         drop(state);
         lock(&self.inner.graph).checklist(task, owner, items)
@@ -273,45 +268,57 @@ impl Engine {
     pub(crate) fn job_delivery(
         &self,
         id: &str,
-        r: &Value,
+        r: &crate::requests::JobRecord,
         task: Uuid,
         owner: Option<&str>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let _writer = lock(&self.inner.turn_writer);
         let st = lock(&self.inner.state);
         let t = st.active.get(&task).ok_or_else(missing)?;
         if t.record.connected_folder_id.as_deref() != owner
-            || r["conversationId"] != t.record.request.chat_id
+            || r.conversation_id.as_deref() != Some(t.record.request.chat_id.as_str())
         {
-            return Err(invalid("The job belongs to another Chat."));
+            return Err(invalid("The job belongs to another Chat.").into());
         }
         drop(st);
-        let request = r["requestId"].as_str().ok_or_else(missing)?;
+        let request = r.request_id.as_deref().ok_or_else(missing)?;
         lock(&self.inner.graph).mark_read(request, id)?;
         self.inner.jobs.delivered(id, task, "read")
     }
-    pub fn requests(&self, folder_id: Option<&str>) -> io::Result<Vec<Value>> {
-        lock(&self.inner.graph)
-            .list(folder_id)
-            .into_iter()
-            .map(|record| Ok(serde_json::to_value(record)?))
-            .collect()
+    pub fn requests(
+        &self,
+        folder_id: Option<&str>,
+    ) -> crate::EngineResult<Vec<crate::RequestRecord>> {
+        Ok(lock(&self.inner.graph).list(folder_id))
     }
-    pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<Value> {
+    pub fn open_person_questions(
+        &self,
+        folder: Option<&str>,
+        chat: &str,
+    ) -> Vec<crate::PersonQuestion> {
         lock(&self.inner.graph).open_person_questions(folder, chat)
     }
     pub fn open_questions(&self, id: &str) -> usize {
         lock(&self.inner.graph).open_question_count(id)
     }
-    pub fn note_child_read(&self, reader: &str, task: &str, result: bool) -> io::Result<()> {
+    pub fn note_child_read(
+        &self,
+        reader: &str,
+        task: &str,
+        result: bool,
+    ) -> crate::EngineResult<()> {
         lock(&self.inner.graph).note_child_read(reader, task, result)
     }
-    pub fn request(&self, id: &str) -> io::Result<Value> {
+    pub fn request_detail(&self, id: &str) -> crate::EngineResult<crate::RequestDetail> {
         let snapshot = lock(&self.inner.graph).snapshot(id)?;
-        Ok(serde_json::to_value(snapshot.load()?)?)
+        snapshot.load()
     }
-    pub fn request_for(&self, caller: Uuid, request_id: &str) -> io::Result<Value> {
-        lock(&self.inner.graph).show_for(caller, request_id)
+    pub fn request(&self, id: &str) -> crate::EngineResult<Value> {
+        Ok(serde_json::to_value(self.request_detail(id)?)?)
+    }
+    pub fn request_for(&self, caller: Uuid, request_id: &str) -> crate::EngineResult<Value> {
+        let snapshot = lock(&self.inner.graph).snapshot_for(caller, request_id)?;
+        Ok(serde_json::to_value(snapshot.load()?)?)
     }
     pub fn ask(
         &self,
@@ -321,7 +328,7 @@ impl Engine {
         text: &str,
         options: &[String],
         respondent: &str,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         self.ask_with_options(
             receipt,
             owner,
@@ -340,13 +347,24 @@ impl Engine {
         owner: Option<&str>,
         task: Uuid,
         input: QuestionInput<'_>,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
+        Ok(serde_json::to_value(
+            self.ask_record(receipt, owner, task, input)?,
+        )?)
+    }
+    pub fn ask_record(
+        &self,
+        receipt: Uuid,
+        owner: Option<&str>,
+        task: Uuid,
+        input: QuestionInput<'_>,
+    ) -> crate::EngineResult<crate::Question> {
         let _writer = lock(&self.inner.turn_writer);
         {
             let state = lock(&self.inner.state);
             let active = state.active.get(&task).ok_or_else(missing)?;
             if active.cancelled.load(Ordering::Acquire) {
-                return Err(invalid("This task is already draining."));
+                return Err(invalid("This task is already draining.").into());
             }
         }
         let q = lock(&self.inner.graph).ask(receipt, task, owner, input)?;
@@ -364,7 +382,7 @@ impl Engine {
         owner: Option<&str>,
         task: Uuid,
         envelope: Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let mut envelope = envelope;
         if let Some(files) = envelope.get_mut("files") {
             let references = files
@@ -374,12 +392,12 @@ impl Engine {
             if worker.connected_folder_id.as_deref() != owner
                 || worker.is_agent && !references.is_empty()
             {
-                return Err(invalid("A file result needs its owning Connected Folder."));
+                return Err(invalid("A file result needs its owning Connected Folder.").into());
             }
             if !references.is_empty()
                 && self.inner.store.folder_id(&worker.request.cwd)?.as_deref() != owner
             {
-                return Err(invalid("The Connected Folder registration has changed."));
+                return Err(invalid("The Connected Folder registration has changed.").into());
             }
             let registry = amplefile_core::Registry::load(&self.inner.store.base)?;
             let checked = references
@@ -396,7 +414,7 @@ impl Engine {
                     {
                         return Err(invalid("The result belongs to another Connected Folder."));
                     }
-                    file_result(&worker.request.cwd, v)
+                    file_result(&worker.request.cwd, v).map_err(Into::into)
                 })
                 .collect::<io::Result<Vec<_>>>()?;
             *files = Value::Array(checked);
@@ -405,19 +423,27 @@ impl Engine {
         let state = lock(&self.inner.state);
         let active = state.active.get(&task).ok_or_else(missing)?;
         if active.cancelled.load(Ordering::Acquire) {
-            return Err(invalid("This task is already draining."));
+            return Err(invalid("This task is already draining.").into());
         }
         drop(state);
         lock(&self.inner.graph).report(receipt, task, owner, envelope)
     }
     /// Return immediately when an asynchronous answer belongs behind an active
     /// turn. The answer is already durable when the UI receives "queued".
+    pub fn answer_record(
+        &self,
+        owner: Option<&str>,
+        question: &str,
+    ) -> crate::EngineResult<(crate::Question, crate::RequestRecord)> {
+        lock(&self.inner.graph).answering(owner, question)
+    }
+
     pub fn answered_question(
         &self,
         owner: Option<&str>,
         question: &str,
-    ) -> io::Result<(Value, Value)> {
-        let (question, record) = lock(&self.inner.graph).answering(owner, question)?;
+    ) -> crate::EngineResult<(Value, Value)> {
+        let (question, record) = self.answer_record(owner, question)?;
         Ok((
             serde_json::to_value(question)?,
             serde_json::to_value(record)?,
@@ -429,17 +455,18 @@ impl Engine {
         owner: Option<&str>,
         question: &str,
         text: &str,
-    ) -> io::Result<Option<TurnRecord>> {
+    ) -> crate::EngineResult<Option<TurnRecord>> {
         let text = text.trim();
         if text.is_empty() || text.len() > crate::limits::ANSWER_BYTES {
             return Err(invalid(
                 "An answer must fit within the 4 MiB limit in Settings → Automations → Limits.",
-            ));
+            )
+            .into());
         }
         {
             let _writer = lock(&self.inner.turn_writer);
             if lock(&self.inner.state).shutting_down {
-                return Err(io::Error::other("The Engine is shutting down."));
+                return Err(crate::EngineError::failure("The Engine is shutting down."));
             }
             let (q, r) = lock(&self.inner.graph).answering(owner, question)?;
             let chat = r.owner().conversation_id.as_deref().ok_or_else(missing)?;
@@ -456,7 +483,7 @@ impl Engine {
                 if q.asynchronous.as_ref() != Some(&true)
                     && q.task_id.as_deref() != Some(active.to_string().as_str())
                 {
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         io::ErrorKind::WouldBlock,
                         "This Chat is busy.",
                     ));
@@ -504,11 +531,12 @@ impl Engine {
         owner: Option<&str>,
         question: &str,
         text: &str,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         if text.trim().is_empty() || text.len() > crate::limits::ANSWER_BYTES {
             return Err(invalid(
                 "An answer must fit within the 4 MiB limit in Settings → Automations → Limits.",
-            ));
+            )
+            .into());
         }
         let (q, r) = lock(&self.inner.graph).answering(owner, question)?;
         if q.continuation_task_id.as_deref() == Some(receipt.to_string().as_str())
@@ -520,7 +548,7 @@ impl Engine {
             && q.continuation_task_id.is_null()
             && q.answer.as_deref() == Some(text);
         if q.state.as_deref() != Some("open") && !pending {
-            return Err(invalid("This question already closed."));
+            return Err(invalid("This question already closed.").into());
         }
         let task = q
             .task_id
@@ -564,11 +592,16 @@ impl Engine {
         target: &str,
         chat: Option<&str>,
         prompt: &str,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.handoff_files(receipt, owner, task, target, chat, prompt, &[])
             .map(|v| v.0)
     }
-    pub fn authorize_steer(&self, folder: &str, target: Uuid, caller: Uuid) -> io::Result<()> {
+    pub fn authorize_steer(
+        &self,
+        folder: &str,
+        target: Uuid,
+        caller: Uuid,
+    ) -> crate::EngineResult<()> {
         let st = lock(&self.inner.state);
         let live = |id| {
             st.active
@@ -579,7 +612,7 @@ impl Engine {
         let source = &live(caller)?.record;
         let dest = &live(target)?.record;
         if dest.connected_folder_id.as_deref() != Some(folder) {
-            return Err(missing());
+            return Err(missing().into());
         }
         let graph = lock(&self.inner.graph);
         let r = graph.own(caller, source.connected_folder_id.as_deref())?;
@@ -595,14 +628,14 @@ impl Engine {
         chat: Option<&str>,
         prompt: &str,
         files: &[String],
-    ) -> io::Result<(TurnRecord, Vec<String>, Option<String>)> {
+    ) -> crate::EngineResult<(TurnRecord, Vec<String>, Option<String>)> {
         use serde_json::json;
         use std::{
             fs::File,
             path::{Path, PathBuf},
         };
         if prompt.trim().is_empty() || prompt.len() > 1024 * 1024 {
-            return Err(invalid("Provide a handoff message of up to 1 MiB."));
+            return Err(invalid("Provide a handoff message of up to 1 MiB.").into());
         }
         let registry = amplefile_core::Registry::load(&self.inner.store.base)?;
         let dest = registry.select(target)?;
@@ -610,7 +643,7 @@ impl Engine {
             .map(str::to_owned)
             .unwrap_or_else(|| receipt.to_string());
         if !amplefile_core::valid_chat_id(&chat_id) {
-            return Err(invalid("Invalid destination Chat."));
+            return Err(invalid("Invalid destination Chat.").into());
         }
         let slot = (dest.id.clone(), chat_id.clone());
         let path = self
@@ -624,7 +657,7 @@ impl Engine {
             if path.try_exists()? {
                 let prior: Value = serde_json::from_reader(File::open(&path)?)?;
                 if prior["claim"] != claim {
-                    return Err(invalid("This request id belongs to another handoff."));
+                    return Err(invalid("This request id belongs to another handoff.").into());
                 }
                 if let Some(out) = prior.get("result") {
                     let out: (TurnRecord, Vec<String>, Option<String>) =
@@ -633,7 +666,8 @@ impl Engine {
                 }
                 return Err(invalid(
                     "This handoff was accepted. Check its receipt before starting another.",
-                ));
+                )
+                .into());
             }
             let st = lock(&self.inner.state);
             let actor = st
@@ -642,7 +676,7 @@ impl Engine {
                 .filter(|t| !t.asking && !t.cancelled.load(Ordering::Acquire))
                 .ok_or_else(missing)?;
             if actor.record.connected_folder_id.as_deref() != owner {
-                return Err(missing());
+                return Err(missing().into());
             }
             drop(st);
             let graph = lock(&self.inner.graph);
@@ -659,7 +693,7 @@ impl Engine {
                         && t.record.request.chat_id == chat_id
                 })
             {
-                return Err(invalid("The destination Chat is already working."));
+                return Err(invalid("The destination Chat is already working.").into());
             }
             st.pending_handoffs.insert(slot.clone(), receipt);
         }
@@ -717,11 +751,11 @@ impl Engine {
             Ok(result)
         })();
         lock(&self.inner.state).pending_handoffs.remove(&slot);
-        effect
+        effect.map_err(Into::into)
     }
 }
 
-fn file_result(root: &std::path::Path, item: &Value) -> io::Result<Value> {
+fn file_result(root: &std::path::Path, item: &Value) -> crate::EngineResult<Value> {
     use rustix::fs::{Mode, OFlags, open, openat};
     use sha2::{Digest, Sha256};
     use std::{
@@ -739,16 +773,14 @@ fn file_result(root: &std::path::Path, item: &Value) -> io::Result<Value> {
             .split('/')
             .any(|s| s.is_empty() || matches!(s, "." | ".." | ".amplefile" | ".pi"))
     {
-        return Err(invalid(
-            "Choose an ordinary file inside this Connected Folder.",
-        ));
+        return Err(invalid("Choose an ordinary file inside this Connected Folder.").into());
     }
     let mut components = Path::new(path).components().peekable();
     let dir = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::DIRECTORY;
     let mut fd = open(root, dir, Mode::empty())?;
     while let Some(c) = components.next() {
         let Component::Normal(part) = c else {
-            return Err(invalid("A result file needs a relative path."));
+            return Err(invalid("A result file needs a relative path.").into());
         };
         let flags = if components.peek().is_some() {
             dir
@@ -760,7 +792,7 @@ fn file_result(root: &std::path::Path, item: &Value) -> io::Result<Value> {
     let mut f = File::from(fd);
     let before = f.metadata()?;
     if !before.is_file() {
-        return Err(invalid("A result file must be a regular file."));
+        return Err(invalid("A result file must be a regular file.").into());
     }
     let mut hash = Sha256::new();
     let mut bytes = 0u64;
@@ -778,7 +810,7 @@ fn file_result(root: &std::path::Path, item: &Value) -> io::Result<Value> {
         || meta.ctime_nsec() != before.ctime_nsec()
         || bytes != before.len()
     {
-        return Err(io::Error::other(
+        return Err(crate::EngineError::failure(
             "The result file changed while reading it.",
         ));
     }
@@ -790,7 +822,7 @@ fn file_result(root: &std::path::Path, item: &Value) -> io::Result<Value> {
             .get("sizeBytes")
             .is_some_and(|v| v.as_u64() != Some(bytes))
     {
-        return Err(invalid("The result file changed."));
+        return Err(invalid("The result file changed.").into());
     }
     Ok(serde_json::json!({"path":path,"sha256":digest,"sizeBytes":bytes}))
 }

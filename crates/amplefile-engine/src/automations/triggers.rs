@@ -62,7 +62,7 @@ impl Automations {
     pub fn power_watch(
         &self,
         on_resume: impl Fn() + Send + 'static,
-    ) -> io::Result<crate::automation_power::PowerWatch> {
+    ) -> crate::EngineResult<crate::automation_power::PowerWatch> {
         let service = self.clone();
         crate::automation_power::PowerWatch::start(move |sleeping| {
             let mut state = lock(&service.inner.state);
@@ -79,12 +79,12 @@ impl Automations {
 
     /// Poll from the app-lifetime host. One call takes at most one due slot
     /// per automation. Files are observed only for enabled, pinned watches.
-    pub fn tick(&self) -> io::Result<()> {
+    pub fn tick(&self) -> crate::EngineResult<()> {
         self.observe_resume(suspend_offset());
         self.tick_at(now())
     }
 
-    pub(super) fn tick_at(&self, ms: u64) -> io::Result<()> {
+    pub(super) fn tick_at(&self, ms: u64) -> crate::EngineResult<()> {
         self.drain_queue();
         let mut rows = self.list()?;
         let missed_through = lock(&self.inner.state).missed_through;
@@ -110,7 +110,7 @@ impl Automations {
         }
         problem.map_or(Ok(()), Err)
     }
-    pub(super) fn tick_one(&self, row: &Value, ms: u64) -> io::Result<()> {
+    pub(super) fn tick_one(&self, row: &Value, ms: u64) -> crate::EngineResult<()> {
         let v = &row["declaration"];
         let id = field(v, "id")?;
         let trigger = &v["trigger"];
@@ -230,7 +230,13 @@ impl Automations {
                     return Ok(());
                 }
                 let w = st.watch.entry(id.into()).or_default();
-                w.refresh(&self.inner.root, id, trigger, current, ms)?;
+                w.refresh(
+                    &self.inner.root,
+                    id,
+                    trigger,
+                    current.map_err(std::io::Error::from),
+                    ms,
+                )?;
                 let followed = w.owed_followup;
                 let mut cause = None;
                 if !w.pending.is_empty()
@@ -262,7 +268,7 @@ impl Automations {
                     return self.admit_locked(key, id, c, st).map(|_| ());
                 }
             }
-            _ => return Err(invalid("Unsupported Automation trigger.")),
+            _ => return Err(invalid("Unsupported Automation trigger.").into()),
         }
         Ok(())
     }

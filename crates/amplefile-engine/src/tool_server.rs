@@ -37,7 +37,10 @@ impl ToolServer {
         ctx.host = host;
         Some(ctx)
     }
-    pub(crate) fn for_owner(engine: &crate::Engine, record: &TurnRecord) -> io::Result<Self> {
+    pub(crate) fn for_owner(
+        engine: &crate::Engine,
+        record: &TurnRecord,
+    ) -> crate::EngineResult<Self> {
         let token = crate::lock(&engine.inner.state)
             .active
             .get(&record.request.id)
@@ -59,13 +62,13 @@ impl ToolServer {
             .into_iter()
             .find(|t| t["name"] == name)
     }
-    pub fn context(&self) -> io::Result<String> {
+    pub fn context(&self) -> crate::EngineResult<String> {
         Ok(serde_json::to_string(self)?)
     }
-    pub fn mcp(&self) -> io::Result<Value> {
+    pub fn mcp(&self) -> crate::EngineResult<Value> {
         Ok(json!({"command":self.host,"args":["--harness-tools"],"env":{ENV:self.context()?}}))
     }
-    pub fn acp(&self) -> io::Result<Value> {
+    pub fn acp(&self) -> crate::EngineResult<Value> {
         Ok(json!({
             "name": "amplefile",
             "command": self.host,
@@ -272,12 +275,12 @@ impl ToolServer {
         list.extend(amplefile_computer::catalog().iter().cloned());
         list
     }
-    fn validate(&self, name: &str, input: &Value) -> io::Result<()> {
+    fn validate(&self, name: &str, input: &Value) -> crate::EngineResult<()> {
         let spec = Self::resident_spec(self.folder.is_some(), name)
             .ok_or_else(|| invalid("Unknown tool for this owner."))?;
-        crate::tool_catalog::validate(&spec["inputSchema"], input)
+        crate::tool_catalog::validate(&spec["inputSchema"], input).map_err(Into::into)
     }
-    fn arguments(&self, name: &str, input: &Value, id: Uuid) -> io::Result<Vec<String>> {
+    fn arguments(&self, name: &str, input: &Value, id: Uuid) -> crate::EngineResult<Vec<String>> {
         self.validate(name, input)?;
         let data = input
             .as_object()
@@ -394,7 +397,7 @@ impl ToolServer {
         input: &'a Value,
         id: Uuid,
         resident: impl FnOnce(&str, &Value) -> io::Result<Value>,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         self.validate(name, input)?;
         let empty = json!({});
         let mut args = input;
@@ -403,7 +406,7 @@ impl ToolServer {
                 .as_str()
                 .ok_or_else(|| invalid("Choose a tool."))?;
             if matches!(name, "tool_call" | "tool_search") {
-                return Err(invalid("Choose a product tool."));
+                return Err(invalid("Choose a product tool.").into());
             }
             args = input.get("arguments").unwrap_or(&empty);
             self.validate(name, args)?;
@@ -439,7 +442,7 @@ impl ToolServer {
             || name.starts_with("chat_")
             || name.starts_with("amplefile_engine_")
         {
-            resident(name, args)
+            resident(name, args).map_err(Into::into)
         } else {
             self.invoke(name, args, id)
         }
@@ -449,7 +452,7 @@ impl ToolServer {
         name: &str,
         input: &Value,
         resident: &mut impl FnMut(&Path, &str, Uuid, Uuid, &str, &Value) -> io::Result<Value>,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let mut arguments = input
             .as_object()
             .cloned()
@@ -467,15 +470,16 @@ impl ToolServer {
             name,
             &Value::Object(arguments),
         )
+        .map_err(Into::into)
     }
-    fn invoke(&self, name: &str, args: &Value, id: Uuid) -> io::Result<Value> {
+    fn invoke(&self, name: &str, args: &Value, id: Uuid) -> crate::EngineResult<Value> {
         let dir = self
             .host
             .parent()
             .ok_or_else(|| invalid("Missing product CLI directory."))?;
         let cli = dir.join("amplefile").canonicalize()?;
         if cli.parent() != Some(dir) {
-            return Err(invalid("Missing product CLI directory."));
+            return Err(invalid("Missing product CLI directory.").into());
         }
         let mut child = Command::new(cli)
             .args(self.arguments(name, args, id)?)
@@ -498,8 +502,11 @@ impl ToolServer {
             let out = bounded_output(stdout);
             (
                 out,
-                err.join()
-                    .unwrap_or_else(|_| Err(io::Error::other("Error reading tool diagnostics."))),
+                err.join().unwrap_or_else(|_| {
+                    Err(crate::EngineError::failure(
+                        "Error reading tool diagnostics.",
+                    ))
+                }),
             )
         });
         let success = child.wait()?.success();
@@ -515,7 +522,7 @@ impl ToolServer {
         Ok(json!({"content":[{"type":"text","text":text}],"isError":!success}))
     }
 }
-fn bounded_output(mut stream: impl Read) -> io::Result<String> {
+fn bounded_output(mut stream: impl Read) -> crate::EngineResult<String> {
     const LIMIT: usize = 256 * 1024;
     let mut out = Vec::new();
     (&mut stream).take(LIMIT as u64 + 1).read_to_end(&mut out)?;
@@ -532,11 +539,11 @@ fn bounded_output(mut stream: impl Read) -> io::Result<String> {
 }
 pub fn serve_harness_tools_with(
     mut resident: impl FnMut(&Path, &str, Uuid, Uuid, &str, &Value) -> io::Result<Value>,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     let ctx: ToolServer =
         serde_json::from_str(&env::var(ENV).map_err(|_| invalid("Missing Engine tool context."))?)?;
     if ctx.host != env::current_exe()?.canonicalize()? || !fs::metadata(&ctx.root)?.is_dir() {
-        return Err(invalid("Invalid Engine tool context."));
+        return Err(invalid("Invalid Engine tool context.").into());
     }
     let stdin = io::stdin();
     let mut input = stdin.lock();

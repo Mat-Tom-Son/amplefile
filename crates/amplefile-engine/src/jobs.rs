@@ -3,12 +3,13 @@
 use crate::job_pattern::{Pattern, output_pattern};
 use crate::{
     Engine, EngineOperation, Uuid, invalid, job_output, lock, now,
-    requests::Graph,
+    requests::{Field, Graph, JobDelivery, JobHistory, JobOutput, JobRecord},
     stamp,
     store::{self, Store},
 };
 use amplefile_core::RecoverPoison;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Number, Value, json};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -25,16 +26,16 @@ const COMPACT_BYTES: u64 = 8 * 1024 * 1024;
 const JOURNAL: &str = "jobs.jsonl";
 const PREVIOUS_JOURNAL: &str = "jobs.1.jsonl";
 
-fn open_journal(path: &Path, previous: &Path) -> io::Result<Option<File>> {
+fn open_journal(path: &Path, previous: &Path) -> crate::EngineResult<Option<File>> {
     match File::open(path) {
         Ok(file) => return Ok(Some(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     }
     let mut prior = match File::open(previous) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     let dir = path
         .parent()
@@ -44,18 +45,18 @@ fn open_journal(path: &Path, previous: &Path) -> io::Result<Option<File>> {
     recovered.as_file().sync_all()?;
     recovered.persist(path)?;
     File::open(dir)?.sync_all()?;
-    File::open(path).map(Some)
+    File::open(path).map(Some).map_err(Into::into)
 }
 
-fn read_records(path: &Path, previous: &Path) -> io::Result<HashMap<String, Value>> {
+fn read_records(path: &Path, previous: &Path) -> crate::EngineResult<HashMap<String, JobRecord>> {
     let Some(file) = open_journal(path, previous)? else {
         return Ok(HashMap::new());
     };
     let mut records = HashMap::new();
-    for row in crate::journal::read_rows(file) {
+    for row in crate::journal::read_typed_rows::<JobRecord>(file) {
         let row = row?;
-        if row["schema"] == "amplefile.job.v1"
-            && let Some(id) = row["jobId"].as_str().filter(|id| valid_id(id))
+        if row.schema.as_deref() == Some("amplefile.job.v1")
+            && let Some(id) = row.job_id.as_deref().filter(|id| valid_id(id))
         {
             records.insert(id.to_owned(), row);
         }
@@ -86,8 +87,29 @@ impl JobSurface {
     }
 }
 
-fn alive(v: &Value) -> bool {
-    matches!(v["state"].as_str(), Some("running" | "accepted"))
+// The two tuple lengths are the original journal claim shapes. A fractional
+// tool timeout participates in receipt identity even though CLI timeouts are integral.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum JobClaim<Operation> {
+    Tool(Option<String>, Operation, f64),
+    Command(Option<String>, Operation),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JobPin<Operation> {
+    claim: JobClaim<Operation>,
+    job_id: String,
+}
+
+#[derive(Serialize)]
+struct JobResponse<'a> {
+    job: &'a JobRecord,
+}
+
+fn alive(v: &JobRecord) -> bool {
+    matches!(v.state.as_deref(), Some("running" | "accepted"))
 }
 pub(crate) fn valid_id(v: &str) -> bool {
     let b = v.as_bytes();
@@ -103,7 +125,7 @@ struct Live {
 }
 #[derive(Default)]
 struct State {
-    records: HashMap<String, Value>,
+    records: HashMap<String, JobRecord>,
     live: HashMap<String, Live>,
     closing: bool,
     revision: u64,
@@ -116,7 +138,7 @@ pub(crate) struct Jobs {
     changed: Condvar,
 }
 impl Jobs {
-    pub fn open(store: &Store, graph: &mut Graph) -> io::Result<Self> {
+    pub fn open(store: &Store, graph: &mut Graph) -> crate::EngineResult<Self> {
         let dir = store.base.join("jobs");
         let acts = store.root.join("job-acts");
         for d in [&dir, &acts] {
@@ -145,11 +167,11 @@ impl Jobs {
         {
             process::recover(&v);
             let at = stamp(now());
-            v["state"] = "interrupted".into();
-            v["updatedAt"] = json!(at);
-            v["endedAt"] = json!(at);
-            v["settledAt"] = json!(at);
-            v["error"] = "AmpleFile exited before the job settled.".into();
+            v.state = "interrupted".into();
+            v.updated_at = at.clone().into();
+            v.ended_at = at.clone().into();
+            v.settled_at = at.into();
+            v.error = "AmpleFile exited before the job settled.".into();
             s.save(&mut state, &v)?;
         }
         for v in state.records.values() {
@@ -158,16 +180,17 @@ impl Jobs {
         drop(state);
         Ok(s)
     }
-    fn save(&self, st: &mut State, v: &Value) -> io::Result<()> {
-        let id = v["jobId"]
-            .as_str()
+    fn save(&self, st: &mut State, v: &JobRecord) -> crate::EngineResult<()> {
+        let id = v
+            .job_id
+            .as_deref()
             .ok_or_else(|| invalid("Missing job id."))?;
         let mut f = OpenOptions::new()
             .create(true)
             .append(true)
             .mode(0o600)
             .open(self.dir.join(JOURNAL))?;
-        serde_json::to_writer(&f, v)?;
+        serde_json::to_writer(&f, &crate::journal::canonical_json(v)?)?;
         f.write_all(b"\n")?;
         f.sync_all()?;
         st.records.insert(id.into(), v.clone());
@@ -191,19 +214,19 @@ impl Jobs {
         Ok(())
     }
 
-    fn compact(&self, st: &State) -> io::Result<u64> {
+    fn compact(&self, st: &State) -> crate::EngineResult<u64> {
         let mut rows = st.records.values().collect::<Vec<_>>();
         rows.sort_unstable_by(|a, b| {
-            a["updatedAt"]
-                .as_str()
-                .cmp(&b["updatedAt"].as_str())
-                .then_with(|| a["jobId"].as_str().cmp(&b["jobId"].as_str()))
+            a.updated_at
+                .as_deref()
+                .cmp(&b.updated_at.as_deref())
+                .then_with(|| a.job_id.as_deref().cmp(&b.job_id.as_deref()))
         });
         let mut replacement = tempfile::NamedTempFile::new_in(&self.dir)?;
         {
             let mut writer = io::BufWriter::new(replacement.as_file_mut());
             for row in rows {
-                serde_json::to_writer(&mut writer, row)?;
+                serde_json::to_writer(&mut writer, &crate::journal::canonical_json(row)?)?;
                 writer.write_all(b"\n")?;
             }
             writer.flush()?;
@@ -225,18 +248,24 @@ impl Jobs {
         st.revision = st.revision.wrapping_add(1);
         self.changed.notify_all();
     }
-    fn scoped<'a>(&self, st: &'a State, id: &str, owner: Option<&str>) -> io::Result<&'a Value> {
+    fn scoped<'a>(
+        &self,
+        st: &'a State,
+        id: &str,
+        owner: Option<&str>,
+    ) -> crate::EngineResult<&'a JobRecord> {
         st.records
             .get(id)
-            .filter(|r| r["connectedFolderId"].as_str() == owner)
+            .filter(|r| r.connected_folder_id.as_deref() == owner)
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
                     "This job is not on record in this scope.",
                 )
             })
+            .map_err(Into::into)
     }
-    fn record(&self, id: &str, owner: Option<&str>) -> io::Result<Value> {
+    fn record(&self, id: &str, owner: Option<&str>) -> crate::EngineResult<JobRecord> {
         Ok(self.scoped(&lock(&self.state), id, owner)?.clone())
     }
     pub(crate) fn tool_list(&self, owner: Option<&str>, chat: &str) -> Value {
@@ -245,11 +274,12 @@ impl Jobs {
             .records
             .values()
             .filter(|job| {
-                job["connectedFolderId"].as_str() == owner
-                    && (job["conversationId"] == chat || owner.is_some() && alive(job))
+                job.connected_folder_id.as_deref() == owner
+                    && (job.conversation_id.as_deref() == Some(chat)
+                        || owner.is_some() && alive(job))
             })
             .collect();
-        jobs.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
+        jobs.sort_by(|a, b| b.created_at.as_deref().cmp(&a.created_at.as_deref()));
         json!({"jobs":jobs})
     }
     pub(super) fn wait_output(
@@ -257,7 +287,7 @@ impl Jobs {
         engine: &Engine,
         owner: Option<&str>,
         options: OutputWait<'_>,
-    ) -> io::Result<(Value, Option<(u64, String)>)> {
+    ) -> crate::EngineResult<(Value, Option<(u64, String)>)> {
         let OutputWait {
             job,
             offset,
@@ -267,7 +297,7 @@ impl Jobs {
             task,
         } = options;
         if !wait.is_finite() || wait < 0.0 {
-            return Err(invalid("--wait must be a number of seconds, 0 or more."));
+            return Err(invalid("--wait must be a number of seconds, 0 or more.").into());
         }
         let cancelled = task.and_then(|id| {
             lock(&engine.inner.state)
@@ -292,18 +322,18 @@ impl Jobs {
             };
             let matched = match (pattern, parts) {
                 (Some(pattern), Some(parts)) => {
-                    scan.find(parts, &record["output"], offset, pattern, stopped)?
+                    scan.find(parts, record.output(), offset, pattern, stopped)?
                 }
                 _ => None,
             };
             if stopped() {
-                return Err(io::Error::new(
+                return Err(crate::EngineError::with_kind(
                     io::ErrorKind::Interrupted,
                     "The wait was interrupted.",
                 ));
             }
             if matched.is_some() || !alive(&record) || Instant::now() >= deadline {
-                let view = job_output::read(&dir, &record["output"], offset, limit)?;
+                let view = job_output::read(&dir, record.output(), offset, limit)?;
                 if !alive(&record)
                     && let Some(task) = task
                 {
@@ -336,7 +366,7 @@ impl Jobs {
         receipt: Uuid,
         owner: Option<&str>,
         op: EngineOperation,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         match op {
             EngineOperation::JobStart { .. } => self.start(e, receipt, owner, &op, JobSurface::Cli),
             EngineOperation::Jobs {
@@ -348,14 +378,14 @@ impl Jobs {
                     .records
                     .values()
                     .filter(|r| {
-                        r["connectedFolderId"].as_str() == owner
+                        r.connected_folder_id.as_deref() == owner
                             && conversation
                                 .as_ref()
-                                .is_none_or(|c| r["conversationId"] == c.as_str())
+                                .is_none_or(|c| r.conversation_id.as_deref() == Some(c.as_str()))
                             && (!running || alive(r))
                     })
                     .collect::<Vec<_>>();
-                rows.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
+                rows.sort_by(|a, b| b.created_at.as_deref().cmp(&a.created_at.as_deref()));
                 Ok(json!({"jobs":rows}))
             }
             EngineOperation::JobShow { job } => Ok(json!({"job":self.record(&job,owner)?})),
@@ -370,9 +400,10 @@ impl Jobs {
                 if let Some(actor) = task {
                     let turn = e.tool_owner(actor)?;
                     if turn.connected_folder_id.as_deref() != owner
-                        || self.record(&job, owner)?["conversationId"] != turn.request.chat_id
+                        || self.record(&job, owner)?.conversation_id.as_deref()
+                            != Some(turn.request.chat_id.as_str())
                     {
-                        return Err(crate::requests::missing());
+                        return Err(crate::requests::missing().into());
                     }
                 }
                 let pattern = output_pattern(until.as_deref())?;
@@ -399,10 +430,10 @@ impl Jobs {
             EngineOperation::JobStop { job, parent } => {
                 if let Some(task) = parent {
                     let turn = lock(&e.inner.graph).own(task, owner)?;
-                    if self.record(&job, owner)?["conversationId"].as_str()
+                    if self.record(&job, owner)?.conversation_id.as_deref()
                         != turn.owner().conversation_id.as_deref()
                     {
-                        return Err(invalid("The job belongs to another Chat."));
+                        return Err(invalid("The job belongs to another Chat.").into());
                     }
                 }
 
@@ -424,14 +455,14 @@ impl Jobs {
                 task,
             } => {
                 if text.len() > 64 * 1024 {
-                    return Err(invalid("Interactive input cannot exceed 64 KiB."));
+                    return Err(invalid("Interactive input cannot exceed 64 KiB.").into());
                 }
                 let own = lock(&e.inner.graph).own(task, owner)?;
                 let mut st = lock(&self.state);
-                if self.scoped(&st, &job, owner)?["conversationId"].as_str()
+                if self.scoped(&st, &job, owner)?.conversation_id.as_deref()
                     != own.owner().conversation_id.as_deref()
                 {
-                    return Err(invalid("Only this job's Chat can send terminal input."));
+                    return Err(invalid("Only this job's Chat can send terminal input.").into());
                 }
                 let input = st
                     .live
@@ -444,7 +475,7 @@ impl Jobs {
                 }
                 Ok(json!({"job":st.records[&job]}))
             }
-            _ => Err(invalid("Unknown job operation.")),
+            _ => Err(invalid("Unknown job operation.").into()),
         }
     }
     pub(super) fn start(
@@ -454,7 +485,7 @@ impl Jobs {
         owner: Option<&str>,
         op: &EngineOperation,
         surface: JobSurface,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let EngineOperation::JobStart {
             task,
             command,
@@ -488,47 +519,57 @@ impl Jobs {
         };
         let mut st = lock(&self.state);
         let identity = self.acts.join(receipt.to_string());
+        let scope = owner.map(str::to_owned);
         let (claim, timeout) = match surface {
             JobSurface::Tool {
                 fractional_timeout: Some(seconds),
-            } => (json!([owner, op, seconds]), json!(seconds)),
-            _ => (json!([owner, op]), json!(timeout)),
+            } => (
+                JobClaim::Tool(scope, op, seconds),
+                Number::from_f64(seconds),
+            ),
+            _ => (JobClaim::Command(scope, op), timeout.map(Number::from)),
         };
         if identity.exists() {
-            let pin: Value = serde_json::from_reader(File::open(identity)?)?;
-            if pin["claim"] != claim {
-                return Err(invalid("This receipt names another job."));
+            let pin: JobPin<EngineOperation> = serde_json::from_reader(File::open(identity)?)?;
+            if crate::journal::canonical_json(&pin.claim)?
+                != crate::journal::canonical_json(&claim)?
+            {
+                return Err(invalid("This receipt names another job.").into());
             }
-            return Ok(json!({"job":self.scoped(&st,pin["jobId"].as_str().unwrap_or(""),owner)?}));
+            let job = self.scoped(&st, &pin.job_id, owner)?;
+            return Ok(serde_json::to_value(JobResponse { job })?);
         }
         let (request_id, root, chat) =
             source.ok_or_else(|| invalid("A job needs its owner's active task."))?;
         use crate::limits::{COMMAND_BYTES, RUNNING_JOBS, refusal};
         if request_id.is_none() || shutting_down || st.closing {
-            return Err(invalid("A background job cannot be started now."));
+            return Err(invalid("A background job cannot be started now.").into());
         }
         if st.live.len() >= RUNNING_JOBS {
             return Err(refusal(format!(
                 "{RUNNING_JOBS} background jobs are already running on this computer, the most AmpleFile runs at once. Stop one or wait for one to finish."
-            )));
+            )).into());
         }
         if command.len() > COMMAND_BYTES {
             return Err(refusal(format!(
                 "A background job's command can be at most {} KiB; this one is {} KiB.",
                 COMMAND_BYTES / 1024,
                 command.len().div_ceil(1024)
-            )));
+            ))
+            .into());
         }
         if timeout
-            .as_f64()
+            .as_ref()
+            .and_then(Number::as_f64)
             .is_some_and(|value| value <= 0.0 || value > MAX_TIMER_SECONDS)
         {
             return Err(invalid(
                 "A background job's timeout must be a positive number of seconds.",
-            ));
+            )
+            .into());
         }
         if command.trim().is_empty() || command.contains('\0') {
-            return Err(invalid("Invalid background job command."));
+            return Err(invalid("Invalid background job command.").into());
         }
         let name = name.clone().unwrap_or_else(|| {
             command
@@ -541,13 +582,13 @@ impl Jobs {
                 .collect()
         });
         if name.trim().is_empty() || name.len() > 512 || name.chars().any(char::is_control) {
-            return Err(invalid("Invalid background job name."));
+            return Err(invalid("Invalid background job name.").into());
         }
         let cwd = root
             .join(cwd.as_deref().unwrap_or(Path::new(".")))
             .canonicalize()?;
         if !cwd.is_dir() {
-            return Err(invalid("The job working folder does not exist."));
+            return Err(invalid("The job working folder does not exist.").into());
         }
         if let Some(pin) = owner
             && (e.inner.store.folder_id(&root)?.as_deref() != Some(pin)
@@ -555,9 +596,9 @@ impl Jobs {
                     .context(&cwd)
                     .is_none_or(|c| c.id != pin))
         {
-            return Err(invalid(
-                "The job working folder belongs to another Connected Folder.",
-            ));
+            return Err(
+                invalid("The job working folder belongs to another Connected Folder.").into(),
+            );
         }
         let at = stamp(now());
         let suffix = Uuid::new_v4().simple().to_string();
@@ -569,50 +610,52 @@ impl Jobs {
                 .collect::<String>(),
             &suffix[..8]
         );
-        let mut r = json!({
-            "schema": "amplefile.job.v1",
-            "jobId": id,
-            "taskId": task,
-            "requestId": request_id,
-            "conversationId": chat,
-            "name": name,
-            "command": command,
-            "cwd": cwd,
-            "surface": surface.label(),
-            "state": "accepted",
-            "createdAt": at,
-            "updatedAt": at,
-            "startedAt": null,
-            "endedAt": null,
-            "settledAt": null,
-            "pid": null,
-            "processStartedAt": null,
-            "timeoutSeconds": timeout,
-            "exitCode": null,
-            "signal": null,
-            "stoppedBy": null,
-            "error": null,
-            "output": {
-                "bytes": 0,
-                "lines": 0,
-                "droppedBytes": 0,
-                "droppedLines": 0
+        let r = JobRecord {
+            schema: "amplefile.job.v1".into(),
+            job_id: id.clone().into(),
+            task_id: task.to_string().into(),
+            request_id: request_id.into(),
+            conversation_id: chat.into(),
+            name: name.into(),
+            command: command.clone().into(),
+            cwd: cwd.into(),
+            surface: surface.label().into(),
+            state: "accepted".into(),
+            created_at: at.clone().into(),
+            updated_at: at.into(),
+            started_at: Field::Null,
+            ended_at: Field::Null,
+            settled_at: Field::Null,
+            pid: Field::Null,
+            process_started_at: Field::Null,
+            timeout_seconds: timeout.into(),
+            exit_code: Field::Null,
+            signal: Field::Null,
+            stopped_by: Field::Null,
+            error: Field::Null,
+            output: JobOutput::new(0, 0, 0, 0).into(),
+            history: Field::Null,
+            delivery: Field::Null,
+            connected_folder_id: owner.map_or(Field::Missing, Field::from),
+            interactive: if *interactive {
+                true.into()
+            } else {
+                Field::Missing
             },
-            "history": null,
-            "delivery": null
-        });
-        if let Some(owner) = owner {
-            r["connectedFolderId"] = json!(owner);
-        }
-        if *interactive {
-            r["interactive"] = true.into();
-        }
-        if *service {
-            r["service"] = true.into();
-        }
+            service: if *service {
+                true.into()
+            } else {
+                Field::Missing
+            },
+            ..Default::default()
+        };
+        let pin = JobPin {
+            claim,
+            job_id: id.clone(),
+        };
         store::atomic(
             &identity,
-            &serde_json::to_vec(&json!({"claim":claim,"jobId":id}))?,
+            &serde_json::to_vec(&crate::journal::canonical_json(&pin)?)?,
         )?;
         fs::DirBuilder::new()
             .mode(0o700)
@@ -635,20 +678,30 @@ impl Jobs {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 process::run(&engine, &accepted)
             }))
-            .unwrap_or_else(|_| Err(io::Error::other("The job supervisor exited unexpectedly.")));
+            .unwrap_or_else(|_| {
+                Err(crate::EngineError::failure(
+                    "The job supervisor exited unexpectedly.",
+                ))
+            });
             engine.inner.jobs.finish(&engine, &running_id, outcome);
         });
         if let Err(e2) = result {
             self.finish(e, &id, Err(e2));
         }
-        Ok(json!({"job":self.record(&id,owner)?}))
+        Ok(serde_json::to_value(JobResponse {
+            job: &self.record(&id, owner)?,
+        })?)
     }
     pub fn cancel_tasks(&self, tasks: &[Uuid], cause: &'static str) {
         let mut st = lock(&self.state);
         let ids = st
             .records
             .iter()
-            .filter(|(_, r)| tasks.iter().any(|task| r["taskId"] == task.to_string()))
+            .filter(|(_, r)| {
+                tasks
+                    .iter()
+                    .any(|task| r.task_id.as_deref() == Some(task.to_string().as_str()))
+            })
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         for id in ids {
@@ -662,7 +715,7 @@ impl Jobs {
         st.live.keys().any(|id| {
             st.records
                 .get(id)
-                .is_some_and(|v| v["connectedFolderId"] == folder)
+                .is_some_and(|v| v.connected_folder_id.as_deref() == Some(folder))
         })
     }
     pub fn writing_blocker(&self, folder: &str) -> Option<String> {
@@ -671,9 +724,9 @@ impl Jobs {
             .live
             .keys()
             .filter_map(|id| state.records.get(id).map(|record| (id, record)))
-            .filter(|(_, record)| record["connectedFolderId"] == folder)
+            .filter(|(_, record)| record.connected_folder_id.as_deref() == Some(folder))
             .min_by_key(|(id, _)| *id)?;
-        let name = record["name"].as_str().unwrap_or("Background Job");
+        let name = record.name.as_deref().unwrap_or("Background Job");
         Some(format!(
             "Stop or wait for the background job \"{name}\" ({id}) running in this Connected Folder first: it may still be writing here."
         ))
@@ -690,28 +743,34 @@ impl Jobs {
                 .recover_poison(),
         );
     }
-    fn finish(&self, e: &Engine, id: &str, outcome: io::Result<(std::process::ExitStatus, Value)>) {
+    fn finish(
+        &self,
+        e: &Engine,
+        id: &str,
+        outcome: crate::EngineResult<(std::process::ExitStatus, JobOutput)>,
+    ) {
         use std::os::unix::process::ExitStatusExt;
         let mut r = {
             let st = lock(&self.state);
             let mut r = st.records[id].clone();
             let stop = st.live.get(id).and_then(|l| l.stop).map(|s| s.0);
-            r["stoppedBy"] = json!(stop);
-            r["endedAt"] = stamp(now()).into();
+            r.stopped_by = stop.map(str::to_owned).into();
+            r.ended_at = stamp(now()).into();
             match outcome {
                 Ok((status, counts)) => {
-                    r["output"] = counts;
-                    r["exitCode"] = json!(status.code());
-                    r["signal"] = json!(status.signal().map(process::signal_name));
-                    r["state"] = json!(match stop {
+                    r.output = counts.into();
+                    r.exit_code = status.code().map(i64::from).into();
+                    r.signal = status.signal().map(process::signal_name).into();
+                    r.state = match stop {
                         Some("timeout") => "timed_out",
                         Some(_) => "stopped",
                         None => "exited",
-                    });
+                    }
+                    .into();
                 }
                 Err(err) => {
-                    r["state"] = "failed".into();
-                    r["error"] = err
+                    r.state = "failed".into();
+                    r.error = err
                         .to_string()
                         .chars()
                         .take(2048)
@@ -721,15 +780,15 @@ impl Jobs {
             }
             r
         };
-        r["history"] = self.history(e, &r);
+        r.history = self.history(e, &r).into();
         let at = stamp(now());
-        r["settledAt"] = json!(at);
-        r["updatedAt"] = json!(at);
+        r.settled_at = at.clone().into();
+        r.updated_at = at.into();
         {
             let mut st = lock(&self.state);
             if let Err(err) = self.save(&mut st, &r) {
-                r["state"] = "failed".into();
-                r["error"] = json!(err.to_string());
+                r.state = "failed".into();
+                r.error = err.to_string().into();
                 st.records.insert(id.into(), r.clone());
             }
         }
@@ -740,18 +799,26 @@ impl Jobs {
             self.signal(&mut st);
         }
         if settled
-            && r["service"] != true
-            && let Some(task) = r["taskId"].as_str().and_then(|t| t.parse().ok())
+            && r.service.as_ref() != Some(&true)
+            && let Some(task) = r.task_id.as_deref().and_then(|t| t.parse().ok())
         {
             e.follow(task);
         }
     }
-    fn history(&self, e: &Engine, r: &Value) -> Value {
-        let Some(owner) = r["connectedFolderId"].as_str() else {
-            return json!({"status":"not_applicable","reason":"The AmpleFile Agent has no Connected Folder History."});
+    fn history(&self, e: &Engine, r: &JobRecord) -> JobHistory {
+        let Some(owner) = r.connected_folder_id.as_deref() else {
+            return JobHistory {
+                status: "not_applicable".into(),
+                reason: "The AmpleFile Agent has no Connected Folder History.".into(),
+                ..Default::default()
+            };
         };
-        if r["startedAt"].is_null() {
-            return json!({"status":"not_applicable","reason":"The command did not start."});
+        if r.started_at.as_ref().is_none() {
+            return JobHistory {
+                status: "not_applicable".into(),
+                reason: "The command did not start.".into(),
+                ..Default::default()
+            };
         }
         let result = (|| -> io::Result<_> {
             let reg = amplefile_core::Registry::load(&e.inner.store.base)?;
@@ -766,30 +833,41 @@ impl Jobs {
                 f,
                 &snap.checkpoint.checkpoint_id,
             )?;
-            Ok(json!({
-                "status": "captured",
-                "checkpointId": snap.checkpoint.checkpoint_id,
-                "fileCount": snap.checkpoint.file_count,
-                "skippedFileCount": skipped.values().sum::<usize>(),
-                "skippedByReason": skipped
-            }))
+            Ok(JobHistory {
+                status: "captured".into(),
+                checkpoint_id: snap.checkpoint.checkpoint_id.into(),
+                file_count: snap.checkpoint.file_count.into(),
+                skipped_file_count: skipped.values().sum::<usize>().into(),
+                skipped_by_reason: skipped.into(),
+                ..Default::default()
+            })
         })();
-        result.unwrap_or_else(|err| json!({"status":"unavailable","reason":err.to_string()}))
+        result.unwrap_or_else(|error| JobHistory {
+            status: "unavailable".into(),
+            reason: error.to_string().into(),
+            ..Default::default()
+        })
     }
-    pub fn delivered(&self, id: &str, task: Uuid, by: &str) -> io::Result<()> {
+    pub fn delivered(&self, id: &str, task: Uuid, by: &str) -> crate::EngineResult<()> {
         let mut s = lock(&self.state);
         let Some(mut r) = s.records.get(id).cloned() else {
             return Ok(());
         };
-        if r["delivery"].is_null() {
-            r["delivery"] = json!({"at":stamp(now()),"by":by,"taskId":task});
+        if r.delivery.as_ref().is_none() {
+            r.delivery = JobDelivery {
+                at: stamp(now()).into(),
+                by: by.into(),
+                task_id: task.to_string().into(),
+                ..Default::default()
+            }
+            .into();
             self.save(&mut s, &r)?;
         }
         Ok(())
     }
 }
 impl Jobs {
-    pub fn purge(&self, cutoff: u64) -> io::Result<usize> {
+    pub fn purge(&self, cutoff: u64) -> crate::EngineResult<usize> {
         use crate::retention::{discard, remove, time};
         use std::collections::BTreeSet;
         let mut state = lock(&self.state);
@@ -803,11 +881,11 @@ impl Jobs {
                 .filter(|(id, r)| {
                     !state.live.contains_key(*id)
                         && matches!(
-                            r["state"].as_str(),
+                            r.state.as_deref(),
                             Some("exited" | "failed" | "interrupted" | "stopped" | "timed_out")
                         )
-                        && r["settledAt"]
-                            .as_str()
+                        && r.settled_at
+                            .as_deref()
                             .and_then(time)
                             .is_some_and(|t| t <= cutoff)
                 })
@@ -820,7 +898,7 @@ impl Jobs {
             ids
         };
         if ids.iter().any(|id| !valid_id(id)) {
-            return Err(invalid("Invalid retained job identity."));
+            return Err(invalid("Invalid retained job identity.").into());
         }
         for id in &ids {
             remove(&self.dir.join(id), true)?;
@@ -848,13 +926,13 @@ mod tests {
         let fixture = tempfile::tempdir()?;
         let dir = fixture.path().to_owned();
         let job = "job-20261208000000-12345678";
-        let mut prior = json!({
+        let mut prior: JobRecord = serde_json::from_value(json!({
             "schema": "amplefile.job.v1",
             "jobId": job,
             "state": "running",
             "surface": "tool",
             "command": "x".repeat(512 * 1024),
-        });
+        }))?;
         let mut journal = File::create(dir.join(JOURNAL))?;
         for _ in 0..17 {
             serde_json::to_writer(&mut journal, &prior)?;
@@ -869,8 +947,8 @@ mod tests {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
         };
-        prior["state"] = "exited".into();
-        prior["settledAt"] = "2026-12-08T00:00:00.000Z".into();
+        prior.state = "exited".into();
+        prior.settled_at = "2026-12-08T00:00:00.000Z".into();
         jobs.save(&mut lock(&jobs.state), &prior)?;
         let live = dir.join(JOURNAL);
         let previous = dir.join(PREVIOUS_JOURNAL);

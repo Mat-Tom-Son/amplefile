@@ -46,7 +46,7 @@ impl Engine {
         &self,
         turn: &TurnRecord,
         before: Option<Captured>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let Some((folder, after)) = self.capture_turn_history(turn, true) else {
             return Ok(());
         };

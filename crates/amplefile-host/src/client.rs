@@ -19,7 +19,7 @@ use std::{
 };
 use uuid::Uuid;
 
-fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
+fn spawn_engine(mut command: Process, binary: &Path) -> crate::HostResult<()> {
     #[cfg(target_os = "linux")]
     amplefile_core::rpm_installation::require_current()?;
     let mut child = command.spawn().map_err(|error| {
@@ -43,7 +43,7 @@ struct EngineStart {
 }
 
 impl EngineStart {
-    fn wait(&self, root: &Path) -> io::Result<HostClient> {
+    fn wait(&self, root: &Path) -> crate::HostResult<HostClient> {
         let failure = {
             let result = self.result.lock().recover_poison();
             let completed = self
@@ -57,7 +57,7 @@ impl EngineStart {
             }
         };
         // The Engine may have become ready as the shared attempt timed out.
-        HostClient::connect(root).or(Err(failure))
+        HostClient::connect(root).or(Err(failure.into()))
     }
 }
 
@@ -85,7 +85,7 @@ fn start_desktop_engine(
     mut command: Process,
     binary: &Path,
     root: &Path,
-) -> io::Result<HostClient> {
+) -> crate::HostResult<HostClient> {
     // One desktop process owns one interactive profile. Concurrent calls
     // keep the same attempt alive until each has received its result.
     static STARTING: Mutex<Option<Arc<EngineStart>>> = Mutex::new(None);
@@ -188,18 +188,18 @@ impl HostClient {
     }
     /// Attach to a running interactive session. Read-only CLI commands need no session.
     pub fn connect(root: &Path) -> io::Result<Self> {
-        Self::attach(root, "session")
+        Self::attach(root, "session").map_err(std::io::Error::from)
     }
-    pub fn connect_cli(root: &Path) -> io::Result<Self> {
+    pub fn connect_cli(root: &Path) -> crate::HostResult<Self> {
         Self::connect_cli_with_timeout(root, Duration::from_secs(1800))
     }
-    pub fn connect_cli_with_timeout(root: &Path, timeout: Duration) -> io::Result<Self> {
+    pub fn connect_cli_with_timeout(root: &Path, timeout: Duration) -> crate::HostResult<Self> {
         let mut client = Self::client_for(root, "cli-session")?;
         client.cli_timeout = Some(timeout);
         client.read_build()?;
         #[cfg(target_os = "linux")]
         if client.engine_needs_restart() {
-            return Err(io::Error::other(
+            return Err(crate::HostError::failure(
                 amplefile_core::rpm_installation::RESTART_REQUIRED,
             ));
         }
@@ -209,9 +209,9 @@ impl HostClient {
         self.engine_needs_restart
     }
     /// A vendor's MCP process may call tools for its one live turn.
-    pub fn for_harness(root: &Path, token: &str) -> io::Result<Self> {
+    pub fn for_harness(root: &Path, token: &str) -> crate::HostResult<Self> {
         if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 "Invalid harness session",
             ));
@@ -225,19 +225,19 @@ impl HostClient {
             cli_timeout: None,
         })
     }
-    fn attach(root: &Path, name: &str) -> io::Result<Self> {
+    fn attach(root: &Path, name: &str) -> crate::HostResult<Self> {
         let mut client = Self::client_for(root, name)?;
         client.read_build()?;
         Ok(client)
     }
 
-    fn read_build(&mut self) -> io::Result<()> {
+    fn read_build(&mut self) -> crate::HostResult<()> {
         let engine: Option<wire::Build> = self.call(Command::Ping)?;
         self.engine_needs_restart =
             wire::Build::current().is_some_and(|build| Some(build) != engine);
         Ok(())
     }
-    pub(super) fn client_for(root: &Path, name: &str) -> io::Result<Self> {
+    pub(super) fn client_for(root: &Path, name: &str) -> crate::HostResult<Self> {
         let state = state_directory(root)?;
         let endpoint = Endpoint::locate(&state)?;
         let endpoint = if name == "session" {
@@ -247,7 +247,7 @@ impl HostClient {
         };
         let token = fs::read_to_string(state.join(name))?;
         if token.len() != 64 {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::InvalidData,
                 "Invalid Engine session",
             ));
@@ -263,7 +263,7 @@ impl HostClient {
     }
     /// File windows are disposable on Linux. The Engine keeps an explicitly
     /// closed desktop session alive until Quit or until a new desktop takes over.
-    pub fn desktop_backgrounded(root: &Path, backgrounded: bool) -> io::Result<()> {
+    pub fn desktop_backgrounded(root: &Path, backgrounded: bool) -> crate::HostResult<()> {
         Self::client_for(root, "session")?.call(Command::DesktopBackgrounded { backgrounded })
     }
     /// Called by a desktop session; command-line writes only use connect.
@@ -291,18 +291,18 @@ impl HostClient {
             .stderr(Stdio::null())
             .process_group(0);
         if interactive {
-            return start_desktop_engine(command, &binary, &profile);
+            return start_desktop_engine(command, &binary, &profile).map_err(std::io::Error::from);
         }
         spawn_engine(command, &binary)?;
-        Self::wait_for_engine(root)
+        Self::wait_for_engine(root).map_err(std::io::Error::from)
     }
-    fn wait_for_engine(root: &Path) -> io::Result<Self> {
+    fn wait_for_engine(root: &Path) -> crate::HostResult<Self> {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             match Self::connect(root) {
                 Ok(client) => return Ok(client),
                 Err(e) if Instant::now() >= deadline => {
-                    return Err(io::Error::new(
+                    return Err(crate::HostError::with_kind(
                         io::ErrorKind::TimedOut,
                         format!("AmpleFile Engine did not become ready: {e}"),
                     ));
@@ -311,7 +311,7 @@ impl HostClient {
             }
         }
     }
-    pub(super) fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
+    pub(super) fn call<T: DeserializeOwned>(&self, command: Command) -> crate::HostResult<T> {
         self.call_with_deadline(command, None)
     }
 
@@ -319,7 +319,7 @@ impl HostClient {
         &self,
         command: Command,
         deadline: Option<Instant>,
-    ) -> io::Result<T> {
+    ) -> crate::HostResult<T> {
         let remaining = |deadline: Instant| {
             let duration = deadline.saturating_duration_since(Instant::now());
             if duration.is_zero() {
@@ -371,9 +371,9 @@ impl HostClient {
         let response = wire::read_response(&stream).map_err(|error| {
             match self.cli_timeout.zip(request_id) {
                 Some((timeout, request_id)) => {
-                    cli_transport_error(error, timeout, request_id, receipt)
+                    cli_transport_error(error.into(), timeout, request_id, receipt)
                 }
-                None => error,
+                None => error.into(),
             }
         })?;
         let response = response.decode::<T>()?;
@@ -387,19 +387,19 @@ impl HostClient {
     pub fn harness_updates(
         &self,
         refresh: bool,
-    ) -> io::Result<Vec<amplefile_engine::HarnessUpdate>> {
+    ) -> crate::HostResult<Vec<amplefile_engine::HarnessUpdate>> {
         self.call(Command::HarnessUpdates { refresh })
     }
     pub fn terminal_setup_command(
         &self,
         harness: amplefile_engine::Harness,
         action: amplefile_engine::SetupAction,
-    ) -> io::Result<String> {
+    ) -> crate::HostResult<String> {
         self.call(Command::TerminalSetupCommand { harness, action })
     }
     pub fn harness_setup_states(
         &self,
-    ) -> io::Result<Vec<(amplefile_engine::Harness, amplefile_engine::SetupState)>> {
+    ) -> crate::HostResult<Vec<(amplefile_engine::Harness, amplefile_engine::SetupState)>> {
         self.call(Command::HarnessSetupStates)
     }
     pub fn harness_setup(
@@ -408,21 +408,23 @@ impl HostClient {
         request: amplefile_engine::SetupRequest,
     ) -> io::Result<Option<amplefile_engine::SetupState>> {
         self.call(Command::HarnessSetup { harness, request })
+            .map_err(std::io::Error::from)
     }
-    pub fn continuation_settings(&self) -> io::Result<serde_json::Value> {
+    pub fn continuation_settings(&self) -> crate::HostResult<serde_json::Value> {
         self.call(Command::ContinuationSettings)
     }
     pub fn model_catalog(&self, refresh: bool) -> io::Result<Vec<amplefile_engine::HarnessModels>> {
         self.call(Command::Catalog { refresh })
+            .map_err(std::io::Error::from)
     }
-    pub fn model_preferences(&self) -> io::Result<amplefile_engine::ModelChoices> {
+    pub fn model_preferences(&self) -> crate::HostResult<amplefile_engine::ModelChoices> {
         self.call(Command::ModelPreferences)
     }
     pub fn saved_model(
         &self,
         scope: Option<&str>,
         chat: Option<&str>,
-    ) -> io::Result<Option<amplefile_engine::ModelChoice>> {
+    ) -> crate::HostResult<Option<amplefile_engine::ModelChoice>> {
         self.call(Command::SavedModel {
             scope: scope.map(str::to_owned),
             chat: chat.map(str::to_owned),
@@ -437,6 +439,7 @@ impl HostClient {
             scope: scope.map(str::to_owned),
             chat: chat.map(str::to_owned),
         })
+        .map_err(std::io::Error::from)
     }
     pub fn choose_model(
         &self,
@@ -451,13 +454,14 @@ impl HostClient {
             chat: chat.map(str::to_owned),
             choice,
         })
+        .map_err(std::io::Error::from)
     }
     pub fn compact_chat(
         &self,
         scope: Option<String>,
         chat: String,
         instructions: Option<String>,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::HostResult<TurnRecord> {
         self.call(Command::CompactChat {
             id: Uuid::new_v4(),
             scope,
@@ -480,12 +484,14 @@ impl HostClient {
             expected,
             level,
         })
+        .map_err(std::io::Error::from)
     }
     pub fn smart_search_activity(
         &self,
         folders: Vec<String>,
     ) -> io::Result<std::collections::BTreeMap<String, amplefile_core::IndexActivity>> {
         self.call(Command::SmartSearchActivity { folders })
+            .map_err(std::io::Error::from)
     }
 
     pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
@@ -497,11 +503,12 @@ impl HostClient {
         action: WindowAction,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::WindowAction { id, action })
+            .map_err(std::io::Error::from)
     }
     pub fn file_operation_status(
         &self,
         operation: Uuid,
-    ) -> io::Result<Option<amplefile_core::FileOperationStatus>> {
+    ) -> crate::HostResult<Option<amplefile_core::FileOperationStatus>> {
         self.call(Command::FileOperationStatus { operation })
     }
     pub fn answer_interaction(
@@ -509,22 +516,23 @@ impl HostClient {
         turn: Uuid,
         interaction: &str,
         answers: &serde_json::Value,
-    ) -> io::Result<()> {
+    ) -> crate::HostResult<()> {
         self.call(Command::AnswerInteraction {
             turn,
             interaction: interaction.to_owned(),
             answers: answers.clone(),
         })
     }
-    pub fn start_agent(&self, request: TurnRequest) -> io::Result<TurnRecord> {
+    pub fn start_agent(&self, request: TurnRequest) -> crate::HostResult<TurnRecord> {
         self.start_agent_attached(request, vec![])
     }
     pub fn start_agent_attached(
         &self,
         request: TurnRequest,
         attachments: Vec<String>,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::HostResult<TurnRecord> {
         self.start_agent_message(request, attachments, vec![])
+            .map_err(crate::HostError::from)
     }
     pub fn start_agent_message(
         &self,
@@ -538,14 +546,16 @@ impl HostClient {
             surface: Surface::Popover,
             addressed_connected_folder_ids,
         })
+        .map_err(std::io::Error::from)
     }
     pub fn child_chats(
         &self,
         folders: Vec<String>,
     ) -> io::Result<Vec<amplefile_engine::ChildChat>> {
         self.call(Command::ChildChats { folders })
+            .map_err(std::io::Error::from)
     }
-    pub fn list_agent(&self) -> io::Result<Vec<TurnRecord>> {
+    pub fn list_agent(&self) -> crate::HostResult<Vec<TurnRecord>> {
         self.call(Command::ListAgent)
     }
     pub fn conversation(
@@ -556,6 +566,7 @@ impl HostClient {
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
         self.conversation_for(id, folder, act, surface, None)
+            .map_err(std::io::Error::from)
     }
     pub fn conversation_for(
         &self,
@@ -564,7 +575,7 @@ impl HostClient {
         act: ConversationAct,
         surface: Surface,
         reader: Option<&str>,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         self.call(Command::Conversation {
             parent: self.parent.clone(),
             reader: reader.map(str::to_owned),
@@ -579,7 +590,7 @@ impl HostClient {
         id: Uuid,
         selector: Option<&str>,
         op: amplefile_engine::EngineOperation,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         self.call(Command::EngineOperation {
             parent: self.parent.clone(),
             id,
@@ -593,7 +604,7 @@ impl HostClient {
         id: Uuid,
         name: String,
         arguments: serde_json::Value,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         self.call(Command::HarnessTool {
             task,
             id,
@@ -613,8 +624,11 @@ impl HostClient {
             surface,
             parent: self.parent.clone(),
         })
+        .map_err(std::io::Error::from)
     }
-    pub fn worker_chat_activity(&self) -> io::Result<Vec<amplefile_engine::WorkerChatActivity>> {
+    pub fn worker_chat_activity(
+        &self,
+    ) -> crate::HostResult<Vec<amplefile_engine::WorkerChatActivity>> {
         self.call(Command::WorkerChatActivity)
     }
 
@@ -622,7 +636,7 @@ impl HostClient {
         &self,
         folder: String,
         chat: String,
-    ) -> io::Result<Option<amplefile_engine::ChatWork>> {
+    ) -> crate::HostResult<Option<amplefile_engine::ChatWork>> {
         self.call(Command::ChatWork { folder, chat })
     }
 
@@ -631,7 +645,7 @@ impl HostClient {
         folder: String,
         chat: String,
         request: String,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::HostResult<TurnRecord> {
         self.call(Command::ContinueChatWork {
             id: Uuid::new_v4(),
             folder,
@@ -645,14 +659,14 @@ impl HostClient {
         receipt: Uuid,
         cwd: &Path,
         id: Option<&str>,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         self.call(Command::Requests {
             id: receipt,
             cwd: cwd.to_owned(),
             target: id.map(str::to_owned),
         })
     }
-    pub fn active_tasks(&self, id: &str) -> io::Result<Vec<serde_json::Value>> {
+    pub fn active_tasks(&self, id: &str) -> crate::HostResult<Vec<serde_json::Value>> {
         self.call(Command::ActiveTasks {
             folder_id: id.into(),
         })
@@ -665,6 +679,7 @@ impl HostClient {
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
         self.call_folder_act(id, selector, act, surface, self.parent.clone())
+            .map_err(std::io::Error::from)
     }
     pub fn act_for(
         &self,
@@ -673,7 +688,7 @@ impl HostClient {
         act: FolderAct,
         surface: Surface,
         parent: Option<Uuid>,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         self.call_folder_act(id, selector, act, surface, parent.map(|id| id.to_string()))
     }
     fn call_folder_act(
@@ -683,7 +698,7 @@ impl HostClient {
         act: FolderAct,
         surface: Surface,
         parent: Option<String>,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         self.call(Command::FolderAct {
             parent,
             id,
@@ -692,11 +707,16 @@ impl HostClient {
             surface,
         })
     }
-    pub fn start(&self, request: TurnRequest) -> io::Result<TurnRecord> {
+    pub fn start(&self, request: TurnRequest) -> crate::HostResult<TurnRecord> {
         self.start_from(request, Surface::MainWindow)
     }
-    pub fn start_worker(&self, request: TurnRequest, expected_id: &str) -> io::Result<TurnRecord> {
+    pub fn start_worker(
+        &self,
+        request: TurnRequest,
+        expected_id: &str,
+    ) -> crate::HostResult<TurnRecord> {
         self.start_worker_message(request, expected_id, vec![], vec![])
+            .map_err(crate::HostError::from)
     }
     pub fn start_worker_message(
         &self,
@@ -712,8 +732,13 @@ impl HostClient {
             surface: Surface::MainWindow,
             expected: Some(expected_id.into()),
         })
+        .map_err(std::io::Error::from)
     }
-    pub fn start_from(&self, request: TurnRequest, surface: Surface) -> io::Result<TurnRecord> {
+    pub fn start_from(
+        &self,
+        request: TurnRequest,
+        surface: Surface,
+    ) -> crate::HostResult<TurnRecord> {
         self.call(Command::Start {
             attachments: vec![],
             addressed_connected_folder_ids: vec![],
@@ -727,8 +752,10 @@ impl HostClient {
         id: Uuid,
         folder: &Path,
         surface: Surface,
-    ) -> io::Result<serde_json::Value> {
-        serde_json::to_value(self.register_folder(id, folder, surface)?).map_err(io::Error::other)
+    ) -> crate::HostResult<serde_json::Value> {
+        serde_json::to_value(self.register_folder(id, folder, surface)?)
+            .map_err(io::Error::other)
+            .map_err(Into::into)
     }
 
     pub fn register_folder(
@@ -736,7 +763,7 @@ impl HostClient {
         id: Uuid,
         folder: &Path,
         surface: Surface,
-    ) -> io::Result<crate::FolderReference> {
+    ) -> crate::HostResult<crate::FolderReference> {
         self.call(Command::Register {
             parent: self.parent.clone(),
             id,
@@ -750,7 +777,7 @@ impl HostClient {
         id: Uuid,
         container: String,
         folder: &Path,
-    ) -> io::Result<serde_json::Value> {
+    ) -> crate::HostResult<serde_json::Value> {
         self.call(Command::Register {
             parent: None,
             id,
@@ -760,7 +787,7 @@ impl HostClient {
         })
     }
 
-    pub fn receipt(&self, id: Uuid, target: impl ToString) -> io::Result<serde_json::Value> {
+    pub fn receipt(&self, id: Uuid, target: impl ToString) -> crate::HostResult<serde_json::Value> {
         self.call(Command::Receipt {
             id,
             target: target.to_string(),
@@ -771,7 +798,7 @@ impl HostClient {
         id: Uuid,
         receipt_id: Uuid,
         surface: Surface,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::HostResult<TurnRecord> {
         self.call(Command::Stop {
             id,
             receipt_id,
@@ -779,32 +806,34 @@ impl HostClient {
         })
     }
     pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
-        self.call(Command::Get { id })
+        self.call(Command::Get { id }).map_err(std::io::Error::from)
     }
     pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
         self.stop_from(id, Uuid::new_v4(), Surface::MainWindow)
+            .map_err(std::io::Error::from)
     }
     pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
         self.call(Command::List {
             chat_id: chat_id.map(String::from),
         })
+        .map_err(std::io::Error::from)
     }
     pub fn shutdown(&self) -> io::Result<()> {
-        self.call(Command::Shutdown)
+        self.call(Command::Shutdown).map_err(std::io::Error::from)
     }
 
     /// A desktop Quit is complete once the Engine has settled work and
     /// withdrawn this session. An acknowledgment alone only starts shutdown.
-    pub fn shutdown_desktop(root: &Path) -> io::Result<()> {
+    pub fn shutdown_desktop(root: &Path) -> crate::HostResult<()> {
         Self::shutdown_desktop_with_timeout(root, Duration::from_secs(3))
     }
 
     #[cfg(target_os = "linux")]
-    pub fn shutdown_desktop_for_restart(root: &Path) -> io::Result<()> {
+    pub fn shutdown_desktop_for_restart(root: &Path) -> crate::HostResult<()> {
         Self::shutdown_desktop_with_timeout(root, Duration::from_secs(30))
     }
 
-    fn shutdown_desktop_with_timeout(root: &Path, timeout: Duration) -> io::Result<()> {
+    fn shutdown_desktop_with_timeout(root: &Path, timeout: Duration) -> crate::HostResult<()> {
         let deadline = Instant::now() + timeout;
         let session = state_directory(root)?.join("session");
         let client = match Self::client_for(root, "session") {
@@ -817,9 +846,9 @@ impl HostClient {
             match fs::read_to_string(&session) {
                 Ok(token) if token != client.token => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-                Err(error) => return Err(error),
+                Err(error) => return Err(error.into()),
                 Ok(_) if Instant::now() >= deadline => {
-                    return Err(io::Error::new(
+                    return Err(crate::HostError::with_kind(
                         io::ErrorKind::TimedOut,
                         "AmpleFile Engine did not finish quitting.",
                     ));
@@ -842,10 +871,11 @@ mod transport_tests {
         let profile = root.to_owned();
         let engine = thread::spawn(move || crate::serve(&profile));
         let desktop = HostClient::wait_for_engine(root)?;
-        let result = HostClient::connect_cli(root).and_then(|client| check(&desktop, &client));
+        let result = HostClient::connect_cli(root)
+            .and_then(|client| check(&desktop, &client).map_err(Into::into));
         desktop.shutdown()?;
         engine.join().expect("Engine test thread panicked")?;
-        result
+        result.map_err(std::io::Error::from)
     }
 
     #[test]
@@ -912,7 +942,7 @@ mod transport_tests {
         with_engine(scratch.path(), |desktop, client| {
             let mut held = (0..32)
                 .map(|_| client.socket.connect())
-                .collect::<io::Result<Vec<_>>>()?;
+                .collect::<crate::HostResult<Vec<_>>>()?;
             let mut stream = client.socket.connect()?;
             stream.set_read_timeout(Some(Duration::from_millis(250)))?;
             wire::write_request(

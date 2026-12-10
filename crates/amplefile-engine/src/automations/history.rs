@@ -17,13 +17,13 @@ pub(super) struct Cache {
 }
 
 impl Automations {
-    fn journal_stamps(&self) -> io::Result<JournalStamps> {
+    fn journal_stamps(&self) -> crate::EngineResult<JournalStamps> {
         let mut stamps = [None; 2];
         for (index, name) in ["receipts.1.jsonl", "receipts.jsonl"].iter().enumerate() {
             match fs::metadata(self.inner.root.join("automations").join(name)) {
                 Ok(m) => stamps[index] = Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec())),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             }
         }
         Ok(stamps)
@@ -32,7 +32,7 @@ impl Automations {
     pub(super) fn last_settled_runs(
         &self,
         automations: &[Value],
-    ) -> io::Result<HashMap<String, Value>> {
+    ) -> crate::EngineResult<HashMap<String, Value>> {
         let stamps = self.journal_stamps()?;
         let ids: HashSet<_> = automations
             .iter()
@@ -68,7 +68,7 @@ impl Automations {
         Ok(latest)
     }
 
-    pub fn settings_history(&self, id: &str) -> io::Result<Value> {
+    pub fn settings_history(&self, id: &str) -> crate::EngineResult<Value> {
         let stamp = self.journal_stamps()?;
         let key = (id.to_owned(), stamp);
         let mut cache = crate::lock(&self.inner.history);

@@ -1,10 +1,8 @@
-use crate::error::CliResult;
 use super::{Output, ReceiptId, client};
+use crate::error::CliResult;
 use amplefile_host::{ManagementAct, Surface};
 use clap::{Args, Subcommand};
-use std::{
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 #[derive(Args)]
 pub struct AutomationId {

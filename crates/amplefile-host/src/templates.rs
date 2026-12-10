@@ -16,7 +16,7 @@ fn key(template: &str, folder: &str) -> String {
     format!("automation-ready-{template}-{folder}")
 }
 impl Server {
-    pub(crate) fn folder_templates(&self, selector: &str) -> io::Result<Value> {
+    pub(crate) fn folder_templates(&self, selector: &str) -> crate::HostResult<Value> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let f = registry.select(selector)?;
         let rows = self.automations.summaries()?;
@@ -69,7 +69,7 @@ impl Server {
         selector: &str,
         template: &str,
         enabled: bool,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let f = registry.select(selector)?;
         let default = templates()
@@ -83,7 +83,10 @@ impl Server {
             })?;
         let id = key(template, &f.id);
         if !enabled {
-            return self.automations.disable(receipt, surface, &id);
+            return self
+                .automations
+                .disable(receipt, surface, &id)
+                .map_err(Into::into);
         }
         let stored = self
             .automations
@@ -102,13 +105,15 @@ impl Server {
             }
             Automations::declaration(decl)?
         };
-        self.automations.enable(
-            receipt,
-            surface,
-            document["declaration"].clone(),
-            document["digest"]
-                .as_str()
-                .ok_or_else(|| io::Error::other("Missing declaration digest"))?,
-        )
+        self.automations
+            .enable(
+                receipt,
+                surface,
+                document["declaration"].clone(),
+                document["digest"]
+                    .as_str()
+                    .ok_or_else(|| io::Error::other("Missing declaration digest"))?,
+            )
+            .map_err(Into::into)
     }
 }

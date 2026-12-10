@@ -847,8 +847,10 @@ pub(super) fn automation_suite() {
         std::thread::sleep(Duration::from_millis(15));
     }
     assert!(!e.has_unsettled_work(&b.id));
-    s.with_folder_removal(&b.id, || amplefile_core::unregister_folder(&state, &b))
-        .unwrap();
+    s.with_folder_removal(&b.id, || {
+        amplefile_core::unregister_folder(&state, &b).map_err(std::io::Error::from)
+    })
+    .unwrap();
     assert_eq!(s.run_status(run_id).unwrap()["outcome"], "stopped");
     let suspended = s.show(removal).unwrap();
     assert_eq!(suspended["health"], "suspended");

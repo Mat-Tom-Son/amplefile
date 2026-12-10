@@ -19,10 +19,14 @@ use std::{
 
 mod delivery;
 mod journal;
+mod projection;
+pub use projection::{ChildRequests, ChildSummary, PersonQuestion};
+use projection::{DelegatedRequest, RequestAccessSnapshot};
 mod records;
 use journal::Changes;
 use records::*;
-pub(crate) use records::{Question, RequestRecord};
+pub(crate) use records::{Field, JobDelivery, JobHistory, JobOutput, JobRecord};
+pub use records::{Question, RequestDetail, RequestRecord};
 mod work_view;
 pub use work_view::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
 
@@ -92,7 +96,7 @@ fn append_continuation(
     request: &mut RequestRecord,
     mut turn: RequestTurn,
     at: &str,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     turn.role = "continuation".into();
     append(&mut request.turns, "turns", turn)?;
     request.state = "working".into();
@@ -155,13 +159,13 @@ pub(crate) struct RequestSnapshot {
 }
 
 impl RequestSnapshot {
-    pub(crate) fn load(self) -> io::Result<RequestDetail> {
+    pub(crate) fn load(self) -> crate::EngineResult<RequestDetail> {
         let mut results = Vec::new();
         for reference in self.record.results.iter() {
             let result = required(&reference.result_id, "resultId")?;
             let request = required(&self.record.request_id, "requestId")?;
             if !safe_id(result, "res") || !safe_id(request, "req") {
-                return Err(invalid("Invalid recorded result id."));
+                return Err(invalid("Invalid recorded result id.").into());
             }
             results.push(serde_json::from_reader(File::open(
                 self.results_root
@@ -177,7 +181,11 @@ impl RequestSnapshot {
     }
 }
 impl Graph {
-    pub(super) fn record_action(&mut self, task: Uuid, mut action: Action) -> io::Result<()> {
+    pub(super) fn record_action(
+        &mut self,
+        task: Uuid,
+        mut action: Action,
+    ) -> crate::EngineResult<()> {
         let key = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
         let mut record = self.records.get(key).ok_or_else(missing)?.clone();
         let at = stamp(now());
@@ -189,7 +197,7 @@ impl Graph {
             ..Default::default()
         })
     }
-    pub(crate) fn mark_native_children(&mut self, task: Uuid) -> io::Result<()> {
+    pub(crate) fn mark_native_children(&mut self, task: Uuid) -> crate::EngineResult<()> {
         let id = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
         let mut record = self.records.get(id).ok_or_else(missing)?.clone();
         let ids = record.native_child_turns.get_or_insert_default();
@@ -302,19 +310,32 @@ impl Graph {
         out.sort_by(|a, b| b.updated_at.as_deref().cmp(&a.updated_at.as_deref()));
         out
     }
-    pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<Value> {
-        let mut visible: Vec<_> = self.records.values()
-            .filter(|r| r.owner().conversation_id.as_deref() == Some(chat)
-                && r.owner().connected_folder_id.as_deref() == folder)
+    pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<PersonQuestion> {
+        let mut visible: Vec<_> = self
+            .records
+            .values()
+            .filter(|r| {
+                r.owner().conversation_id.as_deref() == Some(chat)
+                    && r.owner().connected_folder_id.as_deref() == folder
+            })
             .flat_map(|r| self.waiting_questions(r))
             .filter(|q| q.respondent.as_deref() == Some("person"))
-            .map(|q| json!({"questionId":q.question_id, "requestId":q.request_id, "text":q.text,
-                          "options":q.options.as_deref().unwrap_or_default(), "askedAt":q.asked_at,
-                          "savedAnswer": if q.state.as_deref() == Some("answered") { q.answer.as_deref() } else { None }}))
-          .collect();
+            .map(|q| PersonQuestion {
+                question_id: q.question_id.as_ref().cloned(),
+                request_id: q.request_id.as_ref().cloned(),
+                text: q.text.as_ref().cloned(),
+                options: q.options.as_ref().cloned().unwrap_or_default(),
+                asked_at: q.asked_at.as_ref().cloned(),
+                saved_answer: if q.state.as_deref() == Some("answered") {
+                    q.answer.as_ref().cloned()
+                } else {
+                    None
+                },
+            })
+            .collect();
         visible.sort_by(|a, b| {
-            (a["askedAt"].as_str(), a["questionId"].as_str())
-                .cmp(&(b["askedAt"].as_str(), b["questionId"].as_str()))
+            (a.asked_at.as_deref(), a.question_id.as_deref())
+                .cmp(&(b.asked_at.as_deref(), b.question_id.as_deref()))
         });
         visible.truncate(4);
         visible
@@ -333,7 +354,7 @@ impl Graph {
         &self,
         request: &str,
         task: Uuid,
-    ) -> io::Result<crate::turn_context::Lineage> {
+    ) -> crate::EngineResult<crate::turn_context::Lineage> {
         let record = self.records.get(request).ok_or_else(missing)?;
         let task = task.to_string();
         let first = record
@@ -367,7 +388,7 @@ impl Graph {
             .and_then(|id| self.records.get(id))
             .is_some_and(|request| request.parent_task_id.as_ref().is_some())
     }
-    pub(crate) fn snapshot(&self, id: &str) -> io::Result<RequestSnapshot> {
+    pub(crate) fn snapshot(&self, id: &str) -> crate::EngineResult<RequestSnapshot> {
         let record = self
             .records
             .get(id)
@@ -384,10 +405,11 @@ impl Graph {
         })
     }
 
-    pub fn show(&self, id: &str) -> io::Result<Value> {
-        Ok(serde_json::to_value(self.snapshot(id)?.load()?)?)
-    }
-    pub fn direct_children(&self, task: Uuid, scope: Option<&str>) -> io::Result<Value> {
+    pub fn direct_children(
+        &self,
+        task: Uuid,
+        scope: Option<&str>,
+    ) -> crate::EngineResult<ChildRequests> {
         let id = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
         let parent = self
             .records
@@ -401,62 +423,75 @@ impl Graph {
                 .get(child)
                 .filter(|n| n.parent_request_id.as_deref() == Some(id.as_str()))
                 .ok_or_else(missing)?;
-            children.push(json!({
-                "taskId": node.turns.iter().last().map(|v|&v.task_id),
-                "requestId": node.request_id,
-                "conversationId": node.owner().conversation_id,
-                "connectedFolderId": node.owner().connected_folder_id,
-                "state": node.state,
-                "resultAvailable": node.results.iter().next().is_some()
-            }));
+            children.push(ChildSummary {
+                task_id: node
+                    .turns
+                    .iter()
+                    .last()
+                    .and_then(|turn| turn.task_id.as_ref())
+                    .cloned(),
+                request_id: node.request_id.as_ref().cloned(),
+                conversation_id: node.owner().conversation_id.as_ref().cloned(),
+                connected_folder_id: node.owner().connected_folder_id.as_ref().cloned(),
+                state: node.state.as_ref().cloned(),
+                result_available: node.results.iter().next().is_some(),
+            });
         }
-        Ok(json!({"children":children}))
+        Ok(ChildRequests { children })
     }
-    pub fn show_for(&self, caller: Uuid, requested: &str) -> io::Result<Value> {
+    pub fn snapshot_for(
+        &self,
+        caller: Uuid,
+        requested: &str,
+    ) -> crate::EngineResult<RequestAccessSnapshot> {
         let caller = self.tasks.get(&caller.to_string()).ok_or_else(missing)?;
         let id = self
             .records
             .get(requested)
-            .and_then(|r| r.request_id.as_deref())
+            .and_then(|record| record.request_id.as_deref())
             .or_else(|| self.tasks.get(requested).map(String::as_str))
             .ok_or_else(missing)?;
-        if caller == id {
-            return self.show(id);
-        }
-        let child = &self.records[id];
-        if child.parent_request_id.as_deref() != Some(caller) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "This request was not handed off by the calling task's request.",
-            ));
-        }
-        let show = self.snapshot(id)?.load()?;
-        Ok(json!({
-            "record": {
-                "requestId": id,
-                "parentRequestId": caller,
-                "state": child.state,
-                "owner": child.owner,
-                "updatedAt": child.updated_at,
-                "taskId": child.turns.iter().last().map(|t|&t.task_id)
-            },
-            "questions": show.questions.into_iter().filter(|q|q.respondent.as_deref()==Some("parent")).collect::<Vec<_>>(),
-            "results": show.results
-        }))
+        let delegated = if caller == id {
+            None
+        } else {
+            let child = &self.records[id];
+            if child.parent_request_id.as_deref() != Some(caller) {
+                return Err(crate::EngineError::Denied(
+                    "This request was not handed off by the calling task's request.".into(),
+                ));
+            }
+            Some(DelegatedRequest {
+                request_id: id.to_owned(),
+                parent_request_id: caller.clone(),
+                state: child.state.as_ref().cloned(),
+                owner: child.owner.as_ref().cloned(),
+                updated_at: child.updated_at.as_ref().cloned(),
+                task_id: child
+                    .turns
+                    .iter()
+                    .last()
+                    .and_then(|turn| turn.task_id.as_ref())
+                    .cloned(),
+            })
+        };
+        Ok(RequestAccessSnapshot {
+            snapshot: self.snapshot(id)?,
+            delegated,
+        })
     }
     pub fn authorize_chat(
         &self,
         caller: &RequestRecord,
         folder: &str,
         chat: &str,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         if !caller.stop_requested_at.as_ref().is_none()
             || !matches!(
                 caller.state.as_deref(),
                 Some("working" | "handed_off" | "waiting")
             )
         {
-            return Err(invalid("The calling request has stopped."));
+            return Err(invalid("The calling request has stopped.").into());
         }
         if caller.owner().connected_folder_id.as_deref() == Some(folder)
             && caller.owner().conversation_id.as_deref() == Some(chat)
@@ -465,7 +500,12 @@ impl Graph {
         }
         self.handed_to(caller, folder, chat)
     }
-    pub fn handed_to(&self, caller: &RequestRecord, folder: &str, chat: &str) -> io::Result<()> {
+    pub fn handed_to(
+        &self,
+        caller: &RequestRecord,
+        folder: &str,
+        chat: &str,
+    ) -> crate::EngineResult<()> {
         if self.records.values().any(|r| {
             r.owner().connected_folder_id.as_deref() == Some(folder)
                 && r.owner().conversation_id.as_deref() == Some(chat)
@@ -476,9 +516,7 @@ impl Graph {
         }) {
             return Ok(());
         }
-        Err(invalid(
-            "This Chat has not handed work to the selected Chat.",
-        ))
+        Err(invalid("This Chat has not handed work to the selected Chat.").into())
     }
     pub fn in_lineage(&self, origin: Uuid, folder: Option<&str>, task: Option<Uuid>) -> bool {
         let Some(r) = self
@@ -504,7 +542,7 @@ impl Graph {
                 .any(|r| &r.root_id == root && r.owner().connected_folder_id.as_deref() == Some(f))
         })
     }
-    pub fn own(&self, task: Uuid, owner: Option<&str>) -> io::Result<RequestRecord> {
+    pub fn own(&self, task: Uuid, owner: Option<&str>) -> crate::EngineResult<RequestRecord> {
         let r = self
             .tasks
             .get(&task.to_string())
@@ -512,7 +550,7 @@ impl Graph {
             .ok_or_else(missing)?;
         self.check_budget(r)?;
         if r.owner().connected_folder_id.as_deref() != owner {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 "This task belongs to another Chat owner.",
             ));
@@ -520,15 +558,19 @@ impl Graph {
         if !r.turns.iter().any(|t| {
             same_task(t, task) && matches!(t.state.as_deref(), Some("running" | "accepted"))
         }) {
-            return Err(invalid("This task has already finished."));
+            return Err(invalid("This task has already finished.").into());
         }
         Ok(r.clone())
     }
-    pub fn begin(&mut self, record: &TurnRecord, admission: &Admission) -> io::Result<String> {
+    pub fn begin(
+        &mut self,
+        record: &TurnRecord,
+        admission: &Admission,
+    ) -> crate::EngineResult<String> {
         let task = record.request.id;
         let at = stamp(record.started_at_ms);
         if self.tasks.contains_key(&task.to_string()) {
-            return Err(invalid("An existing request already owns this task."));
+            return Err(invalid("An existing request already owns this task.").into());
         }
         let turn = RequestTurn {
             task_id: task.to_string().into(),
@@ -579,7 +621,9 @@ impl Graph {
             }
         }
         let rid = match admission {
-            Admission::Compact => return Err(invalid("Compaction has a separate kernel task.")),
+            Admission::Compact => {
+                return Err(invalid("Compaction has a separate kernel task.").into());
+            }
             Admission::Root {
                 parent,
                 surface,
@@ -590,11 +634,11 @@ impl Graph {
                     *surface,
                     "cli" | "popover" | "main-window" | "renderer" | "system"
                 ) {
-                    return Err(invalid("Unknown request surface."));
+                    return Err(invalid("Unknown request surface.").into());
                 }
                 let rid = id("req", task);
                 if self.records.contains_key(&rid) {
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         io::ErrorKind::AlreadyExists,
                         "Request identity collision.",
                     ));
@@ -616,12 +660,13 @@ impl Graph {
                         .any(|t| same_task(t, *parent) && t.state.as_deref() == Some("running"))
                         || !r.stop_requested_at.as_ref().is_none()
                     {
-                        return Err(invalid("The parent task is no longer running."));
+                        return Err(invalid("The parent task is no longer running.").into());
                     }
                     if record.is_agent && !r.owner().connected_folder_id.as_ref().is_none() {
                         return Err(invalid(
                             "A Worker cannot transfer its private Chat to the AmpleFile Agent.",
-                        ));
+                        )
+                        .into());
                     }
                     root = required(&r.root_id, "rootId")?.to_owned();
                     parent_id = r.request_id.clone();
@@ -698,7 +743,7 @@ impl Graph {
                     .delivery(&batch.request, batch.manual)?
                     .ok_or_else(|| invalid("This child result was already delivered."))?;
                 if eligible.tasks != batch.tasks || eligible.jobs != batch.jobs {
-                    return Err(invalid("The child results changed."));
+                    return Err(invalid("The child results changed.").into());
                 }
                 for task in &batch.tasks {
                     append(
@@ -733,7 +778,7 @@ impl Graph {
                         && q.answer.as_deref() == Some(*text)))
                     || !r.stop_requested_at.as_ref().is_none()
                 {
-                    return Err(invalid("This question has already closed."));
+                    return Err(invalid("This question has already closed.").into());
                 }
                 record_answer(&mut q, text, task, &at, *owner);
                 append_continuation(&mut r, turn, &at)?;
@@ -765,13 +810,18 @@ impl Graph {
                     })
             })
     }
-    pub fn queue_answer(&mut self, owner: Option<&str>, id: &str, text: &str) -> io::Result<()> {
+    pub fn queue_answer(
+        &mut self,
+        owner: Option<&str>,
+        id: &str,
+        text: &str,
+    ) -> crate::EngineResult<()> {
         let (mut q, r) = self.answering(owner, id)?;
         self.check_budget(&r)?;
         if !r.stop_requested_at.as_ref().is_none()
             || matches!(r.state.as_deref(), Some("stopped" | "expired"))
         {
-            return Err(invalid("This request has closed."));
+            return Err(invalid("This request has closed.").into());
         }
         if q.state.as_deref() == Some("answered")
             && q.continuation_task_id.is_null()
@@ -780,7 +830,7 @@ impl Graph {
             return Ok(());
         }
         if q.state.as_deref() != Some("open") {
-            return Err(invalid("This question already has an answer."));
+            return Err(invalid("This question already has an answer.").into());
         }
         q.state = "answered".into();
         q.updated_at = stamp(now()).into();
@@ -793,7 +843,12 @@ impl Graph {
         })?;
         self.refresh(r.request_id.as_deref().ok_or_else(missing)?)
     }
-    fn answer_owner(&self, q: &Question, r: &RequestRecord, owner: Option<&str>) -> io::Result<()> {
+    fn answer_owner(
+        &self,
+        q: &Question,
+        r: &RequestRecord,
+        owner: Option<&str>,
+    ) -> crate::EngineResult<()> {
         let expected = if q.respondent.as_deref() == Some("parent") {
             self.records
                 .get(r.parent_request_id.as_deref().ok_or_else(missing)?)
@@ -802,7 +857,7 @@ impl Graph {
             r
         };
         if expected.owner().connected_folder_id.as_deref() != owner {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 "This question belongs to a different respondent.",
             ));
@@ -813,7 +868,7 @@ impl Graph {
         &self,
         owner: Option<&str>,
         question: &str,
-    ) -> io::Result<(Question, RequestRecord)> {
+    ) -> crate::EngineResult<(Question, RequestRecord)> {
         let q = self.questions.get(question).ok_or_else(missing)?;
         let r = self
             .records
@@ -835,7 +890,7 @@ impl Graph {
         task: Uuid,
         owner: Option<&str>,
         input: crate::QuestionInput<'_>,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Question> {
         let crate::QuestionInput {
             text,
             options,
@@ -849,19 +904,21 @@ impl Graph {
             respondent
         };
         if !matches!(respondent, "person" | "parent") {
-            return Err(invalid("This task has no such respondent."));
+            return Err(invalid("This task has no such respondent.").into());
         }
         use crate::limits::{QUESTION_BYTES, QUESTION_CHOICE_BYTES, QUESTION_CHOICES, refusal};
         if text.len() > QUESTION_BYTES {
             return Err(refusal(format!(
                 "A question may be at most {} KB of text.",
                 QUESTION_BYTES / 1024
-            )));
+            ))
+            .into());
         }
         if options.len() > QUESTION_CHOICES {
             return Err(refusal(format!(
                 "A question may offer at most {QUESTION_CHOICES} choices."
-            )));
+            ))
+            .into());
         }
         if options
             .iter()
@@ -870,22 +927,23 @@ impl Graph {
             return Err(refusal(format!(
                 "Each choice may be at most {} KB of text.",
                 QUESTION_CHOICE_BYTES / 1024
-            )));
+            ))
+            .into());
         }
         if text.trim().is_empty() {
-            return Err(invalid("A question cannot be empty."));
+            return Err(invalid("A question cannot be empty.").into());
         }
         let options: Vec<_> = options.iter().map(|choice| choice.trim()).collect();
         let mut offered = std::collections::HashSet::new();
         for &choice in &options {
             if choice.is_empty() {
-                return Err(invalid("A question choice cannot be empty."));
+                return Err(invalid("A question choice cannot be empty.").into());
             }
             if choice.contains(['\n', '\r']) {
-                return Err(invalid("A question choice must be one line."));
+                return Err(invalid("A question choice must be one line.").into());
             }
             if !offered.insert(choice) {
-                return Err(invalid("A question offers the same choice twice."));
+                return Err(invalid("A question offers the same choice twice.").into());
             }
         }
         let at = stamp(now());
@@ -932,7 +990,7 @@ impl Graph {
             ..Default::default()
         })?;
         self.refresh(&rid)?;
-        Ok(serde_json::to_value(q)?)
+        Ok(q)
     }
     pub fn report(
         &mut self,
@@ -940,7 +998,7 @@ impl Graph {
         task: Uuid,
         owner: Option<&str>,
         envelope: Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let mut r = self.own(task, owner)?;
         let obj = envelope
             .as_object()
@@ -954,7 +1012,7 @@ impl Graph {
                 Some("succeeded" | "partial" | "failed")
             )
         {
-            return Err(invalid("Invalid result envelope."));
+            return Err(invalid("Invalid result envelope.").into());
         }
         let summary = envelope["summary"]
             .as_str()
@@ -964,13 +1022,15 @@ impl Graph {
             return Err(refusal(format!(
                 "A result summary may be at most {} KB of text.",
                 SUMMARY_BYTES / 1024
-            )));
+            ))
+            .into());
         }
         if serde_json::to_vec(&envelope["data"])?.len() > RESULT_DATA_BYTES {
             return Err(refusal(format!(
                 "Result details may be at most {} KB of JSON.",
                 RESULT_DATA_BYTES / 1024
-            )));
+            ))
+            .into());
         }
         let file_count = envelope["files"].as_array().map_or(0, Vec::len);
         let at = stamp(now());
@@ -1010,8 +1070,7 @@ impl Graph {
         self.refresh(&rid)?;
         Ok(serde_json::to_value(result)?)
     }
-    pub fn job(&mut self, job: &Value, recovered: bool) -> io::Result<()> {
-        let source: JobUpdate = serde_json::from_value(job.clone())?;
+    pub fn job(&mut self, source: &JobRecord, recovered: bool) -> crate::EngineResult<()> {
         let rid = required(&source.request_id, "requestId")?;
         let Some(mut r) = self.records.get(rid).cloned() else {
             return Ok(());
@@ -1021,7 +1080,7 @@ impl Graph {
         let state = match source.state.as_deref() {
             Some("accepted" | "running") => "running",
             Some(v) => v,
-            None => return Err(invalid("Invalid job state.")),
+            None => return Err(invalid("Invalid job state.").into()),
         };
         let row = Job {
             job_id: id.into(),
@@ -1069,7 +1128,7 @@ impl Graph {
         task: Uuid,
         owner: Option<&str>,
         items: Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let mut r = self.own(task, owner)?;
         let mut clean = vec![];
         for item in items
@@ -1088,7 +1147,7 @@ impl Graph {
                 || !matches!(item["status"].as_str(), Some("todo" | "doing" | "done"))
                 || item.as_object().is_none_or(|o| o.len() != 2)
             {
-                return Err(invalid("Invalid checklist item."));
+                return Err(invalid("Invalid checklist item.").into());
             }
             clean.push(ChecklistItem {
                 text: text.into(),
@@ -1139,13 +1198,13 @@ impl Graph {
                     || r.jobs.iter().any(|j| j.state.as_deref() == Some("running")))
         })
     }
-    pub fn stop(&mut self, task: Uuid) -> io::Result<Vec<Uuid>> {
+    pub fn stop(&mut self, task: Uuid) -> crate::EngineResult<Vec<Uuid>> {
         if !self.tasks.contains_key(&task.to_string()) {
             return Ok(vec![task]);
         }
         self.stop_key(&task.to_string())
     }
-    pub fn stop_key(&mut self, key: &str) -> io::Result<Vec<Uuid>> {
+    pub fn stop_key(&mut self, key: &str) -> crate::EngineResult<Vec<Uuid>> {
         let rid = self.tasks.get(key).cloned().ok_or_else(missing)?;
         let mut queue = vec![rid.clone()];
         let mut seen = HashSet::new();
@@ -1202,7 +1261,7 @@ impl Graph {
         }
         Ok(tasks)
     }
-    pub fn settle(&mut self, turn: &TurnRecord) -> io::Result<()> {
+    pub fn settle(&mut self, turn: &TurnRecord) -> crate::EngineResult<()> {
         let Some(rid) = self.tasks.get(&turn.request.id.to_string()).cloned() else {
             return Ok(());
         };
@@ -1288,12 +1347,12 @@ impl Graph {
         }
         Ok(())
     }
-    fn refresh(&mut self, rid: &str) -> io::Result<()> {
+    fn refresh(&mut self, rid: &str) -> crate::EngineResult<()> {
         let mut current = Some(rid.to_owned());
         let mut seen = HashSet::new();
         while let Some(id) = current {
             if !seen.insert(id.clone()) {
-                return Err(invalid("Cyclic request ancestry."));
+                return Err(invalid("Cyclic request ancestry.").into());
             }
             let mut r = self.records.get(&id).cloned().ok_or_else(missing)?;
             current = r.parent_request_id.as_deref().map(str::to_owned);

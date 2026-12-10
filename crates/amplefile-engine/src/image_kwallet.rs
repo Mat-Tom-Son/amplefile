@@ -51,7 +51,7 @@ const ENTRIES: [(&str, &str); 2] = [
 
 pub(super) fn with_passwords<T>(
     mut decode: impl FnMut(&str) -> Option<T>,
-) -> io::Result<Option<T>> {
+) -> crate::EngineResult<Option<T>> {
     with_wallet(APPLICATION, |wallet, handle| {
         for (folder, key) in ENTRIES {
             let arguments = (handle, folder, key, APPLICATION);
@@ -69,7 +69,7 @@ pub(super) fn with_passwords<T>(
     })
 }
 
-pub(super) fn read(account: &str) -> io::Result<Option<Zeroizing<String>>> {
+pub(super) fn read(account: &str) -> crate::EngineResult<Option<Zeroizing<String>>> {
     let (application, _) = provider_wallet();
     with_wallet(application, |wallet, handle| {
         let folder = provider_folder(wallet, handle, account)?;
@@ -83,9 +83,10 @@ pub(super) fn read(account: &str) -> io::Result<Option<Zeroizing<String>>> {
         }
     })?
     .ok_or_else(unavailable)
+    .map_err(Into::into)
 }
 
-pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
+pub(super) fn write(account: &str, value: Option<&str>) -> crate::EngineResult<()> {
     let (application, _) = provider_wallet();
     let stored = with_wallet(application, |wallet, handle| {
         let name = provider_folder(wallet, handle, account)?;
@@ -115,16 +116,16 @@ pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
     if stored == Some(true) {
         Ok(())
     } else {
-        Err(unavailable())
+        Err(unavailable().into())
     }
 }
 
 fn with_wallet<T>(
     application: &'static str,
     mut operation: impl FnMut(&Proxy<'_>, i32) -> zbus::Result<Option<T>>,
-) -> io::Result<Option<T>> {
+) -> crate::EngineResult<Option<T>> {
     if crate::lock(&REFUSALS).contains(application) {
-        return Err(refused());
+        return Err(refused().into());
     }
     #[cfg(test)]
     let builder = match std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR") {
@@ -170,11 +171,15 @@ fn with_wallet<T>(
         match result {
             Ok(Some(result)) => return Ok(Some(result)),
             Ok(None) => {}
-            Err(_) if crate::lock(&REFUSALS).contains(application) => return Err(refused()),
+            Err(_) if crate::lock(&REFUSALS).contains(application) => return Err(refused().into()),
             Err(_) => failed = true,
         }
     }
-    if failed { Err(unavailable()) } else { Ok(None) }
+    if failed {
+        Err(unavailable().into())
+    } else {
+        Ok(None)
+    }
 }
 
 fn unavailable() -> io::Error {

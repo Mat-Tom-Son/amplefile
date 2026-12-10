@@ -17,11 +17,11 @@ pub(super) fn time(at: &str) -> Option<u64> {
         .try_into()
         .ok()
 }
-pub(super) fn discard(path: &Path, ids: &BTreeSet<String>, key: &str) -> io::Result<()> {
+pub(super) fn discard(path: &Path, ids: &BTreeSet<String>, key: &str) -> crate::EngineResult<()> {
     let input = match File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     amplefile_core::write_atomic_with(path, |output| {
         for line in BufReader::new(input).split(b'\n') {
@@ -37,8 +37,9 @@ pub(super) fn discard(path: &Path, ids: &BTreeSet<String>, key: &str) -> io::Res
         }
         Ok(())
     })
+    .map_err(Into::into)
 }
-pub(super) fn remove(path: &Path, dir: bool) -> io::Result<()> {
+pub(super) fn remove(path: &Path, dir: bool) -> crate::EngineResult<()> {
     let result = if dir {
         fs::remove_dir_all(path)
     } else {
@@ -46,28 +47,28 @@ pub(super) fn remove(path: &Path, dir: bool) -> io::Result<()> {
     };
     match result {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        v => v,
+        v => v.map_err(Into::into),
     }
 }
-fn read_settings(path: &Path) -> io::Result<Value> {
+fn read_settings(path: &Path) -> crate::EngineResult<Value> {
     let settings: Value = match File::open(path) {
         Ok(f) => serde_json::from_reader(f)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             json!({"version":1,"lastPurgeAt":null,"continuationsEnabled":true})
         }
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     if settings["version"] != 1 || !settings["continuationsEnabled"].is_boolean() {
-        return Err(invalid("Invalid request retention settings."));
+        return Err(invalid("Invalid request retention settings.").into());
     }
     Ok(settings)
 }
 impl Engine {
-    pub fn continuation_settings(&self) -> io::Result<Value> {
+    pub fn continuation_settings(&self) -> crate::EngineResult<Value> {
         let settings = read_settings(&self.inner.store.base.join("requests/settings.json"))?;
         Ok(json!({"continuationsEnabled":settings["continuationsEnabled"]}))
     }
-    pub fn set_continuations(&self, enabled: bool) -> io::Result<Value> {
+    pub fn set_continuations(&self, enabled: bool) -> crate::EngineResult<Value> {
         let _writer = lock(&self.inner.turn_writer);
         let path = self.inner.store.base.join("requests/settings.json");
         let mut settings = read_settings(&path)?;
@@ -75,7 +76,7 @@ impl Engine {
         store::atomic(&path, &serde_json::to_vec(&settings)?)?;
         Ok(json!({"continuationsEnabled":enabled}))
     }
-    pub fn purge_if_due(&self) -> io::Result<Value> {
+    pub fn purge_if_due(&self) -> crate::EngineResult<Value> {
         let _writer = lock(&self.inner.turn_writer);
         let path = self.inner.store.base.join("requests/settings.json");
         let mut settings = read_settings(&path)?;

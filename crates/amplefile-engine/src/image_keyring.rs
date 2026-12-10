@@ -57,7 +57,7 @@ mod native {
         free_error: DropPointer,
     }
     impl Service {
-        fn open(name: &CStr, attribute: &CStr, flags: c_int) -> io::Result<Self> {
+        fn open(name: &CStr, attribute: &CStr, flags: c_int) -> crate::EngineResult<Self> {
             // SAFETY: each symbol is from libsecret's stable v1 ABI and uses its
             // C signature. All calls below are synchronous, on this stack only.
             unsafe {
@@ -82,7 +82,9 @@ mod native {
                     ptr::null::<c_char>(),
                 );
                 if schema.is_null() {
-                    return Err(io::Error::other("Could not prepare secure storage."));
+                    return Err(crate::EngineError::failure(
+                        "Could not prepare secure storage.",
+                    ));
                 }
                 Ok(Self {
                     lib,
@@ -92,13 +94,13 @@ mod native {
                 })
             }
         }
-        fn check(&self, error: P) -> io::Result<()> {
+        fn check(&self, error: P) -> crate::EngineResult<()> {
             if error.is_null() {
                 Ok(())
             } else {
                 // SAFETY: libsecret returned this non-null GError and transfers it to the caller.
                 unsafe { (self.free_error)(error) };
-                Err(io::Error::other(
+                Err(crate::EngineError::failure(
                     "Unlock the desktop keyring and try again.",
                 ))
             }
@@ -110,13 +112,13 @@ mod native {
             unsafe { (self.release)(self.schema) }
         }
     }
-    pub(super) fn read(account: &str) -> io::Result<Option<String>> {
+    pub(super) fn read(account: &str) -> crate::EngineResult<Option<String>> {
         let service = Service::open(c"com.amplefile.ImageProvider", c"account", 0)?;
         let name = CString::new(account)?;
         lookup(&service, c"account", &name)
     }
     /// Check availability without requesting a keyring unlock dialog.
-    fn unlocked(attributes: &[(&str, &str)]) -> io::Result<bool> {
+    fn unlocked(attributes: &[(&str, &str)]) -> crate::EngineResult<bool> {
         use zbus::{
             blocking::{Proxy, connection::Builder},
             zvariant::OwnedObjectPath,
@@ -143,16 +145,16 @@ mod native {
             "SearchItems",
             &(attributes,),
         ) {
-            Ok((ready, locked)) if ready.is_empty() && !locked.is_empty() => Err(io::Error::other(
-                "Unlock the desktop keyring and try again.",
-            )),
+            Ok((ready, locked)) if ready.is_empty() && !locked.is_empty() => Err(
+                crate::EngineError::failure("Unlock the desktop keyring and try again."),
+            ),
             Ok((ready, _)) => Ok(!ready.is_empty()),
             Err(zbus::Error::MethodError(name, _, _))
                 if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
             {
                 Ok(false)
             }
-            Err(error) => Err(io::Error::other(error)),
+            Err(error) => Err(crate::EngineError::failure(error)),
         }
     }
     pub(super) fn available(account: &str) -> bool {
@@ -162,7 +164,7 @@ mod native {
         ])
         .unwrap_or(false)
     }
-    pub(super) fn released() -> io::Result<Option<String>> {
+    pub(super) fn released() -> crate::EngineResult<Option<String>> {
         // Chromium's v11 lookup matches the application attribute independently
         // of the schema label. Native credentials still require their own schema.
         const SECRET_SCHEMA_DONT_MATCH_NAME: c_int = 1 << 1;
@@ -177,7 +179,11 @@ mod native {
             Ok(None)
         }
     }
-    fn lookup(service: &Service, attribute: &CStr, name: &CStr) -> io::Result<Option<String>> {
+    fn lookup(
+        service: &Service,
+        attribute: &CStr,
+        name: &CStr,
+    ) -> crate::EngineResult<Option<String>> {
         let mut error = ptr::null_mut();
         // SAFETY: lookup uses the matching libsecret signature, a live schema and C strings.
         unsafe {
@@ -206,10 +212,10 @@ mod native {
                 .map(str::to_string)
                 .map_err(|_| io::Error::other("The stored provider key is unreadable."));
             free(result.cast());
-            text.map(Some)
+            text.map(Some).map_err(Into::into)
         }
     }
-    pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
+    pub(super) fn write(account: &str, value: Option<&str>) -> crate::EngineResult<()> {
         let service = Service::open(c"com.amplefile.ImageProvider", c"account", 0)?;
         let name = CString::new(account)?;
         let mut error = ptr::null_mut();
@@ -234,7 +240,7 @@ mod native {
                 );
                 service.check(error)?;
                 if ok == 0 {
-                    return Err(io::Error::other(
+                    return Err(crate::EngineError::failure(
                         "The desktop keyring did not save the provider key.",
                     ));
                 }
@@ -271,7 +277,7 @@ mod native {
     use super::*;
     use security_framework::passwords::*;
     const SERVICE: &str = "com.amplefile.ImageProvider";
-    pub(super) fn read(account: &str) -> io::Result<Option<String>> {
+    pub(super) fn read(account: &str) -> crate::EngineResult<Option<String>> {
         match get_generic_password(SERVICE, account) {
             Ok(data) => String::from_utf8(data)
                 .map(Some)
@@ -282,7 +288,7 @@ mod native {
             )),
         }
     }
-    pub(super) fn released() -> io::Result<Option<String>> {
+    pub(super) fn released() -> crate::EngineResult<Option<String>> {
         match get_generic_password("AmpleFile Safe Storage", "AmpleFile") {
             Ok(data) => String::from_utf8(data)
                 .map(Some)
@@ -293,7 +299,7 @@ mod native {
             )),
         }
     }
-    pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
+    pub(super) fn write(account: &str, value: Option<&str>) -> crate::EngineResult<()> {
         match value {
             Some(key) => set_generic_password(SERVICE, account, key.as_bytes()),
             None => delete_generic_password(SERVICE, account),
@@ -343,7 +349,7 @@ struct ProfileIdentity {
 }
 
 impl ProfileIdentity {
-    fn read(state: &Path) -> io::Result<Self> {
+    fn read(state: &Path) -> crate::EngineResult<Self> {
         use std::os::unix::fs::MetadataExt;
         let directory = std::fs::File::open(state)?;
         let metadata = directory.metadata()?;
@@ -369,7 +375,7 @@ impl Account {
         self.account.is_empty() || self.profile.as_ref() == Some(profile)
     }
 
-    fn name(&self, state: &Path, provider: &str) -> io::Result<String> {
+    fn name(&self, state: &Path, provider: &str) -> crate::EngineResult<String> {
         if self.account.is_empty() {
             Ok(legacy_account(&state.canonicalize()?, provider))
         } else {
@@ -386,7 +392,7 @@ pub(crate) fn marker(state: &Path, provider: &str) -> std::path::PathBuf {
 
 /// An atomic marker replacement records every committed change, including one
 /// that keeps the same provider configured. Its file identity contains no key.
-pub(super) fn revision(state: &Path, provider: &str) -> io::Result<String> {
+pub(super) fn revision(state: &Path, provider: &str) -> crate::EngineResult<String> {
     use std::os::unix::fs::MetadataExt;
     match std::fs::metadata(marker(state, provider)) {
         Ok(metadata) => Ok(format!(
@@ -397,11 +403,11 @@ pub(super) fn revision(state: &Path, provider: &str) -> io::Result<String> {
             metadata.mtime_nsec()
         )),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok("missing".into()),
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
     }
 }
 
-fn record(state: &Path, provider: &str) -> io::Result<Option<Account>> {
+fn record(state: &Path, provider: &str) -> crate::EngineResult<Option<Account>> {
     match std::fs::read(marker(state, provider)) {
         Ok(bytes) => Ok(Some(match serde_json::from_slice(&bytes)? {
             SavedSlot::Account(account) => account,
@@ -423,19 +429,22 @@ fn record(state: &Path, provider: &str) -> io::Result<Option<Account>> {
             },
         })),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 
-pub(crate) fn slot(state: &Path, provider: &str) -> io::Result<Option<Slot>> {
+pub(crate) fn slot(state: &Path, provider: &str) -> crate::EngineResult<Option<Slot>> {
     Ok(record(state, provider)?.map(|record| record.slot))
 }
 
-fn save(state: &Path, provider: &str, record: &Account) -> io::Result<()> {
-    crate::store::atomic(&marker(state, provider), &serde_json::to_vec(record)?)
+fn save(state: &Path, provider: &str, record: &Account) -> crate::EngineResult<()> {
+    crate::store::atomic(&marker(state, provider), &serde_json::to_vec(record)?).map_err(Into::into)
 }
 
-pub(super) fn configured(state: &Path, provider: &str) -> io::Result<Option<(bool, bool)>> {
+pub(super) fn configured(
+    state: &Path,
+    provider: &str,
+) -> crate::EngineResult<Option<(bool, bool)>> {
     let Some(record) = record(state, provider)? else {
         return Ok(None);
     };
@@ -455,7 +464,7 @@ pub(super) fn configured(state: &Path, provider: &str) -> io::Result<Option<(boo
     Ok(Some((true, false)))
 }
 
-pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
+pub(crate) fn get(state: &Path, provider: &str) -> crate::EngineResult<Option<Zeroizing<String>>> {
     let Some(record) = record(state, provider)? else {
         return Ok(None);
     };
@@ -471,7 +480,7 @@ pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<S
     }
 }
 
-pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Result<()> {
+pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> crate::EngineResult<()> {
     let profile = ProfileIdentity::read(state)?;
     let current = record(state, provider)?
         .filter(|record| record.owned_by(&profile) && !matches!(record.slot, Slot::Removed));
@@ -536,7 +545,7 @@ pub(super) fn seed_test_wallet() -> zbus::Result<()> {
 pub(super) fn with_released_password<T>(
     allow_wallet: bool,
     mut decode: impl FnMut(&str) -> Option<T>,
-) -> io::Result<ReleasedPassword<T>> {
+) -> crate::EngineResult<ReleasedPassword<T>> {
     let mut attempted = false;
     let mut decode = |pass: &str| {
         if pass.is_empty() {

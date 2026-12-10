@@ -1,11 +1,9 @@
-use crate::error::{CliError, CliResult};
 use super::{Output, ReceiptId, client, invalid};
+use crate::error::{CliError, CliResult};
 use amplefile_engine::Harness;
 use amplefile_host::{ActText, CliFile, ConversationAct, InputPath, Selection, Surface};
 use clap::{Args, Subcommand};
-use std::{
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 #[derive(Args)]
 pub struct Scope {
@@ -48,11 +46,13 @@ impl Prompt {
     fn read(self) -> CliResult<String> {
         match self.message {
             Some(text) => Ok(text),
-            None => CliFile::Message.read(
-                &self
-                    .message_file
-                    .ok_or_else(|| invalid("Provide the message."))?,
-            ).map_err(Into::into),
+            None => CliFile::Message
+                .read(
+                    &self
+                        .message_file
+                        .ok_or_else(|| invalid("Provide the message."))?,
+                )
+                .map_err(Into::into),
         }
     }
 }

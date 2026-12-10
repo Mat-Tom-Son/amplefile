@@ -45,12 +45,12 @@ pub fn summary(row: &Value) -> Value {
     value
 }
 impl Automations {
-    pub fn summaries(&self) -> io::Result<Vec<Value>> {
+    pub fn summaries(&self) -> crate::EngineResult<Vec<Value>> {
         let rows = self.list()?;
         let state = crate::lock(&self.inner.state);
         Ok(rows.iter().map(|row| projection(row, &state)).collect())
     }
-    pub fn settings_summaries(&self) -> io::Result<Vec<Value>> {
+    pub fn settings_summaries(&self) -> crate::EngineResult<Vec<Value>> {
         let rows = self.list()?;
         let last_runs = self.last_settled_runs(&rows)?;
         let mut catalog = None;
@@ -77,7 +77,7 @@ impl Automations {
             })
             .collect())
     }
-    pub fn details(&self, id: &str) -> io::Result<Value> {
+    pub fn details(&self, id: &str) -> crate::EngineResult<Value> {
         let row = self.show(id)?;
         let mut value = projection(&row, &crate::lock(&self.inner.state));
         if row["health"] == "enabled"
@@ -132,7 +132,7 @@ impl Automations {
         let row = super::record(&state.file, id).ok()?;
         projection(row, &state).get("fileWatch").cloned()
     }
-    pub fn status_view(&self, id: &str, run: &str) -> io::Result<Value> {
+    pub fn status_view(&self, id: &str, run: &str) -> crate::EngineResult<Value> {
         self.ensure_operational()?;
         let title = self.show(id)?["declaration"]["title"].clone();
         let row = {
@@ -172,7 +172,7 @@ impl Automations {
                     view["error"] = e.clone();
                 }
             }
-            None => return Err(not_found()),
+            None => return Err(not_found().into()),
         }
         Ok(json!({"automationId":id,"title":title,"run":view}))
     }

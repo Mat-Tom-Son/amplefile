@@ -8,8 +8,12 @@ use std::{
     path::Path,
 };
 
-pub(super) fn read_rows(file: File) -> impl Iterator<Item = io::Result<Value>> {
-    read_typed_rows(file)
+/// Durable records use the native writer's sorted object keys independent of
+/// serde_json feature unification with other workspace crates.
+pub(super) fn canonical_json(record: &impl serde::Serialize) -> serde_json::Result<Value> {
+    let mut value = serde_json::to_value(record)?;
+    value.sort_all_objects();
+    Ok(value)
 }
 
 pub(super) fn read_typed_rows<T: DeserializeOwned>(
@@ -21,17 +25,19 @@ pub(super) fn read_typed_rows<T: DeserializeOwned>(
     })
 }
 
-pub(super) fn open_rows(path: &Path) -> io::Result<impl Iterator<Item = io::Result<Value>>> {
+pub(super) fn open_rows(
+    path: &Path,
+) -> crate::EngineResult<impl Iterator<Item = io::Result<Value>>> {
     open_typed_rows(path)
 }
 
 pub(super) fn open_typed_rows<T: DeserializeOwned>(
     path: &Path,
-) -> io::Result<impl Iterator<Item = io::Result<T>>> {
+) -> crate::EngineResult<impl Iterator<Item = io::Result<T>>> {
     let file = match File::open(path) {
         Ok(file) => Some(file),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     Ok(file.into_iter().flat_map(read_typed_rows))
 }

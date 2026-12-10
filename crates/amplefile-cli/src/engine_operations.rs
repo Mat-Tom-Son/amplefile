@@ -1,11 +1,9 @@
 //! The installed CLI and the harness tool server use these same task-scoped verbs.
-use crate::error::CliResult;
 use super::{Output, ReceiptId, client, invalid};
+use crate::error::CliResult;
 use amplefile_engine::{EngineOperation as Op, WorktreeAction};
 use clap::{Args, Subcommand, ValueEnum};
-use std::{
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 #[derive(Args)]
 pub struct Scope {

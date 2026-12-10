@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet},
-    io,
     os::fd::OwnedFd,
     path::{Path, PathBuf},
 };
@@ -69,21 +68,21 @@ pub(crate) fn snapshot(
     state: &Path,
     folder: &ConnectedFolder,
     selector: &Value,
-) -> io::Result<Snapshot> {
+) -> crate::EngineResult<Snapshot> {
     let root = selector["path"]
         .as_str()
         .ok_or_else(|| invalid("Missing watch path."))?;
     relative(root, true)?;
     if amplefile_core::is_reserved_path(Path::new(root)) {
-        return Err(invalid(
-            "A selector cannot enter hidden AmpleFile or Pi configuration.",
-        ));
+        return Err(
+            invalid("A selector cannot enter hidden AmpleFile or Pi configuration.").into(),
+        );
     }
     let registry = Registry::load(state)?;
     if registry.select(&folder.id)?.root != folder.root
         || amplefile_core::read_identity(&folder.root)?.is_none_or(|m| m.id != folder.id)
     {
-        return Err(invalid("The Connected Folder identity has changed."));
+        return Err(invalid("The Connected Folder identity has changed.").into());
     }
     let flag = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let mut start = fs::open(&folder.root, flag, Mode::empty())?;
@@ -100,14 +99,14 @@ pub(crate) fn snapshot(
         .filter_map(|f| f.root.strip_prefix(&folder.root).ok().map(Path::to_owned))
         .collect::<Vec<_>>();
     if nested.iter().any(|p| offset.starts_with(p)) {
-        return Err(invalid("A selector cannot enter another Connected Folder."));
+        return Err(invalid("A selector cannot enter another Connected Folder.").into());
     }
     let mut pending: Vec<(OwnedFd, PathBuf, usize)> = vec![(start, offset.to_owned(), 0)];
     let mut out = Snapshot::new();
     let mut visits = 0;
     while let Some((dir, path, depth)) = pending.pop() {
         if depth > 256 {
-            return Err(invalid("The Automation folder selector exceeds depth 256."));
+            return Err(invalid("The Automation folder selector exceeds depth 256.").into());
         }
         for e in fs::Dir::read_from(&dir)? {
             let e = e?;
@@ -124,12 +123,12 @@ pub(crate) fn snapshot(
             }
             visits += 1;
             if visits > 200000 {
-                return Err(invalid("The folder selector exceeds 200,000 entries."));
+                return Err(invalid("The folder selector exceeds 200,000 entries.").into());
             }
             let dest = path.join(name);
             if nested.contains(&dest) {
                 if selector["recursive"] == true {
-                    return Err(invalid("A selector overlaps a nested Connected Folder."));
+                    return Err(invalid("A selector overlaps a nested Connected Folder.").into());
                 }
                 continue;
             }
@@ -146,9 +145,9 @@ pub(crate) fn snapshot(
                     continue;
                 }
                 FileType::Symlink => {
-                    return Err(invalid(
-                        "An Automation selector encountered a symbolic link.",
-                    ));
+                    return Err(
+                        invalid("An Automation selector encountered a symbolic link.").into(),
+                    );
                 }
                 FileType::Directory if selector["recursive"] == true => pending.push((
                     fs::openat(&dir, e.file_name(), flag, Mode::empty())?,
@@ -167,7 +166,7 @@ pub(crate) fn snapshot(
                         },
                     );
                     if out.len() > 50000 {
-                        return Err(invalid("The folder selector exceeds 50,000 files."));
+                        return Err(invalid("The folder selector exceeds 50,000 files.").into());
                     }
                 }
                 _ => {}
@@ -215,7 +214,7 @@ pub(crate) fn source_paths(
     state: &Path,
     folder: &ConnectedFolder,
     source: &Value,
-) -> io::Result<Vec<PathBuf>> {
+) -> crate::EngineResult<Vec<PathBuf>> {
     match field(source, "kind")? {
         "tree" => Ok(snapshot(state, folder, source)?
             .into_keys()
@@ -228,7 +227,7 @@ pub(crate) fn source_paths(
             .filter_map(Value::as_str)
             .map(Into::into)
             .collect()),
-        _ => Err(invalid("Unsupported file selector.")),
+        _ => Err(invalid("Unsupported file selector.").into()),
     }
 }
 
