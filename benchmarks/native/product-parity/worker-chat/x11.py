@@ -39,9 +39,6 @@ class Display:
         self.free = bind(xlib, "XFree", integer, pointer)
         self.set_focus = bind(xlib, "XSetInputFocus", integer, pointer, window, integer, window)
         self.raise_window = bind(xlib, "XRaiseWindow", integer, pointer, window)
-        self.move_resize_window = bind(
-            xlib, "XMoveResizeWindow", integer, pointer, window, integer, integer, unsigned, unsigned
-        )
         self.sync = bind(xlib, "XSync", integer, pointer, integer)
         self.clear = bind(xlib, "XClearArea", integer, pointer, window,
                           integer, integer, unsigned, unsigned, integer)
@@ -82,10 +79,6 @@ class Display:
     def focus(self, client):
         self.raise_window(self.display, client)
         self.set_focus(self.display, client, 1, 0)
-        self.sync(self.display, 0)
-
-    def size_fixture_window(self, client, width, height):
-        self.move_resize_window(self.display, client, 0, 0, width, height)
         self.sync(self.display, 0)
 
     def move(self, x, y):

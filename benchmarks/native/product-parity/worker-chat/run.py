@@ -89,13 +89,8 @@ def run(options, accessibility=None):
         env["NO_AT_BRIDGE"] = "0"
         shutil.copy(HERE / "pi-fixture.py", scratch / "bin/pi")
         (scratch / "bin/pi").chmod(0o700)
-        window_state = state / "native-window"
-        window_state.mkdir()
-        (window_state / "tour-done.json").write_text("true\n")
-        (window_state / "windows.json").write_text(json.dumps({
-            "front": "primary",
-            "windows": [{"id": "primary", "bounds": [0, 0, 1280, 800], "maximized": False}],
-        }) + "\n")
+        (state / "native-window").mkdir()
+        (state / "native-window/tour-done.json").write_text("true\n")
     display = Display()
     snapshots = []
     checks = {}
@@ -164,15 +159,12 @@ def run(options, accessibility=None):
 
     def focus():
         displayed = None if release else "Workshop"
-        if not release:
-            try:
-                client = until(lambda: display.client(displayed, minimum=(400, 250)),
-                               "mapped Workshop client window")
-            except AssertionError:
-                capture("unmatched-startup-window")
-                raise
-            display.size_fixture_window(client, 1280, 800)
-        display.focus(until(lambda: display.client(displayed), "1280×800 client window"))
+        try:
+            client = until(lambda: display.client(displayed), "1280×800 client window")
+        except AssertionError:
+            capture("unmatched-startup-window")
+            raise
+        display.focus(client)
         time.sleep(.4)
 
     child = None
