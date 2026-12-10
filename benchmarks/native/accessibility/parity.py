@@ -3369,7 +3369,8 @@ def request_work(exe, scratch):
             chats = named("Chats", "panel", named("Sidebar", "landmark"))
             current = named("Brief Review — Workshop · Working", "button", chats)
             eventually("the running Chat is marked current", lambda: selected(current))
-            named("Actions for Brief Review in Workshop", "button", current)
+            assert current.queryComponent().grabFocus()
+            named("Actions for Brief Review in Workshop", "button", chats)
         elif label == "Continue with Saved Results":
             named("figures.txt", "button", work)
         activate(named(label, "button", work))

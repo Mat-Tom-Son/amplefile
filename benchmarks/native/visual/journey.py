@@ -10,7 +10,7 @@ from PIL import Image
 
 from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
 from fixture import PARENT, STANDARD, write_json
-from feature_states import FEATURE_STATES, feature_states
+from feature_states import FEATURE_STATES, activate, feature_states
 from peer import FOLLOW_UP, QUESTION, REFRESHED_SUGGESTION, SUGGESTION_MARKER
 from x11 import expose, maximize
 
@@ -377,9 +377,9 @@ class Journey:
         answer = "Use the plots with the most recent samples."
         self.click(re.escape(QUESTION), "entry|text", (1000, 1440))
         self.type("  " + answer + "  ")
-        self.click("Send Answer", "button", (1000, 1440))
+        activate(self.find("Send Answer", "button", (1000, 1440)))
         self.find(re.escape(FOLLOW_UP), "entry|text", (1000, 1440))
-        self.click("South Plot South Plot", "button", (1000, 1440))
+        activate(self.find("South Plot South Plot", "button", (1000, 1440)))
         outcome = "The fixture received both field visit answers."
         self.find(f".*{re.escape(outcome)}.*", seconds=12)
         record = self.profile / "data/visual-question-answers.jsonl"
