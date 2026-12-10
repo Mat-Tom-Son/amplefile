@@ -49,49 +49,49 @@ on the left and Rust on the right.
 
 | Text scale | Theme | Before | After | Outside tolerance or only in one app after |
 | --- | --- | ---: | ---: | ---: |
-| 1.0 | dark | 123 / 1554 (7.92%) | 380 / 1542 (24.64%) | 1162 |
-| 1.0 | light | 123 / 1554 (7.92%) | 469 / 1535 (30.55%) | 1066 |
-| 1.2 | dark | 44 / 1547 (2.84%) | 474 / 1535 (30.88%) | 1061 |
-| 1.2 | light | 44 / 1554 (2.83%) | 474 / 1535 (30.88%) | 1061 |
+| 1.0 | dark | 123 / 1554 (7.92%) | 378 / 1541 (24.53%) | 1163 |
+| 1.0 | light | 123 / 1554 (7.92%) | 377 / 1542 (24.45%) | 1165 |
+| 1.2 | dark | 44 / 1547 (2.84%) | 383 / 1541 (24.85%) | 1158 |
+| 1.2 | light | 44 / 1554 (2.83%) | 470 / 1535 (30.62%) | 1065 |
 
 ### Text scale 1.0
 
 | State | Dark before → after | Light before → after |
 | --- | ---: | ---: |
-| List selection | 7.4% → [27.9%](1.0/dark/list-selection-pair.png) | 7.4% → [33.5%](1.0/light/list-selection-pair.png) |
-| Icons selection | 11.5% → [23.9%](1.0/dark/icons-selection-pair.png) | 11.5% → [32.1%](1.0/light/icons-selection-pair.png) |
-| File Info | 7.4% → [27.9%](1.0/dark/info-file-pair.png) | 7.4% → [34.0%](1.0/light/info-file-pair.png) |
-| Folder Info | 7.3% → [27.9%](1.0/dark/info-folder-pair.png) | 7.3% → [33.5%](1.0/light/info-folder-pair.png) |
-| Standard Folder Info | 13.7% → [28.4%](1.0/dark/info-standard-pair.png) | 13.7% → [38.3%](1.0/light/info-standard-pair.png) |
-| Search | 11.9% → [21.4%](1.0/dark/search-pair.png) | 11.9% → [31.0%](1.0/light/search-pair.png) |
+| List selection | 7.4% → [27.9%](1.0/dark/list-selection-pair.png) | 7.4% → [27.9%](1.0/light/list-selection-pair.png) |
+| Icons selection | 11.5% → [23.9%](1.0/dark/icons-selection-pair.png) | 11.5% → [23.9%](1.0/light/icons-selection-pair.png) |
+| File Info | 7.4% → [27.9%](1.0/dark/info-file-pair.png) | 7.4% → [27.9%](1.0/light/info-file-pair.png) |
+| Folder Info | 7.3% → [27.0%](1.0/dark/info-folder-pair.png) | 7.3% → [27.0%](1.0/light/info-folder-pair.png) |
+| Standard Folder Info | 13.7% → [28.4%](1.0/dark/info-standard-pair.png) | 13.7% → [28.4%](1.0/light/info-standard-pair.png) |
+| Search | 11.9% → [21.4%](1.0/dark/search-pair.png) | 11.9% → [21.4%](1.0/light/search-pair.png) |
 | Best Matches | — → [24.0%](1.0/dark/best-matches-pair.png) | — → [24.0%](1.0/light/best-matches-pair.png) |
-| Trash | 12.5% → [23.4%](1.0/dark/trash-pair.png) | 12.5% → [33.6%](1.0/light/trash-pair.png) |
-| Recents | 11.6% → [22.5%](1.0/dark/recents-pair.png) | 11.6% → [31.9%](1.0/light/recents-pair.png) |
-| Folder tabs | 1.9% → [39.9%](1.0/dark/folder-tabs-pair.png) | 1.9% → [39.9%](1.0/light/folder-tabs-pair.png) |
+| Trash | 12.5% → [23.4%](1.0/dark/trash-pair.png) | 12.5% → [23.4%](1.0/light/trash-pair.png) |
+| Recents | 11.6% → [22.5%](1.0/dark/recents-pair.png) | 11.6% → [22.5%](1.0/light/recents-pair.png) |
+| Folder tabs | 1.9% → [40.1%](1.0/dark/folder-tabs-pair.png) | 1.9% → [39.2%](1.0/light/folder-tabs-pair.png) |
 | Preview | 0.6% → [2.3%](1.0/dark/preview-pair.png) | 0.6% → [2.3%](1.0/light/preview-pair.png) |
-| Nested Connected Folder Kind | — → [32.9%](1.0/dark/connected-folder-kind-pair.png) | — → [32.9%](1.0/light/connected-folder-kind-pair.png) |
+| Nested Connected Folder Kind | — → [31.8%](1.0/dark/connected-folder-kind-pair.png) | — → [32.9%](1.0/light/connected-folder-kind-pair.png) |
 
 ### Text scale 1.2
 
 | State | Dark before → after | Light before → after |
 | --- | ---: | ---: |
-| List selection | 2.5% → [34.0%](1.2/dark/list-selection-pair.png) | 2.5% → [34.0%](1.2/light/list-selection-pair.png) |
-| Icons selection | 4.3% → [32.8%](1.2/dark/icons-selection-pair.png) | 4.3% → [32.8%](1.2/light/icons-selection-pair.png) |
-| File Info | 2.5% → [34.0%](1.2/dark/info-file-pair.png) | 2.5% → [34.0%](1.2/light/info-file-pair.png) |
-| Folder Info | 2.4% → [34.0%](1.2/dark/info-folder-pair.png) | 2.4% → [34.0%](1.2/light/info-folder-pair.png) |
-| Standard Folder Info | 5.2% → [39.1%](1.2/dark/info-standard-pair.png) | 5.1% → [39.1%](1.2/light/info-standard-pair.png) |
-| Search | 4.3% → [31.0%](1.2/dark/search-pair.png) | 4.2% → [31.0%](1.2/light/search-pair.png) |
+| List selection | 2.5% → [28.4%](1.2/dark/list-selection-pair.png) | 2.5% → [34.0%](1.2/light/list-selection-pair.png) |
+| Icons selection | 4.3% → [24.6%](1.2/dark/icons-selection-pair.png) | 4.3% → [32.8%](1.2/light/icons-selection-pair.png) |
+| File Info | 2.5% → [28.4%](1.2/dark/info-file-pair.png) | 2.5% → [34.0%](1.2/light/info-file-pair.png) |
+| Folder Info | 2.4% → [27.5%](1.2/dark/info-folder-pair.png) | 2.4% → [33.0%](1.2/light/info-folder-pair.png) |
+| Standard Folder Info | 5.2% → [29.3%](1.2/dark/info-standard-pair.png) | 5.1% → [39.1%](1.2/light/info-standard-pair.png) |
+| Search | 4.3% → [21.4%](1.2/dark/search-pair.png) | 4.2% → [31.0%](1.2/light/search-pair.png) |
 | Best Matches | — → [24.0%](1.2/dark/best-matches-pair.png) | — → [24.0%](1.2/light/best-matches-pair.png) |
-| Trash | 4.5% → [33.6%](1.2/dark/trash-pair.png) | 4.5% → [33.6%](1.2/light/trash-pair.png) |
-| Recents | 4.2% → [31.9%](1.2/dark/recents-pair.png) | 4.1% → [31.9%](1.2/light/recents-pair.png) |
-| Folder tabs | 0.6% → [40.5%](1.2/dark/folder-tabs-pair.png) | 0.6% → [40.5%](1.2/light/folder-tabs-pair.png) |
+| Trash | 4.5% → [23.4%](1.2/dark/trash-pair.png) | 4.5% → [33.6%](1.2/light/trash-pair.png) |
+| Recents | 4.2% → [22.5%](1.2/dark/recents-pair.png) | 4.1% → [31.9%](1.2/light/recents-pair.png) |
+| Folder tabs | 0.6% → [40.1%](1.2/dark/folder-tabs-pair.png) | 0.6% → [39.2%](1.2/light/folder-tabs-pair.png) |
 | Preview | 0.6% → [2.3%](1.2/dark/preview-pair.png) | 0.6% → [2.3%](1.2/light/preview-pair.png) |
-| Nested Connected Folder Kind | — → [34.1%](1.2/dark/connected-folder-kind-pair.png) | — → [34.1%](1.2/light/connected-folder-kind-pair.png) |
+| Nested Connected Folder Kind | — → [32.9%](1.2/dark/connected-folder-kind-pair.png) | — → [34.1%](1.2/light/connected-folder-kind-pair.png) |
 
 ### Local run reports
 
-- **Text scale 1.0** — [baseline](../../../../target/visual/run-hecdonjz/report.md), [merged candidate](../../../../target/visual/run-6_7kd9u0/report.md).
-- **Text scale 1.2** — [baseline](../../../../target/visual/run-wd0v0agl/report.md), [merged candidate](../../../../target/visual/run-s_n9qrzl/report.md).
+- **Text scale 1.0** — [baseline](../../../../target/visual/run-hecdonjz/report.md), [merged candidate](../../../../target/visual/run-p7e8wtpv/report.md).
+- **Text scale 1.2** — [baseline](../../../../target/visual/run-wd0v0agl/report.md), [merged candidate](../../../../target/visual/run-nvt797wc/report.md).
 
 ## Visual review
 
@@ -117,31 +117,105 @@ volume labels. The harness measures the original captures.
 Three alternating baseline and candidate pairs used a shared 100,000-file
 fixture, eight X11 wheel detents per mode, and a 30-second stationary List
 sample per build. Each trial used a fresh profile and private display and
-buses. The optimized baseline was `18d156ed` and the candidate was
-`d2966fe5`. Load at the wheel trials ranged from 8.68 to 25.00.
+buses. The optimized baseline was `18d156ed` and the final candidate was
+built at `ac002ffb`. Load at the final wheel trials ranged from 4.24 to 6.37.
 
 | Workload | Baseline median | Candidate median | Median paired change |
 | --- | ---: | ---: | ---: |
-| List wheel to first changed pixels | 30.37 ms | 49.00 ms | +16.11 ms |
-| Icons wheel to first changed pixels | 33.46 ms | 47.66 ms | +0.66 ms |
-| Desktop CPU while stationary | 0.70% | 0.70% | −0.10 pp |
-| Engine CPU while stationary | 0.033% | 0.033% | 0.00 pp |
+| List wheel to first changed pixels | 25.07 ms | 25.02 ms | −0.10 ms |
+| Icons wheel to first changed pixels | 25.70 ms | 24.95 ms | −0.58 ms |
+| Desktop CPU while stationary | 0.433% | 0.467% | +0.033 pp |
+| Engine CPU while stationary | 0.000% | 0.000% | 0.000 pp |
 
-Two List pairs were slower by 16.11 ms and 22.17 ms. The first pair was
-faster by 51.57 ms during the highest load. The List performance gate remains
-open. The median paired Icons change is below the driver's roughly 8 ms
-polling interval. CPU is a percentage of one logical CPU.
-[All paired samples and binary hashes](performance.json)
+Both wheel changes are smaller than the driver's roughly 8 ms polling
+interval. The desktop CPU difference is one tick over 30 seconds. CPU is
+a percentage of one logical CPU.
+[Final paired samples and binary hashes](performance-overlay.json)
 
-A separate diagnostic profile used 100 List detents per build. The median
-was 43.17 ms for the baseline and 52.91 ms for the candidate at similar
-recorded load. The GPUI draw stack appeared in 526 of 736 baseline CPU
-samples and 744 of 1,048 candidate samples. These readings show extra draw
-work during scroll, without identifying a single row or accessibility
-operation as its cause. [Local profile summary](../../../../target/ui-filelist-checks/scroll-profile-summary.log)
+The earlier `d2966fe5` candidate had a +16.11 ms paired List change at
+wheel-trial load of 8.68 to 25.00. A separate 100-detent profile from that
+build measured medians of 43.17 ms and 52.91 ms for the baseline and candidate.
+The GPUI draw stack appeared in 526 of 736 baseline CPU samples and 744
+of 1,048 candidate samples. The final pairs were run under lighter load.
+[Earlier paired samples](performance.json) ·
+[Local profile summary](../../../../target/ui-filelist-checks/scroll-profile-summary.log)
 
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/design-verified-window/amplefile-desktop target/release/amplefile-desktop \
-  target/ui-filelist-perf --pairs 3 --seconds 30 --mode list --mode icons
+  target/ui-filelist-overlay-perf --pairs 3 --seconds 30 --mode list --mode icons
 ```
+
+## Verification
+
+The optimized desktop, Engine and CLI were built after merging
+`codex/rust-rebuild` at `a0012dfc` in `d2966fe5`. GUI journeys pointed
+`AMPLEFILE_JOURNEY_BUILD` at `target/release` and
+`AMPLEFILE_JOURNEY_RELEASE_DESKTOP` at the extracted 0.4.1 executable.
+They used private display sessions and disposable profiles.
+
+```sh
+export GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local
+export AMPLEFILE_ATSPI_STARTUP_ATTEMPTS=3
+export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/release/profile_journey"
+export AMPLEFILE_JOURNEY_BUILD="$PWD/target/release"
+
+cargo fmt --all
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 3
+python3 scripts/check-ui-geometry.py
+/usr/bin/python3 -B benchmarks/native/visual/test_compare.py
+git diff --check
+
+benchmarks/native/accessibility/run-parity.sh "$PWD/target/release/amplefile-desktop" all
+benchmarks/native/run-all-journeys.sh 'window-*'
+benchmarks/native/run-all-journeys.sh accessibility-smoke
+benchmarks/native/accessibility/run-parity.sh "$PWD/target/release/amplefile-desktop" request-work
+for journey in window-file-window window-file-navigation window-transfer-jobs window-folder-actions; do
+  benchmarks/native/run-all-journeys.sh "$journey"
+done
+
+AMPLEFILE_JOURNEY_TIMEOUT_SECONDS=3600 bash target/ui-filelist-cargo.sh \
+  cargo test --workspace --locked --offline -j 4 --no-fail-fast
+AMPLEFILE_JOURNEY_TIMEOUT_SECONDS=3600 bash target/ui-filelist-cargo.sh \
+  cargo test --locked --offline -j 4 -p amplefile-desktop --no-fail-fast
+```
+
+The local Cargo wrapper uses a disposable home, private D-Bus session and a
+real temporary path on disk. It preserves the offline toolchain and reader
+model caches and runs tests with one Rust test thread.
+
+All 27 AT-SPI walks passed across the sweep and the Request Work retry.
+The retry finds the running Chat’s action beside its row button in the Chats
+panel. The listing walk verified the table header and rows under the same
+table and checked the displayed cells, selection and caption clipping.
+[AT-SPI sweep](../../../../target/ui-filelist-checks/merged-accessibility-all.log) ·
+[Request Work retry](../../../../target/ui-filelist-checks/merged-accessibility-request-work.log)
+
+All 46 window journeys passed across the sweep and four focused retries.
+File Window exercised the relocated tab menu. File Navigation used the
+listing’s Try Again control when Info offered a control with the same name.
+Transfer Jobs measured opacity using the accessible row bounds. Folder
+Actions verified the warning and the folder’s preserved contents after
+confirming in the named dialog. The separate accessibility smoke journey passed.
+[Window sweep](../../../../target/ui-filelist-checks/merged-windows-all.log) ·
+[File Window](../../../../target/ui-filelist-checks/merged-window-file-window-retry.log) ·
+[File Navigation](../../../../target/ui-filelist-checks/merged-window-file-navigation-table-retry.log) ·
+[Transfer Jobs](../../../../target/ui-filelist-checks/merged-window-transfer-jobs-final.log) ·
+[Folder Actions](../../../../target/ui-filelist-checks/merged-window-folder-actions-final.log) ·
+[Accessibility smoke](../../../../target/ui-filelist-checks/merged-accessibility-smoke.log)
+
+The workspace run completed all targets and reported two desktop failures.
+The appearance check found literal artwork colors outside a palette. The
+geometry check treated each tab’s occupied width as its maximum width.
+The fix keeps the same colors in one shared palette and checks the maximum
+across the measured tabs. The rest of the workspace run passed, including the
+200,000-entry archive round trip and 34 Engine harness-protocol scenarios.
+The complete desktop rerun passed 141 tests with one ignored, including
+both corrected checks. The next full workspace run passed 610 tests and
+34 Engine harness-protocol scenarios, with 21 tests ignored and no failures.
+Formatting, the all-target workspace check, the geometry lint and all six
+visual comparison unit tests passed.
+[Initial workspace log](../../../../target/ui-filelist-checks/merged-workspace-tests.log) ·
+[Desktop rerun](../../../../target/ui-filelist-checks/merged-desktop-tests.log) ·
+[Passing workspace log](../../../../target/ui-filelist-checks/final-clean-workspace-tests.log)
