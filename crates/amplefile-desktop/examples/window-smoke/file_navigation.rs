@@ -110,7 +110,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         } else {
             format!("{name} contents")
         };
-        accessibility.find_when(atspi::Role::ListBox, &label, atspi::in_active_window)?;
+        accessibility.find_when(atspi::Role::Table, &label, atspi::in_active_window)?;
         Ok::<(), Box<dyn std::error::Error>>(())
     };
     let sidebar_center = |name: &str| -> Result<(i32, i32)> {
@@ -152,7 +152,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         |words: &[&str], region, button| click_label_in(&id, evidence, words, None, region, button);
 
     let (x, y, _, height) = accessibility.bounds_when(
-        atspi::Role::ListItem,
+        atspi::Role::TableRow,
         "Folder shortcut",
         atspi::in_active_window,
     )?;
@@ -457,9 +457,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
 
     let (x, y, _, height) =
-        accessibility.bounds_when(atspi::Role::ListItem, "Plain.txt", atspi::in_active_window)?;
+        accessibility.bounds_when(atspi::Role::TableRow, "Plain.txt", atspi::in_active_window)?;
     click_at((x + 42, y + height / 2), "1")?;
-    accessibility.find_when(atspi::Role::ListItem, "Plain.txt", atspi::is_selected)?;
+    accessibility.find_when(atspi::Role::TableRow, "Plain.txt", atspi::is_selected)?;
     xd(&["key", "ctrl+c"])?;
     let clipboard = clipboard::Clipboard::open()?;
     let uri = url::Url::from_file_path(docs.join("Plain.txt"))
@@ -476,7 +476,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let drop_zone = docs.join("Drop Zone");
     fs::create_dir(&drop_zone)?;
     xd(&["key", "ctrl+r"])?;
-    open_menu(atspi::Role::ListItem, "Drop Zone")?;
+    open_menu(atspi::Role::TableRow, "Drop Zone")?;
     accessibility.activate(atspi::Role::MenuItem, "Paste Here")?;
     wait_until(
         || fs::read(drop_zone.join("Plain.txt")).is_ok_and(|data| data == b"Plain content"),
@@ -492,7 +492,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "the Paste Here menu closed",
     )?;
-    open_menu(atspi::Role::ListItem, "Drop Zone")?;
+    open_menu(atspi::Role::TableRow, "Drop Zone")?;
     accessibility.activate(atspi::Role::MenuItem, "New Folder Here…")?;
     accessibility.find(atspi::Role::Dialog, "New Folder")?;
     let input = accessibility.find_when(atspi::Role::Entry, "Name", |input| {
@@ -539,7 +539,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     registered(&docs)?;
     accessibility.find(atspi::Role::Button, "Customize")?;
-    open_menu(atspi::Role::ListItem, "Drop Zone")?;
+    open_menu(atspi::Role::TableRow, "Drop Zone")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     registered(&drop_zone)?;
     title("Drop Zone")?;
@@ -615,7 +615,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     // Restore the fixture even if locating or opening the inaccessible folder fails.
     let permission_check = (|| -> Result<_> {
         let (x, y, _, height) = accessibility.bounds_when(
-            atspi::Role::ListItem,
+            atspi::Role::TableRow,
             "Unreadable",
             atspi::in_active_window,
         )?;
@@ -645,7 +645,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     }
     assert!(!accessibility.visible(atspi::Role::MenuItem, "Reopen Closed Tab")?);
     xd(&["key", "Escape"])?;
-    let file = accessibility.find(atspi::Role::ListItem, "Recovered.txt")?;
+    let file = accessibility.find(atspi::Role::TableRow, "Recovered.txt")?;
     let (x, y, _, height) = file.screen_bounds(&accessibility.bus)?;
     drag_between(None, (x + 36, y + height / 2), downloads_tab)?;
     wait_until(
