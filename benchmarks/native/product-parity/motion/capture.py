@@ -447,7 +447,7 @@ def menu_dialog_trial(window, at, reduced, warm):
 
 
 def rapid_pointer_trial(window, at):
-    row = at.named("Reference.txt", "list item")
+    row = at.named("Reference.txt", "table row")
     x, y, width, height = row.queryComponent().getExtents(at.at.DESKTOP_COORDS)
     sample_x = x + width // 3
     sample = lambda: tuple(pixels(window, sample_x, y + height // 2, 1, 1)[:3][::-1])
