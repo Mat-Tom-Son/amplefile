@@ -123,6 +123,9 @@ pub(crate) trait ProviderSurface: Sized + 'static {
     fn compact_providers(&self) -> bool {
         false
     }
+    fn embedded_provider_controls(&self) -> bool {
+        false
+    }
     fn check_providers(&mut self, cx: &mut Context<Self>) {
         if self.provider_busy() || self.provider_controls().checking {
             return;
@@ -401,14 +404,18 @@ pub(crate) trait ProviderSurface: Sized + 'static {
         } else {
             account(h)
         };
-        let mut result = provider_row_layout(
-            h.label(),
-            detail,
-            self.provider_status(models),
-            models.ready() && active.is_none(),
-            actions,
-            self.compact_providers(),
-        );
+        let mut result = if self.embedded_provider_controls() {
+            amplefile_desktop::ui::ProviderChoice::details(crate::appearance::ui(), detail, actions)
+        } else {
+            provider_row_layout(
+                h.label(),
+                detail,
+                self.provider_status(models),
+                models.ready() && active.is_none(),
+                actions,
+                self.compact_providers(),
+            )
+        };
         if let Some((action, terminal)) = self.provider_controls().terminal.get(&h)
             && primary_action(models).is_some_and(|(_, current)| current == *action)
         {

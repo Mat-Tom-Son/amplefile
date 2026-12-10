@@ -16,8 +16,8 @@ pub use rows::{
     chat_heading_label,
 };
 pub use settings::{
-    CustomizePane, ModelColumns, NumberField, SegmentedControl, Select, SettingsPane, SettingsRow,
-    ShortcutRow,
+    CustomizePane, ModelColumns, NumberField, ProviderChoice, SegmentedControl, Select,
+    SettingsPane, SettingsRow, ShortcutRow,
 };
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind, ListBox, PathSheetFrame};
 

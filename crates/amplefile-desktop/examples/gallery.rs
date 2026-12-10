@@ -2,9 +2,9 @@
 use amplefile_desktop::ui::{
     Button, ButtonSize, ButtonVariant, Card, Chip, DialogFrame, Field, FieldKind, IconButton,
     IconButtonSize, InfoRow, ListRow, MenuRow, NavRow, NavRowKind, NumberField, Palette,
-    PathSheetFrame, PresetSwatch, SectionHeader, SegmentedControl, Select, SettingsPane,
-    SettingsRow, ShortcutRow, Toggle, ToolGroup, Ui, UpdateRow, chat_heading_label, icons,
-    tokens::*,
+    PathSheetFrame, PresetSwatch, ProviderChoice, SectionHeader, SegmentedControl, Select,
+    SettingsPane, SettingsRow, ShortcutRow, Toggle, ToolGroup, Ui, UpdateRow, chat_heading_label,
+    icons, tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, ScrollHandle, Window, WindowBounds, WindowOptions,
@@ -385,7 +385,18 @@ impl Gallery {
             .child(style)
             .child(keys)
             .child(retention)
-            .child(preset);
+            .child(preset)
+            .child(Card::render(
+                ui,
+                [ProviderChoice::button(ui, "provider-choice", false, false)
+                    .child(ProviderChoice::label(
+                        ui,
+                        "Claude Code",
+                        "Not Installed",
+                        None,
+                    ))
+                    .child(icons::glyph("chevron", SMALL_ICON))],
+            ));
         let pane = SettingsPane::frame(ui, false, self.panel)
             .h(SETTINGS_HEIGHT)
             .child(SettingsPane::rail(

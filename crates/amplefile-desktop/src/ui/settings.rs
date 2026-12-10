@@ -385,6 +385,78 @@ impl SettingsRow {
     }
 }
 
+/// .connect-ai, .connect-harness-row and .connect-harness-help.
+pub struct ProviderChoice;
+
+impl ProviderChoice {
+    pub fn body() -> Div {
+        column().pt(SPACE_14).gap(SPACE_16)
+    }
+
+    pub fn hint(ui: Ui, label: impl Into<SharedString>) -> Div {
+        ui.metrics
+            .text(div(), Text::Settings)
+            .text_color(ui.palette.muted)
+            .child(label.into())
+    }
+
+    pub fn button(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        divided: bool,
+        disabled: bool,
+    ) -> Stateful<Div> {
+        let button = row()
+            .id(id)
+            .w_full()
+            .min_h(CONNECT_AI_MODEL_HEIGHT)
+            .justify_between()
+            .gap(SPACE_12)
+            .px(SPACE_14)
+            .py(SPACE_10)
+            .when(divided, |row| {
+                row.border_t(BORDER).border_color(ui.palette.card_border)
+            });
+        feedback(button, ui, None, disabled, None)
+    }
+
+    pub fn label(
+        ui: Ui,
+        title: impl Into<SharedString>,
+        status: impl Into<SharedString>,
+        ready_ink: Option<Rgba>,
+    ) -> Div {
+        column()
+            .gap(SPACE_2)
+            .min_w_0()
+            .child(
+                ui.ellipsis(title, Text::Title)
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                row()
+                    .gap(SPACE_4)
+                    .when_some(ready_ink, |line, ink| {
+                        line.child(icons::glyph("check", SMALL_ICON).text_color(ink))
+                    })
+                    .child(
+                        ui.ellipsis(status, Text::Settings)
+                            .text_color(ready_ink.unwrap_or(ui.palette.muted)),
+                    ),
+            )
+    }
+
+    pub fn details(ui: Ui, text: impl Into<SharedString>, actions: impl IntoElement) -> Div {
+        column().px(SPACE_14).pb(SPACE_10).gap(SPACE_6).child(
+            row()
+                .justify_between()
+                .gap(SPACE_12)
+                .child(Self::hint(ui, text).min_w_0())
+                .child(actions),
+        )
+    }
+}
+
 /// The .settings-tab-panel select and .model-catalog-trigger affordance.
 pub struct Select;
 

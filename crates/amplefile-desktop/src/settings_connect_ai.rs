@@ -4,6 +4,7 @@ use crate::appearance::theme::Color;
 use crate::dialog::{self, FileDialog};
 use crate::semantics::Description;
 use accesskit::Role;
+use amplefile_desktop::ui::ProviderChoice;
 use amplefile_engine::Harness;
 
 struct ConnectAi {
@@ -73,6 +74,9 @@ impl ProviderSurface for ConnectAi {
     }
     fn on_provider_surface(&self) -> bool {
         self.connected.is_none()
+    }
+    fn embedded_provider_controls(&self) -> bool {
+        true
     }
     fn refresh_providers(&mut self, cx: &mut Context<Self>) {
         if self.provider_busy() || self.connected.is_some() {
@@ -201,7 +205,8 @@ impl Render for ConnectAi {
                     ),
                 );
         }
-        let mut body = col();
+        let ui = crate::appearance::ui();
+        let mut body = ProviderChoice::body();
         match &self.catalog {
             None if self.loading => {
                 body = body.child(
@@ -228,13 +233,13 @@ impl Render for ConnectAi {
                 let shown = self.expanded.unwrap_or_else(|| {
                     continuing.or_else(|| (!ready).then(|| catalog[0].status.harness))
                 });
-                body = body.child(note(if ready {
+                body = body.child(ProviderChoice::hint(ui, if ready {
                     "Choose the app for your Worker Model."
                 } else {
                     "Install an AI agent app and sign in. AmpleFile checks again when you return."
                 }));
                 let mut list = settings_card();
-                for app in catalog {
+                for (index, app) in catalog.iter().enumerate() {
                     let harness = app.status.harness;
                     let first = app.models.first().filter(|_| app.ready());
                     let usable = first.is_some();
@@ -247,64 +252,53 @@ impl Render for ConnectAi {
                         || self.provider_status(app),
                         |model| format!("Ready · {}", model.name),
                     );
-                    list = list.child(
-                        Button::new(("connect-ai-app", harness as usize))
-                            .ghost()
-                            .design(ButtonSize::Settings)
-                            .h(CONNECT_AI_MODEL_HEIGHT)
-                            .justify_start()
-                            .w_full()
-                            .accessible_as(Role::Button, title.clone())
-                            .accessible_properties(move |node| {
-                                if !usable {
-                                    node.set_expanded(expanded);
-                                }
-                            })
-                            .child(
-                                row()
-                                    .w_full()
-                                    .justify_between()
-                                    .child(
-                                        col()
-                                            .gap_1()
-                                            .items_start()
-                                            .child(
-                                                div()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(title),
-                                            )
-                                            .child(
-                                                row()
-                                                    .when(first.is_some(), |line| {
-                                                        line.child(
-                                                            gpui::svg()
-                                                                .path("check")
-                                                                .size(SMALL_ICON)
-                                                                .text_color(rgb(
-                                                                    Color::SuccessText,
-                                                                )),
-                                                        )
-                                                    })
-                                                    .child(note(subtitle)),
-                                            ),
-                                    )
-                                    .when(first.is_none(), |line| {
-                                        line.child(crate::controls::Chevron::setup(
-                                            ("connect-ai-chevron", harness as usize),
-                                            expanded,
-                                        ))
-                                    }),
+                    let id = ("connect-ai-app", harness as usize);
+                    let disabled = usable && self.saving;
+                    let accessible_name = if usable {
+                        title.clone()
+                    } else {
+                        format!("{title} {subtitle}")
+                    };
+                    let description = Description::new(id, Role::Button, accessible_name)
+                        .properties(move |node| {
+                            if disabled {
+                                node.set_disabled();
+                            }
+                            if !usable {
+                                node.set_expanded(expanded);
+                            }
+                        });
+                    let button = ProviderChoice::button(ui, id, index > 0, disabled)
+                        .child(ProviderChoice::label(
+                            ui,
+                            title,
+                            subtitle,
+                            usable.then(|| rgb(Color::SuccessText)),
+                        ))
+                        .when(!usable, |button| {
+                            button.child(crate::controls::Chevron::setup(
+                                ("connect-ai-chevron", harness as usize),
+                                expanded,
+                            ))
+                        });
+                    list = list.child(if disabled {
+                        description.wrap(button).into_any_element()
+                    } else {
+                        description
+                            .press(
+                                button,
+                                cx.listener(move |s, _, _, cx| {
+                                    if app_is_ready(s, harness) {
+                                        s.choose(harness, cx);
+                                    } else {
+                                        s.expanded = Some((!expanded).then_some(harness));
+                                        cx.notify();
+                                    }
+                                }),
                             )
-                            .disabled(first.is_some() && self.saving)
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                if app_is_ready(s, harness) {
-                                    s.choose(harness, cx);
-                                } else {
-                                    s.expanded = Some((!expanded).then_some(harness));
-                                    cx.notify();
-                                }
-                            })),
-                    );
+                            .inset_focus()
+                            .into_any_element()
+                    });
                     if expanded {
                         list = list.child(self.setup_controls(app, cx));
                     }
