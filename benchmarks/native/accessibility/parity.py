@@ -1324,7 +1324,7 @@ def listing_details(exe, folder, scratch):
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
                 named("2 Items Selected", "heading")
                 eventually("both marquee rows are selected", lambda: all(
-                    has_state(named(label, "list item", listing), at.STATE_SELECTED)
+                    has_state(named(label, "table row", listing), at.STATE_SELECTED)
                     for label in ("Sized", "Smaller.txt")
                 ))
             finally:
@@ -1405,7 +1405,8 @@ def new_window_position(exe, _folder, scratch):
                        sum(node.name == "AmpleFile" and node.getRoleName() == "frame"
                            for node in tree()) == 2)
             eventually("both file windows paint Downloads", lambda:
-                       sum(n.name == "Test download.txt" for n in tree()) == 2)
+                       sum(n.name == "Test download.txt" and n.getRoleName() == "table row"
+                           for n in tree()) == 2)
             source = first[0]["bounds"]
             destination = next(row["bounds"] for row in placements() if row["id"] != first[0]["id"])
             assert destination[:2] == [source[0] + 28, source[1] + 28], (source, destination)
@@ -2021,7 +2022,8 @@ def dialogs(exe, folder, scratch):
             note_path.write_bytes(changed)
 
             def updated_row_is_unique():
-                matches = [row for row in tree(listing) if row.name == note_path.name]
+                matches = [row for row in tree(listing)
+                           if row.getRoleName() == "table row" and row.name == note_path.name]
                 assert len(matches) == 1, (
                     f"Expected one row for {note_path.name}, got {len(matches)}"
                 )
