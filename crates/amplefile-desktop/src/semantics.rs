@@ -833,12 +833,12 @@ impl Description {
 
     pub(crate) fn press(
         self,
-        element: Stateful<Div>,
+        element: impl IntoElement<Element = Stateful<Div>>,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Press {
         Press {
             description: self,
-            element,
+            element: element.into_element(),
             handler: Rc::new(handler),
         }
     }

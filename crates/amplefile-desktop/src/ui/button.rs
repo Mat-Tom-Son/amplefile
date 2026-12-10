@@ -1,0 +1,336 @@
+use super::{Ui, icons, row, tokens::*};
+use gpui::{
+    Div, ElementId, FontWeight, IntoElement, Pixels, PressTransition, Rgba, SharedString, Stateful,
+    StyleTransition, prelude::*,
+};
+use gpui_component::tooltip::Tooltip;
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug)]
+pub enum ButtonVariant {
+    Primary,
+    Secondary,
+    Plain,
+    Danger,
+    Tool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum ButtonSize {
+    Compact,
+    Standard,
+    Dialog,
+    Settings,
+    Tile,
+}
+
+impl ButtonSize {
+    fn geometry(self, m: Metrics) -> (Pixels, Pixels, Pixels, Pixels, Text) {
+        match self {
+            Self::Compact => (
+                m.compact_button(),
+                SPACE_10,
+                SPACE_7,
+                RADIUS_COMPACT,
+                Text::Compact,
+            ),
+            Self::Dialog => (
+                m.standard_button(),
+                SPACE_12,
+                SPACE_6,
+                RADIUS_CONTROL,
+                Text::Settings,
+            ),
+            Self::Standard => (
+                m.standard_button(),
+                SPACE_12,
+                SPACE_7,
+                RADIUS_CONTROL,
+                Text::Emphasis,
+            ),
+            Self::Settings => (
+                m.settings_button(),
+                SPACE_12,
+                SPACE_6,
+                RADIUS_CONTROL,
+                Text::Settings,
+            ),
+            Self::Tile => (m.tile(), SPACE_3, SPACE_4, RADIUS_CARD, Text::Emphasis),
+        }
+    }
+}
+
+/// The text command used by .fm-btn, .fm-btn.is-small, .ui-control and .fm-info-tile.
+pub struct Button {
+    ui: Ui,
+    id: ElementId,
+    label: SharedString,
+    leading: Option<gpui::AnyElement>,
+    size: ButtonSize,
+    variant: ButtonVariant,
+    disabled: bool,
+    fill_row: bool,
+    tooltip: Option<SharedString>,
+}
+
+impl Button {
+    pub fn new(ui: Ui, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            ui,
+            id: id.into(),
+            label: label.into(),
+            leading: None,
+            size: ButtonSize::Standard,
+            variant: ButtonVariant::Secondary,
+            disabled: false,
+            fill_row: false,
+            tooltip: None,
+        }
+    }
+
+    pub fn icon(self, icon: &'static str) -> Self {
+        self.leading(icons::glyph(icon, ICON))
+    }
+
+    pub fn leading(mut self, leading: impl IntoElement) -> Self {
+        self.leading = Some(leading.into_any_element());
+        self
+    }
+
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn fill_row(mut self) -> Self {
+        self.fill_row = true;
+        self
+    }
+
+    pub fn tooltip(mut self, label: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(label.into());
+        self
+    }
+
+    /// Build the command with the selected size and the UI's text metrics.
+    pub fn build(self) -> impl IntoElement<Element = Stateful<Div>> {
+        let p = self.ui.palette;
+        let (height, padding, gap, radius, text) = self.size.geometry(self.ui.metrics);
+        let tile = matches!(self.size, ButtonSize::Tile);
+        let (foreground, fill) = match self.variant {
+            ButtonVariant::Primary => (p.on_accent, Some(p.accent)),
+            ButtonVariant::Danger => (p.danger, Some(p.control)),
+            ButtonVariant::Plain => (p.text, None),
+            ButtonVariant::Tool => (p.muted, None),
+            ButtonVariant::Secondary if tile => (p.text, Some(p.card)),
+            ButtonVariant::Secondary => (p.text, Some(p.control)),
+        };
+        let button = row()
+            .id(self.id)
+            .min_w_0()
+            .min_h(height)
+            .when(matches!(self.size, ButtonSize::Dialog), |button| {
+                button.min_w(DIALOG_BUTTON_WIDTH)
+            })
+            .flex_shrink_0()
+            .when(self.fill_row, |button| button.flex_1())
+            .justify_center()
+            .px(padding)
+            .gap(gap)
+            .rounded(radius)
+            .text_color(foreground)
+            .font_weight(FontWeight::MEDIUM)
+            .when(tile, |button| {
+                button.border(BORDER).border_color(p.card_border)
+            })
+            .children(self.leading)
+            .child(self.ui.ellipsis(self.label, text))
+            .when_some(self.tooltip, |button, label| {
+                button.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+            });
+        feedback(button, self.ui, fill, self.disabled, Some(0.95))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum IconButtonSize {
+    Tool,
+    Search,
+    Heading,
+    ChatHeading,
+    DialogClose,
+    Send,
+}
+
+impl IconButtonSize {
+    fn geometry(self) -> (Pixels, Pixels, Pixels, Pixels) {
+        match self {
+            Self::Tool => (TOOL_WIDTH, TOOL_HEIGHT, ICON, RADIUS_CAPSULE),
+            Self::Search => (SEARCH_TOOL_WIDTH, TOOL_GROUP_HEIGHT, ICON, RADIUS_CAPSULE),
+            Self::Heading => (HEADING_ACTION, HEADING_ACTION, SMALL_ICON, RADIUS_SMALL),
+            Self::ChatHeading => (
+                CHAT_HEADING_ACTION,
+                CHAT_HEADING_ACTION,
+                SMALL_ICON,
+                RADIUS_SMALL,
+            ),
+            Self::Send => (SEND_SIZE, SEND_SIZE, SMALL_ICON, RADIUS_CAPSULE),
+            Self::DialogClose => (
+                CHAT_HEADING_ACTION,
+                CHAT_HEADING_ACTION,
+                SPACE_12,
+                RADIUS_CAPSULE,
+            ),
+        }
+    }
+}
+
+/// Icon-only commands from .fm-tool, .fm-capbtn, .fm-search and .fm-heading-add.
+pub struct IconButton {
+    ui: Ui,
+    id: ElementId,
+    label: SharedString,
+    glyph: &'static str,
+    size: IconButtonSize,
+    selected: bool,
+    disabled: bool,
+}
+
+impl IconButton {
+    pub fn new(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        glyph: &'static str,
+    ) -> Self {
+        Self {
+            ui,
+            id: id.into(),
+            label: label.into(),
+            glyph,
+            size: IconButtonSize::Tool,
+            selected: false,
+            disabled: false,
+        }
+    }
+
+    pub fn size(mut self, size: IconButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn build(self) -> Stateful<Div> {
+        let p = self.ui.palette;
+        let (width, height, icon, radius) = self.size.geometry();
+        let foreground = match self.size {
+            IconButtonSize::Send if self.selected => p.on_accent,
+            _ if self.selected => p.text,
+            IconButtonSize::Heading | IconButtonSize::ChatHeading => p.subtle,
+            _ => p.muted,
+        };
+        let fill = if matches!(self.size, IconButtonSize::Send) {
+            Some(if self.selected { p.accent } else { p.selected })
+        } else if self.selected {
+            Some(p.selected)
+        } else if matches!(
+            self.size,
+            IconButtonSize::Search | IconButtonSize::DialogClose
+        ) {
+            Some(p.capsule)
+        } else {
+            None
+        };
+        let label = self.label;
+        let button = row()
+            .id(self.id)
+            .w(width)
+            .h(height)
+            .flex_shrink_0()
+            .justify_center()
+            .rounded(radius)
+            .text_color(foreground)
+            .child(icons::glyph(self.glyph, icon))
+            .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx));
+        feedback(button, self.ui, fill, self.disabled, Some(0.95))
+            .when(matches!(self.size, IconButtonSize::Send), |button| {
+                button.opacity(1.)
+            })
+    }
+}
+
+/// The .fm-capsule toolbar group, with 3 px inset and a 2 px inter-control gap.
+pub struct ToolGroup;
+
+impl ToolGroup {
+    pub fn render(ui: Ui, controls: impl IntoIterator<Item = impl IntoElement>) -> Div {
+        row()
+            .h(TOOL_GROUP_HEIGHT)
+            .flex_shrink_0()
+            .px(SPACE_3)
+            .gap(SPACE_2)
+            .rounded(RADIUS_CAPSULE)
+            .bg(ui.palette.capsule)
+            .children(controls)
+    }
+}
+
+pub(super) fn feedback(
+    mut element: Stateful<Div>,
+    ui: Ui,
+    fill: Option<Rgba>,
+    disabled: bool,
+    press: Option<f32>,
+) -> Stateful<Div> {
+    let p = ui.palette;
+    if let Some(fill) = fill {
+        element = element.bg(fill);
+    }
+    if disabled {
+        return element.opacity(0.35);
+    }
+
+    fn ease_out(t: f32) -> f32 {
+        1. - (1. - t).powi(3)
+    }
+
+    let tint = |alpha| {
+        let overlay = Rgba { a: alpha, ..p.text };
+        fill.map_or(overlay, |fill| fill.blend(overlay))
+    };
+    element
+        .interactivity()
+        .set_style_transition(StyleTransition {
+            duration: Duration::from_millis(110),
+            easing: ease_out,
+            press: press.map(|scale| PressTransition {
+                scale,
+                down: Duration::from_millis(70),
+                up: Duration::from_millis(160),
+                easing: ease_out,
+            }),
+            reduced: ui.reduce_motion,
+        });
+    element
+        .hover(|style| style.bg(tint(0.10)))
+        .active(|style| style.bg(tint(0.19)))
+}

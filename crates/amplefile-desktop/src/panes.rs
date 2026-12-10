@@ -3,6 +3,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::semantics::Description;
 use accesskit::{Action, ActionData, ActionRequest, Orientation, Role};
+use amplefile_desktop::ui::tokens;
 use gpui::{KeyDownEvent, MouseButton, div};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
@@ -191,11 +192,11 @@ impl FileManager {
         let mut line = div()
             .id(("pane-divider-line", pane as usize))
             .absolute()
-            .top(px(8.))
-            .bottom(px(8.))
-            .left(px(3.))
-            .w(px(2.))
-            .rounded(px(1.))
+            .top(tokens::SPACE_8)
+            .bottom(tokens::SPACE_8)
+            .left(tokens::SPACE_3)
+            .w(tokens::SPACE_2)
+            .rounded(tokens::SPACE_1)
             .bg(crate::appearance::rgb(Color::AccentText))
             .opacity(if showing { 0.55 } else { 0. });
         let mut transition = crate::controls::transition(120, None);

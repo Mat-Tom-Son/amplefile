@@ -1,6 +1,7 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::connected_folder_icons::{self as catalog, Icon, PAGE_SIZE};
+use amplefile_desktop::ui::{icons, tokens};
 use gpui::SharedString;
 use gpui_component::{Selectable as _, h_flex, v_flex};
 
@@ -155,7 +156,7 @@ impl Picker {
                         .gap(px(6.))
                         .child(
                             Button::new("previous-icon-page")
-                                .label("‹")
+                                .child(icons::glyph("back", tokens::SMALL_ICON))
                                 .accessible_as(accesskit::Role::Button, "Previous Icon Page")
                                 .tooltip("Previous Icon Page")
                                 .disabled(self.page == 0)
@@ -171,7 +172,7 @@ impl Picker {
                         )))
                         .child(
                             Button::new("next-icon-page")
-                                .label("›")
+                                .child(icons::glyph("forward", tokens::SMALL_ICON))
                                 .accessible_as(accesskit::Role::Button, "Next Icon Page")
                                 .tooltip("Next Icon Page")
                                 .disabled(self.page + 1 >= self.pages())

@@ -337,7 +337,11 @@ impl FileManager {
                     out.transition_feedback(110, None)
                 })
                 .when(layout.dragging, |out| {
-                    crate::transfers::drop_feedback(out.occlude(), 1.5, true)
+                    crate::transfers::drop_feedback(
+                        out.occlude(),
+                        amplefile_desktop::ui::tokens::DROP_TARGET_OUTLINE,
+                        true,
+                    )
                 }),
                 file.path.clone(),
                 cx,

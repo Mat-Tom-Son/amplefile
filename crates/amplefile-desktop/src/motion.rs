@@ -12,7 +12,7 @@ mod folder_sidebar;
 mod tab_strip;
 pub(crate) use composer::{ComposerMotion, InlineCatalog, MotionPopover, SendMotion};
 pub(crate) use folder_sidebar::FolderSidebarMotion;
-pub(crate) use tab_strip::{ClosingTab, TAB_GAP, TAB_HEIGHT, TAB_WIDTH, TabChrome, TabEntry};
+pub(crate) use tab_strip::{ClosingTab, TabChrome, TabEntry};
 
 const BASE: Duration = Duration::from_millis(180);
 const PAGE: Duration = Duration::from_millis(240);
@@ -208,7 +208,11 @@ pub(super) fn replay_in_slot(paint: PaintSnapshot, opacity: f32) -> gpui::AnyEle
 }
 
 /// Draw a glyph using the parent's resolved color on this paint.
-pub(super) fn control_glyph(path: &'static str, size: f32, angle: f32) -> gpui::Canvas<()> {
+pub(super) fn control_glyph(
+    path: &'static str,
+    size: gpui::Pixels,
+    angle: f32,
+) -> gpui::Canvas<()> {
     gpui::canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
@@ -221,7 +225,7 @@ pub(super) fn control_glyph(path: &'static str, size: f32, angle: f32) -> gpui::
             let _ = window.paint_svg(bounds, path.into(), transform, color, cx);
         },
     )
-    .size(px(size))
+    .size(size)
 }
 
 pub(super) fn sidebar_chat_entrance(
@@ -240,7 +244,7 @@ pub(super) fn sidebar_chat_entrance(
                 element
                     .paint_transform(PaintTransform::new(
                         0.96 + 0.04 * t,
-                        point(px(0.), px(0.)),
+                        point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
                         point(0.5, 0.5),
                     ))
                     .opacity(t)
@@ -454,7 +458,11 @@ impl ChatsDisclosure {
                     move |_, (), window, _| {
                         paint.replay(
                             window,
-                            PaintTransform::new(1., point(px(0.), px(0.)), point(0., 0.)),
+                            PaintTransform::new(
+                                1.,
+                                point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
+                                point(0., 0.),
+                            ),
                             1. - ease_out(time),
                         );
                     },
@@ -1405,7 +1413,10 @@ mod tests {
                 .frame(Duration::from_millis(ms), false)
                 .expect("Tour body still visible");
             near(opacity, expected);
-            assert_eq!(transform.translation, point(px(0.), px(0.)));
+            assert_eq!(
+                transform.translation,
+                point(gpui::Pixels::ZERO, gpui::Pixels::ZERO)
+            );
             assert_eq!(transform.scale, 1.);
         }
         assert!(OverlayExit::TourStep.frame(BASE, false).is_none());

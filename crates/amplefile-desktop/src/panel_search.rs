@@ -146,9 +146,9 @@ impl Phase {
 
     pub(super) fn mark(self, id: impl Into<gpui::ElementId>) -> gpui::Div {
         use gpui::{Animation, AnimationExt, ParentElement, Styled, div, px};
-        let text = match self {
-            Self::Off => "⊖",
-            Self::Waiting | Self::Queued | Self::Reserved | Self::Pending => "◷",
+        let glyph = match self {
+            Self::Off => "subtract-circle",
+            Self::Waiting | Self::Queued | Self::Reserved | Self::Pending => "clock",
             Self::Running(_) => {
                 let ring = div().size(px(16.)).flex().items_center().justify_center();
                 // 0.4.1 stops the ring and draws it solid under Reduce Motion
@@ -162,29 +162,15 @@ impl Phase {
                     |_, t| ring_canvas(t, false),
                 ));
             }
-            Self::Paused | Self::Battery => {
-                return div()
-                    .size(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(2.))
-                    .children((0..2).map(|_| {
-                        div()
-                            .w(px(2.))
-                            .h(px(8.))
-                            .rounded(px(1.))
-                            .bg(crate::appearance::rgb(Color::IndexBusy))
-                    }));
-            }
-            Self::Unavailable => "⊗",
-            Self::ReaderUnavailable | Self::WatchUnavailable => "⚠",
-            Self::Ready => "✓",
+            Self::Paused | Self::Battery => "pause-circle",
+            Self::Unavailable => "dismiss-circle",
+            Self::ReaderUnavailable | Self::WatchUnavailable => "warning",
+            Self::Ready => "check-circle",
         };
-        div()
-            .text_color(crate::appearance::rgb(self.color()))
-            .text_size(px(16.))
-            .child(text)
+        div().child(
+            amplefile_desktop::ui::icons::glyph(glyph, amplefile_desktop::ui::tokens::ICON)
+                .text_color(crate::appearance::rgb(self.color())),
+        )
     }
 }
 

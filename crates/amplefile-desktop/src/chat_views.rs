@@ -4,12 +4,13 @@ use crate::semantics::{self, Description};
 use crate::{
     appearance::rgb,
     chat::{NoticeRetry, PanelTab},
-    controls::{Button, ControlFeedback, icon_button},
+    controls::{Button, ControlFeedback},
     views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row},
 };
 use accesskit::{Action, ActionData, ActionRequest, Live, Role};
+use amplefile_desktop::ui::{Field, FieldKind, IconButton, IconButtonSize, tokens};
 use gpui::{Animation, AnimationExt, Div, FontWeight, SharedString, Stateful, div};
-use gpui_component::{Disableable, input::Input, tooltip::Tooltip};
+use gpui_component::{Disableable, Sizable, input::Input, tooltip::Tooltip};
 use std::rc::Rc;
 
 #[path = "chat_announcement.rs"]
@@ -876,15 +877,12 @@ impl FileManager {
         };
         // GPUI's text input needs a measured width for its text and caret layout.
         let chat_panel = !self.agent && self.chat.tab == PanelTab::Chat;
-        let input_width = px((panel_width
-            - if chat_panel {
-                94.
-            } else if self.agent {
-                72.
-            } else {
-                68.
-            })
-        .max(1.));
+        let ui = crate::appearance::ui();
+        let input_width = if self.agent {
+            px((panel_width - 72.).max(1.))
+        } else {
+            Field::composer_text_width(px(panel_width), chat_panel)
+        };
         let field_focused = self.chat.input.read(cx).focus_handle(cx).is_focused(window)
             || self.chat.send_focus.is_focused(window);
         let accent = gpui::rgb(crate::appearance::accent_roles().focus);
@@ -914,14 +912,16 @@ impl FileManager {
         let command = if self.agent {
             crate::controls::agent_composer_button(tooltip, running, enabled)
         } else {
-            icon_button(
+            IconButton::new(
+                ui,
                 "send-stop",
                 tooltip,
                 if running { "stop" } else { "send" },
-                running || can_send,
-                enabled,
-                Some(crate::controls::CONTROL_PRESS_SCALE),
             )
+            .size(IconButtonSize::Send)
+            .selected(enabled)
+            .disabled(!enabled)
+            .build()
         }
         .flex_shrink_0();
         let command = if chat_panel {
@@ -984,15 +984,14 @@ impl FileManager {
         };
         footer
             .relative()
-            .when(chat_panel, |footer| footer.px(px(22.)))
             .when_some(mentions, |footer, menu| {
                 footer.child(
                     div()
                         .absolute()
                         .bottom(gpui::relative(1.))
-                        .left(px(22.))
-                        .right(px(22.))
-                        .mb(px(4.))
+                        .left(Field::composer_inset(chat_panel))
+                        .right(Field::composer_inset(chat_panel))
+                        .mb(tokens::SPACE_4)
                         .child(
                             gpui::deferred(menu.when(
                                 !crate::appearance::reduce_motion(),
@@ -1007,78 +1006,81 @@ impl FileManager {
             .children(self.follow_up_prompt(cx))
             .children(self.reference_chips(cx))
             .child(
-                row()
-                    .id("composer-drop")
-                    .map(|mut row| {
-                        row.interactivity()
-                            .set_style_transition(gpui::StyleTransition {
-                                easing: crate::motion::smooth,
-                                ..crate::controls::transition(180, None)
-                            });
-                        row
+                (if self.agent {
+                    row()
+                        .bg(rgb(CONTROL))
+                        .rounded(px(17.))
+                        .border_1()
+                        .border_color(rgb(if field_focused { BLUE } else { ACTIVE }))
+                        .p(tokens::SPACE_3)
+                        .pl(tokens::SPACE_10)
+                } else {
+                    Field::layout(ui, FieldKind::Message)
+                        .when(field_focused, |field| field.border_color(accent))
+                })
+                .id("composer-drop")
+                .map(|mut row| {
+                    row.interactivity()
+                        .set_style_transition(gpui::StyleTransition {
+                            easing: crate::motion::smooth,
+                            ..crate::controls::transition(180, None)
+                        });
+                    row
+                })
+                .relative()
+                .children(self.tour.mark(tour::Step::Message, cx))
+                .w_full()
+                .when(!self.agent, |row| {
+                    row.drag_over::<crate::transfers::Dragged>(|s, _, _, _| {
+                        s.border_color(rgb(Color::AccentText))
                     })
-                    .relative()
-                    .children(self.tour.mark(tour::Step::Message, cx))
-                    .w_full()
-                    .when(!self.agent, |row| {
-                        row.drag_over::<crate::transfers::Dragged>(|s, _, _, _| {
-                            s.border_color(rgb(Color::AccentText))
-                        })
-                        .drag_over::<gpui::ExternalPaths>(|s, _, _, _| {
-                            s.border_color(rgb(Color::AccentText))
-                        })
-                        .on_drop(cx.listener(|s, files: &crate::transfers::Dragged, _, cx| {
+                    .drag_over::<gpui::ExternalPaths>(|s, _, _, _| {
+                        s.border_color(rgb(Color::AccentText))
+                    })
+                    .on_drop(cx.listener(|s, files: &crate::transfers::Dragged, _, cx| {
+                        cx.stop_propagation();
+                        s.drop_worker_files(files.paths(), cx)
+                    }))
+                    .on_drop(cx.listener(
+                        |s, files: &gpui::ExternalPaths, _, cx| {
                             cx.stop_propagation();
-                            s.drop_worker_files(files.paths(), cx)
-                        }))
-                        .on_drop(cx.listener(
-                            |s, files: &gpui::ExternalPaths, _, cx| {
-                                cx.stop_propagation();
-                                s.drop_worker_files(files.paths().to_vec(), cx)
-                            },
-                        ))
-                    })
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, _, w, cx| {
-                            this.chat.input.update(cx, |s, cx| s.focus(w, cx))
-                        }),
-                    )
-                    .bg(rgb(if chat_panel { Color::Field } else { CONTROL }))
-                    .rounded(px(17.))
-                    .border_1()
-                    .border_color(if chat_panel && field_focused {
-                        accent
-                    } else if chat_panel {
-                        rgb(Color::FieldBorder)
-                    } else {
-                        rgb(if self.agent && field_focused {
-                            BLUE
-                        } else {
-                            ACTIVE
-                        })
-                    })
-                    .p(px(3.))
-                    .pl(px(10.))
-                    .child(
-                        div()
-                            .relative()
-                            .w(input_width)
-                            .min_h(px(32.))
-                            .map(|input| self.delivery_input(input, mention_keys, cx))
-                            .child(self.composer_entry(input_width, cx)),
-                    )
-                    .child(command)
-                    .when(chat_panel, |row| {
-                        row.children(self.chat.composer_motion.field_ring(
-                            field_focused,
-                            accent,
-                            window,
-                        ))
+                            s.drop_worker_files(files.paths().to_vec(), cx)
+                        },
+                    ))
+                })
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, w, cx| {
+                        this.chat.input.update(cx, |s, cx| s.focus(w, cx))
                     }),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .w(input_width)
+                        .min_h(if self.agent {
+                            tokens::TOOL_GROUP_HEIGHT
+                        } else {
+                            ui.metrics.message_entry()
+                        })
+                        .map(|input| self.delivery_input(input, mention_keys, cx))
+                        .child(self.composer_entry(input_width, cx)),
+                )
+                .child(command)
+                .when(chat_panel, |row| {
+                    row.children(self.chat.composer_motion.field_ring(
+                        field_focused,
+                        accent,
+                        window,
+                    ))
+                }),
             )
             .children(self.delivery_actions(cx))
-            .child(self.model_control(cx))
+            .child(self.model_control(cx).when(!self.agent, |row| {
+                row.mt(tokens::SPACE_6)
+                    .ml(tokens::SPACE_8)
+                    .mr(tokens::SPACE_9)
+            }))
             .children(self.chat.composer_motion.mention_exit(mention_keys, window))
     }
     fn release_send(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -1127,7 +1129,16 @@ impl FileManager {
             Input::new(&self.chat.input)
                 .disabled(disabled)
                 .w(width)
-                .appearance(false),
+                .appearance(false)
+                .when(!self.agent, |input| {
+                    let m = crate::appearance::ui().metrics;
+                    input
+                        .with_size(m.message_entry())
+                        .text_size(m.font(tokens::Text::Body))
+                        .line_height(m.line(tokens::Text::Body))
+                        .px_0()
+                        .py_0()
+                }),
         )
     }
 

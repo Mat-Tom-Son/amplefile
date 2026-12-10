@@ -6,6 +6,7 @@ use crate::menus::ContextMenuExt;
 use crate::semantics::{self, Description};
 use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
+use amplefile_desktop::ui::tokens;
 use gpui::{Div, FontWeight, div, uniform_list};
 use gpui_component::input::{Enter, Escape, Input, MoveDown, MoveUp};
 
@@ -89,13 +90,13 @@ impl FileManager {
         let search = div()
             .flex_1()
             .min_w_0()
-            .h(px(32.))
+            .h(tokens::SEARCH_FIELD_HEIGHT)
             .rounded_full()
             .bg(capsule.blend(field))
             .when(fraction > 0., |search| {
                 search
                     .inset_outline(
-                        px(fraction),
+                        tokens::BORDER * fraction,
                         gpui::Rgba {
                             a: fraction,
                             ..accent
@@ -107,9 +108,9 @@ impl FileManager {
                             ..accent
                         }
                         .into(),
-                        offset: gpui::point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(3. * fraction),
+                        offset: gpui::point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
+                        blur_radius: gpui::Pixels::ZERO,
+                        spread_radius: tokens::SPACE_3 * fraction,
                     }])
             })
             .child(semantics::input(
@@ -119,7 +120,7 @@ impl FileManager {
                 cx,
                 Input::new(&self.search.input)
                     .w_full()
-                    .h(px(32.))
+                    .h(tokens::SEARCH_FIELD_HEIGHT)
                     .appearance(false),
             ));
         let controls = row()

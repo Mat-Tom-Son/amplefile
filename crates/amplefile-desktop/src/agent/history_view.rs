@@ -6,6 +6,7 @@ use crate::{
     views::{BLUE, CONTROL, caption, column, icon, row},
 };
 use accesskit::Role;
+use amplefile_desktop::ui::{icons, tokens};
 use gpui::{Animation, AnimationExt, AnyElement, Div, FontWeight, SharedString, div};
 use gpui_component::{Disableable, input::Input};
 
@@ -92,7 +93,7 @@ impl FileManager {
                     Button::new(SharedString::from(format!("agent-actions-{id}")))
                         .ghost()
                         .compact()
-                        .label("⋯")
+                        .child(icons::glyph("more", tokens::SMALL_ICON))
                         .tooltip(format!("Actions for {label}"))
                         .accessible_as(Role::Button, format!("Actions for {label}"))
                         .accessible_properties({

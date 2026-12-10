@@ -13,6 +13,7 @@ use crate::semantics::Description;
 use crate::views::{BLUE, MUTED, caption, column, row, styled_glyph, with_separator};
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
 use amplefile_core::EntryKind;
+use amplefile_desktop::ui::{icons, tokens};
 use gpui::{ClickEvent, Div, ScrollStrategy, SharedString, div, uniform_list};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::rc::Rc;
@@ -21,12 +22,16 @@ pub(super) fn boot_loading(progress: f32) -> Div {
     use gpui::{PaintTransform, point};
     let art = crate::assets::brand_lockup(!crate::appearance::is_light()).map(|art| {
         div()
-            .child(gpui::img(art).w(px(216.85)).h(px(40.)))
+            .child(
+                gpui::img(art)
+                    .w(tokens::FILE_WINDOW_LOCKUP_WIDTH)
+                    .h(tokens::FILE_WINDOW_LOCKUP_HEIGHT),
+            )
             .when(progress < 1., |art| {
                 let t = crate::motion::brand_entrance(progress);
                 art.opacity(t).paint_transform(PaintTransform::new(
                     0.97 + 0.03 * t,
-                    point(px(0.), px(6. * (1. - t))),
+                    point(gpui::Pixels::ZERO, tokens::SPACE_6 * (1. - t)),
                     point(0.5, 0.5),
                 ))
             })
@@ -36,7 +41,7 @@ pub(super) fn boot_loading(progress: f32) -> Div {
         .size_full()
         .justify_center()
         .items_center()
-        .gap(px(20.))
+        .gap(tokens::SPACE_20)
         .bg(rgb(Color::Window))
         .children(art.map(|art| Description::new("boot-brand", Role::Image, "AmpleFile").wrap(art)))
         .child(
@@ -106,7 +111,7 @@ fn worker_change_dot(path: &Path, selected: bool) -> gpui::AnyElement {
             dot.opacity(progress.min(1.))
                 .paint_transform(gpui::PaintTransform::new(
                     progress,
-                    gpui::point(px(0.), px(0.)),
+                    gpui::point(gpui::Pixels::ZERO, gpui::Pixels::ZERO),
                     gpui::point(0.5, 0.5),
                 ))
         },
@@ -125,11 +130,10 @@ fn link_badge(grid: bool) -> Div {
         .bg(rgb(Color::Window))
         .border_color(rgb(Color::Text))
         .text_color(rgb(Color::Text))
-        .text_size(px(width - 3.))
         .flex()
         .items_center()
         .justify_center()
-        .child("↗")
+        .child(icons::glyph("open", px(width - 3.)))
 }
 
 impl FileManager {
@@ -315,11 +319,6 @@ impl FileManager {
             if compact && (sort == Sort::Modified || sort == Sort::Kind) {
                 continue;
             }
-            let label = if sort == self.sort {
-                format!("{} {}", title, if self.descending { "⌄" } else { "⌃" })
-            } else {
-                title.to_owned()
-            };
             header = header.child(
                 Description::new(("file-column", i), Role::ColumnHeader, title)
                     .properties(|node| {
@@ -348,8 +347,21 @@ impl FileManager {
                             } else {
                                 MUTED
                             }))
-                            .truncate()
-                            .child(label),
+                            .flex()
+                            .items_center()
+                            .gap(tokens::SPACE_4)
+                            .when(sort == Sort::Size, |header| header.justify_end())
+                            .child(div().min_w_0().truncate().child(title))
+                            .when(sort == self.sort, |header| {
+                                header.child(icons::glyph(
+                                    if self.descending {
+                                        "chevron-down"
+                                    } else {
+                                        "chevron-up"
+                                    },
+                                    tokens::SPACE_12,
+                                ))
+                            }),
                         cx.listener(move |this, _, w, cx| this.sort_by(sort, w, cx)),
                     ),
             );
@@ -486,7 +498,11 @@ impl FileManager {
                     .transition_feedback(140, None)
                     .when(dragging, |outline| {
                         // A drag-over style alone does not give a GPUI div a hitbox.
-                        crate::transfers::drop_feedback(outline.cursor_default(), 2., false)
+                        crate::transfers::drop_feedback(
+                            outline.cursor_default(),
+                            tokens::BORDER * 2.,
+                            false,
+                        )
                     });
                 list = list.relative().child(outline);
             }

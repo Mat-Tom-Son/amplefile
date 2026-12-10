@@ -1,10 +1,7 @@
 use super::{BASE, appearance, ease_out, replay_in_slot, smooth};
+use amplefile_desktop::ui::tokens::{TAB_GAP, TAB_HEIGHT, TAB_WIDTH};
 use gpui::{AnyElement, Bounds, PaintSnapshot, Pixels, Window, div, prelude::*, px};
 use std::time::{Duration, Instant};
-
-pub(crate) const TAB_WIDTH: f32 = 200.;
-pub(crate) const TAB_HEIGHT: f32 = 28.;
-pub(crate) const TAB_GAP: f32 = 2.;
 
 const CLOSE_DURATION: Duration = Duration::from_millis(170);
 
@@ -32,18 +29,18 @@ impl ClosingTab {
     }
 
     pub fn width_with_gap(&self, now: Instant) -> f32 {
-        (f32::from(self.paint.bounds().size.width) + TAB_GAP) * (1. - smooth(self.time(now)))
+        f32::from(self.paint.bounds().size.width + TAB_GAP) * (1. - smooth(self.time(now)))
     }
 
     pub fn element(&self, now: Instant, has_next: bool) -> AnyElement {
         let time = self.time(now);
         let width = self.paint.bounds().size.width * (1. - smooth(time));
-        let margin = px(-TAB_GAP * smooth(time));
+        let margin = -TAB_GAP * smooth(time);
         let opacity = (1. - ease_out(time) / 0.6).max(0.);
         div()
             .flex_none()
             .w(width)
-            .h(px(TAB_HEIGHT))
+            .h(TAB_HEIGHT)
             .overflow_hidden()
             .map(|slot| {
                 if has_next {
@@ -126,24 +123,24 @@ pub(crate) struct TabEntry {
 impl TabEntry {
     pub fn apply<T: Styled>(&mut self, tab: T, minimum: f32, window: &Window) -> (T, f32) {
         if self.settled {
-            return (tab, TAB_WIDTH);
+            return (tab, f32::from(TAB_WIDTH));
         }
         let started = *self.started.get_or_insert_with(Instant::now);
         if appearance::reduce_motion() || started.elapsed() >= BASE {
             self.settled = true;
-            (tab, TAB_WIDTH)
+            (tab, f32::from(TAB_WIDTH))
         } else {
             window.request_animation_frame();
             let t = smooth(started.elapsed().as_secs_f32() / BASE.as_secs_f32());
             let width = TAB_WIDTH * t;
             (
-                tab.flex_basis(px(width))
-                    .w(px(width))
+                tab.flex_basis(width)
+                    .w(width)
                     .min_w(px(minimum * t))
-                    .max_w(px(width))
+                    .max_w(width)
                     .overflow_hidden()
                     .opacity(t),
-                width,
+                f32::from(width),
             )
         }
     }

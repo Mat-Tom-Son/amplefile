@@ -5,7 +5,8 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
-use crate::motion::{ClosingTab, TAB_GAP, TAB_HEIGHT, TAB_WIDTH, TabEntry, control_glyph};
+use crate::motion::{ClosingTab, TabEntry, control_glyph};
+use amplefile_desktop::ui::tokens::{self, TAB_GAP, TAB_HEIGHT, TAB_WIDTH};
 use amplefile_platform::OpenTarget;
 use gpui::{EventEmitter, ScrollHandle, Subscription, div};
 use gpui_component::tooltip::Tooltip;
@@ -1040,7 +1041,7 @@ impl Render for FileTabs {
                 .id("folder-tab-strip")
                 .flex()
                 .items_center()
-                .gap(px(TAB_GAP))
+                .gap(TAB_GAP)
                 .min_w_0()
                 .overflow_x_scroll()
                 .track_scroll(&self.strip_scroll)
@@ -1058,7 +1059,7 @@ impl Render for FileTabs {
             let mut tab_slots = Vec::with_capacity(self.tabs.len());
             // An auto-sized scrolling flexbox can shrink the remaining tabs
             // during collapse and overshoot the Add tool's final position.
-            let mut preferred_width = 6. - TAB_GAP
+            let mut preferred_width = 6. - f32::from(TAB_GAP)
                 + self
                     .closing_tabs
                     .iter()
@@ -1121,7 +1122,7 @@ impl Render for FileTabs {
                                     .text_color(rgb(Color::TextMuted))
                                     .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
                                     .transition_feedback(110, None)
-                                    .child(control_glyph("close", 10., 0.)),
+                                    .child(control_glyph("close", tokens::SPACE_10, 0.)),
                             ),
                         cx.listener(move |this, _, w, cx| {
                             cx.stop_propagation();
@@ -1138,12 +1139,12 @@ impl Render for FileTabs {
                     .flex()
                     .items_center()
                     .flex_initial()
-                    .flex_basis(px(TAB_WIDTH))
-                    .w(px(TAB_WIDTH))
+                    .flex_basis(TAB_WIDTH)
+                    .w(TAB_WIDTH)
                     .min_w(px(minimum))
-                    .max_w(px(TAB_WIDTH))
-                    .h(px(TAB_HEIGHT))
-                    .rounded(px(7.))
+                    .max_w(TAB_WIDTH)
+                    .h(TAB_HEIGHT)
+                    .rounded(tokens::RADIUS_CONTROL)
                     .when(!reduced, |tab_view| {
                         tab_view.capture_paint(tab.paint.clone())
                     })
@@ -1271,7 +1272,7 @@ impl Render for FileTabs {
                         }),
                     );
                 let (tab, width) = entry.apply(tab, minimum, window);
-                preferred_width += width + TAB_GAP;
+                preferred_width += width + f32::from(TAB_GAP);
                 strip = strip.child(tab);
             }
             for exit in self
@@ -1304,7 +1305,7 @@ impl Render for FileTabs {
                         tool.interactivity().set_style_transition(transition);
                         tool
                     })
-                    .child(control_glyph("plus", 16., 0.)),
+                    .child(control_glyph("plus", tokens::ICON, 0.)),
                 cx.listener(|this, _, w, cx| {
                     if let Some(place) = this.tabs[this.active]
                         .view
@@ -1361,9 +1362,9 @@ impl Render for FileTabs {
                     .flex()
                     .items_center()
                     .flex_shrink_0()
-                    .gap(px(4.))
-                    .pl(px(5.))
-                    .pr(px(10.))
+                    .gap(tokens::SPACE_4)
+                    .pl(tokens::SPACE_5)
+                    .pr(tokens::SPACE_10)
                     .bg(rgb(Color::Stripe))
                     .child(frame)
                     .child(

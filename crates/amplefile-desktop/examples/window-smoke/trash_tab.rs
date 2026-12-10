@@ -314,7 +314,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     only_owned(&host, &[])?;
     // A sidebar menu creates another Trash tab. Closing it returns to the first.
-    let trash = accessibility.find(atspi::Role::Button, "Trash")?;
+    let trash = accessibility.find_when(atspi::Role::Button, "Trash", |item| {
+        atspi::inside(item, "Sidebar")
+    })?;
     let (x, y, width, height) = trash.screen_bounds(&bus)?;
     xd(&[
         "mousemove",
