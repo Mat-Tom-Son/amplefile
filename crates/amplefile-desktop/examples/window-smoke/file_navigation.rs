@@ -621,7 +621,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     })();
     fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o700))?;
     permission_check?;
-    accessibility.activate_one_of(atspi::Role::Button, &["Try Again"])?;
+    accessibility
+        .find_when(atspi::Role::Button, "Try Again", |item| {
+            atspi::inside(item, "Unreadable contents")
+        })?
+        .activate(&accessibility.bus)?;
     accessibility.find_when(
         atspi::Role::TableRow,
         "Recovered.txt",
