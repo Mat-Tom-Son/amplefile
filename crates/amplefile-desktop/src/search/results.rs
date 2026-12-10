@@ -193,7 +193,7 @@ impl FileManager {
                                             "ask-search-worker",
                                             label.clone(),
                                         )
-                                        .control_feedback(),
+                                        .transition_feedback(110, None),
                                         cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
                                     );
                                     return div()
