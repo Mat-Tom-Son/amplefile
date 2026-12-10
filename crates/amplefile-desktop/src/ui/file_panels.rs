@@ -125,6 +125,15 @@ impl TrashBar {
 pub struct ItemInfo;
 
 impl ItemInfo {
+    pub fn scroll(has_tabs: bool) -> Div {
+        super::column()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            // .fm-panel-scroll.is-untabbed uses 16 px, including the body's 6 px.
+            .when(!has_tabs, |info| info.pt(SPACE_16 - SPACE_6))
+    }
+
     pub fn body() -> Div {
         super::column()
             .w_full()

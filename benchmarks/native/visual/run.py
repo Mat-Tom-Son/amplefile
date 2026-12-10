@@ -177,6 +177,25 @@ def capture_states(profile, snapshot, source, theme, build, output, settings, on
             log.rename(output / f"attempt-{attempt + 1}-{log.name}")
 
 
+def prepare_seed(profile, source, theme, output, settings, only, text_size):
+    for attempt in range(3):
+        prepare(profile, theme, seeded=True, text_size=text_size,
+                ranked_search=not only or "best-matches" in only)
+        try:
+            seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
+        except subprocess.TimeoutExpired:
+            if attempt == 2:
+                raise
+        else:
+            status = session(profile, source, theme, "release", "prepare", output, settings, only, text_size)
+            if not status or attempt == 2:
+                return status
+            for log in output.glob("prepare-*.log"):
+                log.rename(output / f"attempt-{attempt + 1}-{log.name}")
+        print(f"Retrying {theme}/release/prepare in a fresh profile", file=sys.stderr)
+        shutil.rmtree(profile)
+
+
 def main():
     if sys.argv[1:2] == ["--inner"]:
         theme, build, phase, profile, source, output, only, text_size = sys.argv[2:]
@@ -233,11 +252,8 @@ def main():
                     shutil.rmtree(profile)
             if only == {"first-launch"}:
                 continue
-            prepare(profile, theme, seeded=True, text_size=text_size,
-                    ranked_search=not only or "best-matches" in only)
-            seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
-            failures.append(session(profile, source, theme, "release", "prepare",
-                                    capture_root / "release", settings, only, text_size))
+            failures.append(prepare_seed(profile, source, theme, capture_root / "release",
+                                         settings, only, text_size))
             snapshot = work / "seed"
             shutil.copytree(profile, snapshot, symlinks=True, ignore=shutil.ignore_patterns(
                 "Singleton*", "DevToolsActivePort", "runtime", "Cache", "GPUCache", "Dawn*",

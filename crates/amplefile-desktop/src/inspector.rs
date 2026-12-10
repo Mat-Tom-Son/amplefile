@@ -41,14 +41,12 @@ fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) 
         .when(!preview, |labels| labels.flex_auto())
         .child(Description::new("info-heading", Role::Heading, name).wrap(title))
         .child(semantics::text("info-summary", detail, summary));
-    ItemInfo::header(preview)
-        .child(
-            div()
-                .flex_shrink_0()
-                .when(preview, |art| art.w_full())
-                .child(image),
-        )
-        .child(labels)
+    let image = if preview {
+        image
+    } else {
+        div().flex_shrink_0().child(image).into_any_element()
+    };
+    ItemInfo::header(preview).child(image).child(labels)
 }
 
 fn value(label: &'static str, text: String) -> impl IntoElement {
