@@ -143,6 +143,9 @@ def check(root, scale):
     if reference.get("info"):
         output.extend(composer_controls(load(release, "sidebar.json"), load(rust, "sidebar.json"),
                                         old_root["box"], origin))
+    surface_offset = origin[1] - old_root["box"][1]
+    for row in output:
+        row["screen_y_delta"] = round(row["delta"][1] + surface_offset, 3)
     return output, old_root["box"], origin
 
 
@@ -216,12 +219,16 @@ def report(name, measurements):
     raw = [row for row in measurements if row["part"] != "toolbar projected"]
     projected = [row for row in measurements if row["part"] == "toolbar projected"]
     violations = [row for row in raw if any(abs(d) > 2 for d in row["delta"])]
-    print(f"{name}: {len(raw) - len(violations)}/{len(raw)} within 2 px")
+    screen_violations = [row for row in raw if abs(row["screen_y_delta"]) > 2 and row not in violations]
+    print(f"{name}: {len(raw) - len(violations)}/{len(raw)} within 2 px from the surface edge, "
+          f"{len(raw) - len(violations) - len(screen_violations)}/{len(raw)} with screen y included")
     for row in violations:
         print(f"  {row['name']} {row['part']}: {row['delta']}")
     for row in projected:
         print(f"  {row['name']} {row['part']}: {row['delta']}")
-    return len(violations)
+    for row in screen_violations:
+        print(f"  {row['name']} {row['part']} screen y: {row['screen_y_delta']}")
+    return len(violations) + len(screen_violations)
 
 
 def main():
@@ -242,11 +249,12 @@ def main():
     with (args.output / "geometry.tsv").open("w", encoding="utf-8", newline="") as table:
         writer = csv.writer(table, delimiter="\t", lineterminator="\n")
         writer.writerow(("variant", "element", "part", "release x", "release y", "release width",
-                         "Rust x", "Rust y", "Rust width", "x delta", "y delta", "width delta"))
+                         "Rust x", "Rust y", "Rust width", "x delta", "y delta", "width delta",
+                         "screen y delta"))
         for name, rows in results.items():
             for row in rows:
                 writer.writerow((name, row["name"], row["part"], *row["reference"],
-                                 *row["native"], *row["delta"]))
+                                 *row["native"], *row["delta"], row["screen_y_delta"]))
     return int(bool(sum(report(name, rows) for name, rows in results.items())))
 
 
