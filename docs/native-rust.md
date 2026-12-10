@@ -419,6 +419,13 @@ History records filenames it cannot safely restore in the checkpoint's skipped l
 | `amplefile-computer` | Native accessibility, screen sharing and per-turn input on supported OS backends |
 | `amplefile-platform` | OS Trash, Linux file-manager associations and the native file chooser portal |
 
+The Engine reads request, question, result and job-reference records into typed
+structures. Its journal codec preserves missing fields, explicit nulls and
+release-owned fields when it compacts the log. The Host keeps existing IPC
+frame tags and decodes payloads into the type requested by each client method.
+Saved turn listings use a per-Chat index. The Engine snapshots active records
+under its state lock and reads saved records after releasing it.
+
 The file window composes the [file list](../crates/amplefile-desktop/src/file_list.rs), [sidebar](../crates/amplefile-desktop/src/sidebar.rs), and [toolbar](../crates/amplefile-desktop/src/toolbar.rs). The file list owns selection and keyboard movement. Its [row renderer](../crates/amplefile-desktop/src/file_list/row.rs) borrows visible entries and owns their pointer and accessibility actions. The sidebar owns folder disclosure and drive controls.
 
 ### Shared window controls

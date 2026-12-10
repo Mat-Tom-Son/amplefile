@@ -104,7 +104,6 @@ fn le64(b: &[u8]) -> u64 {
 fn le32(b: &[u8]) -> u32 {
     u32::from_le_bytes(b[..4].try_into().expect("This slice is exactly four bytes"))
 }
-#[path = "zip_directory.rs"]
 mod zip_directory;
 use zip_directory::ReadSeek;
 type OpenZip = (ZipArchive<Box<dyn ReadSeek>>, Vec<String>);

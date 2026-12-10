@@ -30,7 +30,7 @@ icu_locale_core = "2.4"
 flate2 = "1"
 tar = "0.4"
 semver = "1"
-tokio = {version="1",features=["rt","macros","net","time"]}
+tokio = {version="1",features=["rt-multi-thread","macros","net","time"]}
 zed-reqwest = {version="0.12.15-zed",default-features=false,features=["rustls-tls-native-roots"]}
 ureq = { version = "2.12.1", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }
 
@@ -45,3 +45,6 @@ security-framework = "3"
 name = "harness_protocols"
 path = "tests/harness_protocols.rs"
 harness = false
+
+[lints]
+workspace = true

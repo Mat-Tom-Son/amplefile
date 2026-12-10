@@ -1,6 +1,7 @@
 //! Resident product tools derive their owner from the admitted turn. The MCP
 //! subprocess transports arguments and has no independent view of local state.
 use crate::{Engine, TurnRecord, Uuid, invalid, lock, requests::missing};
+use amplefile_core::RecoverPoison;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -234,7 +235,7 @@ impl Engine {
         let result = invocation
             .settled
             .wait_while(lock(&invocation.result), |value| value.is_none())
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .recover_poison();
         match result.as_ref() {
             Some(Ok(value)) => Ok(value.clone()),
             Some(Err((kind, message))) => Err(io::Error::new(*kind, message.clone())),

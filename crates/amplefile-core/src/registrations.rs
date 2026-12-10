@@ -62,7 +62,7 @@ fn registered_index(raw: &Value, folder: &ConnectedFolder) -> io::Result<usize> 
             a.iter().position(|r| {
                 r["id"] == folder.id
                     && r["connectedFolderRoot"] == json!(folder.root)
-                    && r["location"]["storage"] == folder.location.storage
+                    && r["location"]["storage"] == folder.location.storage.as_str()
             })
         })
         .ok_or_else(|| {
@@ -260,7 +260,7 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
             name: label,
             location: FolderLocation {
                 kind: "local".into(),
-                storage: "managed".into(),
+                storage: crate::FolderStorage::Managed,
                 provider_hint: None,
             },
             created_at: time.clone(),
@@ -281,7 +281,7 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
     Err(invalid("Choose a different Connected Folder name."))
 }
 pub fn disconnect_linked_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
-    if folder.location.storage != "linked" {
+    if folder.location.storage != crate::FolderStorage::Linked {
         return Err(invalid("A linked Connected Folder is required."));
     }
     unregister_folder(state, folder).map(|_| ())
@@ -293,7 +293,7 @@ pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<b
     let lease = locked(state)?;
     let (mut registry, _) = registry_data(state)?;
     registered_index(&registry, folder)?;
-    if folder.location.storage == "linked" {
+    if folder.location.storage == crate::FolderStorage::Linked {
         // Disconnect retires the registration and its cache. There is no
         // content effect to authorize with the portable manifest.
         root_dir_no_link(&folder.root)?;
@@ -305,7 +305,7 @@ pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<b
         "connectedFolderRoot":folder.root,"storage":folder.location.storage,
         "managedBase":null, "managedRootIdentity":null, "managedRootClaimed":false,
         "phase":"requested","requestedAt":now()});
-    if folder.location.storage == "managed" {
+    if folder.location.storage == crate::FolderStorage::Managed {
         intent["folderDisposition"] = json!("preserve");
     }
     if registry.get("pendingRemovals").is_none() {
@@ -370,7 +370,7 @@ fn cleanup_cache(
     check()?;
     crate::checkpoint::restore_recovery::recover_cache(state, folder, &held)?;
     check()?;
-    crate::checkpoint::clear_stage(&held)?;
+    crate::checkpoint::entries::clear_stage(&held)?;
     check()?;
     unix::unlinkat(&bucket, claim.as_str(), AtFlags::REMOVEDIR)?;
     unix::fsync(&bucket)?;
@@ -402,7 +402,7 @@ fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::R
         .find(|f| {
             intent["connectedFolderId"] == f.id
                 && intent["connectedFolderRoot"] == json!(f.root)
-                && intent["storage"] == f.location.storage
+                && intent["storage"] == f.location.storage.as_str()
         })
         .ok_or_else(|| invalid("The Connected Folder registration changed."))?;
     if !preserve_intent(intent)

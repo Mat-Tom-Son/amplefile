@@ -35,6 +35,10 @@ occupies those 44 px. The three controls align exactly when the release
 slot is projected out. The raw measurements still fail. Browser is
 deferred in the preview. [FE-WIN-026](../../../parity-register/FE-WIN.json)
 
+Including the screen y origin, 93 of 113 comparisons meet the tolerance
+in each run. Six styled folder and Chat marks and five Info controls
+exceed 2 px vertically, with maxima of 2.891 px and 2.969 px respectively.
+
 The three suggestion chips, input, Send button and model control sit 5 px
 high at Standard and 10 px high at Large. The model control is 15 px wider
 at Standard and 21 px wider at Large. The round keeps layout changes in

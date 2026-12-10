@@ -507,6 +507,233 @@ fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     )?;
     Ok(Output::act(name, id, data))
 }
+fn execute_files(root: &Path, files: Files) -> io::Result<Output> {
+    let (scope, act) = match files {
+        Files::Move { selected, to } => {
+            let to = to
+                .filter(|path| !path.as_os_str().is_empty())
+                .ok_or_else(|| arguments::usage("Provide --to <folder-in-connected-folder>."))?;
+            (
+                selected.scope,
+                FolderAct::Move {
+                    path: selected.path,
+                    to,
+                },
+            )
+        }
+        Files::Delete(selected) => (
+            selected.scope,
+            FolderAct::Delete {
+                path: selected.path,
+            },
+        ),
+        Files::Rename { selected, name } => (
+            selected.scope,
+            FolderAct::Rename {
+                path: selected.path,
+                name,
+            },
+        ),
+        Files::Create(f) => (
+            f.scope,
+            FolderAct::Create {
+                path: f.path,
+                directory: false,
+            },
+        ),
+        Files::Mkdir(f) => (
+            f.scope,
+            FolderAct::Create {
+                path: f.path,
+                directory: true,
+            },
+        ),
+        Files::Add { scope, sources, to } => (
+            scope,
+            FolderAct::Add {
+                sources: sources
+                    .into_iter()
+                    .map(std::path::absolute)
+                    .collect::<io::Result<Vec<_>>>()?,
+                to: to.into(),
+            },
+        ),
+    };
+    perform(root, scope, act)
+}
+
+fn execute_history(root: &Path, history: History) -> io::Result<Output> {
+    use amplefile_host::HistoryAct;
+    let (scope, act) = match history {
+        History::Read {
+            selected,
+            checkpoint,
+            offset_bytes,
+            length_bytes,
+            expected_sha256,
+        } => (
+            selected.scope,
+            HistoryAct::Read {
+                path: selected.path,
+                checkpoint,
+                offset: offset_bytes,
+                length: length_bytes,
+                expected_sha256,
+            },
+        ),
+        History::Diff {
+            selected,
+            from_checkpoint,
+            to_checkpoint,
+        } => (
+            selected.scope,
+            HistoryAct::Diff {
+                path: selected.path,
+                from: from_checkpoint,
+                to: to_checkpoint,
+            },
+        ),
+        History::Restore { scope, checkpoint } => (scope, HistoryAct::Restore(checkpoint)),
+        History::List { scope, page } => (scope, HistoryAct::List(page.into())),
+        History::Save { scope, label } => (scope, HistoryAct::Save(label)),
+        History::Versions { scope, path, page } => (
+            scope,
+            HistoryAct::Versions {
+                path,
+                page: page.into(),
+            },
+        ),
+        History::RestoreFile {
+            scope,
+            path,
+            version,
+        } => (scope, HistoryAct::RestoreFile { path, version }),
+    };
+    perform(root, scope, FolderAct::History(act))
+}
+
+fn execute_appearance(root: &Path, action: Appearance) -> io::Result<Output> {
+    use amplefile_host::AppearanceAct;
+    let (scope, act) = match action {
+        Appearance::Apply {
+            scope,
+            proposal,
+            color,
+            icon,
+            banner_image,
+        } => (
+            scope,
+            AppearanceAct::Apply {
+                proposal: proposal.map(std::path::absolute).transpose()?,
+                color,
+                icon,
+                banner_image: banner_image.map(std::path::absolute).transpose()?,
+            },
+        ),
+        Appearance::Reset(s) => (s, AppearanceAct::Reset),
+        Appearance::Undo(s) => (s, AppearanceAct::Undo),
+    };
+    perform(root, scope, FolderAct::Appearance(act))
+}
+
+fn execute_role(root: &Path, role: Role) -> io::Result<Output> {
+    let (scope, act) = match role {
+        Role::Show(s) => (s, FolderAct::RoleShow),
+        Role::Clear(s) => (s, FolderAct::RoleClear),
+        Role::Set {
+            scope,
+            purpose,
+            ask_for,
+            produces,
+            accepts,
+        } => {
+            let multiline = |text: &str| {
+                text.chars().any(|ch| {
+                    ch.is_control()
+                        || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
+            };
+            if purpose
+                .as_ref()
+                .is_some_and(|text| text.encode_utf16().count() > 280 || multiline(text))
+            {
+                return Err(invalid(
+                    "--purpose must be at most 280 characters and one line.",
+                ));
+            }
+            for (flag, entries) in [
+                ("--ask-for", &ask_for),
+                ("--produces", &produces),
+                ("--accepts", &accepts),
+            ] {
+                let Some(entries) = entries else {
+                    continue;
+                };
+                if entries.len() > 8 {
+                    return Err(invalid(&format!("{flag} can be given at most 8 times.")));
+                }
+                if entries
+                    .iter()
+                    .any(|entry| entry.encode_utf16().count() > 140 || multiline(entry))
+                {
+                    return Err(invalid(&format!(
+                        "{flag} entries must each be at most 140 characters and one line."
+                    )));
+                }
+            }
+            if purpose.is_none() && ask_for.is_none() && produces.is_none() && accepts.is_none() {
+                return Err(invalid(
+                    "Provide at least one of --purpose <text>, --ask-for <text>, --produces <text>, --accepts <text>. Use 'connected-folders role clear' to remove the Role.",
+                ));
+            }
+            (
+                scope,
+                FolderAct::RoleSet(amplefile_core::RoleFields {
+                    purpose,
+                    ask_for,
+                    produces,
+                    accepts,
+                }),
+            )
+        }
+    };
+    perform(root, scope, act)
+}
+
+fn execute_worker(root: &Path, worker: Worker) -> io::Result<Output> {
+    let (scope, act) = match worker {
+        Worker::Instructions { scope, input } => {
+            let append = input.append.is_some();
+            let text = if let Some(path) = input.instructions_file {
+                CliFile::Instructions.read(&path)?
+            } else {
+                input.append.or(input.instructions).unwrap_or_default()
+            };
+            (scope, FolderAct::WorkerInstructions { text, append })
+        }
+        Worker::Show(scope) => (scope, FolderAct::WorkerShow),
+        Worker::Model {
+            scope,
+            provider,
+            model,
+        } => (scope, FolderAct::WorkerModel { provider, model }),
+    };
+    perform(root, scope, act)
+}
+
+fn execute_requests(root: &Path, action: Requests) -> io::Result<Output> {
+    let (id, target, command) = match action {
+        Requests::Checklist(args) => return engine_operations::checklist(root, args),
+        Requests::List(receipt) => (receipt.get(), None, "requests.list"),
+        Requests::Show { request, receipt } => (receipt.get(), Some(request), "requests.show"),
+    };
+    Ok(Output::act(
+        command,
+        id,
+        client(root)?.request_read(id, &env::current_dir()?, target.as_deref())?,
+    ))
+}
+
 fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
     match cli {
         Action::Jobs(jobs) => engine_operations::jobs(&root, jobs),
@@ -582,111 +809,8 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
                 )
             }
         }
-        Action::Files(files) => {
-            let (scope, act) = match files {
-                Files::Move { selected, to } => {
-                    let to = to
-                        .filter(|path| !path.as_os_str().is_empty())
-                        .ok_or_else(|| {
-                            arguments::usage("Provide --to <folder-in-connected-folder>.")
-                        })?;
-                    (
-                        selected.scope,
-                        FolderAct::Move {
-                            path: selected.path,
-                            to,
-                        },
-                    )
-                }
-                Files::Delete(selected) => (
-                    selected.scope,
-                    FolderAct::Delete {
-                        path: selected.path,
-                    },
-                ),
-                Files::Rename { selected, name } => (
-                    selected.scope,
-                    FolderAct::Rename {
-                        path: selected.path,
-                        name,
-                    },
-                ),
-                Files::Create(f) => (
-                    f.scope,
-                    FolderAct::Create {
-                        path: f.path,
-                        directory: false,
-                    },
-                ),
-                Files::Mkdir(f) => (
-                    f.scope,
-                    FolderAct::Create {
-                        path: f.path,
-                        directory: true,
-                    },
-                ),
-                Files::Add { scope, sources, to } => (
-                    scope,
-                    FolderAct::Add {
-                        sources: sources
-                            .into_iter()
-                            .map(std::path::absolute)
-                            .collect::<io::Result<Vec<_>>>()?,
-                        to: to.into(),
-                    },
-                ),
-            };
-            perform(&root, scope, act)
-        }
-        Action::History(history) => {
-            use amplefile_host::HistoryAct;
-            let (scope, act) = match history {
-                History::Read {
-                    selected,
-                    checkpoint,
-                    offset_bytes,
-                    length_bytes,
-                    expected_sha256,
-                } => (
-                    selected.scope,
-                    HistoryAct::Read {
-                        path: selected.path,
-                        checkpoint,
-                        offset: offset_bytes,
-                        length: length_bytes,
-                        expected_sha256,
-                    },
-                ),
-                History::Diff {
-                    selected,
-                    from_checkpoint,
-                    to_checkpoint,
-                } => (
-                    selected.scope,
-                    HistoryAct::Diff {
-                        path: selected.path,
-                        from: from_checkpoint,
-                        to: to_checkpoint,
-                    },
-                ),
-                History::Restore { scope, checkpoint } => (scope, HistoryAct::Restore(checkpoint)),
-                History::List { scope, page } => (scope, HistoryAct::List(page.into())),
-                History::Save { scope, label } => (scope, HistoryAct::Save(label)),
-                History::Versions { scope, path, page } => (
-                    scope,
-                    HistoryAct::Versions {
-                        path,
-                        page: page.into(),
-                    },
-                ),
-                History::RestoreFile {
-                    scope,
-                    path,
-                    version,
-                } => (scope, HistoryAct::RestoreFile { path, version }),
-            };
-            perform(&root, scope, FolderAct::History(act))
-        }
+        Action::Files(files) => execute_files(&root, files),
+        Action::History(history) => execute_history(&root, history),
         Action::ConnectedFolders(ConnectedFolders::Rename { scope, name }) => {
             perform(&root, scope, FolderAct::RenameFolder(name))
         }
@@ -710,115 +834,10 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
             Ok(Output::act("connected-folders.create", id, data))
         }
         Action::ConnectedFolders(ConnectedFolders::Appearance(action)) => {
-            use amplefile_host::AppearanceAct;
-            let (scope, act) = match action {
-                Appearance::Apply {
-                    scope,
-                    proposal,
-                    color,
-                    icon,
-                    banner_image,
-                } => (
-                    scope,
-                    AppearanceAct::Apply {
-                        proposal: proposal.map(std::path::absolute).transpose()?,
-                        color,
-                        icon,
-                        banner_image: banner_image.map(std::path::absolute).transpose()?,
-                    },
-                ),
-                Appearance::Reset(s) => (s, AppearanceAct::Reset),
-                Appearance::Undo(s) => (s, AppearanceAct::Undo),
-            };
-            perform(&root, scope, FolderAct::Appearance(act))
+            execute_appearance(&root, action)
         }
-        Action::ConnectedFolders(ConnectedFolders::Role(role)) => {
-            let (scope, act) = match role {
-                Role::Show(s) => (s, FolderAct::RoleShow),
-                Role::Clear(s) => (s, FolderAct::RoleClear),
-                Role::Set {
-                    scope,
-                    purpose,
-                    ask_for,
-                    produces,
-                    accepts,
-                } => {
-                    let multiline = |text: &str| {
-                        text.chars().any(|ch| {
-                            ch.is_control()
-                                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-                        })
-                    };
-                    if purpose
-                        .as_ref()
-                        .is_some_and(|text| text.encode_utf16().count() > 280 || multiline(text))
-                    {
-                        return Err(invalid(
-                            "--purpose must be at most 280 characters and one line.",
-                        ));
-                    }
-                    for (flag, entries) in [
-                        ("--ask-for", &ask_for),
-                        ("--produces", &produces),
-                        ("--accepts", &accepts),
-                    ] {
-                        let Some(entries) = entries else {
-                            continue;
-                        };
-                        if entries.len() > 8 {
-                            return Err(invalid(&format!("{flag} can be given at most 8 times.")));
-                        }
-                        if entries
-                            .iter()
-                            .any(|entry| entry.encode_utf16().count() > 140 || multiline(entry))
-                        {
-                            return Err(invalid(&format!(
-                                "{flag} entries must each be at most 140 characters and one line."
-                            )));
-                        }
-                    }
-                    if purpose.is_none()
-                        && ask_for.is_none()
-                        && produces.is_none()
-                        && accepts.is_none()
-                    {
-                        return Err(invalid(
-                            "Provide at least one of --purpose <text>, --ask-for <text>, --produces <text>, --accepts <text>. Use 'connected-folders role clear' to remove the Role.",
-                        ));
-                    }
-                    (
-                        scope,
-                        FolderAct::RoleSet(amplefile_core::RoleFields {
-                            purpose,
-                            ask_for,
-                            produces,
-                            accepts,
-                        }),
-                    )
-                }
-            };
-            perform(&root, scope, act)
-        }
-        Action::ConnectedFolders(ConnectedFolders::Worker(worker)) => {
-            let (scope, act) = match worker {
-                Worker::Instructions { scope, input } => {
-                    let append = input.append.is_some();
-                    let text = if let Some(path) = input.instructions_file {
-                        CliFile::Instructions.read(&path)?
-                    } else {
-                        input.append.or(input.instructions).unwrap_or_default()
-                    };
-                    (scope, FolderAct::WorkerInstructions { text, append })
-                }
-                Worker::Show(scope) => (scope, FolderAct::WorkerShow),
-                Worker::Model {
-                    scope,
-                    provider,
-                    model,
-                } => (scope, FolderAct::WorkerModel { provider, model }),
-            };
-            perform(&root, scope, act)
-        }
+        Action::ConnectedFolders(ConnectedFolders::Role(role)) => execute_role(&root, role),
+        Action::ConnectedFolders(ConnectedFolders::Worker(worker)) => execute_worker(&root, worker),
         Action::Tasks(Tasks::List(s)) => read("tasks.list", &root, s),
         Action::ConnectedFolders(ConnectedFolders::List(s)) => {
             read("connected-folders.list", &root, s)
@@ -832,9 +851,10 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
                 return Err(invalid("Provide an absolute folder path."));
             }
             let id = receipt.get();
-            let f = client(&root)?
-                .with_parent(parent_task)
-                .register(id, &path, Surface::Cli)?;
+            let f =
+                client(&root)?
+                    .with_parent(parent_task)
+                    .register_folder(id, &path, Surface::Cli)?;
             Ok(Output::act(
                 "connected-folders.register",
                 id,
@@ -844,20 +864,7 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
         Action::Chats(Chats::List(s)) => perform(&root, s, FolderAct::Chats),
         Action::Chat(chat) => conversation::execute(&root, chat, false),
         Action::Agent(agent) => conversation::agent(&root, agent),
-        Action::Requests(action) => {
-            let (id, target, command) = match action {
-                Requests::Checklist(args) => return engine_operations::checklist(&root, args),
-                Requests::List(receipt) => (receipt.get(), None, "requests.list"),
-                Requests::Show { request, receipt } => {
-                    (receipt.get(), Some(request), "requests.show")
-                }
-            };
-            Ok(Output::act(
-                command,
-                id,
-                client(&root)?.request_read(id, &env::current_dir()?, target.as_deref())?,
-            ))
-        }
+        Action::Requests(action) => execute_requests(&root, action),
         Action::Receipts(Receipts::Show {
             id: target,
             receipt,
@@ -877,27 +884,59 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
         }
     }
 }
-fn error_info(e: &io::Error) -> (&'static str, u8) {
-    match e.kind() {
-        io::ErrorKind::InvalidInput => ("usage", 2),
-        io::ErrorKind::NotFound => ("notFound", 3),
-        io::ErrorKind::PermissionDenied => ("permissionDenied", 4),
-        io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => ("conflict", 5),
-        io::ErrorKind::NotConnected | io::ErrorKind::ConnectionRefused => ("unavailable", 6),
-        io::ErrorKind::TimedOut => ("timeout", 7),
-        io::ErrorKind::InvalidData => ("protocolError", 8),
-        _ => ("failure", 1),
+#[derive(Clone, Copy)]
+enum CommandFailure {
+    Usage,
+    Missing,
+    Denied,
+    Conflict,
+    Unavailable,
+    Timeout,
+    TransportTimeout,
+    Protocol,
+    Failure,
+}
+
+impl From<&io::Error> for CommandFailure {
+    fn from(error: &io::Error) -> Self {
+        if error
+            .get_ref()
+            .is_some_and(|error| error.is::<amplefile_host::CliTransportTimeout>())
+        {
+            return Self::TransportTimeout;
+        }
+        match error.kind() {
+            io::ErrorKind::InvalidInput => Self::Usage,
+            io::ErrorKind::NotFound => Self::Missing,
+            io::ErrorKind::PermissionDenied => Self::Denied,
+            io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => Self::Conflict,
+            io::ErrorKind::NotConnected | io::ErrorKind::ConnectionRefused => Self::Unavailable,
+            io::ErrorKind::TimedOut => Self::Timeout,
+            io::ErrorKind::InvalidData => Self::Protocol,
+            _ => Self::Failure,
+        }
     }
 }
+
+impl CommandFailure {
+    fn output(self) -> (&'static str, u8) {
+        match self {
+            Self::Usage => ("usage", 2),
+            Self::Missing => ("notFound", 3),
+            Self::Denied => ("permissionDenied", 4),
+            Self::Conflict => ("conflict", 5),
+            Self::Unavailable => ("unavailable", 6),
+            Self::Timeout => ("timeout", 7),
+            Self::TransportTimeout => ("timeout", 124),
+            Self::Protocol => ("protocolError", 8),
+            Self::Failure => ("failure", 1),
+        }
+    }
+}
+
 fn fail(e: io::Error, json_output: bool) -> ExitCode {
-    let (code, n) = if e
-        .get_ref()
-        .is_some_and(|e| e.is::<amplefile_host::CliTransportTimeout>())
-    {
-        ("timeout", 124)
-    } else {
-        error_info(&e)
-    };
+    let failure = CommandFailure::from(&e);
+    let (code, n) = failure.output();
     let receipt = e
         .get_ref()
         .and_then(|err| err.downcast_ref::<amplefile_host::ReceiptError>())
@@ -913,7 +952,7 @@ fn fail(e: io::Error, json_output: bool) -> ExitCode {
             serde_json::to_string_pretty(&output).unwrap_or_default()
         );
     } else {
-        if code == "usage" && message.ends_with(arguments::USAGE_HINT) {
+        if matches!(failure, CommandFailure::Usage) && message.ends_with(arguments::USAGE_HINT) {
             eprintln!("{message}");
         } else {
             eprintln!("AmpleFile: {message}");

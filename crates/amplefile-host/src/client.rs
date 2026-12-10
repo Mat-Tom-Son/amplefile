@@ -5,6 +5,7 @@ use crate::{
     login_environment,
     wire::{self, Command, Request, Response},
 };
+use amplefile_core::RecoverPoison;
 use amplefile_engine::{TurnRecord, TurnRequest};
 use serde::de::DeserializeOwned;
 use std::{
@@ -44,14 +45,11 @@ struct EngineStart {
 impl EngineStart {
     fn wait(&self, root: &Path) -> io::Result<HostClient> {
         let failure = {
-            let result = self
-                .result
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let result = self.result.lock().recover_poison();
             let completed = self
                 .finished
                 .wait_while(result, |result| result.is_none())
-                .unwrap_or_else(|error| error.into_inner());
+                .recover_poison();
             match completed.as_ref() {
                 Some(Ok(client)) => return Ok(client.clone()),
                 Some(Err((kind, message))) => io::Error::new(*kind, message.clone()),
@@ -77,15 +75,8 @@ impl Drop for EngineStartGuard<'_> {
                 "AmpleFile Engine startup was interrupted.".into(),
             ))
         });
-        *self
-            .start
-            .result
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(result);
-        *self
-            .starting
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = None;
+        *self.start.result.lock().recover_poison() = Some(result);
+        *self.starting.lock().recover_poison() = None;
         self.start.finished.notify_all();
     }
 }
@@ -98,7 +89,7 @@ fn start_desktop_engine(
     // One desktop process owns one interactive profile. Concurrent calls
     // keep the same attempt alive until each has received its result.
     static STARTING: Mutex<Option<Arc<EngineStart>>> = Mutex::new(None);
-    let mut current = STARTING.lock().unwrap_or_else(|error| error.into_inner());
+    let mut current = STARTING.lock().recover_poison();
     if let Some(start) = current.as_ref().cloned() {
         drop(current);
         return start.wait(root);
@@ -385,12 +376,13 @@ impl HostClient {
                 None => error,
             }
         })?;
-        if matches!(response, Response::ValueWithReceiptWarning(_))
+        let response = response.decode::<T>()?;
+        if matches!(response, Response::SuccessWithReceiptWarning(_))
             && let Some(handler) = self.receipt_warning
         {
             handler();
         }
-        response.into_result()
+        response.result()
     }
     pub fn harness_updates(
         &self,
@@ -736,6 +728,15 @@ impl HostClient {
         folder: &Path,
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
+        serde_json::to_value(self.register_folder(id, folder, surface)?).map_err(io::Error::other)
+    }
+
+    pub fn register_folder(
+        &self,
+        id: Uuid,
+        folder: &Path,
+        surface: Surface,
+    ) -> io::Result<crate::FolderReference> {
         self.call(Command::Register {
             parent: self.parent.clone(),
             id,
