@@ -39,12 +39,16 @@ def foreground_pixels(image, box):
                if max(abs(a - b) for a, b in zip(color, background)) >= 24)
 
 
-def check_chat_actions(path, box):
+def chat_actions_visible(image, box):
     x, y, w, h = box
     dots = (x + 5, y + h // 2 - 2, w - 10, 4)
+    return foreground_pixels(image.convert("RGB"), dots) >= 6
+
+
+def check_chat_actions(path, box):
     for shot, visible in (("sidebar.png", False), ("sidebar-hover.png", True)):
         with Image.open(path / shot) as image:
-            if (foreground_pixels(image.convert("RGB"), dots) >= 6) != visible:
+            if chat_actions_visible(image, box) != visible:
                 raise ValueError(f"{path.name} Chat Actions visibility differs in {shot}")
 
 

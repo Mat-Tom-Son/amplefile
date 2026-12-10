@@ -191,15 +191,22 @@ class Journey:
         self.find(r".*Review the Field Notes and Prepare a Long Summary.*", x=(0, 228))
 
     def sidebar_actions(self):
+        from check_sidebar import chat_actions_visible
+
         sidebar = (0, 228)
         title = re.escape(self.fixture["title"])
         chat = self.find(title + r" — Research Atlas.*", "button", sidebar)
         action = self.find("Actions for " + title + " in Research Atlas", "button", sidebar)
         x, y, w, h = chat.box
         self.xdo("mousemove", x + w // 2, y + h // 2)
-        time.sleep(0.3)
-        subprocess.run(["import", "-window", "root", self.output / "sidebar-hover.png"],
-                       check=True, timeout=10)
+        capture = self.output / "sidebar-hover.png"
+
+        def hover_painted():
+            subprocess.run(["import", "-window", "root", capture], check=True, timeout=10)
+            with Image.open(capture) as frame:
+                return chat_actions_visible(frame, action.box)
+
+        wait("the hovered Chat Actions glyph to paint", hover_painted)
         left, top, width, height = action.box
         self.click_at(left + width // 2, top + height // 2)
         self.find(r"Rename.*", "menu item|button", seconds=5)
