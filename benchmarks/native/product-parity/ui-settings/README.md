@@ -50,3 +50,113 @@ benchmarks/native/product-parity/ui-settings/build-update-candidate.sh
 /usr/bin/python3 -B benchmarks/native/product-parity/ui-settings/capture-update.py \
     "$(dirname "$VISUAL_RELEASE")" target/release target/ui-update-capture-large --text-size large
 ```
+
+## Paired measurements
+
+The before executable is the design-system baseline at `b1c256aa`. The after captures use the integrated Settings branch. `measurements.json` identifies the individual capture runs, including retries. When a release frame needed a separate run, the pair uses the same released binary, scene, theme and Text Size.
+
+Each score is the fraction of named on-screen AT-SPI rows that pair within the harness tolerance. The gate allows 2 px on position and size and requires equal font size when both sides expose it. The four counts are within tolerance, outside tolerance, 0.4.1 only and Rust only. Images show 0.4.1 on the left and Rust on the right.
+
+The visual gate remains open. Chromium and AccessKit expose several equivalent controls with different roles or names. Chromium's Settings scroll bounds also describe different extents. The preview File Manager and Command Line panes reflect the development identity. Visible differences remain in pane copy, provider and model states, and some dialog spacing and icon treatment.
+
+The Standard Connect Your AI frame and first provider row have identical bounds in both themes. The Large frame is 4 px taller in Rust. The dark Standard update frame and heading match exactly, with both footer buttons within 1 px.
+
+The aggregate scores use scenes with a before and after capture. The original development baseline has no update restart measurement. The paired update evidence uses the 0.4.1 RPM and the isolated 0.4.2-1 Rust candidate. [Capture identities](builds.json) · [Measurements](measurements.json)
+
+| Theme | Text Size | Before | After |
+| --- | --- | ---: | ---: |
+| Dark | 1.0 | 4.6% | 26.1% |
+| Light | 1.0 | 5.2% | 26.3% |
+| Dark | 1.2 | 11.9% | 26.0% |
+| Light | 1.2 | 11.9% | 25.9% |
+
+| Text scale | Theme | Surface | Before | After | Within / Outside / 0.4.1 Only / Rust Only | Pair |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| 1.0 | Dark | Appearance | 4.6% | 21.5% | 14 / 1 / 36 / 14 | [Pair](pairs/dark-1.0/settings-appearance-pair.png) |
+| 1.0 | Dark | AI Providers | 3.8% | 17.5% | 14 / 3 / 48 / 15 | [Pair](pairs/dark-1.0/settings-ai-providers-pair.png) |
+| 1.0 | Dark | AI Models | 5.0% | 23.3% | 14 / 2 / 37 / 7 | [Pair](pairs/dark-1.0/settings-ai-models-pair.png) |
+| 1.0 | Dark | Computer Control | 10.7% | 53.6% | 15 / 1 / 9 / 3 | [Pair](pairs/dark-1.0/settings-computer-control-pair.png) |
+| 1.0 | Dark | Search | 10.3% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/dark-1.0/settings-search-pair.png) |
+| 1.0 | Dark | Automations | 11.5% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/dark-1.0/settings-automations-pair.png) |
+| 1.0 | Dark | Command Line | 6.1% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/dark-1.0/settings-command-line-pair.png) |
+| 1.0 | Dark | File Manager | 5.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/dark-1.0/settings-file-manager-pair.png) |
+| 1.0 | Dark | Recently Deleted | 7.1% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/dark-1.0/settings-recently-deleted-pair.png) |
+| 1.0 | Dark | Shortcut Keys | 2.7% | 12.4% | 14 / 3 / 72 / 24 | [Pair](pairs/dark-1.0/settings-shortcut-keys-pair.png) |
+| 1.0 | Dark | About | 8.1% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/dark-1.0/settings-about-pair.png) |
+| 1.0 | Dark | Rename | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/dark-1.0/rename-pair.png) |
+| 1.0 | Dark | New Folder | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/dark-1.0/new-folder-pair.png) |
+| 1.0 | Dark | New Connected Folder | 9.1% | 54.5% | 6 / 1 / 4 / 0 | [Pair](pairs/dark-1.0/new-connected-folder-pair.png) |
+| 1.0 | Dark | Delete | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.0/delete-pair.png) |
+| 1.0 | Dark | Go to Folder | 6.7% | 16.7% | 2 / 2 / 7 / 1 | [Pair](pairs/dark-1.0/go-to-folder-pair.png) |
+| 1.0 | Dark | Move Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/dark-1.0/move-conflict-pair.png) |
+| 1.0 | Dark | Copy Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/dark-1.0/copy-conflict-pair.png) |
+| 1.0 | Dark | Customize Connected Folder | 0.5% | 5.4% | 5 / 58 / 28 / 2 | [Pair](pairs/dark-1.0/customize-pair.png) |
+| 1.0 | Dark | Connect Your AI | 2.5% | 23.5% | 8 / 0 / 23 / 3 | [Pair](pairs/dark-1.0/connect-ai-pair.png) |
+| 1.0 | Dark | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.0/recently-deleted-confirmation-pair.png) |
+| 1.0 | Dark | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.0/update-restart-pair.png) |
+| 1.0 | Light | Appearance | 4.6% | 21.5% | 14 / 1 / 36 / 14 | [Pair](pairs/light-1.0/settings-appearance-pair.png) |
+| 1.0 | Light | AI Providers | 3.8% | 17.5% | 14 / 3 / 48 / 15 | [Pair](pairs/light-1.0/settings-ai-providers-pair.png) |
+| 1.0 | Light | AI Models | 5.0% | 23.3% | 14 / 2 / 37 / 7 | [Pair](pairs/light-1.0/settings-ai-models-pair.png) |
+| 1.0 | Light | Computer Control | 10.7% | 53.6% | 15 / 1 / 9 / 3 | [Pair](pairs/light-1.0/settings-computer-control-pair.png) |
+| 1.0 | Light | Search | 10.3% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/light-1.0/settings-search-pair.png) |
+| 1.0 | Light | Automations | 11.5% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/light-1.0/settings-automations-pair.png) |
+| 1.0 | Light | Command Line | 6.1% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/light-1.0/settings-command-line-pair.png) |
+| 1.0 | Light | File Manager | 5.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/light-1.0/settings-file-manager-pair.png) |
+| 1.0 | Light | Recently Deleted | 7.1% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/light-1.0/settings-recently-deleted-pair.png) |
+| 1.0 | Light | Shortcut Keys | 2.7% | 12.4% | 14 / 3 / 72 / 24 | [Pair](pairs/light-1.0/settings-shortcut-keys-pair.png) |
+| 1.0 | Light | About | 8.1% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/light-1.0/settings-about-pair.png) |
+| 1.0 | Light | Rename | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/light-1.0/rename-pair.png) |
+| 1.0 | Light | New Folder | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/light-1.0/new-folder-pair.png) |
+| 1.0 | Light | New Connected Folder | 9.1% | 54.5% | 6 / 1 / 4 / 0 | [Pair](pairs/light-1.0/new-connected-folder-pair.png) |
+| 1.0 | Light | Delete | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.0/delete-pair.png) |
+| 1.0 | Light | Go to Folder | 6.7% | 26.7% | 4 / 1 / 6 / 4 | [Pair](pairs/light-1.0/go-to-folder-pair.png) |
+| 1.0 | Light | Move Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/light-1.0/move-conflict-pair.png) |
+| 1.0 | Light | Copy Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/light-1.0/copy-conflict-pair.png) |
+| 1.0 | Light | Customize Connected Folder | 1.0% | 5.4% | 5 / 58 / 28 / 2 | [Pair](pairs/light-1.0/customize-pair.png) |
+| 1.0 | Light | Connect Your AI | 2.5% | 23.5% | 8 / 0 / 23 / 3 | [Pair](pairs/light-1.0/connect-ai-pair.png) |
+| 1.0 | Light | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.0/recently-deleted-confirmation-pair.png) |
+| 1.0 | Light | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.0/update-restart-pair.png) |
+| 1.2 | Dark | Appearance | 12.3% | 21.5% | 14 / 1 / 36 / 14 | [Pair](pairs/dark-1.2/settings-appearance-pair.png) |
+| 1.2 | Dark | AI Providers | 10.0% | 17.5% | 14 / 3 / 48 / 15 | [Pair](pairs/dark-1.2/settings-ai-providers-pair.png) |
+| 1.2 | Dark | AI Models | 13.3% | 23.3% | 14 / 2 / 37 / 7 | [Pair](pairs/dark-1.2/settings-ai-models-pair.png) |
+| 1.2 | Dark | Computer Control | 28.6% | 53.6% | 15 / 1 / 9 / 3 | [Pair](pairs/dark-1.2/settings-computer-control-pair.png) |
+| 1.2 | Dark | Search | 27.6% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/dark-1.2/settings-search-pair.png) |
+| 1.2 | Dark | Automations | 30.8% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/dark-1.2/settings-automations-pair.png) |
+| 1.2 | Dark | Command Line | 16.3% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/dark-1.2/settings-command-line-pair.png) |
+| 1.2 | Dark | File Manager | 14.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/dark-1.2/settings-file-manager-pair.png) |
+| 1.2 | Dark | Recently Deleted | 19.0% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/dark-1.2/settings-recently-deleted-pair.png) |
+| 1.2 | Dark | Shortcut Keys | 7.1% | 14.3% | 16 / 1 / 72 / 23 | [Pair](pairs/dark-1.2/settings-shortcut-keys-pair.png) |
+| 1.2 | Dark | About | 21.6% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/dark-1.2/settings-about-pair.png) |
+| 1.2 | Dark | Rename | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/dark-1.2/rename-pair.png) |
+| 1.2 | Dark | New Folder | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/dark-1.2/new-folder-pair.png) |
+| 1.2 | Dark | New Connected Folder | 9.1% | 54.5% | 6 / 1 / 4 / 0 | [Pair](pairs/dark-1.2/new-connected-folder-pair.png) |
+| 1.2 | Dark | Delete | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.2/delete-pair.png) |
+| 1.2 | Dark | Go to Folder | 6.7% | 26.7% | 4 / 1 / 6 / 4 | [Pair](pairs/dark-1.2/go-to-folder-pair.png) |
+| 1.2 | Dark | Move Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/dark-1.2/move-conflict-pair.png) |
+| 1.2 | Dark | Copy Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/dark-1.2/copy-conflict-pair.png) |
+| 1.2 | Dark | Customize Connected Folder | 1.1% | 4.3% | 4 / 58 / 28 / 3 | [Pair](pairs/dark-1.2/customize-pair.png) |
+| 1.2 | Dark | Connect Your AI | 2.5% | 14.7% | 5 / 3 / 23 / 3 | [Pair](pairs/dark-1.2/connect-ai-pair.png) |
+| 1.2 | Dark | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.2/recently-deleted-confirmation-pair.png) |
+| 1.2 | Dark | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/dark-1.2/update-restart-pair.png) |
+| 1.2 | Light | Appearance | 12.3% | 21.5% | 14 / 1 / 36 / 14 | [Pair](pairs/light-1.2/settings-appearance-pair.png) |
+| 1.2 | Light | AI Providers | 10.0% | 17.5% | 14 / 3 / 48 / 15 | [Pair](pairs/light-1.2/settings-ai-providers-pair.png) |
+| 1.2 | Light | AI Models | 13.3% | 23.3% | 14 / 2 / 37 / 7 | [Pair](pairs/light-1.2/settings-ai-models-pair.png) |
+| 1.2 | Light | Computer Control | 28.6% | 53.6% | 15 / 1 / 9 / 3 | [Pair](pairs/light-1.2/settings-computer-control-pair.png) |
+| 1.2 | Light | Search | 27.6% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/light-1.2/settings-search-pair.png) |
+| 1.2 | Light | Automations | 30.8% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/light-1.2/settings-automations-pair.png) |
+| 1.2 | Light | Command Line | 16.3% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/light-1.2/settings-command-line-pair.png) |
+| 1.2 | Light | File Manager | 14.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/light-1.2/settings-file-manager-pair.png) |
+| 1.2 | Light | Recently Deleted | 19.0% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/light-1.2/settings-recently-deleted-pair.png) |
+| 1.2 | Light | Shortcut Keys | 7.1% | 14.3% | 16 / 1 / 72 / 23 | [Pair](pairs/light-1.2/settings-shortcut-keys-pair.png) |
+| 1.2 | Light | About | 21.6% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/light-1.2/settings-about-pair.png) |
+| 1.2 | Light | Rename | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/light-1.2/rename-pair.png) |
+| 1.2 | Light | New Folder | 9.1% | 63.6% | 7 / 0 / 4 / 0 | [Pair](pairs/light-1.2/new-folder-pair.png) |
+| 1.2 | Light | New Connected Folder | 9.1% | 54.5% | 6 / 1 / 4 / 0 | [Pair](pairs/light-1.2/new-connected-folder-pair.png) |
+| 1.2 | Light | Delete | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/delete-pair.png) |
+| 1.2 | Light | Go to Folder | 6.7% | 18.2% | 2 / 2 / 2 / 5 | [Pair](pairs/light-1.2/go-to-folder-pair.png) |
+| 1.2 | Light | Move Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/light-1.2/move-conflict-pair.png) |
+| 1.2 | Light | Copy Conflict | 4.8% | 25.0% | 5 / 2 / 13 / 0 | [Pair](pairs/light-1.2/copy-conflict-pair.png) |
+| 1.2 | Light | Customize Connected Folder | 1.1% | 4.3% | 4 / 58 / 28 / 3 | [Pair](pairs/light-1.2/customize-pair.png) |
+| 1.2 | Light | Connect Your AI | 2.5% | 14.7% | 5 / 3 / 23 / 3 | [Pair](pairs/light-1.2/connect-ai-pair.png) |
+| 1.2 | Light | Delete for Good | 11.1% | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/recently-deleted-confirmation-pair.png) |
+| 1.2 | Light | Restart to Update | — | 50.0% | 5 / 0 / 4 / 1 | [Pair](pairs/light-1.2/update-restart-pair.png) |

@@ -1,0 +1,210 @@
+{
+  "referenceTag": "linux-0.4.1",
+  "referenceRpmSha256": "8ab02740df6a7cbe7f2381a5a6fa7b8d25043013b7b73fce002a3057fd20ff6c",
+  "beforeRustSource": "b1c256aa15c01b49e6ea26aadb7cbd3f413b3e8e",
+  "updateRust": {
+    "source": "8aa5eff0",
+    "version": "0.4.2-1",
+    "desktopSha256": "4cbf2179dd09e14775cc7a7e3a21f9cc06b385ea1e01e82a627635be14bb5e6d"
+  },
+  "visualCaptures": {
+    "run-l6cazirl": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "0b92844018e5f9f439f90464a77d9a2d32f5ec2c",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "0f325d651fa3cd2be068bdf459f5b16cf7e910e1577e302d840d7173fcd093b0",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-fniswqh8": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "0b92844018e5f9f439f90464a77d9a2d32f5ec2c",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "0f325d651fa3cd2be068bdf459f5b16cf7e910e1577e302d840d7173fcd093b0",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-gf69k9dh": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "b1c256aa15c01b49e6ea26aadb7cbd3f413b3e8e",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "0f325d651fa3cd2be068bdf459f5b16cf7e910e1577e302d840d7173fcd093b0",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-zbrzg18k": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "f15823a8f02657c7e8820ea16468696bd7d04b38",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "0f325d651fa3cd2be068bdf459f5b16cf7e910e1577e302d840d7173fcd093b0",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-36tvozm5": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "dc0c808dc5f440fceab80ea2fc1562f0d2cf15c9",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "0f325d651fa3cd2be068bdf459f5b16cf7e910e1577e302d840d7173fcd093b0",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-zpk166bb": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "7c35107c8411b281836bcd6bbaff39d25cc3d696",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "0f325d651fa3cd2be068bdf459f5b16cf7e910e1577e302d840d7173fcd093b0",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-hpdcl__p": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "8aa5eff08c94e71ba352c5f36e4a370e3c08ca0d",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "7c84f2d8ac908da8f70b19c1e4c842329d9f472c069b1651c35c47ebc6c823cf",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-a7yg884d": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "35c80e4fc4fa24023af7856f1d20319c2bf85ae5",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "d5c7935c380633fda7479d89c8aba1c36d04dcfd4f30381a050e1ab2e766eddf",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-w4lg2bsn": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "04c9dd253fc7018ddae675e2e541fb85767c14e6",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "f2593732ae4b9f3b1c5b564ebcfe6699a531c3596a49421db1ff0d1893adad49",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-dhdw51vm": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "dc0c808dc5f440fceab80ea2fc1562f0d2cf15c9",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "10653173f386f8d0b8165693296bcaa0beac7df84ac90aa5c38054bca088a990",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-a1tjnmq9": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "3e999e94b00260c481c691ed09e5ee4b6f013464",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "10653173f386f8d0b8165693296bcaa0beac7df84ac90aa5c38054bca088a990",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-acvl_0n7": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "c83fcdb7c99cc715c92b4e764721e101091be799",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "10653173f386f8d0b8165693296bcaa0beac7df84ac90aa5c38054bca088a990",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-0h7gn_ms": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "c029a8d0b1e98c3ed0c57a1f427eb5f3f8eb3ab0",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "10653173f386f8d0b8165693296bcaa0beac7df84ac90aa5c38054bca088a990",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-wc_liyk3": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "8aa5eff08c94e71ba352c5f36e4a370e3c08ca0d",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "7c84f2d8ac908da8f70b19c1e4c842329d9f472c069b1651c35c47ebc6c823cf",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-7nqplwax": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "8aa5eff08c94e71ba352c5f36e4a370e3c08ca0d",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "d5c7935c380633fda7479d89c8aba1c36d04dcfd4f30381a050e1ab2e766eddf",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-8qe97pbb": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "8aa5eff08c94e71ba352c5f36e4a370e3c08ca0d",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "d5c7935c380633fda7479d89c8aba1c36d04dcfd4f30381a050e1ab2e766eddf",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-kvjv82d8": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "04c9dd253fc7018ddae675e2e541fb85767c14e6",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "f2593732ae4b9f3b1c5b564ebcfe6699a531c3596a49421db1ff0d1893adad49",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    },
+    "run-vujfd74d": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "0b92844018e5f9f439f90464a77d9a2d32f5ec2c",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "10653173f386f8d0b8165693296bcaa0beac7df84ac90aa5c38054bca088a990",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+        "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+      }
+    }
+  }
+}

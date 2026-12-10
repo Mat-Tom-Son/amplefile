@@ -1,0 +1,1807 @@
+{
+  "tolerances": {
+    "position_px": 2,
+    "size_px": 2,
+    "font_size_pt": 0
+  },
+  "aggregatesOnCommonCaptures": {
+    "dark-1.0": {
+      "before": {
+        "within": 43,
+        "outside": 228,
+        "reference only": 539,
+        "rust only": 128
+      },
+      "after": {
+        "within": 213,
+        "outside": 87,
+        "reference only": 417,
+        "rust only": 99
+      }
+    },
+    "light-1.0": {
+      "before": {
+        "within": 43,
+        "outside": 244,
+        "reference only": 430,
+        "rust only": 112
+      },
+      "after": {
+        "within": 215,
+        "outside": 86,
+        "reference only": 416,
+        "rust only": 102
+      }
+    },
+    "dark-1.2": {
+      "before": {
+        "within": 98,
+        "outside": 188,
+        "reference only": 430,
+        "rust only": 111
+      },
+      "after": {
+        "within": 213,
+        "outside": 87,
+        "reference only": 416,
+        "rust only": 102
+      }
+    },
+    "light-1.2": {
+      "before": {
+        "within": 98,
+        "outside": 188,
+        "reference only": 430,
+        "rust only": 111
+      },
+      "after": {
+        "within": 211,
+        "outside": 88,
+        "reference only": 412,
+        "rust only": 103
+      }
+    }
+  },
+  "surfaces": [
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-appearance",
+      "before": {
+        "within": 3,
+        "outside": 12,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "samePixels": 42.718,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-ai-providers",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "samePixels": 41.739,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-ai-models",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "samePixels": 43.918,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-computer-control",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "samePixels": 47.387,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-search",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "samePixels": 47.473,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-automations",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "samePixels": 47.316,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-command-line",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "samePixels": 41.574,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-file-manager",
+      "before": {
+        "within": 3,
+        "outside": 12,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "samePixels": 41.171,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-recently-deleted",
+      "before": {
+        "within": 3,
+        "outside": 15,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "after": {
+        "within": 15,
+        "outside": 3,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "samePixels": 45.235,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-shortcut-keys",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 72,
+        "rust only": 24
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 72,
+        "rust only": 24
+      },
+      "samePixels": 43.334,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "settings-about",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "after": {
+        "within": 15,
+        "outside": 2,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "samePixels": 46.982,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "rename",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 4.672,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "new-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 39.602,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "new-connected-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 6,
+        "outside": 1,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 39.456,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "delete",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 46.297,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "go-to-folder",
+      "before": {
+        "within": 1,
+        "outside": 4,
+        "reference only": 6,
+        "rust only": 4
+      },
+      "after": {
+        "within": 2,
+        "outside": 2,
+        "reference only": 7,
+        "rust only": 1
+      },
+      "samePixels": 59.553,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "move-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 47.865,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "copy-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 47.859,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "customize",
+      "before": {
+        "within": 1,
+        "outside": 45,
+        "reference only": 138,
+        "rust only": 22
+      },
+      "after": {
+        "within": 5,
+        "outside": 58,
+        "reference only": 28,
+        "rust only": 2
+      },
+      "samePixels": 46.435,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "connect-ai",
+      "before": {
+        "within": 1,
+        "outside": 1,
+        "reference only": 29,
+        "rust only": 9
+      },
+      "after": {
+        "within": 8,
+        "outside": 0,
+        "reference only": 23,
+        "rust only": 3
+      },
+      "samePixels": 42.336,
+      "referenceCapture": "run-hpdcl__p",
+      "rustCapture": "run-hpdcl__p"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "recently-deleted-confirmation",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 4.86,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.0",
+      "surface": "update-restart",
+      "before": null,
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 4.445,
+      "referenceCapture": "ui-update-capture",
+      "rustCapture": "ui-update-capture"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-appearance",
+      "before": {
+        "within": 3,
+        "outside": 12,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "samePixels": 42.913,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-ai-providers",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "samePixels": 41.953,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-ai-models",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "samePixels": 44.442,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-computer-control",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "samePixels": 46.876,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-search",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "samePixels": 46.91,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-automations",
+      "before": {
+        "within": 3,
+        "outside": 13,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "samePixels": 46.794,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-command-line",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "samePixels": 41.668,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-file-manager",
+      "before": {
+        "within": 3,
+        "outside": 12,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "samePixels": 41.178,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-recently-deleted",
+      "before": {
+        "within": 3,
+        "outside": 15,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "after": {
+        "within": 15,
+        "outside": 3,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "samePixels": 45.337,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-shortcut-keys",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 72,
+        "rust only": 24
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 72,
+        "rust only": 24
+      },
+      "samePixels": 42.834,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "settings-about",
+      "before": {
+        "within": 3,
+        "outside": 14,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "after": {
+        "within": 15,
+        "outside": 2,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "samePixels": 46.594,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "rename",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 8.178,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "new-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 38.408,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "new-connected-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 6,
+        "outside": 1,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 38.045,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "delete",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 45.918,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "go-to-folder",
+      "before": {
+        "within": 1,
+        "outside": 4,
+        "reference only": 6,
+        "rust only": 4
+      },
+      "after": {
+        "within": 4,
+        "outside": 1,
+        "reference only": 6,
+        "rust only": 4
+      },
+      "samePixels": 79.273,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "move-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 46.38,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "copy-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 46.374,
+      "referenceCapture": "run-w4lg2bsn",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "customize",
+      "before": {
+        "within": 1,
+        "outside": 61,
+        "reference only": 29,
+        "rust only": 6
+      },
+      "after": {
+        "within": 5,
+        "outside": 58,
+        "reference only": 28,
+        "rust only": 2
+      },
+      "samePixels": 40.714,
+      "referenceCapture": "run-a7yg884d",
+      "rustCapture": "run-a7yg884d"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "connect-ai",
+      "before": {
+        "within": 1,
+        "outside": 1,
+        "reference only": 29,
+        "rust only": 9
+      },
+      "after": {
+        "within": 8,
+        "outside": 0,
+        "reference only": 23,
+        "rust only": 3
+      },
+      "samePixels": 41.14,
+      "referenceCapture": "run-hpdcl__p",
+      "rustCapture": "run-hpdcl__p"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "recently-deleted-confirmation",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 9.196,
+      "referenceCapture": "run-0h7gn_ms",
+      "rustCapture": "run-w4lg2bsn"
+    },
+    {
+      "theme": "light",
+      "scale": "1.0",
+      "surface": "update-restart",
+      "before": null,
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 4.971,
+      "referenceCapture": "ui-update-capture",
+      "rustCapture": "ui-update-capture"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-appearance",
+      "before": {
+        "within": 8,
+        "outside": 7,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "samePixels": 40.707,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-ai-providers",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "samePixels": 39.922,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-ai-models",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "samePixels": 42.658,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-computer-control",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "samePixels": 46.904,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-search",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "samePixels": 46.963,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-automations",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "samePixels": 47.007,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-command-line",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "samePixels": 39.41,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-file-manager",
+      "before": {
+        "within": 8,
+        "outside": 7,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "samePixels": 39.936,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-recently-deleted",
+      "before": {
+        "within": 8,
+        "outside": 10,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "after": {
+        "within": 15,
+        "outside": 3,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "samePixels": 44.44,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-shortcut-keys",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 72,
+        "rust only": 24
+      },
+      "after": {
+        "within": 16,
+        "outside": 1,
+        "reference only": 72,
+        "rust only": 23
+      },
+      "samePixels": 43.558,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "settings-about",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "after": {
+        "within": 15,
+        "outside": 2,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "samePixels": 46.544,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "rename",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 37.272,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "new-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 37.602,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "new-connected-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 6,
+        "outside": 1,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 37.427,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "delete",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 44.936,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "go-to-folder",
+      "before": {
+        "within": 1,
+        "outside": 4,
+        "reference only": 6,
+        "rust only": 4
+      },
+      "after": {
+        "within": 4,
+        "outside": 1,
+        "reference only": 6,
+        "rust only": 4
+      },
+      "samePixels": 66.99,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "move-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 47.12,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "copy-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 47.112,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "customize",
+      "before": {
+        "within": 1,
+        "outside": 60,
+        "reference only": 29,
+        "rust only": 5
+      },
+      "after": {
+        "within": 4,
+        "outside": 58,
+        "reference only": 28,
+        "rust only": 3
+      },
+      "samePixels": 45.336,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "connect-ai",
+      "before": {
+        "within": 1,
+        "outside": 1,
+        "reference only": 29,
+        "rust only": 9
+      },
+      "after": {
+        "within": 5,
+        "outside": 3,
+        "reference only": 23,
+        "rust only": 3
+      },
+      "samePixels": 42.094,
+      "referenceCapture": "run-wc_liyk3",
+      "rustCapture": "run-wc_liyk3"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "recently-deleted-confirmation",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 4.873,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "dark",
+      "scale": "1.2",
+      "surface": "update-restart",
+      "before": null,
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 5.297,
+      "referenceCapture": "ui-update-capture-large",
+      "rustCapture": "ui-update-capture-large"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-appearance",
+      "before": {
+        "within": 8,
+        "outside": 7,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 36,
+        "rust only": 14
+      },
+      "samePixels": 40.9,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-ai-providers",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 48,
+        "rust only": 15
+      },
+      "samePixels": 40.275,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-ai-models",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 37,
+        "rust only": 7
+      },
+      "samePixels": 43.301,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-computer-control",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 9,
+        "rust only": 3
+      },
+      "samePixels": 46.406,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-search",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "after": {
+        "within": 15,
+        "outside": 1,
+        "reference only": 12,
+        "rust only": 1
+      },
+      "samePixels": 46.433,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-automations",
+      "before": {
+        "within": 8,
+        "outside": 8,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "after": {
+        "within": 14,
+        "outside": 2,
+        "reference only": 9,
+        "rust only": 1
+      },
+      "samePixels": 46.501,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-command-line",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "after": {
+        "within": 14,
+        "outside": 3,
+        "reference only": 28,
+        "rust only": 4
+      },
+      "samePixels": 39.39,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-file-manager",
+      "before": {
+        "within": 8,
+        "outside": 7,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "after": {
+        "within": 14,
+        "outside": 1,
+        "reference only": 27,
+        "rust only": 13
+      },
+      "samePixels": 39.926,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-recently-deleted",
+      "before": {
+        "within": 8,
+        "outside": 10,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "after": {
+        "within": 15,
+        "outside": 3,
+        "reference only": 19,
+        "rust only": 5
+      },
+      "samePixels": 44.59,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-shortcut-keys",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 72,
+        "rust only": 24
+      },
+      "after": {
+        "within": 16,
+        "outside": 1,
+        "reference only": 72,
+        "rust only": 23
+      },
+      "samePixels": 43.636,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "settings-about",
+      "before": {
+        "within": 8,
+        "outside": 9,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "after": {
+        "within": 15,
+        "outside": 2,
+        "reference only": 16,
+        "rust only": 4
+      },
+      "samePixels": 46.179,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "rename",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 36.526,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "new-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 7,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 36.705,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "new-connected-folder",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 6,
+        "outside": 1,
+        "reference only": 4,
+        "rust only": 0
+      },
+      "samePixels": 36.238,
+      "referenceCapture": "ui-settings-reference-supplement-large",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "delete",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 44.099,
+      "referenceCapture": "ui-settings-reference-supplement-large",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "go-to-folder",
+      "before": {
+        "within": 1,
+        "outside": 4,
+        "reference only": 6,
+        "rust only": 4
+      },
+      "after": {
+        "within": 2,
+        "outside": 2,
+        "reference only": 2,
+        "rust only": 5
+      },
+      "samePixels": 71.499,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "move-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 45.535,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "copy-conflict",
+      "before": {
+        "within": 1,
+        "outside": 5,
+        "reference only": 14,
+        "rust only": 1
+      },
+      "after": {
+        "within": 5,
+        "outside": 2,
+        "reference only": 13,
+        "rust only": 0
+      },
+      "samePixels": 45.527,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "customize",
+      "before": {
+        "within": 1,
+        "outside": 60,
+        "reference only": 29,
+        "rust only": 5
+      },
+      "after": {
+        "within": 4,
+        "outside": 58,
+        "reference only": 28,
+        "rust only": 3
+      },
+      "samePixels": 40.13,
+      "referenceCapture": "run-kvjv82d8",
+      "rustCapture": "run-kvjv82d8"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "connect-ai",
+      "before": {
+        "within": 1,
+        "outside": 1,
+        "reference only": 29,
+        "rust only": 9
+      },
+      "after": {
+        "within": 5,
+        "outside": 3,
+        "reference only": 23,
+        "rust only": 3
+      },
+      "samePixels": 40.92,
+      "referenceCapture": "run-wc_liyk3",
+      "rustCapture": "run-wc_liyk3"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "recently-deleted-confirmation",
+      "before": {
+        "within": 1,
+        "outside": 3,
+        "reference only": 5,
+        "rust only": 0
+      },
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 9.2,
+      "referenceCapture": "run-8qe97pbb",
+      "rustCapture": "run-8qe97pbb"
+    },
+    {
+      "theme": "light",
+      "scale": "1.2",
+      "surface": "update-restart",
+      "before": null,
+      "after": {
+        "within": 5,
+        "outside": 0,
+        "reference only": 4,
+        "rust only": 1
+      },
+      "samePixels": 5.778,
+      "referenceCapture": "ui-update-capture-large",
+      "rustCapture": "ui-update-capture-large"
+    }
+  ]
+}
