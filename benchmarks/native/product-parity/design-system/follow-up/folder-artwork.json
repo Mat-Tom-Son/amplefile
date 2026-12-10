@@ -1,0 +1,682 @@
+{
+  "light-1": [
+    {
+      "name": "Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31.296875,
+        306.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        47.296875,
+        334.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Review the Field Notes and Prepare a Long Summary for the Planning Meeting \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31.296875,
+        456.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Sort the Quarterly Research Notes by Date and Topic \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31.296875,
+        496.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Compare the North and South Field Studies Before the Workshop \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31.296875,
+        536.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Draft Follow-up Questions for the Field Research Interviews \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31.296875,
+        576.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    }
+  ],
+  "dark-1": [
+    {
+      "name": "Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31.296875,
+        306.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        47.296875,
+        334.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Review the Field Notes and Prepare a Long Summary for the Planning Meeting \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31.296875,
+        456.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Sort the Quarterly Research Notes by Date and Topic \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31.296875,
+        496.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Compare the North and South Field Studies Before the Workshop \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31.296875,
+        536.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Draft Follow-up Questions for the Field Research Interviews \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31.296875,
+        576.953125,
+        17.390625,
+        14.09375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "6.59375px",
+        "height": "2.39062px",
+        "top": "-1.5px",
+        "radius": "1.05px 1.05px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "1.95px",
+        "radius": "1.2px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.45px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    }
+  ],
+  "light-1.2": [
+    {
+      "name": "Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31,
+        365.090625,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        47,
+        398.684375,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Review the Field Notes and Prepare a Long Summary for the Planning Meeting \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31,
+        545.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Sort the Quarterly Research Notes by Date and Topic \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31,
+        593.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Compare the North and South Field Studies Before the Workshop \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31,
+        641.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Draft Follow-up Questions for the Field Research Interviews \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31,
+        689.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    }
+  ],
+  "dark-1.2": [
+    {
+      "name": "Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31,
+        365.090625,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        47,
+        398.684375,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Review the Field Notes and Prepare a Long Summary for the Planning Meeting \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31,
+        545.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Sort the Quarterly Research Notes by Date and Topic \u2014 Research Atlas",
+      "base": "#0e7490",
+      "box": [
+        31,
+        593.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.243922 0.563922 0.651765)",
+      "tab": {
+        "fill": "color(srgb 0.243922 0.563922 0.651765)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.414039 0.662039 0.730118)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3e90a6",
+        "front": "#6aa9ba"
+      }
+    },
+    {
+      "name": "Compare the North and South Field Studies Before the Workshop \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31,
+        641.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    },
+    {
+      "name": "Draft Follow-up Questions for the Field Research Interviews \u2014 Field Studies",
+      "base": "#0d74ce",
+      "box": [
+        31,
+        689.075,
+        20.875,
+        16.909375
+      ],
+      "body": "color(srgb 0.240784 0.563922 0.846274)",
+      "tab": {
+        "fill": "color(srgb 0.240784 0.563922 0.846274)",
+        "width": "7.90625px",
+        "height": "2.875px",
+        "top": "-1.8px",
+        "radius": "1.26px 1.26px 0px 0px"
+      },
+      "front": {
+        "fill": "color(srgb 0.411608 0.662039 0.880863)",
+        "top": "2.34px",
+        "radius": "1.44px",
+        "highlight": "rgba(255, 255, 255, 0.35) 0px 0.54px 0px 0px inset"
+      },
+      "fills": {
+        "tab": "#3d90d8",
+        "front": "#69a9e1"
+      }
+    }
+  ]
+}

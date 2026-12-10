@@ -47,7 +47,7 @@ impl SectionHeader {
 #[derive(Clone, Copy, Debug)]
 pub enum NavRowKind {
     Place { depth: usize },
-    Chat,
+    Chat { reserve_action: bool },
     ChildChat { depth: usize },
     Footer,
 }
@@ -73,12 +73,16 @@ impl NavRow {
                 NAV_LABEL_GAP,
                 NAV_END,
             ),
-            NavRowKind::Chat => (
+            NavRowKind::Chat { reserve_action } => (
                 ui.metrics.chat_row(),
                 NAV_GUTTER,
                 ICON_GUTTER,
                 NAV_LABEL_GAP,
-                NAV_END,
+                if reserve_action {
+                    NAV_ACTION_INSET + CHAT_HEADING_ACTION + SPACE_4
+                } else {
+                    NAV_END
+                },
             ),
             NavRowKind::ChildChat { depth } => (
                 ui.metrics.chat_row(),

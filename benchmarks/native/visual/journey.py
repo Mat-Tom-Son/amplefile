@@ -124,18 +124,22 @@ class Journey:
                 text=True, timeout=40)
             write_json(self.output / "sidebar-layout.json", json.loads(geometry))
         elif state == "sidebar" and "AMPLEFILE_VISUAL_SIDEBAR" in os.environ:
-            columns = {}
-            for line in (self.output / "states-app.log").read_text().splitlines():
-                if line.startswith("sidebar-layout\t"):
-                    _, part, key, *box = line.split("\t")
-                    columns.setdefault(key, {"id": key})[part] = list(map(float, box))
-                elif line.startswith("sidebar-style\t"):
-                    _, key, *style = line.split("\t")
-                    columns.setdefault(key, {"id": key})["style"] = list(map(float, style))
+            columns = self.sidebar_columns()
             if not columns:
                 raise RuntimeError("The sidebar geometry gate requires a debug Rust build")
-            write_json(self.output / "sidebar-layout.json", list(columns.values()))
+            write_json(self.output / "sidebar-layout.json", columns)
         print(f"captured {self.build}/{state}", flush=True)
+
+    def sidebar_columns(self):
+        columns = {}
+        for line in (self.output / "states-app.log").read_text().splitlines():
+            if line.startswith("sidebar-layout\t"):
+                _, part, key, *box = line.split("\t")
+                columns.setdefault(key, {"id": key})[part] = list(map(float, box))
+            elif line.startswith("sidebar-style\t"):
+                _, key, *style = line.split("\t")
+                columns.setdefault(key, {"id": key})["style"] = list(map(float, style))
+        return list(columns.values())
 
     def failure(self, state, error):
         message = str(error)
@@ -253,6 +257,30 @@ class Journey:
 
         wait("the hovered Chat Actions glyph to paint", hover_painted)
         left, top, width, height = action.box
+        clearances = {}
+        if self.build == "rust" and "AMPLEFILE_VISUAL_SIDEBAR" in os.environ:
+            def clearance():
+                for record in self.sidebar_columns():
+                    if "title" in record and "icon" in record:
+                        _, iy, _, ih = record["icon"]
+                        tx, _, tw, _ = record["title"]
+                        if y <= iy + ih / 2 < y + h:
+                            return round(left - tx - tw, 2)
+                return None
+
+            def reserved():
+                gap = clearance()
+                return gap if gap is not None and gap >= 2 else None
+
+            clearances["hover"] = wait("Chat title to clear the hovered action", reserved)
+            wait("the cleared Chat action and title to paint together", hover_painted)
+            self.xdo("mousemove", 0, HEIGHT - 1)
+            wait("the resting Chat title to use the label column",
+                 lambda: (gap := clearance()) is not None and gap < 2)
+            if not accessible(chat).queryComponent().grabFocus():
+                raise RuntimeError("Could not focus the Chat row through AT-SPI")
+            clearances["keyboard_focus"] = wait("Chat title to clear the focused action", reserved)
+            self.xdo("mousemove", pointer_x, pointer_y)
         self.click_at(left + width // 2, top + height // 2)
         self.find(r"Rename.*", "menu item|button", seconds=5)
         self.find(r"Delete.*", "menu item|button", seconds=5)
@@ -269,6 +297,7 @@ class Journey:
             "hover_menu": "pass",
             "right_click_menu": "pass",
             "folder_caret": "pass",
+            **({"label_clearance_px": clearances} if clearances else {}),
         })
 
     def tabs(self):
