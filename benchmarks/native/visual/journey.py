@@ -243,6 +243,7 @@ class Journey:
                 return gap if gap is not None and gap >= 2 else None
 
             clearances["hover"] = wait("Chat title to clear the hovered action", reserved)
+            wait("the cleared Chat action and title to paint together", hover_painted)
             self.xdo("mousemove", 0, HEIGHT - 1)
             wait("the resting Chat title to use the label column",
                  lambda: (gap := clearance()) is not None and gap < 2)
