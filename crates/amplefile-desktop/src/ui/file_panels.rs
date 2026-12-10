@@ -5,8 +5,8 @@ use gpui::{Div, Pixels, Rgba, div, prelude::*};
 pub struct PreviewFrame;
 
 impl PreviewFrame {
-    pub fn overlay() -> Div {
-        row().absolute().inset_0().justify_center()
+    pub fn overlay(top_chrome: Pixels) -> Div {
+        row().absolute().inset_0().top(-top_chrome).justify_center()
     }
 
     pub fn layout(ui: Ui, viewport: gpui::Size<Pixels>, line: Rgba) -> Div {
@@ -86,7 +86,7 @@ impl TrashBar {
             .text(div(), Text::Compact)
             .line_height(ui.metrics.font(Text::Compact) * 1.4)
             .min_w_0()
-            .flex_grow()
+            .flex_auto()
             .flex_basis(TRASH_NOTE_BASIS)
             .whitespace_normal()
             .text_color(ui.palette.subtle)
@@ -152,12 +152,17 @@ impl ItemInfo {
     }
 
     pub fn title(ui: Ui, label: impl Into<gpui::SharedString>, preview: bool) -> Div {
-        ui.metrics
-            .text(div(), Text::Title)
+        ui.ellipsis(label, Text::Title)
             .w_full()
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .when(preview, |title| title.mt(SPACE_8).text_center().truncate())
-            .when(!preview, |title| title.whitespace_normal())
-            .child(label.into())
+            .when(preview, |title| title.mt(SPACE_8).text_center())
+    }
+
+    pub fn summary(ui: Ui, label: impl Into<gpui::SharedString>, preview: bool) -> Div {
+        ui.ellipsis(label, Text::Compact)
+            .w_full()
+            .mt(SPACE_3)
+            .text_color(ui.palette.muted)
+            .when(preview, |text| text.text_center())
     }
 }

@@ -492,7 +492,12 @@ impl FileManager {
             }
         }
         Some(
-            PreviewFrame::overlay().child(
+            PreviewFrame::overlay(if cfg!(target_os = "linux") {
+                tokens::LINUX_TITLEBAR_HEIGHT
+            } else {
+                gpui::Pixels::ZERO
+            })
+            .child(
                 crate::semantics::Description::new(
                     "preview-dialog",
                     accesskit::Role::Dialog,

@@ -26,6 +26,7 @@ pub(crate) enum Role {
     Separator = 50,
     StatusBar = 54,
     Table = 55,
+    TableCell = 56,
     ToggleButton = 62,
     Entry = 79,
     Heading = 83,

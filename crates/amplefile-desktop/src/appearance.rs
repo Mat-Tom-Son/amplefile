@@ -164,6 +164,15 @@ pub fn ui() -> amplefile_desktop::ui::Ui {
 pub fn row_height() -> f32 {
     f32::from(geometry().list_row())
 }
+
+pub fn file_ui() -> amplefile_desktop::ui::Ui {
+    let mut ui = ui();
+    if settings().accent == Accent::System {
+        ui.palette.accent = gpui::rgb(amplefile_desktop::ui::tokens::FILE_SELECTION_ACCENT);
+        ui.palette.on_accent = gpui::rgb(theme::ON_ACCENT);
+    }
+    ui
+}
 pub fn text_size() -> f32 {
     f32::from(geometry().font(amplefile_desktop::ui::tokens::Text::Body))
 }

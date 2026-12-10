@@ -1341,10 +1341,12 @@ def listing_details(exe, folder, scratch):
             # The secondary launch sends the new path to the same window.
             subprocess.run([exe, str(new)], timeout=8, check=True)
             plain = named("AmpleFile", "frame")
-            caption = named(long_name, "table cell", plain)
+            listing = named(f"{new.name} contents", "table", plain)
+            activate(named("Icons", "toggle button", plain))
+            caption = named(long_name, "table cell", listing)
             assert not selected(caption)
             x, y, w, h = caption.queryComponent().getExtents(at.DESKTOP_COORDS)
-            below = (x + 7, y + h + 1, w - 14, 38)
+            below = (x + 7, y + 116, w - 14, 38)
 
             def text_ink(region=below):
                 patch = pixels(*region)
@@ -1352,23 +1354,23 @@ def listing_details(exe, folder, scratch):
                 return sum(min(rgb) > 160 for rgb in triplets)
 
             eventually("the unselected caption has both painted text lines", lambda:
-                       text_ink((x + 7, y + 62, w - 14, 15)) > 20
-                       and text_ink((x + 7, y + 78, w - 14, 15)) > 20)
+                       text_ink((x + 7, y + 82, w - 14, 15)) > 20
+                       and text_ink((x + 7, y + 98, w - 14, 15)) > 20)
             initial_ink = text_ink()
             activate(caption)
             eventually("the selected caption paints past two lines",
                        lambda: text_ink() > initial_ink + 20)
-            strip = pixels(x + w // 2 - 25, y + 63, 50, 15)
+            strip = pixels(x + w // 2 - 25, y + 83, 50, 15)
             selected_color, count = Counter(strip[i:i+3] for i in range(0, len(strip), 3)).most_common(1)[0]
             assert count >= 100, count
             path = named("Path", "landmark", plain)
             clip_y = path.queryComponent().getExtents(at.DESKTOP_COORDS).y
-            height = 800 + y + 78 - clip_y
+            height = 800 + y + 98 - clip_y
             assert 500 <= height < 800, (y, clip_y, height)
             focus_window("AmpleFile", (1280, height), (1280, height))
             def clipped():
                 edge = named("Path", "landmark").queryComponent().getExtents(at.DESKTOP_COORDS).y
-                if abs(edge - (y + 78)) > 3:
+                if abs(edge - (y + 98)) > 3:
                     return False
                 patch = pixels(x + w // 2 - 20, edge + 2, 40, 10)
                 return sum(patch[i:i+3] == selected_color for i in range(0, len(patch), 3)) < 12
@@ -1412,7 +1414,8 @@ def new_window_position(exe, _folder, scratch):
                        sum(node.name == "AmpleFile" and node.getRoleName() == "frame"
                            for node in tree()) == 2)
             eventually("both file windows paint Downloads", lambda:
-                       sum(n.name == "Test download.txt" for n in tree()) == 2)
+                       sum(n.name == "Test download.txt" and n.getRoleName() == "table row"
+                           for n in tree()) == 2)
             source = first[0]["bounds"]
             destination = next(row["bounds"] for row in placements() if row["id"] != first[0]["id"])
             assert destination[:2] == [source[0] + 28, source[1] + 28], (source, destination)
@@ -2013,7 +2016,7 @@ def dialogs(exe, folder, scratch):
     )
     with process(exe, str(alias / folder.name), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
-            focus_window("AmpleFile", (1100, 740))
+            focus_window("AmpleFile", (1280, 800))
             window = named(folder.name, "frame")
             listing = named(f"{folder.name} contents", "table", window)
             note_path = alias / folder.name / "Parity note.txt"
@@ -2026,7 +2029,10 @@ def dialogs(exe, folder, scratch):
             note_path.write_bytes(changed)
 
             def updated_row_is_unique():
-                matches = [row for row in tree(listing) if row.name == note_path.name]
+                matches = [
+                    row for row in tree(listing)
+                    if row.getRoleName() == "table row" and row.name == note_path.name
+                ]
                 assert len(matches) == 1, (
                     f"Expected one row for {note_path.name}, got {len(matches)}"
                 )
@@ -2504,7 +2510,7 @@ def settings_controls(exe, folder, scratch):
             activate(named(f"Planning — {folder.name}", "button", chats))
             named("Plan the project", "paragraph")
             attachments = named("Attached files", "list")
-            item = named("Parity note.txt", "table row", attachments)
+            item = named("Parity note.txt", "list item", attachments)
             activate(named("Remove Parity note.txt", "button", item))
             eventually("removing an attachment clears the draft", lambda: not draft.exists())
             eventually("the empty attachment list is gone", lambda:

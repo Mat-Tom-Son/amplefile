@@ -34,14 +34,21 @@ fn heading(title: impl Into<SharedString>) -> Div {
 fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) -> Div {
     let ui = crate::appearance::ui();
     let title = ItemInfo::title(ui, name.clone(), preview);
-    let summary = caption(detail.clone()).when(preview, |summary| summary.text_center());
+    let summary = ItemInfo::summary(ui, detail.clone(), preview);
     let labels = column()
+        .w_full()
         .min_w_0()
-        .when(preview, |labels| labels.w_full())
-        .when(!preview, |labels| labels.flex_1())
+        .when(!preview, |labels| labels.flex_auto())
         .child(Description::new("info-heading", Role::Heading, name).wrap(title))
         .child(semantics::text("info-summary", detail, summary));
-    ItemInfo::header(preview).child(image).child(labels)
+    ItemInfo::header(preview)
+        .child(
+            div()
+                .flex_shrink_0()
+                .when(preview, |art| art.w_full())
+                .child(image),
+        )
+        .child(labels)
 }
 
 fn value(label: &'static str, text: String) -> impl IntoElement {
@@ -104,7 +111,7 @@ impl FileManager {
                 } else {
                     "In the Trash".into()
                 },
-                icon("trash", 36., BLUE).into_any_element(),
+                icon("trash", f32::from(tokens::INFO_SPECIAL_ICON), MUTED).into_any_element(),
                 false,
             ));
         };
@@ -149,7 +156,7 @@ impl FileManager {
         body().child(header(
             "Recents".into(),
             "Files changed in the last 30 days".into(),
-            icon("history", 36., BLUE).into_any_element(),
+            icon("history", f32::from(tokens::INFO_SPECIAL_ICON), MUTED).into_any_element(),
             false,
         ))
     }

@@ -9,27 +9,31 @@ use accesskit::{Live, Role};
 use amplefile_desktop::ui::{
     BestMatch, ColumnHeader, FileRow, ResultColumns, SearchField, SearchScope, Ui, tokens,
 };
-use gpui::{Div, div};
+use gpui::{Div, Pixels, div};
 use gpui_component::input::{Enter, Escape, Input, MoveDown, MoveUp};
 
-fn search_header(ui: Ui, detail: &'static str, location: &'static str) -> Div {
+fn search_header(
+    ui: Ui,
+    detail: &'static str,
+    location: &'static str,
+    columns: [Pixels; 3],
+) -> Div {
     ColumnHeader::bar(ui, rgb(crate::appearance::theme::Color::Border)).children(
         ["Name", detail, location]
             .into_iter()
-            .enumerate()
-            .map(|(index, label)| {
-                let cell = ColumnHeader::cell(ui, label, false);
-                let cell = match index {
-                    0 => cell.flex_1(),
-                    1 => ResultColumns::detail(cell),
-                    _ => ResultColumns::location(cell),
-                };
+            .zip(columns)
+            .filter(|(_, width)| *width > Pixels::ZERO)
+            .map(|(label, width)| {
                 Description::new(
                     SharedString::from(format!("search-column:{label}")),
                     Role::ColumnHeader,
                     label,
                 )
-                .wrap(cell)
+                .wrap(
+                    ColumnHeader::cell(ui, label, false)
+                        .w(width)
+                        .flex_shrink_0(),
+                )
             }),
     )
 }
@@ -258,13 +262,16 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let ui = crate::appearance::ui();
+        let ui = crate::appearance::file_ui();
         let header = this.search.ordinary_header_row();
+        let width = this.contents_width(w);
+        let [name, detail, location] = ResultColumns::search(width);
         if row_index == header {
             return search_header(
                 ui,
                 if recents { "Date Modified" } else { "Match" },
                 where_label,
+                [name, detail, location],
             )
             .into_any_element();
         }
@@ -336,29 +343,37 @@ impl FileManager {
                 active,
                 focused,
             )
+            .w((width - tokens::SPACE_8 * 2.).max(Pixels::ZERO))
+            .ml(tokens::SPACE_8)
             .child(
                 FileRow::name()
-                    .flex_1()
+                    .w(name)
+                    .flex_shrink_0()
                     .child(FileRow::icon().child(target_icon))
                     .child(ui.ellipsis(hit.title.clone(), tokens::Text::Body)),
             )
             .child(
-                ResultColumns::detail(FileRow::detail(ui, active && focused)).child(
-                    if !recents && this.search.is_name_match(i) {
+                FileRow::detail(ui, active && focused)
+                    .w(detail)
+                    .flex_shrink_0()
+                    .child(if !recents && this.search.is_name_match(i) {
                         "Name".into()
                     } else {
                         hit.detail.clone()
-                    },
-                ),
+                    }),
             )
-            .child(
-                ResultColumns::location(FileRow::detail(ui, active && focused))
-                    .child(hit.folder.clone().unwrap_or_default()),
-            )
+            .when(location > Pixels::ZERO, |row| {
+                row.child(
+                    FileRow::detail(ui, active && focused)
+                        .w(location)
+                        .flex_shrink_0()
+                        .child(hit.folder.clone().unwrap_or_default()),
+                )
+            })
         };
         let row = row
             .id(("hit", i))
-            .w_full()
+            .when(i < this.search.work.ranked.len(), |row| row.w_full())
             .key_context("SearchResult")
             .on_action(cx.listener(move |this, _: &OpenMatch, w, cx| {
                 if this.search.open && this.search.work.generation == generation {

@@ -56,7 +56,7 @@ fn trash_spinner() -> gpui::AnyElement {
 
 impl FileManager {
     pub(crate) fn trash_files(&self, area: Div, w: &Window, cx: &Context<Self>) -> Div {
-        let ui = crate::appearance::ui();
+        let ui = crate::appearance::file_ui();
         let mut list = column()
             .id("trash-contents")
             .key_context("Files Trash")

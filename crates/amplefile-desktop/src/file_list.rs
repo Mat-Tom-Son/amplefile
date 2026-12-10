@@ -633,7 +633,7 @@ impl FileManager {
                                 && !crate::dialog::active(w, cx)
                                 && w.is_window_active(),
                             tile_stride: FileTile::stride(this.contents_width(w), columns),
-                            ui: crate::appearance::ui(),
+                            ui: crate::appearance::file_ui(),
                             column_widths: this.table_columns(w),
                             now: (!grid || accessible).then(chrono::Local::now),
                         };

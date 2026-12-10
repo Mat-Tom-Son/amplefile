@@ -77,6 +77,16 @@ impl FileRow {
 pub struct ResultColumns;
 
 impl ResultColumns {
+    pub fn search(width: Pixels) -> [Pixels; 3] {
+        let inside = (width - SPACE_16 * 2.).max(Pixels::ZERO);
+        if width <= SEARCH_COMPACT_WIDTH {
+            [inside / 2., inside / 2., Pixels::ZERO]
+        } else {
+            let name = (inside - RESULT_WHERE_COLUMN) / 2.25;
+            [name, name * 1.25, RESULT_WHERE_COLUMN]
+        }
+    }
+
     pub fn detail(mut cell: Div) -> Div {
         cell.style().flex_grow = Some(1.25);
         cell.flex_basis(Pixels::ZERO)

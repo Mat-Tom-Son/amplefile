@@ -1117,6 +1117,7 @@ impl FileTabs {
                         Role::Button,
                         format!("Close {name}"),
                     )
+                    .identified_by(crate::accessibility::id((owner, "close-tab", tab_id)))
                     .press(
                         FolderTabs::tool(tokens::TAB_CLOSE_SIZE)
                             .id(("close-tab", tab_id))
@@ -1246,6 +1247,7 @@ impl FileTabs {
                         }),
                     );
                 let tab = Description::new(("folder-tab-control", tab_id), Role::Tab, name)
+                    .identified_by(crate::accessibility::id((owner, "folder-tab", tab_id)))
                     .properties(|node| {
                         node.set_selected(selected);
                         if let Some(path) = tooltip {
@@ -1348,6 +1350,7 @@ impl FileTabs {
                 .child(frame)
                 .child(
                     Description::new("folder-tabs", Role::TabList, "Folder Tabs")
+                        .identified_by(crate::accessibility::id((owner, "folder-tabs")))
                         .focused_with(self.strip_focus.clone())
                         .wrap(strip),
                 )

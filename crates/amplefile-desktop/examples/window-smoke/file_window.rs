@@ -92,7 +92,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
 
     search("RecentsTarget")?;
     find(&["RecentsTarget.txt"], RESULTS)?;
-    find(&["Date", "Modified"], RESULTS)?;
+    accessibility.find(atspi::Role::ColumnHeader, "Date Modified")?;
     assert!(!window_words(&id, evidence)?.contains("AnotherFile.txt"));
     xd(&["key", "ctrl+a", "ctrl+c"])?;
     click(&["Edit"], TITLEBAR)?;
