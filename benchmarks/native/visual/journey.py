@@ -372,6 +372,17 @@ class Journey:
         self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
                    "button|list item|tree item", (0, 228), button=3)
 
+    def released_child(self):
+        self.find(r"Compare contractor estimates.*", "button", (0, 300), seconds=25)
+        self.click(r"Compare contractor estimates.*", "button", (0, 300))
+        expand = "Show Children of Compare contractor estimates"
+        if get(self.rows(), expand, "button", (0, 228)):
+            self.click(expand, "button", (0, 228))
+        self.click(r"Compare Prices —.*", "button", (0, 228))
+        question = r".*Should the comparison include sales tax.*"
+        self.find(question, seconds=20)
+        self.capture("child-chat-question", question)
+
     def search(self):
         self.standard()
         self.key("ctrl+f")

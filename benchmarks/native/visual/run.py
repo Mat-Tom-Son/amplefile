@@ -82,17 +82,17 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
             args.extend(["--disable-gpu", "--force-renderer-accessibility", "--force-device-scale-factor=1",
                          "--remote-debugging-port=0"])
             (profile / "state/DevToolsActivePort").unlink(missing_ok=True)
-        args.append(profile / ("home" if phase == "cold" else STANDARD))
+        args.append(profile / ("home" if phase in ("cold", "child-chat") else STANDARD))
         with (output / f"{phase}-app.log").open("w") as app_log:
             app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
             journey = Journey(app.pid, build, profile, output, only, text_size)
             try:
                 startup_timeout = 35
                 wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
-                if build == "release" and phase in ("cold", "prepare"):
+                if build == "release" and phase in ("cold", "prepare", "child-chat"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
                                     HERE / "renderer.mjs", source, profile, theme, text_size,
-                                    "seed" if phase == "prepare" else "cold"], check=True,
+                                    "seed" if phase == "prepare" else phase], check=True,
                                    timeout=60)
                     time.sleep(1.2)
                 journey.maximize()
@@ -103,6 +103,8 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
                     journey.run_cold()
                 elif phase == "states":
                     journey.run()
+                elif phase == "child-chat":
+                    journey.released_child()
             except RuntimeError as error:
                 journey.failure("first-launch" if phase == "cold" else phase, error)
                 raise
