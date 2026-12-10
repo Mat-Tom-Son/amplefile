@@ -1,9 +1,14 @@
 use super::{
-    Button, ButtonSize, ButtonVariant, Tooltip, Ui, button::feedback, column, icons, row, tokens::*,
+    Button, ButtonSize, ButtonVariant, Tooltip, Ui,
+    button::feedback,
+    column, icons,
+    motion::{control_transition, ease},
+    row,
+    tokens::*,
 };
 use gpui::{
-    BoxShadow, Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, Styled, div,
-    point, prelude::*, relative,
+    BoxShadow, Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, StyleTransition,
+    Styled, div, point, prelude::*, relative,
 };
 
 /// The file-window .fm-ph and the standalone .popover-header.
@@ -340,23 +345,26 @@ impl ComposerMeta {
         meter: impl IntoElement,
         open: bool,
     ) -> Stateful<Div> {
-        feedback(
-            row()
-                .id(id)
-                .h(HEADING_ACTION)
-                .px(SPACE_3)
-                .gap(SPACE_4)
-                .flex_shrink_0()
-                .rounded(RADIUS_CAPSULE)
-                .text_color(ui.palette.muted)
-                .font_weight(FontWeight::MEDIUM)
-                .child(ui.ellipsis(label, Text::Caption))
-                .child(meter),
-            ui,
-            open.then_some(ui.palette.hover),
-            false,
-            None,
-        )
+        let mut trigger = row()
+            .id(id)
+            .h(HEADING_ACTION)
+            .px(SPACE_3)
+            .gap(SPACE_4)
+            .flex_shrink_0()
+            .rounded(RADIUS_CAPSULE)
+            .text_color(ui.palette.muted)
+            .font_weight(FontWeight::MEDIUM)
+            .child(ui.ellipsis(label, Text::Caption))
+            .child(meter)
+            .when(open, |trigger| trigger.bg(ui.palette.hover))
+            .hover(|style| style.bg(ui.palette.hover));
+        trigger
+            .interactivity()
+            .set_style_transition(StyleTransition {
+                easing: ease,
+                ..control_transition(ui.reduce_motion, 110, None)
+            });
+        trigger
     }
 
     /// .conversation-context-meter svg, a track and the filled fraction of context.

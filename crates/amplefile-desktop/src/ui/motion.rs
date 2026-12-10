@@ -27,6 +27,10 @@ pub fn smooth(x: f32) -> f32 {
     bezier(x, (0.2, 0.), (0., 1.))
 }
 
+pub fn ease(t: f32) -> f32 {
+    bezier(t, (0.25, 0.1), (0.25, 1.))
+}
+
 pub fn ease_out(t: f32) -> f32 {
     bezier(t, (0., 0.), (0.58, 1.))
 }

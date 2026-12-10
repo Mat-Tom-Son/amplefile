@@ -15,7 +15,7 @@ pub(crate) mod chat;
 mod composer;
 mod folder_sidebar;
 mod tab_strip;
-pub(crate) use amplefile_desktop::ui::motion::{ease_out, smooth};
+pub(crate) use amplefile_desktop::ui::motion::{ease, ease_out, smooth};
 pub(crate) use composer::{ComposerMotion, InlineCatalog, MotionPopover, SendMotion};
 pub(crate) use folder_sidebar::FolderSidebarMotion;
 pub(crate) use tab_strip::{ClosingTab, TabChrome, TabEntry};
@@ -31,10 +31,6 @@ pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
         return 0.;
     }
     1. - ease_out(elapsed.as_secs_f32() / DIALOG_EXIT.as_secs_f32())
-}
-
-pub(crate) fn ease(t: f32) -> f32 {
-    bezier(t, (0.25, 0.1), (0.25, 1.))
 }
 
 pub(crate) fn brand_entrance(t: f32) -> f32 {
