@@ -319,6 +319,16 @@ impl Thumbnails {
         file: &FileEntry,
         cx: &mut Context<FileManager>,
     ) -> Option<Arc<Image>> {
+        self.get_for(state, file, cx, |this| &mut this.inspector.thumbnails)
+    }
+
+    pub(crate) fn get_for<T: 'static>(
+        &mut self,
+        state: &Path,
+        file: &FileEntry,
+        cx: &mut Context<T>,
+        project: fn(&mut T) -> &mut Thumbnails,
+    ) -> Option<Arc<Image>> {
         if file.kind != amplefile_core::EntryKind::File
             || !file
                 .path
@@ -348,11 +358,12 @@ impl Thumbnails {
         cx.spawn(async move |this, cx| {
             let pic = read.await;
             let _ = this.update(cx, |this, cx| {
-                this.inspector.thumbnails.pending.remove(&key);
-                if this.inspector.thumbnails.rows.len() >= 128 {
-                    this.inspector.thumbnails.rows.pop_front();
+                let cache = project(this);
+                cache.pending.remove(&key);
+                if cache.rows.len() >= 128 {
+                    cache.rows.pop_front();
                 }
-                this.inspector.thumbnails.rows.push_back((key, pic));
+                cache.rows.push_back((key, pic));
                 cx.notify()
             });
         })

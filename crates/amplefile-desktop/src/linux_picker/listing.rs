@@ -42,7 +42,78 @@ pub(super) fn read(
     Ok(entries)
 }
 
-pub(super) fn resolve(path: PathBuf, folders_only: bool) -> io::Result<(PathBuf, Option<String>)> {
+pub(super) fn read_recents(
+    state: &Path,
+    standard_roots: &[PathBuf],
+    request: &Request,
+    filter: usize,
+    hidden: bool,
+) -> io::Result<Vec<FileEntry>> {
+    if request.directory {
+        return Ok(Vec::new());
+    }
+    let entries = amplefile_core::list_recents(state, standard_roots)?;
+    Ok(entries
+        .into_iter()
+        .filter(|entry| {
+            entry.kind == EntryKind::File
+                && (hidden || !entry.name.starts_with('.'))
+                && request.matches(&entry.name, filter)
+        })
+        .collect())
+}
+
+pub(super) fn filter_entries(entries: &[FileEntry], query: &str) -> Vec<FileEntry> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return entries.to_vec();
+    }
+    entries
+        .iter()
+        .filter(|entry| entry.name.to_lowercase().contains(&query))
+        .cloned()
+        .collect()
+}
+
+pub(super) fn create_folder(parent: &Path, name: &str) -> io::Result<PathBuf> {
+    let name = name.trim();
+    if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\0']) {
+        return Err(io::Error::other("Enter a folder name without a slash."));
+    }
+    let target = parent.join(name);
+    fs::create_dir(&target)?;
+    Ok(target)
+}
+
+pub(super) fn breadcrumbs(folder: &Path, home: Option<&Path>) -> Vec<(String, PathBuf)> {
+    if let Some(home) = home
+        && let Ok(relative) = folder.strip_prefix(home)
+    {
+        let mut trail = vec![("Home".to_owned(), home.to_path_buf())];
+        let mut cursor = home.to_path_buf();
+        for component in relative.components() {
+            cursor.push(component);
+            trail.push((
+                component.as_os_str().to_string_lossy().into_owned(),
+                cursor.clone(),
+            ));
+        }
+        return trail;
+    }
+    let mut trail = Vec::new();
+    let mut cursor = PathBuf::new();
+    for component in folder.components() {
+        cursor.push(component);
+        let label = match component {
+            std::path::Component::RootDir => "/".to_owned(),
+            _ => component.as_os_str().to_string_lossy().into_owned(),
+        };
+        trail.push((label, cursor.clone()));
+    }
+    trail
+}
+
+pub(super) fn resolve(path: PathBuf, folders_only: bool) -> io::Result<(PathBuf, Option<PathBuf>)> {
     let path = if let Ok(relative) = path.strip_prefix("~") {
         std::env::var_os("HOME")
             .map(PathBuf::from)
@@ -60,25 +131,43 @@ pub(super) fn resolve(path: PathBuf, folders_only: bool) -> io::Result<(PathBuf,
     }
     if !folders_only
         && path.is_file()
-        && let (Some(parent), Some(name)) =
-            (path.parent(), path.file_name().and_then(|n| n.to_str()))
+        && let Some(parent) = path.parent()
     {
-        return Ok((parent.to_owned(), Some(name.to_owned())));
+        return Ok((parent.to_owned(), Some(path)));
     }
     Err(io::Error::other("Choose an existing folder."))
 }
 
 #[derive(Default)]
 pub(super) struct Selection {
-    pub names: BTreeSet<String>,
-    pub cursor: Option<String>,
-    anchor: Option<String>,
+    pub paths: BTreeSet<PathBuf>,
+    pub cursor: Option<PathBuf>,
+    anchor: Option<PathBuf>,
     prefix: Option<(String, Instant)>,
 }
 
 impl Selection {
     pub fn row_index(entries: &[FileEntry], path: &Path) -> Option<usize> {
         entries.iter().position(|entry| entry.path == path)
+    }
+
+    pub fn retain_visible(&mut self, entries: &[FileEntry]) {
+        self.paths
+            .retain(|path| entries.iter().any(|entry| &entry.path == path));
+        if self
+            .cursor
+            .as_ref()
+            .is_some_and(|cursor| !entries.iter().any(|entry| &entry.path == cursor))
+        {
+            self.cursor = self.paths.iter().next().cloned();
+        }
+        if self
+            .anchor
+            .as_ref()
+            .is_some_and(|anchor| !entries.iter().any(|entry| &entry.path == anchor))
+        {
+            self.anchor = self.cursor.clone();
+        }
     }
 
     pub fn choose<'a>(
@@ -90,33 +179,33 @@ impl Selection {
         toggle: bool,
     ) -> Option<&'a FileEntry> {
         let entry = entries.get(index)?;
-        let name = &entry.name;
-        self.cursor = Some(name.clone());
+        let path = &entry.path;
+        self.cursor = Some(path.clone());
         if multiple && extend {
             let start = self
                 .anchor
                 .as_ref()
-                .and_then(|name| entries.iter().position(|entry| &entry.name == name))
+                .and_then(|anchor| entries.iter().position(|entry| &entry.path == anchor))
                 .unwrap_or(index);
-            self.names = entries[start.min(index)..=start.max(index)]
+            self.paths = entries[start.min(index)..=start.max(index)]
                 .iter()
-                .map(|entry| entry.name.clone())
+                .map(|entry| entry.path.clone())
                 .collect();
         } else {
-            self.anchor = Some(name.clone());
+            self.anchor = Some(path.clone());
             if !multiple || !toggle {
-                self.names.clear();
+                self.paths.clear();
             }
-            if !self.names.insert(name.clone()) {
-                self.names.remove(name);
+            if !self.paths.insert(path.clone()) {
+                self.paths.remove(path);
             }
         }
         Some(entry)
     }
 
     pub fn cursor_index(&self, entries: &[FileEntry]) -> Option<usize> {
-        let name = self.cursor.as_ref()?;
-        entries.iter().position(|entry| &entry.name == name)
+        let path = self.cursor.as_ref()?;
+        entries.iter().position(|entry| &entry.path == path)
     }
 
     pub fn match_prefix(
@@ -148,7 +237,7 @@ mod tests {
             .iter()
             .map(|&name| FileEntry {
                 name: name.into(),
-                path: PathBuf::from(name),
+                path: PathBuf::from(format!("/folder/{name}")),
                 kind: EntryKind::File,
                 size_bytes: Some(1),
                 modified: None,
@@ -171,7 +260,7 @@ mod tests {
         assert_eq!(invoke(&files(&["notes.txt", "different.txt"])), None);
         assert_eq!(
             invoke(&files(&["report.txt", "notes.txt"])).as_deref(),
-            Some("report.txt"),
+            Some(Path::new("/folder/report.txt")),
         );
     }
 
@@ -182,13 +271,18 @@ mod tests {
         selected.choose(&files, 2, true, false, false);
         selected.choose(&files, 0, true, true, false);
         assert_eq!(
-            selected.names,
-            ["a.txt", "b.txt", "c.txt"].map(String::from).into()
+            selected.paths,
+            ["/folder/a.txt", "/folder/b.txt", "/folder/c.txt"]
+                .map(PathBuf::from)
+                .into()
         );
         selected.choose(&files, 3, true, true, false);
-        assert_eq!(selected.names, ["c.txt", "d.txt"].map(String::from).into());
+        assert_eq!(
+            selected.paths,
+            ["/folder/c.txt", "/folder/d.txt"].map(PathBuf::from).into()
+        );
         selected.choose(&files, 2, true, false, true);
-        assert_eq!(selected.names, ["d.txt"].map(String::from).into());
+        assert_eq!(selected.paths, [PathBuf::from("/folder/d.txt")].into());
     }
 
     #[test]
@@ -198,18 +292,52 @@ mod tests {
         let start = Instant::now();
         selected.choose(&files, 3, false, false, false);
         assert_eq!(selected.match_prefix(&files, "R", start), Some(0));
-        selected.choose(&files, 0, false, false, false);
         assert_eq!(
-            selected.match_prefix(&files, "e", start + Duration::from_millis(20)),
+            selected.match_prefix(&files, "e", start + Duration::from_millis(100)),
             Some(0)
         );
         assert_eq!(
-            selected.match_prefix(&files, "p", start + Duration::from_millis(40)),
+            selected.match_prefix(&files, "p", start + Duration::from_millis(200)),
             Some(1)
         );
         assert_eq!(
-            selected.match_prefix(&files, "s", start + Duration::from_millis(900)),
+            selected.match_prefix(&files, "s", start + Duration::from_millis(1000)),
             Some(3)
         );
+    }
+
+    #[test]
+    fn filter_breadcrumbs_and_new_folder_validate_cleanly() -> io::Result<()> {
+        let items = files(&["Report.pdf", "notes.md", "Wallpaper.png"]);
+        let matched = filter_entries(&items, "rep");
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].name, "Report.pdf");
+
+        let home = Path::new("/home/mat");
+        assert_eq!(
+            breadcrumbs(Path::new("/home/mat/Documents/Work"), Some(home)),
+            vec![
+                ("Home".into(), PathBuf::from("/home/mat")),
+                ("Documents".into(), PathBuf::from("/home/mat/Documents")),
+                ("Work".into(), PathBuf::from("/home/mat/Documents/Work")),
+            ]
+        );
+        assert_eq!(
+            breadcrumbs(Path::new("/mnt/usb"), Some(home)),
+            vec![
+                ("/".into(), PathBuf::from("/")),
+                ("mnt".into(), PathBuf::from("/mnt")),
+                ("usb".into(), PathBuf::from("/mnt/usb")),
+            ]
+        );
+
+        let dir = tempfile::tempdir()?;
+        assert!(create_folder(dir.path(), "").is_err());
+        assert!(create_folder(dir.path(), "a/b").is_err());
+        assert!(create_folder(dir.path(), "..").is_err());
+        let created = create_folder(dir.path(), "Exports")?;
+        assert!(created.is_dir());
+        assert!(create_folder(dir.path(), "Exports").is_err());
+        Ok(())
     }
 }

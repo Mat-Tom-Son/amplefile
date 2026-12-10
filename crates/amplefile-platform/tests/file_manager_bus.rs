@@ -304,6 +304,7 @@ fn private_session_child() {
         let selection = || Selection {
             folder: r.folder.clone(),
             names: vec!["one.txt".into()],
+            paths: vec![],
             save_name: String::new(),
             filter: r.filter,
             choices: vec![("mode".into(), "edit".into())],
@@ -342,6 +343,7 @@ fn private_session_child() {
         r.accept(Selection {
             folder: data.clone(),
             names: vec![],
+            paths: vec![],
             save_name: String::new(),
             filter: 0,
             choices: vec![],

@@ -53,6 +53,7 @@ pub enum Color {
     AccentText,
     ActiveSelection,
     SelectedSurface,
+    #[expect(dead_code, reason = "retained theme token")]
     SelectedOutline,
     SwitchOn,
     DangerText,

@@ -154,6 +154,10 @@ impl AddedFolders {
         )
     }
 
+    pub(crate) fn load_paths(state: &Path) -> Vec<PathBuf> {
+        Self::load(state).map(|added| added.0).unwrap_or_default()
+    }
+
     pub(super) fn observe(state: &Path, cx: &mut Context<FileManager>) {
         if !cx.has_global::<Self>() {
             cx.set_global(Self::load(state).unwrap_or_default());

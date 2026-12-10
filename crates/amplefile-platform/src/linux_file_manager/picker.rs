@@ -44,9 +44,11 @@ pub struct Request {
     pub files: Vec<String>,
     reply: Sender<Outcome>,
 }
+#[derive(Default)]
 pub struct Selection {
     pub folder: PathBuf,
     pub names: Vec<String>,
+    pub paths: Vec<PathBuf>,
     pub save_name: String,
     pub filter: usize,
     pub choices: Vec<(String, String)>,
@@ -169,6 +171,21 @@ impl Request {
     }
 
     fn paths(&self, s: &Selection) -> crate::PlatformResult<Vec<PathBuf>> {
+        if matches!(self.mode, Mode::Open) && !self.directory && !s.paths.is_empty() {
+            if (!self.multiple && s.paths.len() > 1) || s.paths.len() > 4096 {
+                return Err(problem("Choose one item.").into());
+            }
+            let mut selected = Vec::with_capacity(s.paths.len());
+            for p in &s.paths {
+                if !p.is_absolute() || !p.is_file() {
+                    return Err(
+                        problem("The selection has changed. Choose an existing item.").into(),
+                    );
+                }
+                selected.push(p.clone());
+            }
+            return Ok(selected);
+        }
         let folder = &s.folder;
         if !folder.is_absolute() || !folder.is_dir() {
             return Err(problem("Choose an existing folder.").into());
