@@ -223,7 +223,7 @@ of 1,048 candidate samples. The final pairs were run under lighter load.
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/design-verified-window/amplefile-desktop target/release/amplefile-desktop \
-  target/ui-filelist-native-final-perf --pairs 5 --seconds 30 --mode list --mode icons
+  "target/ui-filelist-native-confirm-$(date +%s)" --pairs 5 --seconds 30 --mode list --mode icons
 ```
 
 ## Verification
@@ -338,15 +338,21 @@ scenarios, with 21 tests ignored and no failures. Formatting, the all-target
 workspace check, geometry lint and six visual comparison unit tests passed.
 [Merged workspace run](../../../../target/ui-filelist-checks/integrated-workspace-tests.log)
 
-The Icons follow-up passed the complete workspace suite with the same 612
-passing tests, all 34 Engine harness-protocol scenarios and 21 ignored tests.
+The clipped renderer passed the complete workspace suite with 612 passing
+tests, all 34 Engine harness-protocol scenarios and 21 ignored tests.
 With `CARGO_PROFILE_TEST_DEBUG` unset, the harness-protocol binary was
 95,311,744 bytes. The Listing Details walk and the File Window and Pointer
 Feedback journeys passed again.
-[Workspace log](../../../../target/ui-filelist-checks/qualification-workspace-tests.log) ·
-[Listing Details](../../../../target/ui-filelist-checks/qualification-listing-details.log) ·
-[File Window](../../../../target/ui-filelist-checks/qualification-window-file-window.log) ·
-[Pointer Feedback](../../../../target/ui-filelist-checks/qualification-pointer-feedback.log)
+[Exit statuses](../../../../target/ui-filelist-checks/native-final-status) ·
+[Workspace log](../../../../target/ui-filelist-checks/native-final-workspace-tests.log) ·
+[Listing Details](../../../../target/ui-filelist-checks/native-final-listing-details.log) ·
+[File Window](../../../../target/ui-filelist-checks/native-final-window-file-window.log) ·
+[Pointer Feedback](../../../../target/ui-filelist-checks/native-final-pointer-feedback.log)
+
+The standalone vendored GPUI test command stopped during offline resolution
+because its pinned `backtrace` dependency was absent from the cache. The
+workspace and release window checks exercised the patched GPUI build.
+[Standalone GPUI log](../../../../target/ui-filelist-checks/native-final-gpui-standalone.log)
 
 ```sh
 cargo fmt --all
@@ -356,4 +362,7 @@ cargo check --workspace --all-targets --locked --offline -j 3
 cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings
 env -u CARGO_PROFILE_TEST_DEBUG AMPLEFILE_JOURNEY_TIMEOUT_SECONDS=3600 \
   bash target/ui-filelist-cargo.sh cargo test --workspace --locked --offline -j 4 --no-fail-fast
+env -u CARGO_PROFILE_TEST_DEBUG bash target/ui-filelist-cargo.sh \
+  cargo test --manifest-path vendor/gpui/Cargo.toml \
+  --target-dir target/ui-filelist-gpui-standalone --locked --offline -j 2 --no-fail-fast
 ```
