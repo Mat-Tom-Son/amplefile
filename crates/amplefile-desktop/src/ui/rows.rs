@@ -410,8 +410,8 @@ impl UpdateRow {
     }
 
     pub fn hide(ui: Ui, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-        super::IconButton::new(ui, id, label, "close")
-            .size(super::IconButtonSize::Heading)
+        super::IconButton::new(ui, id, label, "update-hide")
+            .size(super::IconButtonSize::UpdateHide)
             .build()
             .opacity(0.)
             .group_hover("app-update", |style| style.opacity(1.))

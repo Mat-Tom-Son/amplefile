@@ -427,7 +427,9 @@ impl FileManager {
                         .press(
                             chat_heading_label(
                                 ui,
-                                crate::motion::disclosure_chevron(opening).size(tokens::SPACE_12),
+                                crate::motion::disclosure_chevron(opening)
+                                    .size(tokens::SPACE_12)
+                                    .text_color(ui.palette.subtle),
                                 (folded && attention > 0).then(|| {
                                     crate::motion::sidebar_chat_entrance(
                                         ui.metrics
