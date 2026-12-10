@@ -58,6 +58,53 @@ extend the design-system fixture with the computed styles and geometry
 collected in these states. Worker and Agent transcript insets, composer menu
 surfaces, and the Worker message footer use the measured dimensions.
 
+## Standard Text Size at the merged base
+
+Rust product source is `06428092`, which includes the merge of base
+`cf5651ee`. The 0.4.1 screenshot is first in each pair. The gate reported
+1,799 selected element violations across the first sweep. The whole-window
+score includes the file table and sidebar. The missing suggestions captures
+in this sweep are being checked separately.
+
+| Theme | State | Before | After | Same pixels after | Evidence |
+| --- | --- | ---: | ---: | ---: | --- |
+| dark | worker-chat | 8.6% | 22.2% | 75.3% | [Pair](standard/dark/worker-chat-pair.png) · [Geometry](standard/dark/worker-chat.tsv) |
+| dark | worker-chat-media | — | 24.4% | 77.4% | [Pair](standard/dark/worker-chat-media-pair.png) · [Geometry](standard/dark/worker-chat-media.tsv) |
+| dark | model-picker | 10.5% | 25.7% | 71.8% | [Pair](standard/dark/model-picker-pair.png) · [Geometry](standard/dark/model-picker.tsv) |
+| dark | context-control | 9.9% | 25.6% | 76.2% | [Pair](standard/dark/context-control-pair.png) · [Geometry](standard/dark/context-control.tsv) |
+| dark | agent-popover | 8.7% | 25.0% | 80.1% | [Pair](standard/dark/agent-popover-pair.png) · [Geometry](standard/dark/agent-popover.tsv) |
+| dark | older-chat | — | 24.4% | 78.0% | [Pair](standard/dark/older-chat-pair.png) · [Geometry](standard/dark/older-chat.tsv) |
+| dark | older-chat-steps | — | 23.5% | 77.9% | [Pair](standard/dark/older-chat-steps-pair.png) · [Geometry](standard/dark/older-chat-steps.tsv) |
+| light | worker-chat | 8.6% | 22.2% | 90.5% | [Pair](standard/light/worker-chat-pair.png) · [Geometry](standard/light/worker-chat.tsv) |
+| light | worker-chat-media | — | 24.4% | 92.2% | [Pair](standard/light/worker-chat-media-pair.png) · [Geometry](standard/light/worker-chat-media.tsv) |
+| light | model-picker | 10.5% | 25.7% | 86.5% | [Pair](standard/light/model-picker-pair.png) · [Geometry](standard/light/model-picker.tsv) |
+| light | context-control | 9.9% | 25.6% | 90.4% | [Pair](standard/light/context-control-pair.png) · [Geometry](standard/light/context-control.tsv) |
+| light | agent-popover | 8.6% | 25.0% | 94.1% | [Pair](standard/light/agent-popover-pair.png) · [Geometry](standard/light/agent-popover.tsv) |
+| light | older-chat | — | 24.4% | 93.1% | [Pair](standard/light/older-chat-pair.png) · [Geometry](standard/light/older-chat.tsv) |
+| light | older-chat-steps | — | 18.7% | 92.2% | [Pair](standard/light/older-chat-steps-pair.png) · [Geometry](standard/light/older-chat-steps.tsv) |
+
+The Agent frame was 400 × 560 at screen position (1028, 46) in both apps.
+The Standard dark Agent entry measured 322 × 28 in 0.4.1 and 321 × 28 in
+Rust. The Context **Compact Chat** button was 220 × 30 at (1185, 821)
+in both apps, and the context dialog still differed by 12 px in width
+and 14 px in height. The model picker still lacked the released fixture's
+**Pi default** row. The media pair shows a 24 px vertical difference for
+the generated picture and different bounds for the connected file link.
+
+Each app relayed both answers and continued the original question turn in
+both themes. Rust also recorded both answers on the originating Engine turn.
+[Dark 0.4.1](standard/dark/worker-question-release.json) · [Dark Rust](standard/dark/worker-question-rust.json) ·
+[Light 0.4.1](standard/light/worker-question-release.json) · [Light Rust](standard/light/worker-question-rust.json)
+
+## Child Chat window journey
+
+The Rust journey followed two real delegations, opened the nested question,
+sent one answer, and returned one level at a time. The native-provider
+child displayed its recorded reply and result. These captures cover the
+Rust window journey. A paired 0.4.1 Child Chat capture remains open.
+[Nested question](child-chats/child-question.png) · [Native child result](child-chats/provider-child.png) ·
+[Delegation receipt](child-chats/child-journey.json) · [Provider projection](child-chats/provider-child.json)
+
 ## Component mapping
 
 | Shared component | Released classes |
