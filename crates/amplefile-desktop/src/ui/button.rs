@@ -203,7 +203,7 @@ impl IconButtonSize {
                 SPACE_12,
                 RADIUS_CAPSULE,
             ),
-            Self::SettingsClose => (TOOL_WIDTH, TOOL_WIDTH, SMALL_ICON, RADIUS_CAPSULE),
+            Self::SettingsClose => (TOOL_WIDTH, TOOL_HEIGHT, SMALL_ICON, RADIUS_CONTROL),
             Self::PathClear => (HEADING_ACTION, HEADING_ACTION, SPACE_10, RADIUS_CAPSULE),
         }
     }
@@ -271,7 +271,7 @@ impl IconButton {
             Some(p.selected)
         } else if matches!(
             self.size,
-            IconButtonSize::Search | IconButtonSize::DialogClose | IconButtonSize::SettingsClose
+            IconButtonSize::Search | IconButtonSize::DialogClose
         ) {
             Some(p.capsule)
         } else {

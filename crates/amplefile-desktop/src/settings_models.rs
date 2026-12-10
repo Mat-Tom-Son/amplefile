@@ -51,19 +51,17 @@ pub(super) fn model_trigger(
     columns: ModelColumns,
     id: impl Into<gpui::ElementId>,
     name: String,
+    provider: Option<gpui::SharedString>,
     enabled: bool,
-    open: bool,
 ) -> Button {
     let ui = crate::appearance::ui();
-    let id = id.into();
-    let caret = gpui::SharedString::from(format!("catalog-chevron:{id:?}"));
+    let width = columns.picker_width();
     Select::style(ui, Button::new(id))
-        .w(columns.picker_width())
-        .child(Select::label_with_indicator(
-            ui,
-            name.clone(),
-            crate::controls::Chevron::catalog(caret, open),
-        ))
+        .w(width)
+        .child(
+            Select::label_with_secondary_text(ui, name.clone(), provider)
+                .w(Select::content_width(width)),
+        )
         .tooltip(name)
         .disabled(!enabled)
 }
@@ -139,7 +137,8 @@ impl Settings {
             let target =
                 ready && self.model_destination.is_some() && self.model_destination == model.scope;
             let value = label.clone();
-            let trigger = model_trigger(columns, ("settings-model-row", i), label, ready, open)
+            let provider = model.choice.as_ref().map(|choice| choice.id.label().into());
+            let trigger = model_trigger(columns, ("settings-model-row", i), label, provider, ready)
                 .accessible_as(Role::ComboBox, model.label.clone())
                 .accessible_properties(move |node| {
                     node.set_has_popup(accesskit::HasPopup::Listbox);
@@ -296,7 +295,8 @@ impl Settings {
                     )
                 });
             group = group.child(
-                SettingsRow::layout(crate::appearance::ui(), i != 0 && i != 2)
+                columns
+                    .row(crate::appearance::ui(), i != 0 && i != 2)
                     .child(label)
                     .child(controls),
             );
@@ -315,9 +315,9 @@ impl Settings {
         let images = self.image_choices().len() > 1;
         if !ready || !images || self.data["selectedAvailable"] == false {
             content = content.child(
-                col()
-                    .items_start()
-                    .gap(SPACE_4)
+                row()
+                    .flex_wrap()
+                    .gap(SPACE_8)
                     .when(!ready, |d| {
                         let device = if cfg!(target_os = "macos") {
                             "Mac"
@@ -333,6 +333,7 @@ impl Settings {
                     })
                     .child(
                         Button::new("open-model-providers")
+                            .design(ButtonSize::Compact)
                             .small()
                             .compact()
                             .ghost()

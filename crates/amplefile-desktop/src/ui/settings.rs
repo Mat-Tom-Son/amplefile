@@ -389,6 +389,10 @@ impl SettingsRow {
 pub struct Select;
 
 impl Select {
+    pub fn content_width(width: Pixels) -> Pixels {
+        width - SPACE_10 * 2.
+    }
+
     pub fn style<S: Styled>(ui: Ui, control: S) -> S {
         ui.metrics
             .text(control, Text::Settings)
@@ -403,24 +407,31 @@ impl Select {
     }
 
     pub fn label(ui: Ui, value: impl Into<SharedString>) -> Div {
-        Self::label_with_indicator(
-            ui,
-            value,
-            icons::glyph("model-arrows", CARET_ICON).text_color(ui.palette.muted),
-        )
+        Self::label_with_secondary_text(ui, value, None)
     }
 
-    pub fn label_with_indicator(
+    pub fn label_with_secondary_text(
         ui: Ui,
         value: impl Into<SharedString>,
-        indicator: impl IntoElement,
+        detail: Option<SharedString>,
     ) -> Div {
         row()
             .flex_1()
             .min_w_0()
             .gap(SPACE_8)
-            .child(ui.ellipsis(value, Text::Settings).flex_1())
-            .child(indicator)
+            .child(
+                row()
+                    .min_w_0()
+                    .flex_1()
+                    .gap(SPACE_10)
+                    .child(ui.ellipsis(value, Text::Settings))
+                    .children(detail.map(|detail| {
+                        ui.ellipsis(detail, Text::Caption)
+                            .text_color(ui.palette.muted)
+                            .flex_shrink_0()
+                    })),
+            )
+            .child(icons::glyph("model-arrows", CARET_ICON).text_color(ui.palette.muted))
     }
 
     pub fn focus_target(ui: Ui, trigger: Stateful<Div>) -> Stateful<Div> {
@@ -441,8 +452,13 @@ pub struct ModelColumns {
 impl ModelColumns {
     pub fn for_width(width: f32) -> Self {
         let compact = width < 430.;
-        let label = (width * if compact { 0.34 } else { 0.32 }).round();
-        let picker = (width - label - if compact { 30. } else { 116. }).max(60.);
+        let label = (width * if compact { 0.34 } else { 0.29 }).round();
+        let picker = (if compact {
+            width - label - 48.
+        } else {
+            width * 0.505
+        })
+        .max(60.);
         Self {
             label: gpui::px(label),
             picker: gpui::px(picker),
@@ -456,10 +472,18 @@ impl ModelColumns {
 
     pub fn label(self) -> Div {
         column()
-            .w(self.label - SPACE_10)
+            .w(self.label)
+            .pr(SPACE_16)
             .min_w_0()
             .flex_shrink_0()
             .gap(SPACE_1)
+    }
+
+    pub fn row(self, ui: Ui, divided: bool) -> Div {
+        SettingsRow::layout(ui, divided)
+            .justify_start()
+            .py(SPACE_9)
+            .min_h(ui.metrics.settings_row() + SPACE_8)
     }
 
     pub fn controls(self) -> Div {

@@ -377,11 +377,9 @@ impl Gallery {
             ui,
             "Original",
             true,
-            PresetSwatch::control(ui, div(), self.paper, true).child(PresetSwatch::artwork(
-                self.panel,
-                ui.palette.accent,
-                ui.palette.text,
-            )),
+            PresetSwatch::control(ui, "preset-original", self.paper, true).child(
+                PresetSwatch::artwork(self.panel, ui.palette.accent, ui.palette.text),
+            ),
         );
         let body = SettingsPane::body(&scroll)
             .child(style)

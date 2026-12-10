@@ -1,5 +1,8 @@
-use super::{Ui, column, row, tokens::*};
-use gpui::{Div, FontWeight, Pixels, Rgba, SharedString, Styled, div, prelude::*, px, relative};
+use super::{Ui, button::feedback, column, row, tokens::*};
+use gpui::{
+    Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, Styled, div, prelude::*, px,
+    relative,
+};
 
 /// .appearance-preset and .appearance-preset-swatch.
 pub struct PresetSwatch;
@@ -29,14 +32,19 @@ impl PresetSwatch {
             )
     }
 
-    pub fn control<S: Styled>(ui: Ui, button: S, canvas: Rgba, selected: bool) -> S {
-        button
+    pub fn control(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        canvas: Rgba,
+        selected: bool,
+    ) -> Stateful<Div> {
+        let button = column()
+            .id(id)
             .w_full()
             .h(px(75.))
             .p(SPACE_10)
             .rounded(RADIUS_COMPACT)
             .border_0()
-            .bg(canvas)
             .shadow(if selected {
                 vec![gpui::BoxShadow {
                     color: ui.palette.link.into(),
@@ -46,7 +54,8 @@ impl PresetSwatch {
                 }]
             } else {
                 Vec::new()
-            })
+            });
+        feedback(button, ui, Some(canvas), false, None)
     }
 
     pub fn artwork(surface: Rgba, accent: Rgba, ink: Rgba) -> Div {
@@ -79,8 +88,8 @@ impl AppearancePreview {
     pub const REPLY_COLUMN: Pixels = px(150.);
 
     pub fn layout(ui: Ui, background: Rgba) -> Div {
-        row()
-            .items_start()
+        div()
+            .flex()
             .w_full()
             .h(px(166.))
             .min_w_0()

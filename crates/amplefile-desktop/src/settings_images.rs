@@ -455,8 +455,8 @@ impl Settings {
             columns,
             "image-model-menu",
             label.to_owned(),
+            None,
             choices.len() > 1,
-            open,
         )
         .accessible_as(Role::ComboBox, "Image Model")
         .accessible_properties({
@@ -542,7 +542,8 @@ impl Settings {
             );
         }
         let mut panel = settings_card().child(
-            SettingsRow::layout(crate::appearance::ui(), false)
+            columns
+                .row(crate::appearance::ui(), false)
                 .child(columns.label().child("Image Model"))
                 .child(columns.controls().child(menu)),
         );

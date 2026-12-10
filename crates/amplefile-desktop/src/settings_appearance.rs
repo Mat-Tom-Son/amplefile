@@ -40,7 +40,7 @@ fn appearance_selector(
     let ui = crate::appearance::ui();
     Select::style(ui, Button::new(id))
         .w(SETTINGS_SELECT_WIDTH)
-        .child(Select::label(ui, caption))
+        .child(Select::label(ui, caption).w(Select::content_width(SETTINGS_SELECT_WIDTH)))
 }
 
 impl Settings {
@@ -204,22 +204,17 @@ impl Settings {
                 app::Accent::Hex(color) => color,
                 app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
             };
-            let button = PresetSwatch::control(
-                ui,
-                Button::new(("appearance-preset", i)),
-                gpui::rgb(canvas),
-                selected,
-            )
-            .feedback_timing(150, crate::motion::ease)
-            .without_press_scale()
-            .child(PresetSwatch::artwork(
-                gpui::rgb(surface),
-                gpui::rgb(accent),
-                gpui::rgb(ink),
-            ))
-            .accessible_as(Role::RadioButton, label)
-            .accessible_properties(move |node| node.set_toggled(selected.into()))
-            .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)));
+            let id = ("appearance-preset", i);
+            let button = PresetSwatch::control(ui, id, gpui::rgb(canvas), selected).child(
+                PresetSwatch::artwork(gpui::rgb(surface), gpui::rgb(accent), gpui::rgb(ink)),
+            );
+            let button = Description::new(id, Role::RadioButton, label)
+                .properties(move |node| node.set_toggled(selected.into()))
+                .press(
+                    button,
+                    cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)),
+                )
+                .inset_focus();
             presets = presets.child(PresetSwatch::layout(ui, label, selected, button));
         }
         let mut body = col().gap(SPACE_18).child(
