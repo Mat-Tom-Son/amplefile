@@ -25,7 +25,7 @@ impl Disk {
         Path::new("/sys/class/block").join(self.device.trim_start_matches("/dev/"))
     }
 
-    fn check_identity(&self) -> io::Result<()> {
+    fn check_identity(&self) -> crate::PlatformResult<()> {
         let sysfs = self.sysfs();
         if self.sequence != disk_sequence(&sysfs)
             || self
@@ -33,12 +33,12 @@ impl Disk {
                 .as_ref()
                 .is_some_and(|expected| backing_file(&sysfs).as_ref() != Some(expected))
         {
-            return Err(changed());
+            return Err(changed().into());
         }
         Ok(())
     }
 
-    fn verify_unmounted(&self) -> io::Result<()> {
+    fn verify_unmounted(&self) -> crate::PlatformResult<()> {
         let rows = block_devices()?;
         for disk in rows
             .iter()
@@ -46,13 +46,15 @@ impl Disk {
         {
             self.check_identity()?;
             if protects_system(disk) {
-                return Err(changed());
+                return Err(changed().into());
             }
             if descendants(disk)
                 .into_iter()
                 .any(|n| mounts(n).next().is_some())
             {
-                return Err(io::Error::other("The disk still has mounted filesystems."));
+                return Err(crate::PlatformError::failure(
+                    "The disk still has mounted filesystems.",
+                ));
             }
         }
         Ok(())
@@ -75,29 +77,34 @@ fn changed() -> io::Error {
     io::Error::other("The drive changed. Try Eject again.")
 }
 
-pub(super) fn eject(volume: &Volume) -> io::Result<()> {
+pub(super) fn eject(volume: &Volume) -> crate::PlatformResult<()> {
     let disk = volume.disk.as_deref().ok_or_else(no_drive)?;
     disk.check_identity()?;
     if disk.shared {
-        return Err(io::Error::other(format!(
+        return Err(crate::PlatformError::failure(format!(
             "“{}” couldn’t be ejected because it shares a filesystem with another disk.",
             volume.drive.name
         )));
     }
-    if let Some(udisks) = udisks::Client::open().map_err(|error| eject_error(volume, error))? {
+    if let Some(udisks) =
+        udisks::Client::open().map_err(|error| eject_error(volume, error.into()))?
+    {
         return udisks
             .eject(disk, &volume.device)
-            .map_err(|error| eject_error(volume, error));
+            .map_err(|error| eject_error(volume, error.into()))
+            .map_err(Into::into);
     }
     // Keep the release's GIO fallbacks for a standalone filesystem when the
     // system has no UDisks object manager. A disk with companions needs one plan.
     if disk.backing_file.is_some() || disk.mounts.len() != 1 {
-        return Err(io::Error::other(format!(
+        return Err(crate::PlatformError::failure(format!(
             "“{}” couldn’t be ejected: UDisks is unavailable.",
             volume.drive.name
         )));
     }
-    fallback_eject(volume, |program, args| run(program, args).map(|_| ()))?;
+    fallback_eject(volume, |program, args| {
+        run(program, args).map(|_| ()).map_err(Into::into)
+    })?;
     disk.verify_unmounted()
 }
 
@@ -156,7 +163,7 @@ fn eject_error(volume: &Volume, error: io::Error) -> io::Error {
 fn fallback_eject(
     volume: &Volume,
     mut invoke: impl FnMut(&str, &[&str]) -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::PlatformResult<()> {
     let mount = volume
         .drive
         .mount_point
@@ -179,18 +186,18 @@ fn fallback_eject(
             continue;
         }
         if error.kind() == io::ErrorKind::TimedOut {
-            return Err(error);
+            return Err(error.into());
         }
         let error = eject_error(volume, error);
         if error.kind() == io::ErrorKind::WouldBlock {
-            return Err(error);
+            return Err(error.into());
         }
         first_failure.get_or_insert(error);
     }
     if let Some(error) = first_failure {
-        return Err(error);
+        return Err(error.into());
     }
-    Err(io::Error::new(
+    Err(crate::PlatformError::with_kind(
         io::ErrorKind::NotFound,
         "AmpleFile can’t eject drives here: neither gio nor udisksctl is installed. Eject it from your file manager instead.",
     ))
@@ -272,11 +279,11 @@ fn external_fs(s: &str) -> bool {
         && !s.ends_with("_member")
         && !matches!(s.as_str(), "swap" | "bcache" | "bitlocker" | "swsuspend")
 }
-fn parse_blocks(data: &[u8]) -> io::Result<Vec<Value>> {
+fn parse_blocks(data: &[u8]) -> crate::PlatformResult<Vec<Value>> {
     let mut value: Value = serde_json::from_slice(data)?;
     match value["blockdevices"].take() {
         Value::Array(rows) => Ok(rows),
-        _ => Err(io::Error::other("Invalid drive listing.")),
+        _ => Err(crate::PlatformError::failure("Invalid drive listing.")),
     }
 }
 
@@ -384,7 +391,7 @@ fn parse(rows: &[Value]) -> Vec<Volume> {
     volumes
 }
 
-fn block_devices() -> io::Result<Vec<Value>> {
+fn block_devices() -> crate::PlatformResult<Vec<Value>> {
     let data = run(
         "/usr/bin/lsblk",
         &[
@@ -397,7 +404,7 @@ fn block_devices() -> io::Result<Vec<Value>> {
     parse_blocks(&data)
 }
 
-pub(super) fn read() -> io::Result<Vec<Volume>> {
+pub(super) fn read() -> crate::PlatformResult<Vec<Volume>> {
     Ok(parse(&block_devices()?))
 }
 #[test]

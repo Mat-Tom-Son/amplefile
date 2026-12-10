@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
@@ -21,7 +21,7 @@ pub(super) struct Journal {
     pub fail_next_append: bool,
 }
 
-pub(super) fn open_file(path: &Path, write: bool) -> io::Result<File> {
+pub(super) fn open_file(path: &Path, write: bool) -> crate::HostResult<File> {
     let file = OpenOptions::new()
         .read(true)
         .create(write)
@@ -30,7 +30,7 @@ pub(super) fn open_file(path: &Path, write: bool) -> io::Result<File> {
         .mode(0o600)
         .open(path)?;
     if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
+        return Err(crate::HostError::with_kind(
             io::ErrorKind::InvalidData,
             "Invalid receipt journal.",
         ));
@@ -45,7 +45,7 @@ pub(super) struct Scan {
     pub damaged_until: Option<DateTime<Utc>>,
 }
 
-fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Value)) -> io::Result<Scan> {
+fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Value)) -> crate::HostResult<Scan> {
     let modified = DateTime::<Utc>::from(file.metadata()?.modified()?);
     let mut reader = BufReader::new(file);
     reader.seek(SeekFrom::Start(0))?;
@@ -91,7 +91,7 @@ fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Value)) -> io::Res
     Ok(scan)
 }
 
-pub(super) fn scan_retired(path: &Path, visit: &mut impl FnMut(Value)) -> io::Result<Scan> {
+pub(super) fn scan_retired(path: &Path, visit: &mut impl FnMut(Value)) -> crate::HostResult<Scan> {
     match open_file(path, false) {
         Ok(mut file) => scan(&mut file, false, visit),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Scan::default()),
@@ -100,7 +100,7 @@ pub(super) fn scan_retired(path: &Path, visit: &mut impl FnMut(Value)) -> io::Re
 }
 
 impl Journal {
-    pub fn open(dir: &Path, name: &str, mut visit: impl FnMut(Value)) -> io::Result<Self> {
+    pub fn open(dir: &Path, name: &str, mut visit: impl FnMut(Value)) -> crate::HostResult<Self> {
         let path = dir.join(format!("{name}.jsonl"));
         let older = dir.join(format!("{name}.1.jsonl"));
         let prior = scan_retired(&older, &mut visit)?;
@@ -119,7 +119,7 @@ impl Journal {
         })
     }
 
-    fn recover_append(&mut self) -> io::Result<()> {
+    fn recover_append(&mut self) -> crate::HostResult<()> {
         if let Some(offset) = self.rollback_to {
             self.file.set_len(offset)?;
             self.file.sync_data()?;
@@ -128,7 +128,7 @@ impl Journal {
         Ok(())
     }
 
-    pub fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
+    pub fn append(&mut self, bytes: &[u8]) -> crate::HostResult<()> {
         self.recover_append()?;
         let offset = self.file.metadata()?.len();
         let result = self.write_line(bytes);
@@ -141,17 +141,17 @@ impl Journal {
         result
     }
 
-    fn write_line(&mut self, bytes: &[u8]) -> io::Result<()> {
+    fn write_line(&mut self, bytes: &[u8]) -> crate::HostResult<()> {
         #[cfg(test)]
         if std::mem::take(&mut self.fail_next_append) {
             self.file.write_all(&bytes[..bytes.len() / 2])?;
-            return Err(io::Error::other("injected receipt append failure"));
+            return Err(crate::HostError::failure("injected receipt append failure"));
         }
         self.file.write_all(bytes)?;
-        self.file.sync_data()
+        self.file.sync_data().map_err(Into::into)
     }
 
-    pub fn rotate_if_due(&mut self) -> io::Result<bool> {
+    pub fn rotate_if_due(&mut self) -> crate::HostResult<bool> {
         self.recover_append()?;
         if self.file.metadata()?.len() <= 8 * 1024 * 1024
             || self
@@ -160,10 +160,11 @@ impl Journal {
         {
             return Ok(false);
         }
-        fs::rename(&self.path, &self.older)?;
-        if let Some(directory) = self.path.parent() {
-            File::open(directory)?.sync_all()?;
-        }
+        amplefile_core::rotate_journal(
+            &self.path,
+            &self.older,
+            amplefile_core::JournalRotation::Move,
+        )?;
         Ok(true)
     }
 }

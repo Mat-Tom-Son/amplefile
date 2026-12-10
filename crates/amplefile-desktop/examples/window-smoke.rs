@@ -875,7 +875,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     let place = |name: &str| -> Result<()> {
         #[cfg(target_os = "linux")]
         accessibility.find_when(
-            atspi::Role::ListBox,
+            atspi::Role::Table,
             &format!("{name} contents"),
             atspi::in_active_window,
         )?;
@@ -894,8 +894,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     ])?;
     #[cfg(target_os = "linux")]
     {
-        accessibility.activate(atspi::Role::ListItem, "appearance")?;
-        accessibility.find_when(atspi::Role::ListItem, "appearance", atspi::is_selected)?;
+        accessibility.activate(atspi::Role::TableRow, "appearance")?;
+        accessibility.find_when(atspi::Role::TableRow, "appearance", atspi::is_selected)?;
     }
     #[cfg(not(target_os = "linux"))]
     click_label_in(
@@ -1028,7 +1028,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Go to a file in another folder",
     )?;
     #[cfg(target_os = "linux")]
-    accessibility.find_when(atspi::Role::ListItem, "build_inventory.py", |row| {
+    accessibility.find_when(atspi::Role::TableRow, "build_inventory.py", |row| {
         Ok(atspi::is_selected(row)?
             && atspi::inside(row, "ThinkPad-Desktop contents")?
             && atspi::in_active_window(row)?)
@@ -1103,7 +1103,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     wait_until(|| sample.join("Test Folder").is_dir(), "New Folder")?;
     #[cfg(target_os = "linux")]
     {
-        let folder = accessibility.find(atspi::Role::ListItem, "Test Folder")?;
+        let folder = accessibility.find(atspi::Role::TableRow, "Test Folder")?;
         wait_until(
             || folder.is_selected(&accessibility.bus).unwrap_or(false),
             "the created folder selected after its sheet closes",
@@ -1127,7 +1127,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     // restores the file-list focus. Wait for that UI transition before Ctrl+F.
     #[cfg(target_os = "linux")]
     {
-        let renamed = accessibility.find(atspi::Role::ListItem, "Renamed Folder")?;
+        let renamed = accessibility.find(atspi::Role::TableRow, "Renamed Folder")?;
         wait_until(
             || renamed.is_selected(&accessibility.bus).unwrap_or(false),
             "the renamed folder selected after its sheet closes",
@@ -1144,8 +1144,10 @@ fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         accessibility.activate(atspi::Role::Button, "Clear search")?;
-        let file = accessibility.find(atspi::Role::ListItem, "DESIGN.md")?;
-        accessibility.activate(atspi::Role::Button, "Search")?;
+        let file = accessibility.find(atspi::Role::TableRow, "DESIGN.md")?;
+        accessibility
+            .find(atspi::Role::Entry, "Search ThinkPad-Desktop")?
+            .grab_focus(&accessibility.bus)?;
         file.activate(&accessibility.bus)?;
         wait_until(
             || file.is_selected(&accessibility.bus).unwrap_or(false),
@@ -1279,8 +1281,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(350));
     capture(&id, evidence, "chat.png")?;
     #[cfg(target_os = "linux")]
-    let select_file = |name: &str| -> Result<()> {
-        let row = accessibility.find(atspi::Role::ListItem, name)?;
+    let select_row = |role, name: &str| -> Result<()> {
+        let row = accessibility.find(role, name)?;
         row.activate(&accessibility.bus)?;
         wait_until(
             || row.is_selected(&accessibility.bus).unwrap_or(false),
@@ -1331,7 +1333,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         .activate(&accessibility.bus)?;
     at("Desktop")?;
     #[cfg(target_os = "linux")]
-    select_file("a-source.txt")?;
+    select_row(atspi::Role::TableRow, "a-source.txt")?;
     capture(&id, evidence, "desktop-selection.png")?;
     xd(&["key", "ctrl+c", "Down", "ctrl+Down"])?;
     at("b-target")?;
@@ -1344,9 +1346,9 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(160));
     #[cfg(target_os = "linux")]
     {
-        select_file("a-source.txt")?;
+        select_row(atspi::Role::TableRow, "a-source.txt")?;
         accessibility
-            .find(atspi::Role::ListItem, "a-source.txt")?
+            .find(atspi::Role::TableRow, "a-source.txt")?
             .grab_focus(&accessibility.bus)?;
         xd(&["key", "ctrl+BackSpace"])?;
     }
@@ -1359,7 +1361,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::Button, "Trash")?;
     at("Trash")?;
     #[cfg(target_os = "linux")]
-    select_file("a-source.txt")?;
+    select_row(atspi::Role::ListItem, "a-source.txt")?;
     capture(&id, evidence, "trash.png")?;
     #[cfg(target_os = "linux")]
     accessibility.activate(atspi::Role::Button, "Put Back")?;
@@ -1371,7 +1373,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::Button, "Show")?;
     at("b-target")?;
     #[cfg(target_os = "linux")]
-    select_file("a-source.txt")?;
+    select_row(atspi::Role::TableRow, "a-source.txt")?;
     xd(&["key", "ctrl+x", "ctrl+bracketleft"])?;
     at("Trash")?;
     xd(&["key", "ctrl+bracketright"])?;
@@ -1379,7 +1381,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+Up"])?;
     at("Desktop")?;
     #[cfg(target_os = "linux")]
-    select_file("c-target")?;
+    select_row(atspi::Role::TableRow, "c-target")?;
     xd(&["key", "ctrl+Down"])?;
     at("c-target")?;
     xd(&["key", "ctrl+v"])?;

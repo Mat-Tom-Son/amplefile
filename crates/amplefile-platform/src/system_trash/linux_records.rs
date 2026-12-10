@@ -22,7 +22,7 @@ struct Bin {
     files: OwnedFd,
     info: OwnedFd,
 }
-fn subdir(root: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+fn subdir(root: &OwnedFd, name: &str) -> crate::PlatformResult<OwnedFd> {
     Ok(unix::openat(
         root,
         name,
@@ -31,14 +31,14 @@ fn subdir(root: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
     )?)
 }
 impl Bin {
-    fn open(path: &Path, home: &Path) -> io::Result<Self> {
+    fn open(path: &Path, home: &Path) -> crate::PlatformResult<Self> {
         let root = crate::directory(path)?;
         let uid = rustix::process::getuid().as_raw();
         let base = if path == home {
             home.parent().ok_or_else(conflict)?
         } else {
             if unix::fstat(&root)?.st_uid != uid {
-                return Err(conflict());
+                return Err(conflict().into());
             }
             let parent = path.parent().ok_or_else(conflict)?;
             if path.file_name() == Some(OsStr::new(&format!(".Trash-{uid}"))) {
@@ -48,11 +48,11 @@ impl Bin {
             {
                 let shared = fs::symlink_metadata(parent)?;
                 if !shared.is_dir() || shared.mode() & 0o1000 == 0 {
-                    return Err(conflict());
+                    return Err(conflict().into());
                 }
                 parent.parent().ok_or_else(conflict)?
             } else {
-                return Err(conflict());
+                return Err(conflict().into());
             }
         };
         Ok(Self {
@@ -67,7 +67,7 @@ impl Bin {
             info: subdir(&root, "info")?,
         })
     }
-    fn record(&self, name: &OsStr) -> io::Result<Record> {
+    fn record(&self, name: &OsStr) -> crate::PlatformResult<Record> {
         let path = self.path.join("files").join(name);
         let payload = metadata(&self.files, name)?;
         let mut info_name = name.to_owned();
@@ -143,7 +143,7 @@ impl Bin {
             },
         })
     }
-    fn entries(&self, out: &mut Vec<Record>) -> io::Result<()> {
+    fn entries(&self, out: &mut Vec<Record>) -> crate::PlatformResult<()> {
         for entry in unix::Dir::read_from(&self.files)? {
             let entry = entry?;
             let name = OsStr::from_bytes(entry.file_name().to_bytes());
@@ -159,14 +159,14 @@ impl Bin {
 }
 // Linux O_PATH + O_NOFOLLOW opens the link itself and never opens the payload
 // for reading, even when the payload is a FIFO, a socket, or a broken link.
-fn metadata(parent: &OwnedFd, name: &OsStr) -> io::Result<fs::Metadata> {
+fn metadata(parent: &OwnedFd, name: &OsStr) -> crate::PlatformResult<fs::Metadata> {
     let fd = unix::openat(
         parent,
         name,
         OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    fs::File::from(fd).metadata()
+    fs::File::from(fd).metadata().map_err(Into::into)
 }
 fn original(raw: &str, base: &Path) -> Option<PathBuf> {
     let b = raw.as_bytes();
@@ -266,7 +266,7 @@ fn volume_for_bin(path: &Path) -> Option<&Path> {
     }
 }
 
-fn bins() -> io::Result<Bins> {
+fn bins() -> crate::PlatformResult<Bins> {
     let home = super::linux::data_home()?.join("Trash");
     let mut mountinfo = Vec::new();
     fs::File::open("/proc/self/mountinfo")?
@@ -336,7 +336,10 @@ fn volume_tops(mountinfo: &[u8]) -> impl Iterator<Item = PathBuf> + '_ {
     })
 }
 
-fn discover_bins(home: &Path, volumes: impl IntoIterator<Item = PathBuf>) -> io::Result<Bins> {
+fn discover_bins(
+    home: &Path,
+    volumes: impl IntoIterator<Item = PathBuf>,
+) -> crate::PlatformResult<Bins> {
     let uid = rustix::process::getuid().as_raw();
     let personal_name = format!(".Trash-{uid}");
     let shared_name = uid.to_string();
@@ -449,7 +452,7 @@ mod coverage_tests {
     }
 }
 
-fn open_bins(home: &Path, paths: impl IntoIterator<Item = PathBuf>) -> io::Result<Bins> {
+fn open_bins(home: &Path, paths: impl IntoIterator<Item = PathBuf>) -> crate::PlatformResult<Bins> {
     let mut seen = HashSet::new();
     let mut bins = Bins::default();
     for path in paths {
@@ -478,11 +481,11 @@ fn open_bins(home: &Path, paths: impl IntoIterator<Item = PathBuf>) -> io::Resul
     Ok(bins)
 }
 
-pub(super) fn inventory() -> io::Result<Inventory> {
+pub(super) fn inventory() -> crate::PlatformResult<Inventory> {
     read_bins(bins()?)
 }
 
-fn read_bins(bins: Bins) -> io::Result<Inventory> {
+fn read_bins(bins: Bins) -> crate::PlatformResult<Inventory> {
     let mut out = Inventory::default();
     let mut unchecked = bins.unchecked;
     for bin in bins.readable {
@@ -511,7 +514,7 @@ fn read_bins(bins: Bins) -> io::Result<Inventory> {
     Ok(out)
 }
 
-pub(super) fn records() -> io::Result<Vec<Record>> {
+pub(super) fn records() -> crate::PlatformResult<Vec<Record>> {
     let mut out = vec![];
     for bin in bins()?.readable {
         bin.entries(&mut out)?;
@@ -549,7 +552,9 @@ pub(super) fn measure_visible(rows: &mut [Record]) {
         }
     }
 }
-fn directory_sizes(root: &Path) -> io::Result<std::collections::HashMap<String, (u64, i64)>> {
+fn directory_sizes(
+    root: &Path,
+) -> crate::PlatformResult<std::collections::HashMap<String, (u64, i64)>> {
     let root = crate::directory(root)?;
     let fd = unix::openat(
         &root,
@@ -589,9 +594,9 @@ fn directory_sizes(root: &Path) -> io::Result<std::collections::HashMap<String, 
     }
     Ok(out)
 }
-fn folder_bytes(dir: &OwnedFd, budget: &mut usize, depth: usize) -> io::Result<u64> {
+fn folder_bytes(dir: &OwnedFd, budget: &mut usize, depth: usize) -> crate::PlatformResult<u64> {
     if depth > 256 {
-        return Err(conflict());
+        return Err(conflict().into());
     }
     let mount = unix::statx(dir, "", AtFlags::EMPTY_PATH, unix::StatxFlags::MNT_ID)?.stx_mnt_id;
     let mut total = 0u64;
@@ -617,7 +622,7 @@ fn folder_bytes(dir: &OwnedFd, budget: &mut usize, depth: usize) -> io::Result<u
             let child_mount =
                 unix::statx(&child, "", AtFlags::EMPTY_PATH, unix::StatxFlags::MNT_ID)?.stx_mnt_id;
             if child_mount != mount {
-                return Err(conflict());
+                return Err(conflict().into());
             }
             total = total.saturating_add(folder_bytes(&child, budget, depth + 1)?);
         }
@@ -625,7 +630,7 @@ fn folder_bytes(dir: &OwnedFd, budget: &mut usize, depth: usize) -> io::Result<u
     Ok(total)
 }
 impl Bin {
-    fn strays(&self) -> io::Result<Vec<(PathBuf, String)>> {
+    fn strays(&self) -> crate::PlatformResult<Vec<(PathBuf, String)>> {
         let mut out = vec![];
         for entry in unix::Dir::read_from(&self.info)? {
             let entry = entry?;
@@ -649,16 +654,16 @@ impl Bin {
         Ok(out)
     }
 }
-pub(super) fn strays() -> io::Result<Vec<(PathBuf, String)>> {
+pub(super) fn strays() -> crate::PlatformResult<Vec<(PathBuf, String)>> {
     let mut out = vec![];
     for bin in bins()?.readable {
         out.extend(bin.strays()?);
     }
     Ok(out)
 }
-pub(super) fn clear_empty_size_cache(path: &Path, id: &str) -> io::Result<()> {
+pub(super) fn clear_empty_size_cache(path: &Path, id: &str) -> crate::PlatformResult<()> {
     let Some(root_path) = path.parent() else {
-        return Err(conflict());
+        return Err(conflict().into());
     };
     let root = crate::directory(root_path)?;
     let files = subdir(&root, "files")?;
@@ -678,7 +683,7 @@ pub(super) fn clear_empty_size_cache(path: &Path, id: &str) -> io::Result<()> {
     }
     Ok(())
 }
-pub(super) fn remove_stray(path: &Path, id: &str) -> io::Result<()> {
+pub(super) fn remove_stray(path: &Path, id: &str) -> crate::PlatformResult<()> {
     let root = path.parent().and_then(Path::parent).ok_or_else(conflict)?;
     let bin = Bin::open(root, &super::linux::data_home()?.join("Trash"))?;
     let leaf = path.file_name().ok_or_else(conflict)?;
@@ -691,7 +696,7 @@ pub(super) fn remove_stray(path: &Path, id: &str) -> io::Result<()> {
         || !matches!(metadata(&bin.files,name), Err(e) if e.kind()==io::ErrorKind::NotFound)
         || identifier(path, &metadata(&bin.info, leaf)?) != id
     {
-        return Err(conflict());
+        return Err(conflict().into());
     }
     unix::unlinkat(&bin.info, leaf, AtFlags::empty())?;
     unix::fsync(&bin.info)?;
@@ -726,7 +731,7 @@ impl Drop for Parents {
         }
     }
 }
-pub fn prepare_put_back(id: &str, roots: &[PathBuf]) -> io::Result<PutBackPlan> {
+pub fn prepare_put_back(id: &str, roots: &[PathBuf]) -> crate::PlatformResult<PutBackPlan> {
     let row = records()?
         .into_iter()
         .find(|s| s.details.item.id == id)
@@ -749,7 +754,7 @@ fn prepare_record(
     roots: &[PathBuf],
     home: &Path,
     home_bin: &Path,
-) -> io::Result<PutBackPlan> {
+) -> crate::PlatformResult<PutBackPlan> {
     let original = row.details.item.original_path.clone().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -778,13 +783,13 @@ fn prepare_record(
                 crate::directory(&base)?;
             }
             Ok(_) => {
-                return Err(io::Error::new(
+                return Err(crate::PlatformError::with_kind(
                     io::ErrorKind::InvalidInput,
                     "Its original folder is no longer an ordinary directory.",
                 ));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => missing.push(next.clone()),
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         }
     }
     let volume = (bin.path != home_bin)
@@ -794,7 +799,7 @@ fn prepare_record(
         .as_ref()
         .is_some_and(|top| !original.starts_with(top) || !next.starts_with(top))
     {
-        return Err(io::Error::new(
+        return Err(crate::PlatformError::with_kind(
             io::ErrorKind::InvalidData,
             "Its Trash record names a location outside the original drive.",
         ));
@@ -803,7 +808,7 @@ fn prepare_record(
         || home.canonicalize().is_ok_and(|v| base.starts_with(v))
         || roots.iter().any(|v| base.starts_with(v));
     if !missing.is_empty() && (missing.len() > 16 || !inside) {
-        return Err(io::Error::new(
+        return Err(crate::PlatformError::with_kind(
             io::ErrorKind::InvalidInput,
             "The original parent cannot be recreated here.",
         ));
@@ -820,7 +825,7 @@ fn prepare_record(
                 Ok(_) => {}
             }
             if n == 9999 {
-                return Err(conflict());
+                return Err(conflict().into());
             }
             let mut bytes = stem.to_owned();
             bytes.extend(if n == 0 {
@@ -850,7 +855,7 @@ impl PutBackPlan {
         self,
         check: impl Fn(&Path) -> io::Result<()>,
         place: impl FnOnce(PutBackFiles<'_>) -> io::Result<(T, bool)>,
-    ) -> io::Result<(T, Vec<PathBuf>)> {
+    ) -> crate::PlatformResult<(T, Vec<PathBuf>)> {
         let mut guard = Parents::default();
         let mut parent = rustix::io::dup(&self.base_dir)?;
         let verify_dir = |dir: &OwnedFd, path: &Path| -> io::Result<()> {
@@ -865,7 +870,7 @@ impl PutBackPlan {
         verify_dir(&parent, &self.base)?;
         let name = self.row.path.file_name().ok_or_else(conflict)?;
         if self.bin.record(name)?.details.item.id != self.row.details.item.id {
-            return Err(conflict());
+            return Err(conflict().into());
         }
         for path in &self.missing {
             check(path)?;

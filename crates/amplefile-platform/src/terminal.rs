@@ -10,18 +10,18 @@ use std::{
 const CHOOSE_FOLDER: &str = "Choose a folder to open in a terminal.";
 const FOLDER_CHANGED: &str = "That folder changed. Try opening it in a terminal again.";
 
-fn pin(folder: &Path) -> io::Result<OwnedFd> {
+fn pin(folder: &Path) -> crate::PlatformResult<OwnedFd> {
     let mut components = folder.components();
     if components.next() != Some(Component::RootDir) {
-        return Err(io::Error::other(CHOOSE_FOLDER));
+        return Err(crate::PlatformError::failure(CHOOSE_FOLDER));
     }
     let mut parent = crate::directory(Path::new("/"))?;
     for component in components {
         let Component::Normal(name) = component else {
-            return Err(io::Error::other(CHOOSE_FOLDER));
+            return Err(crate::PlatformError::failure(CHOOSE_FOLDER));
         };
         if name == ".amplefile" || name == ".pi" {
-            return Err(io::Error::other(CHOOSE_FOLDER));
+            return Err(crate::PlatformError::failure(CHOOSE_FOLDER));
         }
         #[cfg(target_os = "linux")]
         let access = OFlags::PATH;
@@ -37,16 +37,19 @@ fn pin(folder: &Path) -> io::Result<OwnedFd> {
     Ok(parent)
 }
 
-fn identity(fd: &OwnedFd) -> io::Result<(u64, u64)> {
+fn identity(fd: &OwnedFd) -> crate::PlatformResult<(u64, u64)> {
     let info = fstat(fd)?;
     Ok((info.st_dev as _, info.st_ino as _))
 }
 
-fn launch(folder: &Path, choice: impl FnOnce() -> io::Result<Command>) -> io::Result<()> {
+fn launch(
+    folder: &Path,
+    choice: impl FnOnce() -> io::Result<Command>,
+) -> crate::PlatformResult<()> {
     let original = pin(folder).map_err(|_| io::Error::other(CHOOSE_FOLDER))?;
     let mut command = choice()?;
     if pin(folder).and_then(|fd| identity(&fd)).ok() != Some(identity(&original)?) {
-        return Err(io::Error::other(FOLDER_CHANGED));
+        return Err(crate::PlatformError::failure(FOLDER_CHANGED));
     }
     let mut child = command
         .current_dir(folder)
@@ -68,7 +71,7 @@ fn launch(folder: &Path, choice: impl FnOnce() -> io::Result<Command>) -> io::Re
     Ok(())
 }
 
-pub fn open(folder: &Path) -> io::Result<()> {
+pub fn open(folder: &Path) -> crate::PlatformResult<()> {
     launch(folder, || {
         #[cfg(target_os = "linux")]
         {
@@ -77,6 +80,7 @@ pub fn open(folder: &Path) -> io::Result<()> {
                 std::env::var_os("PATH").as_deref(),
                 std::env::var_os("TERMINAL").as_deref(),
             )
+            .map_err(Into::into)
         }
         #[cfg(target_os = "macos")]
         {
@@ -179,7 +183,7 @@ mod linux {
         folder: &Path,
         path: Option<&OsStr>,
         terminal: Option<&OsStr>,
-    ) -> io::Result<Command> {
+    ) -> crate::PlatformResult<Command> {
         let search =
             env::split_paths(path.unwrap_or_else(|| OsStr::new("/usr/local/bin:/usr/bin:/bin")))
                 .filter(|dir| dir.is_absolute())
@@ -297,7 +301,7 @@ mod tests {
     /// handle on it. A test thread that forks while such a handle is open passes
     /// it to the child until exec, and launching the fixture then fails with
     /// "text file busy". `install` writes and closes the file in its own process.
-    fn script(path: &Path, text: &str) -> io::Result<()> {
+    fn script(path: &Path, text: &str) -> crate::PlatformResult<()> {
         let source = path.with_extension("source");
         fs::write(&source, text)?;
         let status = std::process::Command::new("install")
@@ -309,7 +313,7 @@ mod tests {
         if status.success() {
             Ok(())
         } else {
-            Err(io::Error::other(format!(
+            Err(crate::PlatformError::failure(format!(
                 "install failed for {}",
                 path.display()
             )))
@@ -331,6 +335,7 @@ mod tests {
                 Some(temp.path().as_os_str()),
                 Some(OsStr::new("wezterm start --class 'literal $(false)' \"\"")),
             )
+            .map_err(Into::into)
         })?;
         let deadline = Instant::now() + Duration::from_secs(5);
         while !folder.join("launched").is_file() && Instant::now() < deadline {

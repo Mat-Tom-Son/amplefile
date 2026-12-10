@@ -98,7 +98,7 @@ pub(super) fn resolve(
     declaration: &Value,
     cause: &Value,
     created: impl Fn(&str) -> io::Result<Vec<String>>,
-) -> io::Result<(String, Vec<Value>)> {
+) -> crate::EngineResult<(String, Vec<Value>)> {
     let mut message = String::new();
     let mut values = Vec::new();
     let mut cache: HashMap<&str, String> = HashMap::new();
@@ -160,7 +160,7 @@ pub(super) fn resolve(
         if message.len() + prefix.len() + text.len() > limits::RESOLVED_MESSAGE_BYTES {
             return Err(invalid(
                 "The filled-in message exceeds the 8192 KiB limit in Settings → Automations → Limits.",
-            ));
+            ).into());
         }
         message.push_str(prefix);
         message.push_str(text);
@@ -169,7 +169,8 @@ pub(super) fn resolve(
     if message.len() + remaining.len() > limits::RESOLVED_MESSAGE_BYTES {
         return Err(invalid(
             "The filled-in message exceeds the 8192 KiB limit in Settings → Automations → Limits.",
-        ));
+        )
+        .into());
     }
     message.push_str(remaining);
     Ok((message, values))

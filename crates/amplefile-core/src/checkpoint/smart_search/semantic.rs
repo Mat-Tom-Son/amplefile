@@ -24,7 +24,7 @@ impl Drop for Worker {
     }
 }
 impl Worker {
-    fn start() -> io::Result<Self> {
+    fn start() -> crate::CoreResult<Self> {
         let parent = std::env::current_exe()?
             .parent()
             .ok_or_else(|| invalid("Missing Smart Search helper directory."))?
@@ -46,9 +46,7 @@ impl Worker {
             })
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         if !executable.is_absolute() || !model.is_absolute() {
-            return Err(invalid(
-                "The index worker and model require absolute paths.",
-            ));
+            return Err(invalid("The index worker and model require absolute paths.").into());
         }
         let mut child = Command::new(executable)
             .arg(model)
@@ -89,7 +87,12 @@ impl Worker {
             output,
         })
     }
-    fn get(&mut self, text: &str, query: bool, source: Option<&[f32]>) -> io::Result<Embedding> {
+    fn get(
+        &mut self,
+        text: &str,
+        query: bool,
+        source: Option<&[f32]>,
+    ) -> crate::CoreResult<Embedding> {
         let mut request = json!({"text":text.chars().take(8000).collect::<String>(),"query":query});
         if let Some(vector) = source {
             request["vector"] = json!(vector);
@@ -105,7 +108,7 @@ impl Worker {
             || !value.vector.iter().all(|v| v.is_finite())
             || (query && value.baseline.is_none())
         {
-            return Err(invalid("Invalid embedding worker response."));
+            return Err(invalid("Invalid embedding worker response.").into());
         }
         Ok(value)
     }
@@ -268,7 +271,7 @@ pub(super) fn encode(values: &[f32]) -> Vec<u8> {
     bytes
 }
 /// The normalized mean of the source file’s already indexed passage vectors.
-fn source_vector(db: &Connection, key: &str) -> io::Result<Option<Vec<f32>>> {
+fn source_vector(db: &Connection, key: &str) -> crate::CoreResult<Option<Vec<f32>>> {
     let mut stmt=db.prepare("SELECT v.encoded FROM chunks c JOIN vectors v ON c.id=v.chunk_id WHERE c.sha256=? AND v.embedder=? AND length(v.encoded)=390 ORDER BY c.ordinal LIMIT 400").map_err(sql)?;
     let mut rows = stmt.query(params![key, ID]).map_err(sql)?;
     let mut sum = vec![0f32; 384];
@@ -311,7 +314,7 @@ pub(super) fn candidates(
     source: Option<&str>,
     scope: &str,
     arguments: &[rusqlite::types::Value],
-) -> io::Result<Option<Vec<Candidate>>> {
+) -> crate::CoreResult<Option<Vec<Candidate>>> {
     let known: bool = db
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM vectors WHERE embedder=? AND length(encoded)=390)",
@@ -389,7 +392,7 @@ pub(super) fn index_pending(
     db: &Connection,
     verify: &dyn Fn() -> io::Result<()>,
     progress: &mut progress::Pass<'_>,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     const LIMIT: usize = 400;
     const CHUNKS: &str = "FROM chunks c JOIN contents s ON s.sha256=c.sha256
         LEFT JOIN embedding_tries t ON t.chunk_id=c.id AND t.embedder=?1

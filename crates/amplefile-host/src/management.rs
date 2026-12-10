@@ -244,24 +244,29 @@ impl Server {
         receipt: Uuid,
         surface: Surface,
         act: ManagementAct,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let s = surface.label();
         let service = &self.automations;
         match act {
-            ManagementAct::SetContinuations { enabled } => self.engine.set_continuations(enabled),
+            ManagementAct::SetContinuations { enabled } => {
+                self.engine.set_continuations(enabled).map_err(Into::into)
+            }
             ManagementAct::SetRetention { days } => {
                 amplefile_core::set_recently_deleted_retention(&self.root, days)?;
                 Ok(json!({"retentionDays":days}))
             }
-            ManagementAct::AgentOverview => self.engine.overview(None),
+            ManagementAct::AgentOverview => {
+                self.engine.overview(None).map_err(crate::HostError::from)
+            }
             ManagementAct::RenameAgentChat { chat, title } => {
                 self.rename_agent_chat(receipt, &chat, &title)
             }
             ManagementAct::DeleteAgentChat { chat } => self.delete_agent_chat(receipt, &chat),
-            ManagementAct::MarkOverviewSeen { cursor } => {
-                self.engine.mark_overview_seen(s, &cursor)
-            }
-            ManagementAct::StopAgent { task } => self.engine.stop_agent(&task),
+            ManagementAct::MarkOverviewSeen { cursor } => self
+                .engine
+                .mark_overview_seen(s, &cursor)
+                .map_err(Into::into),
+            ManagementAct::StopAgent { task } => self.engine.stop_agent(&task).map_err(Into::into),
             ManagementAct::CommandLineStatus => crate::command_line::status(),
             ManagementAct::RemoveCommandLine { target } => {
                 crate::command_line::remove(&self.root, target.as_deref())
@@ -271,7 +276,7 @@ impl Server {
                     .work_fence
                     .write()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                amplefile_core::delete_recently_deleted(&self.root, &id)
+                amplefile_core::delete_recently_deleted(&self.root, &id).map_err(Into::into)
             }
             ManagementAct::InstallCommandLine { targets } => crate::command_line::install(&targets),
             ManagementAct::FolderAutomationSuggestions { folder } => self.folder_templates(&folder),
@@ -304,9 +309,9 @@ impl Server {
                 self.scheduler.wake();
                 Ok(result)
             }
-            ManagementAct::RestoreAutomation { deleted_by } => {
-                service.restore_deleted(receipt, s, deleted_by)
-            }
+            ManagementAct::RestoreAutomation { deleted_by } => service
+                .restore_deleted(receipt, s, deleted_by)
+                .map_err(Into::into),
             ManagementAct::SettingsAutomations { selected } => {
                 self.automation_settings(selected.as_deref(), None, true)
             }
@@ -319,16 +324,20 @@ impl Server {
             }
             ManagementAct::DisableAutomation { id } => self.disable_automation(receipt, s, &id),
             ManagementAct::RunAutomation { id } => self.run_automation(receipt, s, &id),
-            ManagementAct::AutomationReceipts { id } => service.receipt_projection(id.as_deref()),
-            ManagementAct::AutomationStatus { id, run } => service.status_view(
-                &id,
-                run.as_deref().ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "Provide the run id from automations run.",
-                    )
-                })?,
-            ),
+            ManagementAct::AutomationReceipts { id } => service
+                .receipt_projection(id.as_deref())
+                .map_err(Into::into),
+            ManagementAct::AutomationStatus { id, run } => service
+                .status_view(
+                    &id,
+                    run.as_deref().ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "Provide the run id from automations run.",
+                        )
+                    })?,
+                )
+                .map_err(Into::into),
             ManagementAct::StopAutomation { id } => self.stop_automation(receipt, s, &id),
         }
     }
@@ -340,7 +349,7 @@ impl Server {
         folder: &str,
         template: &str,
         enabled: bool,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let result = self.set_template(receipt, s, folder, template, enabled)?;
         self.scheduler.wake();
         Ok(result)
@@ -352,7 +361,7 @@ impl Server {
         s: &str,
         id: &str,
         enabled: bool,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let service = &self.automations;
         let result = if enabled {
             let saved = service.show(id)?;
@@ -371,7 +380,7 @@ impl Server {
         Ok(result)
     }
 
-    fn create_folder(&self, surface: Surface, name: &str) -> io::Result<Value> {
+    fn create_folder(&self, surface: Surface, name: &str) -> crate::HostResult<Value> {
         let _guard = self
             .work_fence
             .write()
@@ -388,9 +397,9 @@ impl Server {
         query: String,
         scope: String,
         limit: Option<usize>,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         if !matches!(scope.as_str(), "all" | "files" | "chats") {
-            return Err(io::Error::new(
+            return Err(crate::HostError::with_kind(
                 io::ErrorKind::InvalidInput,
                 "Choose files, chats or all.",
             ));
@@ -405,7 +414,7 @@ impl Server {
         Ok(json!({"everywhere":true,"scope":scope,"query":query,"ranked":ranked}))
     }
 
-    fn retry_managed_transfer(&self, id: &str) -> io::Result<Value> {
+    fn retry_managed_transfer(&self, id: &str) -> crate::HostResult<Value> {
         let service = &self.automations;
         let _fence = self
             .work_fence
@@ -423,19 +432,21 @@ impl Server {
                     "This Connected Folder transfer no longer needs recovery.",
                 )
             })?;
-        service.while_folder_idle(folder, || {
-            if self.engine.has_unsettled_work(folder) {
-                return Err(io::Error::new(
-                    io::ErrorKind::WouldBlock,
-                    "This Connected Folder has unfinished work.",
-                ));
-            }
-            amplefile_core::retry_managed_folder_transfer(&self.root, id, folder)?;
-            Ok(json!({"id":id,"recovered":true}))
-        })
+        service
+            .while_folder_idle(folder, || {
+                if self.engine.has_unsettled_work(folder) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "This Connected Folder has unfinished work.",
+                    ));
+                }
+                amplefile_core::retry_managed_folder_transfer(&self.root, id, folder)?;
+                Ok(json!({"id":id,"recovered":true}))
+            })
+            .map_err(Into::into)
     }
 
-    fn restore_recently_deleted(&self, id: &str) -> io::Result<Value> {
+    fn restore_recently_deleted(&self, id: &str) -> crate::HostResult<Value> {
         let service = &self.automations;
         let read = self
             .work_fence
@@ -478,7 +489,7 @@ impl Server {
                 )?))
             });
             drop(fence);
-            return change?.finish();
+            return change?.finish().map_err(Into::into);
         }
         let folder = entry["connectedFolderId"]
             .as_str()
@@ -512,7 +523,7 @@ impl Server {
         Ok(result)
     }
 
-    fn automation_models(&self) -> io::Result<Value> {
+    fn automation_models(&self) -> crate::HostResult<Value> {
         let rows = self.engine.model_catalog(false);
         let models = rows
             .iter()
@@ -537,7 +548,7 @@ impl Server {
         receipt: Uuid,
         s: &str,
         request: ManagementAct,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let service = &self.automations;
         let document = match request {
             ManagementAct::EnableAutomation { proposal } => crate::automation_proposals::document(
@@ -578,7 +589,7 @@ impl Server {
         Ok(result)
     }
 
-    fn disable_automation(&self, receipt: Uuid, s: &str, id: &str) -> io::Result<Value> {
+    fn disable_automation(&self, receipt: Uuid, s: &str, id: &str) -> crate::HostResult<Value> {
         let service = &self.automations;
         let stopped = service.active_run(id);
         let row = service.disable(receipt, s, id)?;
@@ -587,18 +598,20 @@ impl Server {
         Ok(result)
     }
 
-    fn run_automation(&self, receipt: Uuid, s: &str, id: &str) -> io::Result<Value> {
+    fn run_automation(&self, receipt: Uuid, s: &str, id: &str) -> crate::HostResult<Value> {
         let service = &self.automations;
         let admission = service.run(receipt, s, id)?;
-        service.status_view(
-            id,
-            admission["runId"]
-                .as_str()
-                .ok_or_else(|| io::Error::other("Missing Automation run id."))?,
-        )
+        service
+            .status_view(
+                id,
+                admission["runId"]
+                    .as_str()
+                    .ok_or_else(|| io::Error::other("Missing Automation run id."))?,
+            )
+            .map_err(Into::into)
     }
 
-    fn stop_automation(&self, receipt: Uuid, s: &str, id: &str) -> io::Result<Value> {
+    fn stop_automation(&self, receipt: Uuid, s: &str, id: &str) -> crate::HostResult<Value> {
         let service = &self.automations;
         service.show(id)?;
         let run = service.active_run(id).ok_or_else(|| {

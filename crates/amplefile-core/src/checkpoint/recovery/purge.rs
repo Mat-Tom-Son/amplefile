@@ -1,9 +1,9 @@
 //! Remove expired or explicitly selected recovery entries under the store lease.
 use super::*;
 
-pub fn set_recently_deleted_retention(state: &Path, days: u64) -> io::Result<()> {
+pub fn set_recently_deleted_retention(state: &Path, days: u64) -> crate::CoreResult<()> {
     if !(1..=365).contains(&days) {
-        return Err(invalid("Choose between 1 and 365 days."));
+        return Err(invalid("Choose between 1 and 365 days.").into());
     }
     let root = root_dir(state)?;
     let store = ensure_dir_at(&root, "recently-deleted")?;
@@ -11,7 +11,7 @@ pub fn set_recently_deleted_retention(state: &Path, days: u64) -> io::Result<()>
     let mut settings: Value = optional(json_at(&store, "settings.json", 1024 * 1024))?
         .unwrap_or_else(|| json!({"version":1,"retentionDays":30,"lastPurgeAt":null}));
     if settings["version"] != 1 {
-        return Err(invalid("Invalid retention settings."));
+        return Err(invalid("Invalid retention settings.").into());
     }
     settings["retentionDays"] = json!(days);
     atomic_json(&store, "settings.json", &settings, true)?;
@@ -47,7 +47,7 @@ fn purge_record(
     id: &str,
     now: DateTime<Utc>,
     expired_only: bool,
-) -> io::Result<Option<bool>> {
+) -> crate::CoreResult<Option<bool>> {
     let dir = child_dir(entries, id)?;
     let selected = fs::fstat(&dir)?;
     if !crate::portable::same_mount(entries, &dir)? {
@@ -62,7 +62,7 @@ fn purge_record(
     let until =
         DateTime::parse_from_rfc3339(value_text(&m, "restoreBy")?).map_err(io::Error::other)?;
     if until <= deleted {
-        return Err(invalid("Invalid recovery deadline."));
+        return Err(invalid("Invalid recovery deadline.").into());
     }
     if expired_only && until > now {
         return Ok(None);
@@ -74,7 +74,7 @@ fn purge_record(
             "." | ".." | "manifest.json" | "payload" | "state"
         )
     }) {
-        return Err(invalid("This entry contains unrecognized records."));
+        return Err(invalid("This entry contains unrecognized records.").into());
     }
     let name = CString::new(id)?;
     // The release counts the entries under this recovery record, excluding
@@ -99,9 +99,7 @@ fn purge_record(
     {
         fs::renameat_with(&stage.dir, id, entries, id, RenameFlags::NOREPLACE)?;
         stage.preserve = false;
-        return Err(invalid(
-            "The recovery entry changed during retention cleanup.",
-        ));
+        return Err(invalid("The recovery entry changed during retention cleanup.").into());
     }
     // Removal returns its error; Stage's best-effort cleanup is never the outcome.
     if let Err(e) = entries::clear_stage(&dir) {
@@ -115,9 +113,9 @@ fn purge_record(
 }
 
 /// Permanently remove one confirmed item, using the same pinned erasure as retention.
-pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
+pub fn delete_recently_deleted(state: &Path, id: &str) -> crate::CoreResult<Value> {
     if !valid_id(id) {
-        return Err(io::Error::new(
+        return Err(crate::CoreError::with_kind(
             io::ErrorKind::NotFound,
             "That item is no longer in Recently deleted.",
         ));
@@ -132,11 +130,11 @@ pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
         return Ok(json!({"removed":false}));
     };
     if !crate::portable::same_mount(&store, &entries)? {
-        return Err(invalid("The recovery item changed mounts."));
+        return Err(invalid("The recovery item changed mounts.").into());
     }
     match purge_record(&entries, id, Utc::now(), false) {
         Ok(Some(true)) => Ok(json!({"removed":true})),
-        Ok(_) => Err(io::Error::new(
+        Ok(_) => Err(crate::CoreError::with_kind(
             io::ErrorKind::WouldBlock,
             format!(
                 "AmpleFile could not look through everything in this item, so it will not erase it. Open its folder to handle it yourself: {}",
@@ -154,7 +152,10 @@ pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
 }
 /// Only recognized, complete entries with an expired deadline can be erased.
 /// Unreadable, mounted, unknown or already held records remain available.
-pub fn purge_expired_recently_deleted(state: &Path, now: SystemTime) -> io::Result<RetentionPurge> {
+pub fn purge_expired_recently_deleted(
+    state: &Path,
+    now: SystemTime,
+) -> crate::CoreResult<RetentionPurge> {
     let mut out = RetentionPurge::default();
     let Some(store) = optional(root_dir(state).and_then(|r| child_dir(&r, "recently-deleted")))?
     else {
@@ -164,7 +165,7 @@ pub fn purge_expired_recently_deleted(state: &Path, now: SystemTime) -> io::Resu
     let now = DateTime::<Utc>::from(now);
     if let Some(entries) = optional(child_dir(&store, "entries"))? {
         if !crate::portable::same_mount(&store, &entries)? {
-            return Err(invalid("The retention store changed mounts."));
+            return Err(invalid("The retention store changed mounts.").into());
         }
         for id in filenames(&entries)?.into_iter().filter(|v| valid_id(v)) {
             match purge_record(&entries, &id, now, true) {

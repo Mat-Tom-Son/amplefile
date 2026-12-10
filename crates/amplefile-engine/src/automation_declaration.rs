@@ -4,18 +4,19 @@ use serde_json::{Value, json};
 #[path = "automation_digest.rs"]
 mod canonical;
 pub(crate) use canonical::digest;
-use std::{borrow::Cow, collections::HashSet, io};
+use std::{borrow::Cow, collections::HashSet};
 
-pub(crate) fn field<'a>(v: &'a Value, k: &str) -> io::Result<&'a str> {
+pub(crate) fn field<'a>(v: &'a Value, k: &str) -> crate::EngineResult<&'a str> {
     v[k].as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| invalid(format!("Missing Automation field {k}.")))
+        .map_err(Into::into)
 }
-fn keys(v: &Value, allowed: &[&str]) -> io::Result<()> {
+fn keys(v: &Value, allowed: &[&str]) -> crate::EngineResult<()> {
     if v.as_object()
         .is_none_or(|o| o.keys().any(|k| !allowed.contains(&k.as_str())))
     {
-        return Err(invalid("Unknown Automation declaration field."));
+        return Err(invalid("Unknown Automation declaration field.").into());
     }
     Ok(())
 }
@@ -34,13 +35,13 @@ pub(crate) fn folder_id(s: &str) -> bool {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
 }
-fn validate_folder(v: &Value, key: &str) -> io::Result<()> {
+fn validate_folder(v: &Value, key: &str) -> crate::EngineResult<()> {
     if !folder_id(field(v, key)?) {
-        return Err(invalid("A step must name a portable Connected Folder id."));
+        return Err(invalid("A step must name a portable Connected Folder id.").into());
     }
     Ok(())
 }
-pub(crate) fn relative(s: &str, root: bool) -> io::Result<()> {
+pub(crate) fn relative(s: &str, root: bool) -> crate::EngineResult<()> {
     TargetPaths::Stored.normalize(s, root).map(drop)
 }
 
@@ -51,7 +52,7 @@ enum TargetPaths {
 }
 
 impl TargetPaths {
-    fn normalize(self, path: &str, root: bool) -> io::Result<Cow<'_, str>> {
+    fn normalize(self, path: &str, root: bool) -> crate::EngineResult<Cow<'_, str>> {
         if matches!(self, Self::New) {
             return normalize_target_path(path, root);
         }
@@ -69,13 +70,11 @@ impl TargetPaths {
         {
             return Ok(Cow::Borrowed(path));
         }
-        Err(invalid(
-            "Choose an ordinary relative path in a Connected Folder.",
-        ))
+        Err(invalid("Choose an ordinary relative path in a Connected Folder.").into())
     }
 }
 
-fn normalize_target_path(s: &str, root: bool) -> io::Result<Cow<'_, str>> {
+fn normalize_target_path(s: &str, root: bool) -> crate::EngineResult<Cow<'_, str>> {
     if root && s.is_empty() {
         return Ok(Cow::Borrowed(s));
     }
@@ -109,18 +108,17 @@ fn normalize_target_path(s: &str, root: bool) -> io::Result<Cow<'_, str>> {
                 )
         })
     {
-        return Err(invalid(
-            "Choose an ordinary relative path in a Connected Folder.",
-        ));
+        return Err(invalid("Choose an ordinary relative path in a Connected Folder.").into());
     }
     Ok(path)
 }
-fn number(v: &Value, k: &str, min: u64, max: u64) -> io::Result<u64> {
+fn number(v: &Value, k: &str, min: u64, max: u64) -> crate::EngineResult<u64> {
     v[k].as_u64()
         .filter(|v| *v >= min && *v <= max)
         .ok_or_else(|| invalid(format!("Automation {k} must be between {min} and {max}.")))
+        .map_err(Into::into)
 }
-fn extensions(v: &Value) -> io::Result<()> {
+fn extensions(v: &Value) -> crate::EngineResult<()> {
     if v.as_array().is_none_or(|l| {
         l.is_empty()
             || l.len() > 256
@@ -136,25 +134,25 @@ fn extensions(v: &Value) -> io::Result<()> {
                 })
             })
     }) {
-        return Err(invalid("Invalid file extension filter."));
+        return Err(invalid("Invalid file extension filter.").into());
     }
     Ok(())
 }
-fn tree(v: &Value, root: bool, paths: TargetPaths) -> io::Result<()> {
+fn tree(v: &Value, root: bool, paths: TargetPaths) -> crate::EngineResult<()> {
     keys(v, &["kind", "path", "extensions", "recursive"])?;
     if v["kind"] != "tree" || !v["recursive"].is_boolean() {
-        return Err(invalid("Invalid tree selector."));
+        return Err(invalid("Invalid tree selector.").into());
     }
     let path = v["path"]
         .as_str()
         .ok_or_else(|| invalid("Invalid folder selector."))?;
     paths.normalize(path, root)?;
     if (path.is_empty() || path == ".") && v["recursive"] != false {
-        return Err(invalid("A top-level watch cannot be recursive."));
+        return Err(invalid("A top-level watch cannot be recursive.").into());
     }
     extensions(&v["extensions"])
 }
-pub(crate) fn placeholders(text: &str) -> io::Result<Vec<(&str, &str)>> {
+pub(crate) fn placeholders(text: &str) -> crate::EngineResult<Vec<(&str, &str)>> {
     let mut scan = text;
     let mut refs = vec![];
     while let Some(i) = scan.find("{{") {
@@ -166,24 +164,28 @@ pub(crate) fn placeholders(text: &str) -> io::Result<Vec<(&str, &str)>> {
         if !matches!(word, "trigger.summary" | "trigger.changedFiles")
             && !(word.starts_with("steps.") && word.ends_with(".createdFiles"))
         {
-            return Err(invalid("Unknown Automation message placeholder."));
+            return Err(invalid("Unknown Automation message placeholder.").into());
         }
         refs.push((&scan[..j + 2], word));
         scan = &scan[j + 2..];
     }
     Ok(refs)
 }
-pub(crate) fn normalize(v: Value) -> io::Result<Value> {
+pub(crate) fn normalize(v: Value) -> crate::EngineResult<Value> {
     normalize_declaration(v, TargetPaths::New)
 }
 
-pub(crate) fn normalize_stored(v: Value) -> io::Result<Value> {
+pub(crate) fn normalize_stored(v: Value) -> crate::EngineResult<Value> {
     normalize_declaration(v, TargetPaths::Stored)
 }
 
-fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> {
-    fn clean_definition(def: &mut Value, policy: TargetPaths) -> io::Result<()> {
-        fn clean_path(value: &mut Value, root: bool, policy: TargetPaths) -> io::Result<()> {
+fn normalize_declaration(mut v: Value, paths: TargetPaths) -> crate::EngineResult<Value> {
+    fn clean_definition(def: &mut Value, policy: TargetPaths) -> crate::EngineResult<()> {
+        fn clean_path(
+            value: &mut Value,
+            root: bool,
+            policy: TargetPaths,
+        ) -> crate::EngineResult<()> {
             if let Some(path) = value.as_str() {
                 let path = policy.normalize(path, root)?;
                 if let Cow::Owned(path) = path {
@@ -192,7 +194,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
             }
             Ok(())
         }
-        fn clean_extensions(selector: &mut Value) -> io::Result<()> {
+        fn clean_extensions(selector: &mut Value) -> crate::EngineResult<()> {
             if let Some(ext) = selector.get_mut("extensions") {
                 let list = ext
                     .as_array()
@@ -263,7 +265,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
         v["createdAt"] = iso(field(&v, "createdAt")?)?.into();
         let name = field(&v, "name")?.trim().to_owned();
         if name.chars().count() > 120 {
-            return Err(invalid("Automation name exceeds 120 characters."));
+            return Err(invalid("Automation name exceeds 120 characters.").into());
         }
         v["name"] = name.into();
         clean_definition(&mut v["automation"], paths)?;
@@ -298,7 +300,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
             Some("human" | "assistant" | "codex" | "claude-code" | "other")
         )
     {
-        return Err(invalid("Invalid Automation declaration."));
+        return Err(invalid("Invalid Automation declaration.").into());
     }
     let version = number(&v, "version", 1, 6)?;
     clean_definition(&mut v, paths)?;
@@ -306,10 +308,10 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
         v["id"] = id.trim().to_ascii_lowercase().into();
     }
     if !valid_id(field(&v, "id")?) {
-        return Err(invalid("Invalid Automation id."));
+        return Err(invalid("Invalid Automation id.").into());
     }
     if field(&v, "title")?.chars().count() > 160 {
-        return Err(invalid("Automation title is too long."));
+        return Err(invalid("Automation title is too long.").into());
     }
     v["createdAt"] = iso(field(&v, "createdAt")?)?.into();
     let tr = &mut v["trigger"];
@@ -323,7 +325,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
             keys(tr, &["kind", "at", "ifMissed"])?;
             tr["at"] = iso(field(tr, "at")?)?.into();
             if !matches!(tr["ifMissed"].as_str(), Some("skip" | "run")) {
-                return Err(invalid("Invalid missed occurrence policy."));
+                return Err(invalid("Invalid missed occurrence policy.").into());
             }
         }
         "files-changed" if version >= 3 => {
@@ -345,10 +347,10 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
             if tr.get("ifMissed").is_some()
                 && (version < 5 || !matches!(tr["ifMissed"].as_str(), Some("skip" | "run")))
             {
-                return Err(invalid("Invalid missed folder changes policy."));
+                return Err(invalid("Invalid missed folder changes policy.").into());
             }
         }
-        _ => return Err(invalid("Unsupported Automation trigger.")),
+        _ => return Err(invalid("Unsupported Automation trigger.").into()),
     }
     let folder_trigger = tr["kind"] == "files-changed";
     let mut seen = HashSet::new();
@@ -366,12 +368,12 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
             || !seen.insert(id)
         {
-            return Err(invalid("Invalid or duplicate Automation step id."));
+            return Err(invalid("Invalid or duplicate Automation step id.").into());
         }
         match field(step, "kind")? {
             k @ ("chat" | "agent") => {
                 if k == "agent" && version < 4 {
-                    return Err(invalid("Agent steps need version 4."));
+                    return Err(invalid("Agent steps need version 4.").into());
                 }
                 if k == "chat" {
                     keys(step, &["id", "kind", "connectedFolder", "message", "model"])?;
@@ -381,21 +383,21 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
                 }
                 let message = field(step, "message")?;
                 if message.len() > crate::limits::DECLARED_MESSAGE_BYTES {
-                    return Err(invalid("Automation message exceeds 4 MiB."));
+                    return Err(invalid("Automation message exceeds 4 MiB.").into());
                 }
                 if version >= 4 {
                     for (_, name) in placeholders(message)? {
                         if name == "trigger.changedFiles" && !folder_trigger {
                             return Err(invalid(format!(
                                 "Automation step \"{id}\" uses {{{{trigger.changedFiles}}}}, but the trigger is not a folder-change trigger."
-                            )));
+                            )).into());
                         }
                         if let Some(id) = name
                             .strip_prefix("steps.")
                             .and_then(|s| s.strip_suffix(".createdFiles"))
                             && !prior_chat.contains(id)
                         {
-                            return Err(invalid("A handoff needs an earlier Chat step."));
+                            return Err(invalid("A handoff needs an earlier Chat step.").into());
                         }
                     }
                 }
@@ -423,9 +425,9 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
                 validate_folder(step, "fromConnectedFolder")?;
                 validate_folder(step, "toConnectedFolder")?;
                 if step["fromConnectedFolder"] == step["toConnectedFolder"] {
-                    return Err(invalid(
-                        "A files handoff needs two distinct Connected Folders.",
-                    ));
+                    return Err(
+                        invalid("A files handoff needs two distinct Connected Folders.").into(),
+                    );
                 }
                 paths.normalize(
                     step["to"]
@@ -463,7 +465,7 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
                         {
                             return Err(invalid(
                                 "Created files must come from an earlier Chat in the source Connected Folder.",
-                            ));
+                            ).into());
                         }
                         number(source, "maxFiles", 1, 100000)?;
                         number(source, "maxTotalBytes", 1, 64 * 1024 * 1024 * 1024)?;
@@ -471,21 +473,21 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
                             extensions(ext)?;
                         }
                     }
-                    _ => return Err(invalid("Unknown Automation file source.")),
+                    _ => return Err(invalid("Unknown Automation file source.").into()),
                 }
             }
-            _ => return Err(invalid("Unsupported Automation step.")),
+            _ => return Err(invalid("Unsupported Automation step.").into()),
         }
     }
     Ok(v)
 }
-pub(crate) fn iso(s: &str) -> io::Result<String> {
+pub(crate) fn iso(s: &str) -> crate::EngineResult<String> {
     Ok(chrono::DateTime::parse_from_rfc3339(s)
         .map_err(|_| invalid("Expected an ISO timestamp with a UTC offset."))?
         .to_utc()
         .to_rfc3339_opts(SecondsFormat::Millis, true))
 }
-pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> io::Result<()> {
+pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> crate::EngineResult<()> {
     if trigger["kind"] != "at" {
         return Ok(());
     }
@@ -495,7 +497,7 @@ pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> io::Result<()> {
     if advance.is_none_or(|ms| !(1_000..=MAX_ADVANCE).contains(&ms)) {
         return Err(invalid(
             "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled.",
-        ));
+        ).into());
     }
     Ok(())
 }

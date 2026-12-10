@@ -16,12 +16,9 @@ fn main() -> ExitCode {
     if flag.as_deref() == Some(std::ffi::OsStr::new("--harness-tools")) && args.len() == 0 {
         return match amplefile_engine::serve_harness_tools_with(
             |root, token, task, id, name, args| {
-                amplefile_host::HostClient::for_harness(root, token)?.harness_tool(
-                    task,
-                    id,
-                    name.to_owned(),
-                    args.clone(),
-                )
+                amplefile_host::HostClient::for_harness(root, token)?
+                    .harness_tool(task, id, name.to_owned(), args.clone())
+                    .map_err(std::io::Error::from)
             },
         ) {
             Ok(()) => ExitCode::SUCCESS,

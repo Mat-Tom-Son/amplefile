@@ -97,7 +97,7 @@ impl Cache {
         dir: &OwnedFd,
         name: &str,
         path: &str,
-    ) -> io::Result<RecordedFile> {
+    ) -> crate::CoreResult<RecordedFile> {
         let source = file_at(dir, name)?;
         let metadata = source.metadata()?;
         let identity = FileIdentity::from(&metadata);
@@ -107,7 +107,7 @@ impl Cache {
         if let Some(entry) = trusted.then(|| self.previous.files.get(path)).flatten()
             && identity == entry.source
             && object(history, &entry.sha256)
-                .and_then(|blob| blob.metadata())
+                .and_then(|blob| blob.metadata().map_err(Into::into))
                 .is_ok_and(|blob| entry.blob == FileIdentity::from(&blob))
             && same(&metadata, &file_at(dir, name)?.metadata()?)
         {
@@ -122,7 +122,8 @@ impl Cache {
 
         let (record, _) = capture_open_file(history, dir, name, path, source, metadata)?;
         if trusted
-            && let Ok(blob) = object(history, &record.hash_sha256).and_then(|blob| blob.metadata())
+            && let Ok(blob) = object(history, &record.hash_sha256)
+                .and_then(|blob| blob.metadata().map_err(Into::into))
         {
             self.captured.files.insert(
                 path.to_owned(),

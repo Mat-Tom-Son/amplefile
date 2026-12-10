@@ -190,6 +190,7 @@ impl Transport {
         }
         // The direct, unreaped child owns this PID. SIGTERM also cancels an OS
         // chooser while another thread is blocked reading its response.
+        // SAFETY: The unreaped direct child still owns the PID being signalled.
         unsafe {
             libc::kill(child.id() as i32, libc::SIGTERM);
         }
@@ -229,6 +230,7 @@ mod tests {
                         printf '{"version":1,"id":"%s","result":{"state":"active"}}\n' "$id"
                     done"#,
                 ]);
+                // SAFETY: The pre-exec hook only calls prctl and reads errno on failure.
                 unsafe {
                     command.pre_exec(|| {
                         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {

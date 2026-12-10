@@ -6,7 +6,7 @@ use crate::{
 };
 use amplefile_core::Registry;
 use serde_json::{Value, json};
-use std::{io, time::Duration};
+use std::time::Duration;
 
 impl Engine {
     pub(super) fn chat_tool(
@@ -15,7 +15,7 @@ impl Engine {
         id: Uuid,
         name: &str,
         a: &Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let scope = r.connected_folder_id.as_deref();
         let task = r.request.id;
         let registry = Registry::load(&self.inner.store.base)?;
@@ -43,7 +43,7 @@ impl Engine {
                     || child["parentRequestId"].as_str() != r.request_id.as_deref()
                     || named.is_some_and(|f| child["owner"]["connectedFolderId"] != f.id)
                 {
-                    return Err(invalid("Choose a child's question addressed to this task."));
+                    return Err(invalid("Choose a child's question addressed to this task.").into());
                 }
                 let next = self.answer_or_queue(id, scope, question, field(a, "answer")?)?;
                 Ok(
@@ -82,7 +82,7 @@ impl Engine {
                 )?;
                 let child_scope = child["connectedFolderId"].as_str();
                 if named.is_some_and(|f| Some(f.id.as_str()) != child_scope) {
-                    return Err(missing());
+                    return Err(missing().into());
                 }
                 let key = child["taskId"].as_str().ok_or_else(missing)?;
                 if name == "chat_wait" {
@@ -140,7 +140,7 @@ impl Engine {
                 }
                 Ok(result)
             }
-            _ => Err(invalid("Unknown Chat tool.")),
+            _ => Err(invalid("Unknown Chat tool.").into()),
         }
     }
 }

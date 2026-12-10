@@ -7,26 +7,33 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) fn field<'a>(args: &'a Value, name: &str) -> io::Result<&'a str> {
+pub(super) fn field<'a>(args: &'a Value, name: &str) -> crate::EngineResult<&'a str> {
     args[name]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| invalid(format!("Provide {name}.")))
+        .map_err(Into::into)
 }
-pub(super) fn strings(a: &Value, key: &str) -> io::Result<Vec<String>> {
+pub(super) fn strings(a: &Value, key: &str) -> crate::EngineResult<Vec<String>> {
     a.get(key)
         .map(|v| serde_json::from_value(v.clone()).map_err(io::Error::from))
         .unwrap_or_else(|| Ok(vec![]))
+        .map_err(Into::into)
 }
 impl Engine {
-    pub(super) fn children_for(&self, r: &TurnRecord) -> io::Result<Vec<Value>> {
-        serde_json::from_value(
-            self.direct_children(r.request.id, r.connected_folder_id.as_deref())?["children"]
-                .clone(),
-        )
-        .map_err(Into::into)
+    pub(super) fn children_for(&self, r: &TurnRecord) -> crate::EngineResult<Vec<Value>> {
+        self.direct_children(r.request.id, r.connected_folder_id.as_deref())?
+            .children
+            .into_iter()
+            .map(|child| Ok(serde_json::to_value(child)?))
+            .collect()
     }
-    pub(super) fn child_for(&self, r: &TurnRecord, key: &str, value: &str) -> io::Result<Value> {
+    pub(super) fn child_for(
+        &self,
+        r: &TurnRecord,
+        key: &str,
+        value: &str,
+    ) -> crate::EngineResult<Value> {
         if key == "taskId" {
             let child = self.request_for(r.request.id, value)?;
             let node = &child["record"];
@@ -39,19 +46,18 @@ impl Engine {
                     "state": node["state"]
                 }));
             }
-            return Err(missing());
+            return Err(missing().into());
         }
         self.children_for(r)?
             .into_iter()
             .rev()
             .find(|c| c[key] == value)
             .ok_or_else(|| invalid("Choose a direct child of this task."))
+            .map_err(Into::into)
     }
-    fn require_same_context(&self, r: &TurnRecord, c: &Value) -> io::Result<()> {
+    fn require_same_context(&self, r: &TurnRecord, c: &Value) -> crate::EngineResult<()> {
         if c["connectedFolderId"].as_str() != r.connected_folder_id.as_deref() {
-            return Err(invalid(
-                "Use chat_wait for a handoff to another Connected Folder.",
-            ));
+            return Err(invalid("Use chat_wait for a handoff to another Connected Folder.").into());
         }
         Ok(())
     }
@@ -106,7 +112,7 @@ impl Engine {
         harness: Harness,
         model: Option<String>,
         prompt: &str,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_with_identity(
             TurnRequest {
                 id,
@@ -131,12 +137,10 @@ impl Engine {
         parent: &TurnRecord,
         id: Uuid,
         args: &Value,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let prompt = field(args, "task")?;
         if prompt.chars().count() > 120000 {
-            return Err(invalid(
-                "The delegated assignment exceeds 120,000 characters.",
-            ));
+            return Err(invalid("The delegated assignment exceeds 120,000 characters.").into());
         }
         let target = &args["target"];
         if let (Some(a), Some(b)) = (
@@ -144,7 +148,7 @@ impl Engine {
             target["driverKind"].as_str(),
         ) && a != b
         {
-            return Err(invalid("Choose one agent app for the child."));
+            return Err(invalid("Choose one agent app for the child.").into());
         }
         let harness = target["providerInstanceId"]
             .as_str()
@@ -225,7 +229,7 @@ impl Engine {
         task: &str,
         wait: Duration,
         orchestrated: bool,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let initial = self.child_for(parent, "taskId", task)?;
         if orchestrated {
             self.require_same_context(parent, &initial)?;
@@ -323,7 +327,11 @@ impl Engine {
             );
         }
     }
-    pub(super) fn cancel_child(&self, parent: &TurnRecord, task: &str) -> io::Result<Value> {
+    pub(super) fn cancel_child(
+        &self,
+        parent: &TurnRecord,
+        task: &str,
+    ) -> crate::EngineResult<Value> {
         let child = self.child_for(parent, "taskId", task)?;
         self.require_same_context(parent, &child)?;
         let status = match child["state"].as_str() {

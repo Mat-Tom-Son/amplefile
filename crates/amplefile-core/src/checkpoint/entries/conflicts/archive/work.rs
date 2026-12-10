@@ -13,7 +13,7 @@ pub(in super::super) fn archive_stage(
     state: &Path,
     base: &Path,
     dir: &OwnedFd,
-) -> io::Result<Stage> {
+) -> crate::CoreResult<Stage> {
     let store = ensure_dir_at(&root_dir(state)?, STORE)?;
     let mut stage = Stage::new(dir)?;
     fs::flock(&stage.dir, FlockOperation::LockExclusive)?;
@@ -28,14 +28,14 @@ pub(in super::super) fn archive_stage(
     stage.cleanup_note = Some((store, record));
     Ok(stage)
 }
-fn discard_checked(parent: &OwnedFd, work: &OwnedFd, n: &str) -> io::Result<()> {
+fn discard_checked(parent: &OwnedFd, work: &OwnedFd, n: &str) -> crate::CoreResult<()> {
     let pinned = dir_pin(work)?;
     if dir_pin(&child_dir(parent, n)?)? != pinned {
-        return Err(invalid("An archive's working directory changed."));
+        return Err(invalid("An archive's working directory changed.").into());
     }
     clear_stage(work)?;
     if dir_pin(&child_dir(parent, n)?)? != pinned {
-        return Err(invalid("An archive's working directory changed."));
+        return Err(invalid("An archive's working directory changed.").into());
     }
     fs::unlinkat(parent, n, AtFlags::REMOVEDIR)?;
     fs::fsync(parent)?;
@@ -43,7 +43,7 @@ fn discard_checked(parent: &OwnedFd, work: &OwnedFd, n: &str) -> io::Result<()> 
 }
 /// Called by the host after acquiring its single-process lock. Offline media
 /// and replaced paths retain their notes. No action or archive is replayed.
-pub fn recover_archive_work(state: &Path) -> io::Result<usize> {
+pub fn recover_archive_work(state: &Path) -> crate::CoreResult<usize> {
     let Some(store) = optional(child_dir(&root_dir(state)?, STORE))? else {
         return Ok(0);
     };

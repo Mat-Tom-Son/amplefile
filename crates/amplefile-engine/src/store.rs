@@ -57,7 +57,7 @@ impl TurnIndex {
 }
 
 impl Store {
-    pub fn open(base: &Path) -> io::Result<Self> {
+    pub fn open(base: &Path) -> crate::EngineResult<Self> {
         let root = base.join("native-engine-v1");
         for path in [
             &root,
@@ -78,9 +78,9 @@ impl Store {
             .truncate(false)
             .mode(0o600)
             .open(root.join("owner.lock"))?;
-        owner.try_lock().map_err(|e| {
-            io::Error::other(format!("Cannot acquire the Engine state directory: {e}"))
-        })?;
+        owner
+            .try_lock()
+            .map_err(crate::error::EngineFailure::AcquireState)?;
         let store = Self {
             journal: crate::turn_journal::Journal::open(base)?,
             root,
@@ -139,11 +139,11 @@ impl Store {
         Ok(store)
     }
 
-    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
+    pub fn get(&self, id: Uuid) -> crate::EngineResult<TurnRecord> {
         let record: TurnRecord =
             serde_json::from_reader(io::BufReader::new(File::open(self.turn_path(id))?))?;
         if record.request.id != id {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::InvalidData,
                 "Turn record identity does not match.",
             ));
@@ -159,7 +159,7 @@ impl Store {
         index.into_iter().flatten().map(|(_, id)| *id).collect()
     }
 
-    pub(super) fn for_listing(&self, id: Uuid) -> io::Result<Option<TurnRecord>> {
+    pub(super) fn for_listing(&self, id: Uuid) -> crate::EngineResult<Option<TurnRecord>> {
         match self.get(id) {
             Ok(record) => Ok(Some(record)),
             Err(error)
@@ -176,7 +176,7 @@ impl Store {
         }
     }
 
-    pub fn admit(&self, record: &TurnRecord) -> io::Result<()> {
+    pub fn admit(&self, record: &TurnRecord) -> crate::EngineResult<()> {
         let marker = self
             .root
             .join("running")
@@ -185,11 +185,11 @@ impl Store {
         self.save(record)?;
         self.journal.write(record, "accepted")
     }
-    pub fn mark_running(&self, record: &TurnRecord) -> io::Result<()> {
+    pub fn mark_running(&self, record: &TurnRecord) -> crate::EngineResult<()> {
         self.save(record)?;
         self.journal.write(record, "running")
     }
-    pub fn save(&self, record: &TurnRecord) -> io::Result<()> {
+    pub fn save(&self, record: &TurnRecord) -> crate::EngineResult<()> {
         #[cfg(test)]
         {
             let entered = crate::lock(&self.before_save).take();
@@ -207,20 +207,20 @@ impl Store {
         crate::lock(&self.turns).insert(record);
         Ok(())
     }
-    pub fn folder_id(&self, cwd: &Path) -> io::Result<Option<String>> {
+    pub fn folder_id(&self, cwd: &Path) -> crate::EngineResult<Option<String>> {
         let registry = amplefile_core::Registry::load(&self.base)?;
         let Some(folder) = registry.root_at(cwd) else {
             return Ok(None);
         };
         if amplefile_core::read_identity(cwd)?.is_none_or(|m| m.id != folder.id) {
-            return Err(io::Error::other(
+            return Err(crate::EngineError::failure(
                 "The Connected Folder identity has changed.",
             ));
         }
         Ok(Some(folder.id.clone()))
     }
 
-    pub fn deliver(&self, record: &TurnRecord, settled: bool) -> io::Result<()> {
+    pub fn deliver(&self, record: &TurnRecord, settled: bool) -> crate::EngineResult<()> {
         use amplefile_core::{ChatMessage, append_chat_message_pinned};
         let pin = record.connected_folder_id.as_deref();
         if !record.is_agent && pin.is_none() {
@@ -228,7 +228,7 @@ impl Store {
         }
         let request = &record.request;
         if pin.is_some() && self.folder_id(&request.cwd)?.as_deref() != pin {
-            return Err(io::Error::other(
+            return Err(crate::EngineError::failure(
                 "The Connected Folder has moved or disconnected.",
             ));
         }
@@ -245,8 +245,10 @@ impl Store {
             note.kind = Some("context_compaction".into());
             return if let Some(pin) = pin {
                 append_chat_message_pinned(&request.cwd, pin, &request.chat_id, &note)
+                    .map_err(Into::into)
             } else {
                 amplefile_core::append_agent_chat_message(&self.base, &request.chat_id, &note)
+                    .map_err(Into::into)
             };
         }
         let append = |id: String, role: &str, content: &str, timestamp_ms, kind: Option<&str>| {
@@ -343,7 +345,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn settle(&self, record: &mut TurnRecord) -> io::Result<()> {
+    pub fn settle(&self, record: &mut TurnRecord) -> crate::EngineResult<()> {
         self.settle_remaining(record, &mut Settlement::default())
     }
 
@@ -351,7 +353,7 @@ impl Store {
         &self,
         record: &mut TurnRecord,
         stage: &mut Settlement,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         if *stage == Settlement::Record {
             self.save_result(record)?;
             *stage = Settlement::Journal;
@@ -375,7 +377,7 @@ impl Store {
         Ok(())
     }
 
-    fn save_result(&self, record: &mut TurnRecord) -> io::Result<()> {
+    fn save_result(&self, record: &mut TurnRecord) -> crate::EngineResult<()> {
         // The terminal receipt must survive an exit between the two portable appends.
         self.save(record)?;
         if let Err(error) = self.deliver(record, true) {
@@ -418,13 +420,13 @@ impl Store {
     /// Restore the same settled user/assistant records the released app used
     /// when it launched a fresh thread. The machine-local request stores the
     /// person's original text, never an expanded copy of their transcript.
-    pub fn prepare_prompt(&self, record: &mut TurnRecord) -> io::Result<()> {
+    pub fn prepare_prompt(&self, record: &mut TurnRecord) -> crate::EngineResult<()> {
         let pin = record.connected_folder_id.as_deref();
         if !record.is_agent && pin.is_none() {
             return Ok(());
         }
         if pin.is_some() && self.folder_id(&record.request.cwd)?.as_deref() != pin {
-            return Err(io::Error::other(
+            return Err(crate::EngineError::failure(
                 "The Connected Folder registration has changed.",
             ));
         }
@@ -438,7 +440,7 @@ impl Store {
         let last = match fs::read_to_string(path) {
             Ok(v) => Some(v),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         };
         if record.session_id.is_some() && last.as_deref() == Some(&messages[end].id) {
             return Ok(());
@@ -464,7 +466,7 @@ impl Store {
             }
             size += row.to_string().len();
             if size > crate::process::MAX_REPLY {
-                return Err(io::Error::other(
+                return Err(crate::EngineError::failure(
                     "This Chat history exceeds 8 MiB. Start a new Chat to continue.",
                 ));
             }
@@ -478,11 +480,15 @@ impl Store {
         Ok(())
     }
 
-    pub fn session(&self, request: &TurnRequest, pin: Option<&str>) -> io::Result<Option<String>> {
+    pub fn session(
+        &self,
+        request: &TurnRequest,
+        pin: Option<&str>,
+    ) -> crate::EngineResult<Option<String>> {
         match fs::read_to_string(self.session_path(request, pin)) {
             Ok(id) => Ok(Some(id)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         }
     }
     fn turn_path(&self, id: Uuid) -> PathBuf {

@@ -5,7 +5,7 @@ use std::{ffi::OsString, io, path::Path};
 
 type ExecWord = (Vec<(char, bool)>, bool);
 
-fn words(value: &str) -> io::Result<Vec<ExecWord>> {
+fn words(value: &str) -> crate::PlatformResult<Vec<ExecWord>> {
     let mut unescaped = String::new();
     let mut raw = value.chars().peekable();
     while let Some(ch) = raw.next() {
@@ -56,7 +56,7 @@ fn words(value: &str) -> io::Result<Vec<ExecWord>> {
         }
     }
     if quoted {
-        return Err(io::Error::other(
+        return Err(crate::PlatformError::failure(
             "The app's command line has an unterminated quote.",
         ));
     }
@@ -66,14 +66,10 @@ fn words(value: &str) -> io::Result<Vec<ExecWord>> {
     Ok(words)
 }
 
-pub(super) fn arguments(app: &Handler, file: &Path) -> io::Result<Vec<OsString>> {
+pub(super) fn arguments(app: &Handler, file: &Path) -> crate::PlatformResult<Vec<OsString>> {
     let get = |key| setting(&app.text, ENTRY, key);
-    let raw = get("Exec").ok_or_else(|| {
-        io::Error::other(format!(
-            "{} can only be started by the desktop's launcher (gio).",
-            app.name
-        ))
-    })?;
+    let raw = get("Exec")
+        .ok_or_else(|| crate::error::LauncherProblem::RequiresLauncher(app.name.clone()))?;
     let mut args = Vec::new();
     let mut sent_file = false;
     for (word, saw_quote) in words(raw)? {
@@ -93,7 +89,7 @@ pub(super) fn arguments(app: &Handler, file: &Path) -> io::Result<Vec<OsString>>
             {
                 chars.next();
                 if quoted && matches!(field, 'f' | 'F' | 'u' | 'U' | 'i' | 'c' | 'k') {
-                    return Err(io::Error::other(
+                    return Err(crate::PlatformError::failure(
                         "The app's command line passes the file inside a quoted argument.",
                     ));
                 }
@@ -128,7 +124,9 @@ pub(super) fn arguments(app: &Handler, file: &Path) -> io::Result<Vec<OsString>>
         }
     }
     if args.is_empty() {
-        return Err(io::Error::other("The app has no command to run."));
+        return Err(crate::PlatformError::failure(
+            "The app has no command to run.",
+        ));
     }
     if !sent_file {
         args.push(file.as_os_str().to_owned());

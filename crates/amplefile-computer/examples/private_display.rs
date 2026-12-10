@@ -650,7 +650,7 @@ fn hung_display(
     struct Paused(i32);
     impl Drop for Paused {
         fn drop(&mut self) {
-            // The wrapper recorded the PID of the Xvfb it started.
+            // SAFETY: this is the positive PID of the private Xvfb paused below.
             unsafe { libc::kill(self.0, libc::SIGCONT) };
         }
     }
@@ -659,6 +659,8 @@ fn hung_display(
     assert!(look["content"]
         .as_array()
         .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image")));
+    // SAFETY: the wrapper supplies its own Xvfb PID. Short-circuiting prevents
+    // group signals and excludes PID 1.
     if server <= 1 || unsafe { libc::kill(server, libc::SIGSTOP) } != 0 {
         return Err(io::Error::last_os_error());
     }

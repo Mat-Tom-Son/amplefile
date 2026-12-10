@@ -20,7 +20,7 @@ pub enum WorktreeAction {
     Archive,
     Restore,
 }
-fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
+fn git(dir: &Path, args: &[&str]) -> crate::EngineResult<String> {
     let result = Command::new("git")
         .args([
             "-c",
@@ -37,7 +37,7 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
         .output()?;
     if !result.status.success() {
         let msg = String::from_utf8_lossy(&result.stderr);
-        return Err(io::Error::other(
+        return Err(crate::EngineError::failure(
             msg.trim().chars().take(2048).collect::<String>(),
         ));
     }
@@ -61,12 +61,12 @@ impl Worktrees {
             lock: Default::default(),
         }
     }
-    fn records(&self) -> io::Result<BTreeMap<String, Value>> {
+    fn records(&self) -> crate::EngineResult<BTreeMap<String, Value>> {
         let mut out = BTreeMap::new();
         let f = match File::open(self.dir.join("records.jsonl")) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(out),
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         };
         for line in BufReader::new(f).lines() {
             let Ok(v) = serde_json::from_str::<Value>(&line?) else {
@@ -84,7 +84,7 @@ impl Worktrees {
         }
         Ok(out)
     }
-    fn save(&self, record: &Value) -> io::Result<()> {
+    fn save(&self, record: &Value) -> crate::EngineResult<()> {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -97,15 +97,20 @@ impl Worktrees {
         serde_json::to_writer(&f, record)?;
         f.write_all(b"\n")?;
         f.sync_all()?;
-        File::open(&self.dir)?.sync_all()
+        File::open(&self.dir)?.sync_all().map_err(Into::into)
     }
-    fn owned(&self, owner: &str, id: &str) -> io::Result<Value> {
+    fn owned(&self, owner: &str, id: &str) -> crate::EngineResult<Value> {
         self.records()?
             .remove(id)
             .filter(|v| v["sourceConnectedFolderId"] == owner)
             .ok_or_else(|| invalid("The working copy does not belong to this Connected Folder."))
+            .map_err(Into::into)
     }
-    pub fn registration(&self, owner: Option<&str>, id: &str) -> io::Result<Option<String>> {
+    pub fn registration(
+        &self,
+        owner: Option<&str>,
+        id: &str,
+    ) -> crate::EngineResult<Option<String>> {
         let _lock = lock(&self.lock);
         let r = self.owned(
             owner.ok_or_else(|| invalid("Choose a Connected Folder."))?,
@@ -113,7 +118,7 @@ impl Worktrees {
         )?;
         Ok(r["connectedFolderId"].as_str().map(str::to_owned))
     }
-    fn check_copy(&self, v: &Value, source: &ConnectedFolder) -> io::Result<PathBuf> {
+    fn check_copy(&self, v: &Value, source: &ConnectedFolder) -> crate::EngineResult<PathBuf> {
         let copy = PathBuf::from(
             v["path"]
                 .as_str()
@@ -128,13 +133,13 @@ impl Worktrees {
             || root.parent() != Some(self.copies.as_path())
             || common(&copy)? != common(&source.root)?
         {
-            return Err(invalid(
-                "The working copy's Git repository or folder identity changed.",
-            ));
+            return Err(
+                invalid("The working copy's Git repository or folder identity changed.").into(),
+            );
         }
         let manifest = amplefile_core::read_identity(&copy)?;
         if manifest.as_ref().map(|m| m.id.as_str()) != v["connectedFolderId"].as_str() {
-            return Err(invalid("The working copy's portable identity changed."));
+            return Err(invalid("The working copy's portable identity changed.").into());
         }
         Ok(copy)
     }
@@ -145,7 +150,7 @@ impl Worktrees {
         owner: Option<&str>,
         task: Uuid,
         input: (WorktreeAction, Option<String>, Option<String>),
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         let (action, id, revision) = input;
         let owner =
             owner.ok_or_else(|| invalid("A working copy needs a source Connected Folder."))?;
@@ -155,7 +160,7 @@ impl Worktrees {
         let reg = Registry::load(state)?;
         let source = reg.select(owner)?;
         if e.inner.store.folder_id(&source.root)?.as_deref() != Some(owner) {
-            return Err(invalid("The source Connected Folder registration changed."));
+            return Err(invalid("The source Connected Folder registration changed.").into());
         }
         if action == WorktreeAction::List {
             return Ok(json!({
@@ -166,13 +171,11 @@ impl Worktrees {
             let top = PathBuf::from(git(&source.root, &["rev-parse", "--show-toplevel"])?)
                 .canonicalize()?;
             if top != source.root {
-                return Err(invalid(
-                    "The Connected Folder must be a Git repository root.",
-                ));
+                return Err(invalid("The Connected Folder must be a Git repository root.").into());
             }
             let revision = revision.as_deref().unwrap_or("HEAD");
             if revision.is_empty() || revision.len() > 4096 || revision.contains('\0') {
-                return Err(invalid("Invalid Git revision."));
+                return Err(invalid("Invalid Git revision.").into());
             }
             let commit = git(
                 &source.root,
@@ -184,12 +187,12 @@ impl Worktrees {
                 ],
             )?;
             if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(invalid("Choose a committed Git revision."));
+                return Err(invalid("Choose a committed Git revision.").into());
             }
             let id = format!("worktree-{receipt}");
             if let Some(prev) = self.records()?.remove(&id) {
                 if prev["sourceConnectedFolderId"] != owner || prev["commit"] != commit {
-                    return Err(invalid("This receipt belongs to another working copy."));
+                    return Err(invalid("This receipt belongs to another working copy.").into());
                 }
                 return Ok(json!({"worktree":prev}));
             }
@@ -198,7 +201,7 @@ impl Worktrees {
                 .mode(0o700)
                 .create(&self.copies)?;
             if self.copies.canonicalize()? != self.copies {
-                return Err(invalid("The managed working copies directory moved."));
+                return Err(invalid("The managed working copies directory moved.").into());
             }
             let path = self.copies.join(&id);
             let mut v = json!({
@@ -273,7 +276,7 @@ impl Worktrees {
                     v["state"] = "failed".into();
                     v["error"] = err.to_string().into();
                     self.save(&v)?;
-                    Err(err)
+                    Err(err.into())
                 }
             }
         } else {
@@ -288,7 +291,7 @@ impl Worktrees {
                 if v["state"] != "archived" {
                     let _writer = lock(&e.inner.turn_writer);
                     if e.has_unsettled_work(&pin) {
-                        return Err(io::Error::new(
+                        return Err(crate::EngineError::with_kind(
                             io::ErrorKind::WouldBlock,
                             "This working copy is busy.",
                         ));
@@ -296,14 +299,14 @@ impl Worktrees {
                     let reg = Registry::load(state)?;
                     let copy = reg.select(&pin)?;
                     if copy.root != path {
-                        return Err(invalid("The working copy registration moved."));
+                        return Err(invalid("The working copy registration moved.").into());
                     }
                     let prev = v.clone();
                     v["state"] = "archiving".into();
                     self.save(&v)?;
                     if let Err(err) = amplefile_core::disconnect_linked_folder(state, copy) {
                         self.save(&prev)?;
-                        return Err(err);
+                        return Err(err.into());
                     }
                     v["state"] = "archived".into();
                     self.save(&v)?;
@@ -311,7 +314,7 @@ impl Worktrees {
             } else {
                 let restored = Registry::connect(state, &path)?;
                 if restored.id != pin {
-                    return Err(invalid("The working copy identity changed during restore."));
+                    return Err(invalid("The working copy identity changed during restore.").into());
                 }
                 v["state"] = "active".into();
                 self.save(&v)?;

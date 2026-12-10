@@ -1,11 +1,9 @@
 use super::{Output, ReceiptId, client, invalid};
+use crate::error::{CliError, CliResult};
 use amplefile_engine::Harness;
 use amplefile_host::{ActText, CliFile, ConversationAct, InputPath, Selection, Surface};
 use clap::{Args, Subcommand};
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 #[derive(Args)]
 pub struct Scope {
@@ -24,7 +22,7 @@ pub struct Target {
     task: Option<String>,
 }
 impl Target {
-    fn select(self, agent: bool) -> io::Result<Selection> {
+    fn select(self, agent: bool) -> CliResult<Selection> {
         match (self.task, self.conversation) {
             (Some(id), _) => Ok(Selection::Task(id)),
             (None, Some(id)) => Ok(Selection::Chat(id)),
@@ -45,14 +43,16 @@ pub struct Prompt {
     message_file: Option<PathBuf>,
 }
 impl Prompt {
-    fn read(self) -> io::Result<String> {
+    fn read(self) -> CliResult<String> {
         match self.message {
             Some(text) => Ok(text),
-            None => CliFile::Message.read(
-                &self
-                    .message_file
-                    .ok_or_else(|| invalid("Provide the message."))?,
-            ),
+            None => CliFile::Message
+                .read(
+                    &self
+                        .message_file
+                        .ok_or_else(|| invalid("Provide the message."))?,
+                )
+                .map_err(Into::into),
         }
     }
 }
@@ -343,7 +343,7 @@ pub enum Agent {
         answer_file: Option<PathBuf>,
     },
 }
-pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
+pub fn agent(root: &Path, agent: Agent) -> CliResult<Output> {
     let scope = |receipt| Scope {
         connected_folder: None,
         receipt,
@@ -451,7 +451,7 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
     };
     execute(root, chat, true)
 }
-fn act_text(text: Option<String>, file: Option<PathBuf>) -> io::Result<ActText> {
+fn act_text(text: Option<String>, file: Option<PathBuf>) -> CliResult<ActText> {
     match (text, file) {
         (Some(text), None) => Ok(ActText::Inline(text)),
         (None, Some(path)) => Ok(ActText::File(InputPath {
@@ -462,7 +462,7 @@ fn act_text(text: Option<String>, file: Option<PathBuf>) -> io::Result<ActText> 
     }
 }
 
-fn check_scope(agent: bool, id: Option<&str>) -> io::Result<()> {
+fn check_scope(agent: bool, id: Option<&str>) -> CliResult<()> {
     if agent && id.is_some() {
         return Err(invalid("AmpleFile Agent commands have their own scope."));
     }
@@ -471,7 +471,7 @@ fn check_scope(agent: bool, id: Option<&str>) -> io::Result<()> {
     }
     Ok(())
 }
-pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
+pub fn execute(root: &Path, chat: Chat, agent: bool) -> CliResult<Output> {
     let parent = match &chat {
         Chat::Compact { parent_task, .. }
         | Chat::Rename { parent_task, .. }
@@ -764,7 +764,7 @@ fn wait(
     task: String,
     timeout: u64,
     reader: Option<&str>,
-) -> io::Result<Output> {
+) -> CliResult<Output> {
     check_scope(agent, folder)?;
     let host = client(root)?;
     let wait = super::wait::Wait::new(if agent { "agent" } else { "chat" }, timeout);
@@ -797,10 +797,7 @@ fn wait(
             }
             Some("running") => {}
             _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Unrecognized task status.",
-                ));
+                return Err(CliError::UnrecognizedTaskStatus);
             }
         }
         wait.pause()?;

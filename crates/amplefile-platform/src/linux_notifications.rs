@@ -3,7 +3,7 @@
 use std::{collections::HashMap, io, time::Duration};
 use zbus::{blocking::connection, zvariant::Value};
 
-pub fn still_running() -> io::Result<()> {
+pub fn still_running() -> crate::PlatformResult<()> {
     let bus = connection::Builder::session()
         .and_then(|builder| builder.method_timeout(Duration::from_millis(600)).build())
         .map_err(io::Error::other)?;

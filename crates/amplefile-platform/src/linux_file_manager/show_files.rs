@@ -134,17 +134,21 @@ pub(super) fn enabled(paths: &config::Paths, launcher: &Path) -> bool {
         .is_ok_and(|body| body.is_some_and(|body| ours(&body) && points_here(&body, launcher)))
 }
 
-pub(super) fn set(paths: &config::Paths, launcher: &Path, enable: bool) -> io::Result<bool> {
+pub(super) fn set(
+    paths: &config::Paths,
+    launcher: &Path,
+    enable: bool,
+) -> crate::PlatformResult<bool> {
     let path = activation(paths);
     match fs::symlink_metadata(&path) {
         Ok(meta) if !meta.is_file() => {
-            return Err(io::Error::other(
+            return Err(crate::PlatformError::failure(
                 "AmpleFile can't keep the existing File Manager service. Move it away and try again.",
             ));
         }
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     }
     let current = config::read(&path, MAX_SERVICE)?;
     let owned = current
@@ -171,7 +175,7 @@ pub(super) fn set(paths: &config::Paths, launcher: &Path, enable: bool) -> io::R
             "[D-BUS Service]\nName={FILE_MANAGER_BUS}\nExec={quoted}\n"
         ));
         if body.len() as u64 > MAX_SERVICE {
-            return Err(io::Error::other(
+            return Err(crate::PlatformError::failure(
                 "The existing File Manager service is too large to keep.",
             ));
         }

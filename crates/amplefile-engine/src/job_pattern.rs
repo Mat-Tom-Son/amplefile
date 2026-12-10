@@ -2,7 +2,6 @@
 //! Refuse constructs that the Rust engine would interpret differently.
 use crate::invalid;
 use regex::Regex;
-use std::io;
 
 pub(super) struct Pattern(Regex);
 
@@ -19,14 +18,14 @@ fn unit(unit: u16) -> char {
 }
 
 impl Pattern {
-    fn compile(source: &str) -> io::Result<Self> {
+    fn compile(source: &str) -> crate::EngineResult<Self> {
         let unsupported = || {
             invalid(
                 "until is not a usable pattern: use a JavaScript regular expression without lookaround, backreferences, or ambiguous escapes.",
             )
         };
         if source.len() > 4096 {
-            return Err(invalid("The output pattern exceeds 4 KiB."));
+            return Err(invalid("The output pattern exceeds 4 KiB.").into());
         }
         let mut chars = source.chars().peekable();
         let mut translated = String::new();
@@ -68,7 +67,7 @@ impl Pattern {
                         }
                         translated.push(c);
                     }
-                    _ => return Err(unsupported()),
+                    _ => return Err(unsupported().into()),
                 }
                 class_empty = false;
                 repeatable = in_class || !matches!(escaped, 'b' | 'B');
@@ -79,7 +78,7 @@ impl Pattern {
                     '^' if class_empty => {
                         translated.push(ch);
                         if chars.peek() == Some(&']') {
-                            return Err(unsupported());
+                            return Err(unsupported().into());
                         }
                     }
                     ']' if !class_empty => {
@@ -87,12 +86,12 @@ impl Pattern {
                         repeatable = true;
                         translated.push(ch);
                     }
-                    '[' | ']' => return Err(unsupported()),
+                    '[' | ']' => return Err(unsupported().into()),
                     c @ ('&' | '-' | '~' | '|') if chars.peek() == Some(&c) => {
-                        return Err(unsupported());
+                        return Err(unsupported().into());
                     }
                     c if c.len_utf16() == 1 => translated.push(c),
-                    _ => return Err(unsupported()),
+                    _ => return Err(unsupported().into()),
                 }
                 class_empty = false;
                 continue;
@@ -108,7 +107,7 @@ impl Pattern {
                     translated.push(ch);
                     if chars.next_if_eq(&'?').is_some() {
                         if chars.next() != Some(':') {
-                            return Err(unsupported());
+                            return Err(unsupported().into());
                         }
                         translated.push_str("?:");
                     }
@@ -128,7 +127,7 @@ impl Pattern {
                         let lower: String =
                             std::iter::from_fn(|| chars.next_if(char::is_ascii_digit)).collect();
                         if lower.is_empty() {
-                            return Err(unsupported());
+                            return Err(unsupported().into());
                         }
                         translated.push_str(&lower);
                         if chars.next_if_eq(&',').is_some() {
@@ -137,7 +136,7 @@ impl Pattern {
                                 .extend(std::iter::from_fn(|| chars.next_if(char::is_ascii_digit)));
                         }
                         if chars.next() != Some('}') {
-                            return Err(unsupported());
+                            return Err(unsupported().into());
                         }
                         translated.push('}');
                     }
@@ -145,7 +144,7 @@ impl Pattern {
                         translated.push('?');
                     }
                 }
-                '*' | '+' | '?' | '{' | '}' | ']' => return Err(unsupported()),
+                '*' | '+' | '?' | '{' | '}' | ']' => return Err(unsupported().into()),
                 c => {
                     repeatable = true;
                     translated.extend(c.encode_utf16(&mut [0; 2]).iter().copied().map(unit));
@@ -155,6 +154,7 @@ impl Pattern {
         Regex::new(&translated)
             .map(Self)
             .map_err(|error| invalid(format!("until is not a usable pattern: {error}")))
+            .map_err(Into::into)
     }
 
     pub(super) fn is_match(&self, text: &str) -> bool {
@@ -167,7 +167,7 @@ impl Pattern {
     }
 }
 
-pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<Pattern>> {
+pub(super) fn output_pattern(until: Option<&str>) -> crate::EngineResult<Option<Pattern>> {
     until
         .filter(|source| !source.is_empty())
         .map(Pattern::compile)

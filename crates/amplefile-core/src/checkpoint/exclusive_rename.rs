@@ -9,7 +9,7 @@ use std::{ffi::CStr, io, os::fd::OwnedFd, path::Path};
 #[path = "exclusive_rename/claims.rs"]
 mod claims;
 
-pub(crate) fn recover(state: &Path) -> io::Result<()> {
+pub(crate) fn recover(state: &Path) -> crate::CoreResult<()> {
     #[cfg(target_os = "linux")]
     claims::recover(state)?;
     #[cfg(not(target_os = "linux"))]
@@ -24,7 +24,7 @@ pub fn rename_exclusive(
     dst: &OwnedFd,
     dest: &CStr,
     recheck: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     #[cfg(not(target_os = "linux"))]
     let _ = (state, recheck);
     match fs::renameat_with(src, source, dst, dest, RenameFlags::NOREPLACE) {
@@ -46,7 +46,7 @@ fn rename_with_claim(
     dst: &OwnedFd,
     dest: &CStr,
     recheck: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let before = fs::statat(src, source, AtFlags::SYMLINK_NOFOLLOW)?;
     let folder = FileType::from_raw_mode(before.st_mode) == FileType::Directory;
     if folder {
@@ -89,11 +89,11 @@ fn rename_with_claim(
     if result.is_ok() || proof.remove_if_empty(dst, dest).is_ok() {
         let _ = log.finish(dst);
     }
-    result
+    result.map_err(Into::into)
 }
 
 #[cfg(target_os = "linux")]
-fn reject_descendant(source: &fs::Stat, destination: &OwnedFd) -> io::Result<()> {
+fn reject_descendant(source: &fs::Stat, destination: &OwnedFd) -> crate::CoreResult<()> {
     let mut current = fs::openat(
         destination,
         c".",

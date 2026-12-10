@@ -295,6 +295,7 @@ pub(super) fn exercise_stop() {
                 "idle"
             );
             amplefile_core::delete_chat(&state, &folder, chat, &Uuid::new_v4().to_string())
+                .map_err(std::io::Error::from)
         })
         .unwrap()
         .finish()
@@ -359,6 +360,7 @@ pub(super) fn exercise_stop() {
                 "idle"
             );
             amplefile_core::delete_agent_chat(&state, &chat, &Uuid::new_v4().to_string())
+                .map_err(std::io::Error::from)
         })
         .unwrap()
         .finish()

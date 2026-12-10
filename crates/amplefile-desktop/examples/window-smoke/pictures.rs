@@ -149,7 +149,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         let file =
-            accessibility.find_when(atspi::Role::ListItem, "Verified fixture.png", |file| {
+            accessibility.find_when(atspi::Role::TableRow, "Verified fixture.png", |file| {
                 let state: Vec<u32> = file.call("GetState", &())?;
                 Ok(state.first().is_some_and(|bits| bits & (1 << 23) != 0))
             })?;

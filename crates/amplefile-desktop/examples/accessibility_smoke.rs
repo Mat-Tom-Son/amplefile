@@ -306,7 +306,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state: Vec<u32> = node.call("GetState", &())?;
         Ok(state.first().is_some_and(|bits| bits & (1 << 23) != 0))
     };
-    accessibility.find_when(atspi::Role::ListItem, "Selected note.txt", selected)?;
+    accessibility.find_when(atspi::Role::TableRow, "Selected note.txt", selected)?;
     wait_for(&bus, "Size, 4.2 KB")?;
     activate(&bus, "History")?;
     activate(&bus, "Restore First saved version")?;
@@ -353,7 +353,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     activate(&bus, "Show in Files, Verified fixture.png")?;
     activate(&bus, "Back to History")?;
     activate(&bus, "Info")?;
-    accessibility.find_when(atspi::Role::ListItem, picture_name, selected)?;
+    accessibility.find_when(atspi::Role::TableRow, picture_name, selected)?;
     wait_for(&bus, &format!("Size, {} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
     wait_for(&bus, "Close Settings")?;

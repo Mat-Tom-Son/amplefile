@@ -32,6 +32,7 @@ mod native_children;
 pub use child_chats::ChildChat;
 pub use native_children::{ChildStep, NativeChild};
 mod error;
+pub use error::{EngineError, EngineResult};
 mod generated_image;
 mod harness;
 mod harness_tool;
@@ -75,7 +76,10 @@ pub use interactions::{
     Interaction, InteractionOption, InteractionQuestion, ToolActivity, ToolActivityStatus,
 };
 mod requests;
-pub use requests::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
+pub use requests::{
+    ChatWork, ChatWorkState, ChildRequests, ChildSummary, PersonQuestion, Question, RequestDetail,
+    RequestRecord, WorkFile, WorkPlacement, WorkerChatActivity,
+};
 pub const DELEGATED_FOLLOW_UP_NOTE: &str =
     "Continuing with results or questions from delegated work.";
 mod store;
@@ -320,7 +324,7 @@ impl std::fmt::Display for ChatBusy {
 impl std::error::Error for ChatBusy {}
 
 impl Engine {
-    pub fn open(state_root: impl AsRef<Path>) -> io::Result<Self> {
+    pub fn open(state_root: impl AsRef<Path>) -> crate::EngineResult<Self> {
         Self::open_with_programs(state_root, HashMap::new())
     }
 
@@ -328,7 +332,7 @@ impl Engine {
     pub fn open_with_programs(
         state_root: impl AsRef<Path>,
         programs: HashMap<Harness, PathBuf>,
-    ) -> io::Result<Self> {
+    ) -> crate::EngineResult<Self> {
         Self::open_with_provider_budget(state_root, programs, None)
     }
 
@@ -338,11 +342,11 @@ impl Engine {
         state_root: impl AsRef<Path>,
         programs: HashMap<Harness, PathBuf>,
         provider_budget_usd: Option<f64>,
-    ) -> io::Result<Self> {
+    ) -> crate::EngineResult<Self> {
         if provider_budget_usd.is_some_and(|n| !n.is_finite() || n < 0.0) {
-            return Err(invalid(
-                "The request provider budget must be a nonnegative USD amount.",
-            ));
+            return Err(
+                invalid("The request provider budget must be a nonnegative USD amount.").into(),
+            );
         }
         let store = store::Store::open(state_root.as_ref())?;
         let guides = store.base.join("guides");
@@ -395,7 +399,7 @@ impl Engine {
         })
     }
 
-    pub fn start(&self, request: TurnRequest) -> io::Result<TurnRecord> {
+    pub fn start(&self, request: TurnRequest) -> crate::EngineResult<TurnRecord> {
         self.start_with_identity(
             request,
             None,
@@ -413,7 +417,7 @@ impl Engine {
         &self,
         request: TurnRequest,
         connected_folder_id: &str,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_worker_from(request, connected_folder_id, "main-window", None)
     }
 
@@ -423,7 +427,7 @@ impl Engine {
         expected: Option<&str>,
         is_agent: bool,
         admission: Admission,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_with_attachments(request, expected, is_agent, admission, &[], &[])
     }
     fn start_with_attachments(
@@ -434,7 +438,7 @@ impl Engine {
         admission: Admission,
         inputs: &[String],
         addressed: &[String],
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         let attachment_base = request.cwd.clone();
         if is_agent {
             use std::os::unix::fs::DirBuilderExt;
@@ -444,7 +448,7 @@ impl Engine {
                 .recursive(true)
                 .create(&directory)?;
             if directory.canonicalize()? != directory {
-                return Err(invalid("The AmpleFile Agent state directory moved."));
+                return Err(invalid("The AmpleFile Agent state directory moved.").into());
             }
             request.cwd = directory;
         }
@@ -452,9 +456,7 @@ impl Engine {
             || request.prompt.trim().is_empty()
             || request.prompt.len() > limits::RESOLVED_MESSAGE_BYTES
         {
-            return Err(invalid(
-                "A turn needs a Chat id and a message of up to 8 MiB.",
-            ));
+            return Err(invalid("A turn needs a Chat id and a message of up to 8 MiB.").into());
         }
         let writer = lock(&self.inner.turn_writer);
         // A retry can still learn what happened after the folder moves or the harness disappears.
@@ -475,11 +477,11 @@ impl Engine {
             {
                 Ok(previous)
             } else {
-                Err(invalid("This request id already belongs to another turn."))
+                Err(invalid("This request id already belongs to another turn.").into())
             };
         }
         if lock(&self.inner.state).shutting_down {
-            return Err(io::Error::other("The Engine is shutting down."));
+            return Err(crate::EngineError::failure("The Engine is shutting down."));
         }
         #[cfg(target_os = "linux")]
         amplefile_core::rpm_installation::require_current()?;
@@ -489,7 +491,7 @@ impl Engine {
             .get(&request.harness)
             .is_some_and(|op| op.active())
         {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "This AI agent app is being set up in Settings.",
             ));
@@ -497,13 +499,13 @@ impl Engine {
         drop(state);
         request.cwd = fs::canonicalize(&request.cwd)?;
         if !request.cwd.is_dir() {
-            return Err(invalid("The Chat folder must be a directory."));
+            return Err(invalid("The Chat folder must be a directory.").into());
         }
         let state = lock(&self.inner.state);
         if let Some(active) = state.active.values().find(|a| {
             a.record.request.chat_id == request.chat_id && a.record.request.cwd == request.cwd
         }) {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::WouldBlock,
                 ChatBusy(active.record.request.id),
             ));
@@ -514,7 +516,7 @@ impl Engine {
                 .get(&(folder.to_owned(), request.chat_id.clone()))
                 .is_some_and(|id| *id != request.id)
         }) {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::WouldBlock,
                 "This Chat is receiving a handoff.",
             ));
@@ -532,19 +534,19 @@ impl Engine {
             self.inner.store.folder_id(&request.cwd)?
         };
         if expected.is_some() && expected != connected_folder_id.as_deref() {
-            return Err(invalid("The Connected Folder registration has changed."));
+            return Err(invalid("The Connected Folder registration has changed.").into());
         }
         if connected_folder_id.is_some() {
             match amplefile_core::chat_summary(&request.cwd, &request.chat_id) {
                 Ok(chat) if chat.archived_at.is_some() => {
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         io::ErrorKind::WouldBlock,
                         "Restore this Chat before sending another message.",
                     ));
                 }
                 Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             }
         }
         let session_id = self
@@ -582,7 +584,7 @@ impl Engine {
         )?;
         let compaction = matches!(admission, Admission::Compact);
         if compaction && session_id.is_none() {
-            return Err(invalid("This harness has no saved session for this Chat."));
+            return Err(invalid("This harness has no saved session for this Chat.").into());
         }
         let (actor, parent_agent_task) = match &admission {
             Admission::Root {
@@ -698,7 +700,7 @@ impl Engine {
                 outcome
             }))
             .unwrap_or_else(|_| {
-                Err(io::Error::other(
+                Err(crate::EngineError::failure(
                     "The harness adapter stopped unexpectedly.",
                 ))
             });
@@ -715,7 +717,11 @@ impl Engine {
         Ok(record)
     }
 
-    fn admit_turn(&self, record: &mut TurnRecord, admission: &Admission<'_>) -> io::Result<bool> {
+    fn admit_turn(
+        &self,
+        record: &mut TurnRecord,
+        admission: &Admission<'_>,
+    ) -> crate::EngineResult<bool> {
         if !record.compaction && (record.is_agent || record.connected_folder_id.is_some()) {
             record.request_id = Some(lock(&self.inner.graph).begin(record, admission)?);
         }
@@ -734,7 +740,7 @@ impl Engine {
         Ok(true)
     }
 
-    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
+    pub fn get(&self, id: Uuid) -> crate::EngineResult<TurnRecord> {
         let active = {
             // The request journal can name this turn before the turn file is
             // durable. Readers of that ID wait for its admission to finish.
@@ -760,7 +766,7 @@ impl Engine {
         &self,
         id: Uuid,
         timeout: std::time::Duration,
-    ) -> io::Result<Option<TurnRecord>> {
+    ) -> crate::EngineResult<Option<TurnRecord>> {
         let state = lock(&self.inner.state);
         let (state, _) = self
             .inner
@@ -793,7 +799,7 @@ impl Engine {
             .map(|a| a.record.request.id)
     }
 
-    pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
+    pub fn list(&self, chat_id: Option<&str>) -> crate::EngineResult<Vec<TurnRecord>> {
         let (ids, mut active) = {
             let state = lock(&self.inner.state);
             let mut ids = self.inner.store.turn_ids(chat_id);
@@ -821,11 +827,11 @@ impl Engine {
     pub fn computer_controls(&self) -> &amplefile_computer::ComputerControl {
         &self.inner.computer
     }
-    pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
+    pub fn stop(&self, id: Uuid) -> crate::EngineResult<TurnRecord> {
         self.stop_tasks(id)?;
         self.get(id)
     }
-    fn stop_tasks(&self, id: Uuid) -> io::Result<Vec<Uuid>> {
+    fn stop_tasks(&self, id: Uuid) -> crate::EngineResult<Vec<Uuid>> {
         let writer = lock(&self.inner.turn_writer);
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
@@ -887,7 +893,7 @@ impl Engine {
         self.inner.pi_extension.clear();
     }
 
-    fn update<F>(&self, id: Uuid, persist: bool, update: F) -> io::Result<()>
+    fn update<F>(&self, id: Uuid, persist: bool, update: F) -> crate::EngineResult<()>
     where
         F: FnOnce(&mut TurnRecord),
     {
@@ -906,7 +912,7 @@ impl Engine {
         Ok(())
     }
 
-    fn finish(&self, id: Uuid, outcome: io::Result<()>) {
+    fn finish(&self, id: Uuid, outcome: crate::EngineResult<()>) {
         let mut writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         let Some(active) = state.active.get(&id) else {
@@ -1002,7 +1008,7 @@ impl Engine {
         id: Uuid,
         template: TurnRecord,
         batch: &requests::Delivery,
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         let request = TurnRequest {
             id,
             prompt: batch.text.clone(),

@@ -13,7 +13,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue, Value},
 };
 
-pub fn choose_json_file(title: &str) -> io::Result<Option<PathBuf>> {
+pub fn choose_json_file(title: &str) -> crate::PlatformResult<Option<PathBuf>> {
     let filter = ("JSON Files", vec![(0_u32, "*.json")]);
     choose(
         title,
@@ -27,7 +27,7 @@ pub fn choose_folder(
     label: &str,
     parent: &str,
     initial: &Path,
-) -> io::Result<Option<PathBuf>> {
+) -> crate::PlatformResult<Option<PathBuf>> {
     let mut folder = initial.as_os_str().as_bytes().to_vec();
     folder.push(0);
     choose(
@@ -45,7 +45,7 @@ fn choose<'a>(
     title: &str,
     parent: &str,
     mut options: HashMap<&'a str, Value<'a>>,
-) -> io::Result<Option<PathBuf>> {
+) -> crate::PlatformResult<Option<PathBuf>> {
     const SERVICE: &str = "org.freedesktop.portal.Desktop";
     const ROOT: &str = "/org/freedesktop/portal/desktop";
     static NEXT_REQUEST: AtomicU64 = AtomicU64::new(0);
@@ -87,7 +87,7 @@ fn choose<'a>(
         .map_err(io::Error::other)?;
     let handle: OwnedObjectPath = request.body().deserialize().map_err(io::Error::other)?;
     if handle.as_str() != request_path {
-        return Err(io::Error::other(
+        return Err(crate::PlatformError::failure(
             "The chooser returned an unexpected request.",
         ));
     }
@@ -102,7 +102,9 @@ fn choose<'a>(
         return Ok(None);
     }
     if code != 0 {
-        return Err(io::Error::other("The chooser could not open a file."));
+        return Err(crate::PlatformError::failure(
+            "The chooser could not open a file.",
+        ));
     }
     let paths = results
         .remove("uris")
@@ -114,4 +116,5 @@ fn choose<'a>(
         .and_then(|uri| uri.to_file_path().ok());
     path.map(Some)
         .ok_or_else(|| io::Error::other("Choose a local item."))
+        .map_err(Into::into)
 }

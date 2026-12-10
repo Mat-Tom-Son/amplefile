@@ -81,7 +81,7 @@ impl Automations {
         }
         if !one_time && let Err(error) = self.claim_slot(state, id, &receipt) {
             lock(&self.inner.runs).records.remove(&run);
-            return Err(error);
+            return Err(error.into());
         }
         receipt["outcome"] = "skipped".into();
         receipt["detail"] = if one_time {
@@ -92,7 +92,7 @@ impl Automations {
         };
         if let Err(error) = self.append(receipt) {
             lock(&self.inner.runs).records.remove(&run);
-            return Err(error);
+            return Err(error.into());
         }
         Ok(())
     }
@@ -121,7 +121,8 @@ impl Automations {
                 if !admission.holds(row) {
                     return Err(invalid(
                         "This automation's enablement was revoked before the run could start.",
-                    ));
+                    )
+                    .into());
                 }
                 self.exact(row)?;
                 self.preflight_models(&row["declaration"])?;

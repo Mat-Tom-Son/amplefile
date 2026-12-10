@@ -58,7 +58,7 @@ fn probe(
     harness: Harness,
     program: &Path,
     work: &Path,
-) -> io::Result<HarnessReadiness> {
+) -> crate::EngineResult<HarnessReadiness> {
     let args: &[&str] = match harness {
         Harness::Codex => &["app-server", "--listen", "stdio://"],
         Harness::ClaudeCode => &["auth", "status", "--json"],
@@ -112,7 +112,7 @@ fn probe(
                     *crate::lock(&engine.inner.claude_login) = None;
                     Ok(HarnessReadiness::SignInNeeded)
                 }
-                None => Err(io::Error::other(
+                None => Err(crate::EngineError::failure(
                     "Claude Code did not report a sign-in state.",
                 )),
             }
@@ -125,7 +125,7 @@ fn probe(
                     return if state["success"] == true {
                         Ok(HarnessReadiness::ProtocolReady)
                     } else {
-                        Err(io::Error::other("Pi could not read its state."))
+                        Err(crate::EngineError::failure("Pi could not read its state."))
                     };
                 }
             }
@@ -133,7 +133,7 @@ fn probe(
     }
 }
 
-pub(super) fn codex_account(wire: &mut Wire) -> io::Result<HarnessReadiness> {
+pub(super) fn codex_account(wire: &mut Wire) -> crate::EngineResult<HarnessReadiness> {
     protocol::codex_init(wire)?;
     let account = wire.call("account/read", json!({"refreshToken":false}))?;
     Ok(if account.get("account").is_some_and(|a| !a.is_null()) {

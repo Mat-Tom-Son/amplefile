@@ -73,7 +73,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let w = window.as_str();
     xd(&["windowactivate", "--sync", w])?;
     wait_for_first_paint(w)?;
-    accessibility.find(atspi::Role::ListBox, "Link Workshop contents")?;
+    accessibility.find(atspi::Role::Table, "Link Workshop contents")?;
     xd(&["windowsize", w, "1280", "800"])?;
     tour::press_control(&bus, &format!("{title} — Link Workshop"))?;
     let panel = Some((960, 120, 1277, 691));
@@ -103,7 +103,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             parent.file_name().unwrap_or_default().to_string_lossy()
         );
         accessibility
-            .find_when(atspi::Role::ListItem, name, |item| {
+            .find_when(atspi::Role::TableRow, name, |item| {
                 let location = fs::read(state.join("native-window/tabs.json"))
                     .ok()
                     .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())

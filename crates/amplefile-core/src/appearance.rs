@@ -30,7 +30,7 @@ fn hex(v: &Value) -> Option<String> {
     (s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()))
         .then_some(s)
 }
-pub fn accent(color: &str) -> io::Result<Value> {
+pub fn accent(color: &str) -> crate::CoreResult<Value> {
     let h = hex(&json!(color)).ok_or_else(|| invalid("Use a six-digit hex color."))?;
     Ok(accent_from_hex(h))
 }
@@ -168,12 +168,12 @@ pub fn normalize_appearance(v: &Value, upgrade: bool) -> Value {
     }
     result
 }
-fn loaded(dir: &OwnedFd) -> io::Result<Value> {
+fn loaded(dir: &OwnedFd) -> crate::CoreResult<Value> {
     let mut first = None;
     for name in ["appearance.json", "appearance.json.bak"] {
         match optional(json_at::<Value>(dir, name, 64 * 1024 * 1024)) {
             Ok(Some(state)) if state["version"].as_u64().is_some_and(|n| n > 2) => {
-                return Err(invalid("This appearance file requires a newer AmpleFile."));
+                return Err(invalid("This appearance file requires a newer AmpleFile.").into());
             }
             Ok(Some(state)) if state["customizations"].is_object() => return Ok(state),
             Ok(None) => {}
@@ -181,17 +181,19 @@ fn loaded(dir: &OwnedFd) -> io::Result<Value> {
                 first.get_or_insert_with(|| invalid("Invalid appearance file."));
             }
             Err(e) => {
-                first.get_or_insert(e);
+                first.get_or_insert(e.into());
             }
         }
     }
     if let Some(e) = first {
-        return Err(e);
+        return Err(e.into());
     }
     Ok(json!({"version":2,"revision":0,"customizations":{}}))
 }
 /// Read the sidebar's registered customizations from one consistent state snapshot.
-pub fn read_appearances(state: &Path) -> io::Result<std::collections::HashMap<String, Value>> {
+pub fn read_appearances(
+    state: &Path,
+) -> crate::CoreResult<std::collections::HashMap<String, Value>> {
     let dir = root_dir_no_link(state)?;
     fs::flock(&dir, FlockOperation::LockShared)?;
     let data = loaded(&dir)?;
@@ -205,7 +207,7 @@ pub fn read_appearances(state: &Path) -> io::Result<std::collections::HashMap<St
         })
         .collect())
 }
-pub fn read_appearance(state: &Path, id: &str) -> io::Result<Value> {
+pub fn read_appearance(state: &Path, id: &str) -> crate::CoreResult<Value> {
     let dir = root_dir_no_link(state)?;
     Ok(normalize_appearance(
         &loaded(&dir)?["customizations"][id],
@@ -215,7 +217,11 @@ pub fn read_appearance(state: &Path, id: &str) -> io::Result<Value> {
 
 /// Registration holds the exclusive state lock through this best-effort
 /// assignment so concurrent registrations see each other's starting colors.
-pub(crate) fn give_starting_accent(state: &Path, lease: &OwnedFd, id: &str) -> io::Result<()> {
+pub(crate) fn give_starting_accent(
+    state: &Path,
+    lease: &OwnedFd,
+    id: &str,
+) -> crate::CoreResult<()> {
     let data = loaded(lease)?;
     let customizations = &data["customizations"];
     if !normalize_appearance(&customizations[id], false).is_null() {
@@ -248,7 +254,7 @@ pub(crate) fn give_starting_accent(state: &Path, lease: &OwnedFd, id: &str) -> i
 }
 /// The registry removal already holds the exclusive state lock. Clear the
 /// preference from both copies before releasing that registration.
-pub(crate) fn retire(lease: &OwnedFd, id: &str) -> io::Result<()> {
+pub(crate) fn retire(lease: &OwnedFd, id: &str) -> crate::CoreResult<()> {
     let mut data = loaded(lease)?;
     let changed = data["customizations"]
         .as_object_mut()
@@ -271,7 +277,7 @@ pub(crate) fn retire(lease: &OwnedFd, id: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn advance(state: &mut Value) -> io::Result<()> {
+fn advance(state: &mut Value) -> crate::CoreResult<()> {
     let revision = state["revision"]
         .as_u64()
         .unwrap_or(0)
@@ -288,9 +294,9 @@ pub fn update_appearance<T>(
     state: &Path,
     id: &str,
     edit: impl FnOnce(&Value) -> io::Result<(Value, T)>,
-) -> io::Result<T> {
+) -> crate::CoreResult<T> {
     if !valid_id(id) {
-        return Err(invalid("Invalid Connected Folder identity."));
+        return Err(invalid("Invalid Connected Folder identity.").into());
     }
     let dir = root_dir_no_link(state)?;
     fs::flock(&dir, FlockOperation::LockExclusive)?;
@@ -299,7 +305,7 @@ pub fn update_appearance<T>(
         .iter()
         .any(|folder| folder.id == id)
     {
-        return Err(invalid("The Connected Folder registration changed."));
+        return Err(invalid("The Connected Folder registration changed.").into());
     }
     let state = loaded(&dir)?;
     let current = normalize_appearance(&state["customizations"][id], false);
@@ -311,7 +317,12 @@ pub fn update_appearance<T>(
     Ok(out)
 }
 
-fn save_customization(dir: &OwnedFd, mut state: Value, id: &str, next: Value) -> io::Result<()> {
+fn save_customization(
+    dir: &OwnedFd,
+    mut state: Value,
+    id: &str,
+    next: Value,
+) -> crate::CoreResult<()> {
     atomic_json(dir, "appearance.json.bak", &state, true)?;
     advance(&mut state)?;
     let map = state["customizations"]

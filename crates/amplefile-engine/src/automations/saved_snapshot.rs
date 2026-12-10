@@ -25,9 +25,9 @@ pub(super) struct Saved<'a> {
     marker: PathBuf,
 }
 impl<'a> Saved<'a> {
-    pub fn new(root: &Path, id: &'a str, trigger: &Value) -> io::Result<Self> {
+    pub fn new(root: &Path, id: &'a str, trigger: &Value) -> crate::EngineResult<Self> {
         if !crate::automation_declaration::valid_id(id) {
-            return Err(invalid("Invalid Automation id."));
+            return Err(invalid("Invalid Automation id.").into());
         }
         let watch = &trigger["watch"];
         let mut ext = watch["extensions"]
@@ -55,7 +55,7 @@ impl<'a> Saved<'a> {
     pub fn dirty(&self) -> bool {
         self.marker.try_exists().unwrap_or(true)
     }
-    pub fn remove(&self) -> io::Result<()> {
+    pub fn remove(&self) -> crate::EngineResult<()> {
         let mut removed = false;
         let mut failure = None;
         for path in [&self.record, &self.marker] {
@@ -70,12 +70,12 @@ impl<'a> Saved<'a> {
         if removed && let Some(parent) = self.record.parent() {
             File::open(parent)?.sync_all()?;
         }
-        failure.map_or(Ok(()), Err)
+        failure.map_or(Ok(()), |error| Err(error.into()))
     }
     pub fn load(&self, w: &mut Watch) -> bool {
         !self.dirty() && self.read(w).is_ok()
     }
-    fn read(&self, w: &mut Watch) -> io::Result<()> {
+    fn read(&self, w: &mut Watch) -> crate::EngineResult<()> {
         let mut file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -83,12 +83,12 @@ impl<'a> Saved<'a> {
         let info = file.metadata()?;
         const MAX: u64 = 256 * 1024 * 1024;
         if !info.is_file() || info.len() > MAX {
-            return Err(invalid("Invalid folder snapshot size."));
+            return Err(invalid("Invalid folder snapshot size.").into());
         }
         let mut bytes = Vec::new();
         (&mut file).take(MAX + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX {
-            return Err(invalid("Invalid folder snapshot size."));
+            return Err(invalid("Invalid folder snapshot size.").into());
         }
         let r: Value = serde_json::from_slice(&bytes)?;
         if r["v"] != 1
@@ -97,7 +97,7 @@ impl<'a> Saved<'a> {
             || r["automationId"] != self.id
             || millis(&r["savedAt"]).is_none()
         {
-            return Err(invalid("Incompatible folder snapshot."));
+            return Err(invalid("Incompatible folder snapshot.").into());
         }
         let raw = r["snapshot"]["entries"]
             .as_object()
@@ -136,7 +136,7 @@ impl<'a> Saved<'a> {
         w.owed_followup = r["arrived"].as_array().is_some_and(|a| !a.is_empty());
         Ok(())
     }
-    pub fn save(&self, w: &Watch, ms: u64) -> io::Result<()> {
+    pub fn save(&self, w: &Watch, ms: u64) -> crate::EngineResult<()> {
         let entries = w
             .baseline
             .iter()
@@ -176,9 +176,10 @@ impl<'a> Saved<'a> {
                     .parent()
                     .ok_or_else(|| invalid("Missing Automation snapshot folder."))?,
             )?
-            .sync_all(),
+            .sync_all()
+            .map_err(Into::into),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         }
     }
 }

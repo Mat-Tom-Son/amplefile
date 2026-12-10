@@ -1324,7 +1324,7 @@ def listing_details(exe, folder, scratch):
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
                 named("2 Items Selected", "heading")
                 eventually("both marquee rows are selected", lambda: all(
-                    has_state(named(label, "list item", listing), at.STATE_SELECTED)
+                    has_state(named(label, "table row", listing), at.STATE_SELECTED)
                     for label in ("Sized", "Smaller.txt")
                 ))
             finally:
@@ -1405,7 +1405,8 @@ def new_window_position(exe, _folder, scratch):
                        sum(node.name == "AmpleFile" and node.getRoleName() == "frame"
                            for node in tree()) == 2)
             eventually("both file windows paint Downloads", lambda:
-                       sum(n.name == "Test download.txt" for n in tree()) == 2)
+                       sum(n.name == "Test download.txt" and n.getRoleName() == "table row"
+                           for n in tree()) == 2)
             source = first[0]["bounds"]
             destination = next(row["bounds"] for row in placements() if row["id"] != first[0]["id"])
             assert destination[:2] == [source[0] + 28, source[1] + 28], (source, destination)
@@ -2503,7 +2504,7 @@ def settings_controls(exe, folder, scratch):
             activate(named(f"Planning — {folder.name}", "button", chats))
             named("Plan the project", "paragraph")
             attachments = named("Attached files", "list")
-            item = named("Parity note.txt", "table row", attachments)
+            item = named("Parity note.txt", "list item", attachments)
             activate(named("Remove Parity note.txt", "button", item))
             eventually("removing an attachment clears the draft", lambda: not draft.exists())
             eventually("the empty attachment list is gone", lambda:
@@ -3373,7 +3374,7 @@ def request_work(exe, scratch):
             chats = named("Chats", "panel", named("Sidebar", "landmark"))
             current = named("Brief Review — Workshop · Working", "button", chats)
             eventually("the running Chat is marked current", lambda: selected(current))
-            named("Actions for Brief Review in Workshop", "button", current)
+            named("Actions for Brief Review in Workshop", "button", chats)
         elif label == "Continue with Saved Results":
             named("figures.txt", "button", work)
         activate(named(label, "button", work))

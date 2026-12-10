@@ -885,16 +885,20 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
             amplefile_host::ManagementAct::SetContinuations { enabled: false },
             Surface::Cli,
         )
-        .map(|_| ()),
-        cli.set_image_model(None),
+        .map(|_| ())
+        .map_err(amplefile_host::HostError::from),
+        cli.set_image_model(None)
+            .map_err(amplefile_host::HostError::from),
         cli.set_image_provider_key("openai".into(), Some("unused-test-value".into())),
         cli.change_image_provider_key("openai".into(), None, "missing".into())
             .map(|_| ()),
         cli.computer_control(amplefile_host::ComputerControlAction::Status)
-            .map(|_| ()),
+            .map(|_| ())
+            .map_err(amplefile_host::HostError::from),
         cli.add_generated_image("example", "example").map(|_| ()),
         cli.generated_image_placement("example", "example")
-            .map(|_| ()),
+            .map(|_| ())
+            .map_err(amplefile_host::HostError::from),
         cli.harness_tool(
             Uuid::new_v4(),
             Uuid::new_v4(),
@@ -918,7 +922,8 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
             amplefile_engine::Harness::Codex,
             amplefile_engine::SetupRequest::Install,
         )
-        .map(|_| ()),
+        .map(|_| ())
+        .map_err(amplefile_host::HostError::from),
         cli.harness_setup(
             amplefile_engine::Harness::Antigravity,
             amplefile_engine::SetupRequest::SubmitCode {
@@ -926,7 +931,8 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
                 code: "synthetic-unused-code".into(),
             },
         )
-        .map(|_| ()),
+        .map(|_| ())
+        .map_err(amplefile_host::HostError::from),
     ] {
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     }

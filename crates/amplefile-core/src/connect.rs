@@ -65,11 +65,17 @@ struct Relocation<'a> {
     to_root: &'a Path,
 }
 
-fn state_parent(state: &OwnedFd) -> io::Result<OwnedFd> {
+fn state_parent(state: &OwnedFd) -> crate::CoreResult<OwnedFd> {
     child_dir(&child_dir(state, "state")?, "connected-folders")
 }
 
-fn relocate(state: &OwnedFd, from: &Path, to: &Path, id: &str, apply: bool) -> io::Result<()> {
+fn relocate(
+    state: &OwnedFd,
+    from: &Path,
+    to: &Path,
+    id: &str,
+    apply: bool,
+) -> crate::CoreResult<()> {
     let Some(parent) = optional(state_parent(state))? else {
         return Ok(());
     };
@@ -93,9 +99,7 @@ fn relocate(state: &OwnedFd, from: &Path, to: &Path, id: &str, apply: bool) -> i
         {
             return Ok(());
         }
-        return Err(invalid(
-            "The destination has unrelated Connected Folder state.",
-        ));
+        return Err(invalid("The destination has unrelated Connected Folder state.").into());
     }
     if let Some(source) = old.filter(|_| apply) {
         atomic_json(&source, "state-relocation.json", &marker, true)?;
@@ -111,7 +115,7 @@ fn relocate(state: &OwnedFd, from: &Path, to: &Path, id: &str, apply: bool) -> i
     Ok(())
 }
 
-pub(crate) fn bind_existing_roots(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+pub(crate) fn bind_existing_roots(state: &Path, lease: &OwnedFd) -> crate::CoreResult<()> {
     let (mut raw, registry) = registry_data(state)?;
     let mut changed = false;
     for (index, folder) in registry.connected_folders.iter().enumerate() {
@@ -131,7 +135,7 @@ pub(crate) fn bind_existing_roots(state: &Path, lease: &OwnedFd) -> io::Result<(
             if identity.id != folder.id {
                 return Err(invalid("The portable Connected Folder identity changed."));
             }
-            RootBinding::new(physical, &dir)
+            RootBinding::new(physical, &dir).map_err(Into::into)
         })();
         if let Ok(binding) = pin {
             raw["connectedFolders"][index]["rootBinding"] = serde_json::to_value(binding)?;
@@ -153,7 +157,7 @@ struct RegistrationRelocation {
     folder: ConnectedFolder,
 }
 
-pub(crate) fn recover_relocation(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+pub(crate) fn recover_relocation(state: &Path, lease: &OwnedFd) -> crate::CoreResult<()> {
     let Some(intent) = optional(json_at::<RegistrationRelocation>(
         lease,
         RELOCATION,
@@ -170,7 +174,7 @@ pub(crate) fn recover_relocation(state: &Path, lease: &OwnedFd) -> io::Result<()
             current.id == folder.id && (current.root == intent.from || current.root == folder.root)
         })
     {
-        return Err(invalid("Invalid Connected Folder relocation."));
+        return Err(invalid("Invalid Connected Folder relocation.").into());
     }
     complete_relocation(lease, &mut raw, &intent, || Ok(()))
 }
@@ -180,7 +184,7 @@ fn complete_relocation(
     raw: &mut Value,
     intent: &RegistrationRelocation,
     after_move: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     relocate(
         lease,
         &intent.from,
@@ -201,7 +205,7 @@ fn save_relocation(
     from: PathBuf,
     folder: &ConnectedFolder,
     after_move: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     relocate(lease, &from, &folder.root, &folder.id, false)?;
     let intent = RegistrationRelocation {
         from,
@@ -211,7 +215,7 @@ fn save_relocation(
     complete_relocation(lease, raw, &intent, after_move)
 }
 
-pub(crate) fn projected_path(path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn projected_path(path: &Path) -> crate::CoreResult<PathBuf> {
     match fs::canonicalize(path) {
         Ok(path) => Ok(path),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -222,7 +226,7 @@ pub(crate) fn projected_path(path: &Path) -> io::Result<PathBuf> {
                 .ok_or_else(|| invalid("Invalid application state directory."))?;
             Ok(projected_path(parent)?.join(leaf))
         }
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -234,7 +238,9 @@ const REMOVAL_PENDING: &str =
 impl Registry {
     /// Explicitly register one ordinary directory. Reads never create identity.
     pub fn connect(state: &Path, folder: &Path) -> io::Result<ConnectedFolder> {
-        Self::connect_with_identity(state, folder).map(|(folder, _)| folder)
+        Self::connect_with_identity(state, folder)
+            .map(|(folder, _)| folder)
+            .map_err(std::io::Error::from)
     }
     /// The file window can connect a child using its open registration as
     /// the trust root. It may not connect through another Worker's boundary.
@@ -242,7 +248,7 @@ impl Registry {
         state: &Path,
         container: &str,
         target: &Path,
-    ) -> io::Result<(ConnectedFolder, bool)> {
+    ) -> crate::CoreResult<(ConnectedFolder, bool)> {
         Self::connect_nested_checked(state, container, target, || Ok(()))
     }
 
@@ -251,7 +257,7 @@ impl Registry {
         container: &str,
         target: &Path,
         before_connect: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<(ConnectedFolder, bool)> {
+    ) -> crate::CoreResult<(ConnectedFolder, bool)> {
         let registry = Self::load(state)?;
         let parent = registry.select(container)?;
         Self::repair_identity(state, parent)?;
@@ -266,7 +272,7 @@ impl Registry {
                 .to_str()
                 .is_some_and(crate::folder::always_hidden)
         }) {
-            return Err(invalid("That folder is hidden AmpleFile or Pi data."));
+            return Err(invalid("That folder is hidden AmpleFile or Pi data.").into());
         }
 
         let missing = || {
@@ -306,7 +312,10 @@ impl Registry {
                     nested.display()
                 )
             };
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, message));
+            return Err(crate::CoreError::with_kind(
+                io::ErrorKind::AlreadyExists,
+                message,
+            ));
         }
         let target = unix::fstat(&directory)?;
         before_connect()?;
@@ -328,7 +337,7 @@ impl Registry {
     pub fn connect_with_identity(
         state: &Path,
         folder: &Path,
-    ) -> io::Result<(ConnectedFolder, bool)> {
+    ) -> crate::CoreResult<(ConnectedFolder, bool)> {
         Self::connect_checked(state, folder, |_, _| Ok(()))
     }
 
@@ -336,22 +345,20 @@ impl Registry {
         state: &Path,
         folder: &Path,
         check_target: impl Fn(&Path, &unix::Stat) -> io::Result<()>,
-    ) -> io::Result<(ConnectedFolder, bool)> {
+    ) -> crate::CoreResult<(ConnectedFolder, bool)> {
         let folder = crate::registry::lexical(folder)?;
         if folder.parent().is_none() {
-            return Err(invalid(
-                "A filesystem root cannot be used as a Connected Folder.",
-            ));
+            return Err(invalid("A filesystem root cannot be used as a Connected Folder.").into());
         }
         let missing = || invalid("The folder selected for this Connected Folder does not exist.");
         match optional(fs::symlink_metadata(&folder))? {
             Some(info) if info.is_symlink() => {
-                return Err(invalid(
-                    "A Connected Folder cannot be a symbolic link or junction.",
-                ));
+                return Err(
+                    invalid("A Connected Folder cannot be a symbolic link or junction.").into(),
+                );
             }
             Some(info) if info.is_dir() => {}
-            _ => return Err(missing()),
+            _ => return Err(missing().into()),
         }
         let root = usual_root(&folder);
         let physical = usual_root(&fs::canonicalize(&root)?);
@@ -375,14 +382,14 @@ impl Registry {
         };
         let state = usual_root(&projected_path(state)?);
         if root.to_str().is_none() || path_reserved(&root) || path_reserved(&physical) {
-            return Err(invalid(
-                "Choose a content folder outside AmpleFile application data.",
-            ));
+            return Err(
+                invalid("Choose a content folder outside AmpleFile application data.").into(),
+            );
         }
         // Allow a linked descendant of a managed folder only if that managed
         // ancestor is present in this registry.
         if state.starts_with(&physical) || (!state.exists() && physical.starts_with(&state)) {
-            return Err(invalid(STATE_OVERLAP));
+            return Err(invalid(STATE_OVERLAP).into());
         }
         fs::DirBuilder::new()
             .recursive(true)
@@ -405,7 +412,7 @@ impl Registry {
         if !separated(&physical, &state, &data.connected_folders)
             && !existing.is_some_and(|f| f.location.storage == crate::FolderStorage::Managed)
         {
-            return Err(invalid(STATE_OVERLAP));
+            return Err(invalid(STATE_OVERLAP).into());
         }
         if data.pending_removals.iter().any(|r| {
             physical != r.connected_folder_root
@@ -415,7 +422,7 @@ impl Registry {
                 && (physical.starts_with(&r.connected_folder_root)
                     || root.starts_with(&r.connected_folder_root))
         }) {
-            return Err(io::Error::new(
+            return Err(crate::CoreError::with_kind(
                 io::ErrorKind::AlreadyExists,
                 "This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it.",
             ));
@@ -425,7 +432,7 @@ impl Registry {
             .iter()
             .any(|r| physical == r.connected_folder_root || root == r.connected_folder_root)
         {
-            return Err(invalid(REMOVAL_PENDING));
+            return Err(invalid(REMOVAL_PENDING).into());
         }
         verify(&folder)?;
         if let Some(existing) = existing {
@@ -441,7 +448,7 @@ impl Registry {
                 && id != existing.id
                 && data.connected_folders.iter().any(|folder| folder.id == id)
             {
-                return Err(invalid(IDENTITY_IN_USE));
+                return Err(invalid(IDENTITY_IN_USE).into());
             }
             verify(&folder)?;
             verify(&existing.root)?;
@@ -477,7 +484,7 @@ impl Registry {
                 .iter()
                 .any(|r| r.connected_folder_id == id)
             {
-                return Err(invalid(REMOVAL_PENDING));
+                return Err(invalid(REMOVAL_PENDING).into());
             }
             let still_owns_registration = if prior.root_binding.is_some() {
                 optional(fs::symlink_metadata(&prior.root))?.is_some() && prior.is_root(&prior.root)
@@ -485,7 +492,7 @@ impl Registry {
                 optional(fs::symlink_metadata(&prior.root))?.is_some()
             };
             if portable.is_none() || still_owns_registration {
-                return Err(invalid(IDENTITY_IN_USE));
+                return Err(invalid(IDENTITY_IN_USE).into());
             }
         }
         verify(&folder)?;
@@ -541,7 +548,7 @@ fn save_registration(
     state_dir: &OwnedFd,
     raw: &mut Value,
     folder: &ConnectedFolder,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let record = serde_json::to_value(folder)?;
     let rows = raw["connectedFolders"]
         .as_array_mut()
@@ -561,7 +568,7 @@ fn save_registration(
     atomic_json(state_dir, REGISTRY, raw, true)
 }
 
-fn manifest_document(dir: &OwnedFd) -> io::Result<Option<Value>> {
+fn manifest_document(dir: &OwnedFd) -> crate::CoreResult<Option<Value>> {
     match json_at(dir, MANIFEST, 1024 * 1024) {
         Ok(value) => Ok(Some(value)),
         Err(error)
@@ -576,7 +583,7 @@ fn manifest_document(dir: &OwnedFd) -> io::Result<Option<Value>> {
     }
 }
 
-pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
+pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> crate::CoreResult<()> {
     let identity = registered_identity(folder);
     match atomic_json(dir, MANIFEST, &identity, false) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -585,7 +592,7 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
                 return if existing.id == identity.id {
                     Ok(())
                 } else {
-                    Err(invalid("The folder identity changed during registration."))
+                    Err(invalid("The folder identity changed during registration.").into())
                 };
             }
             write_registered_identity(dir, folder, raw)
@@ -608,7 +615,7 @@ pub(crate) fn write_registered_identity(
     dir: &OwnedFd,
     folder: &ConnectedFolder,
     existing: Option<Value>,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let updated = serde_json::to_value(registered_identity(folder))?;
     let mut fields = existing
         .as_ref()
@@ -634,7 +641,7 @@ pub(crate) fn write_registered_identity(
 
 /// A registered folder can recover missing metadata. A valid identity for
 /// another folder still fences ordinary access.
-pub(crate) fn ensure_identity(root: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
+pub(crate) fn ensure_identity(root: &OwnedFd, folder: &ConnectedFolder) -> crate::CoreResult<()> {
     folder.verify_open_root(root)?;
     let repair = folder.can_repair_missing_identity()?;
     let dir = if repair {
@@ -645,15 +652,15 @@ pub(crate) fn ensure_identity(root: &OwnedFd, folder: &ConnectedFolder) -> io::R
     };
     match manifest_document(&dir)?.and_then(|value| identity_from(value).ok()) {
         Some(identity) if identity.id == folder.id => Ok(()),
-        Some(_) => Err(invalid("The portable Connected Folder identity changed.")),
+        Some(_) => Err(invalid("The portable Connected Folder identity changed.").into()),
         None if repair => publish_identity(&dir, folder),
-        None => Err(invalid("The Connected Folder registration changed.")),
+        None => Err(invalid("The Connected Folder registration changed.").into()),
     }
 }
 
 impl Registry {
     /// Repair only the still-registered root, under the registry read lease.
-    pub fn repair_identity(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+    pub fn repair_identity(state: &Path, folder: &ConnectedFolder) -> crate::CoreResult<()> {
         if root_dir_no_link(&folder.root)
             .and_then(|dir| {
                 folder.verify_open_root(&dir)?;
@@ -669,7 +676,7 @@ impl Registry {
         let registry = Self::load(state)?;
         let current = registry.select(&folder.id)?;
         if current.id != folder.id || current.root != folder.root {
-            return Err(invalid("The Connected Folder registration changed."));
+            return Err(invalid("The Connected Folder registration changed.").into());
         }
         ensure_identity(&crate::portable::root_dir_no_link(&current.root)?, current)
     }

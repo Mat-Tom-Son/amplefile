@@ -46,9 +46,9 @@ impl Attachment {
         a
     }
 }
-pub(crate) fn opened(path: &Path) -> io::Result<File> {
+pub(crate) fn opened(path: &Path) -> crate::EngineResult<File> {
     if !path.is_absolute() {
-        return Err(invalid("An attachment needs an absolute resolved path."));
+        return Err(invalid("An attachment needs an absolute resolved path.").into());
     }
     let mut fd = rfs::open(
         "/",
@@ -59,13 +59,13 @@ pub(crate) fn opened(path: &Path) -> io::Result<File> {
     parts.next();
     while let Some(part) = parts.next() {
         let Component::Normal(name) = part else {
-            return Err(invalid("An attachment cannot traverse a parent directory."));
+            return Err(invalid("An attachment cannot traverse a parent directory.").into());
         };
         if [".amplefile", ".pi", ".work-fold"]
             .iter()
             .any(|s| name == *s)
         {
-            return Err(invalid("Reserved metadata cannot be attached."));
+            return Err(invalid("Reserved metadata cannot be attached.").into());
         }
         let mut flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
         if parts.peek().is_some() {
@@ -81,11 +81,11 @@ pub fn worker_file_references(
     root: &Path,
     folder_id: &str,
     paths: &[String],
-) -> io::Result<Vec<Attachment>> {
+) -> crate::EngineResult<Vec<Attachment>> {
     classify(state, root, Some(folder_id), false, paths)
 }
 /// Validates inert references for an Agent draft. Admission repeats the check.
-pub fn agent_references(state: &Path, paths: &[String]) -> io::Result<Vec<Attachment>> {
+pub fn agent_references(state: &Path, paths: &[String]) -> crate::EngineResult<Vec<Attachment>> {
     classify(state, &state.join("management"), None, true, paths)
 }
 pub(crate) fn classify(
@@ -94,9 +94,9 @@ pub(crate) fn classify(
     owner: Option<&str>,
     is_agent: bool,
     inputs: &[String],
-) -> io::Result<Vec<Attachment>> {
+) -> crate::EngineResult<Vec<Attachment>> {
     if inputs.len() > 1000 {
-        return Err(invalid("A message can reference up to 1,000 items."));
+        return Err(invalid("A message can reference up to 1,000 items.").into());
     }
     if inputs.is_empty() {
         return Ok(vec![]);
@@ -107,7 +107,7 @@ pub(crate) fn classify(
     for input in inputs {
         let raw = input.trim();
         if raw.is_empty() || raw.len() > 4096 || raw.chars().any(char::is_control) {
-            return Err(invalid("Invalid attachment reference."));
+            return Err(invalid("Invalid attachment reference.").into());
         }
         let a = if raw.contains("://") {
             let u = url::Url::parse(raw).map_err(|e| invalid(e.to_string()))?;
@@ -119,7 +119,8 @@ pub(crate) fn classify(
             {
                 return Err(invalid(
                     "Attach a local file or an HTTP(S) link without embedded credentials.",
-                ));
+                )
+                .into());
             }
             Attachment {
                 kind: "url".into(),
@@ -144,14 +145,14 @@ pub(crate) fn classify(
             } else if info.is_file() {
                 "file"
             } else {
-                return Err(invalid("Attach an ordinary file or folder."));
+                return Err(invalid("Attach an ordinary file or folder.").into());
             };
             let normalized = path.components().collect::<PathBuf>();
             let target = if is_agent {
                 normalized.as_path()
             } else {
                 if registry.context(&normalized).map(|f| f.id.as_str()) != owner {
-                    return Err(invalid("Choose a file or folder in this Connected Folder."));
+                    return Err(invalid("Choose a file or folder in this Connected Folder.").into());
                 }
                 normalized
                     .strip_prefix(cwd)
@@ -193,15 +194,15 @@ fn image_file(name: &str) -> bool {
             )
         })
 }
-fn picture(f: File) -> io::Result<Picture> {
+fn picture(f: File) -> crate::EngineResult<Picture> {
     const MAX: u64 = 32 * 1024 * 1024;
     let mut data = Vec::new();
     if f.metadata()?.len() > MAX {
-        return Err(invalid("Image exceeds the 32 MiB preview limit."));
+        return Err(invalid("Image exceeds the 32 MiB preview limit.").into());
     }
     f.take(MAX + 1).read_to_end(&mut data)?;
     if data.len() as u64 > MAX {
-        return Err(invalid("Image exceeds the preview limit."));
+        return Err(invalid("Image exceeds the preview limit.").into());
     }
     let reader = image::ImageReader::new(Cursor::new(&data)).with_guessed_format()?;
     let media = match reader.format() {
@@ -209,7 +210,7 @@ fn picture(f: File) -> io::Result<Picture> {
         Some(image::ImageFormat::Jpeg) => "image/jpeg",
         Some(image::ImageFormat::Gif) => "image/gif",
         Some(image::ImageFormat::WebP) => "image/webp",
-        _ => return Err(invalid("Unknown image format.")),
+        _ => return Err(invalid("Unknown image format.").into()),
     };
     let (width, height) = reader.into_dimensions().map_err(io::Error::other)?;
     if width.max(height) <= 1600 && data.len() < 1024 * 1024 {
@@ -236,7 +237,7 @@ fn picture(f: File) -> io::Result<Picture> {
         data: STANDARD.encode(jpeg),
     })
 }
-pub(crate) fn context(e: &Engine, r: &TurnRecord) -> io::Result<(String, Vec<Picture>)> {
+pub(crate) fn context(e: &Engine, r: &TurnRecord) -> crate::EngineResult<(String, Vec<Picture>)> {
     if r.attachments.is_empty() {
         return Ok((String::new(), vec![]));
     }
@@ -269,9 +270,7 @@ pub(crate) fn context(e: &Engine, r: &TurnRecord) -> io::Result<(String, Vec<Pic
             if let Some(registry) = &registry
                 && registry.context(&path).map(|f| &f.id) != r.connected_folder_id.as_ref()
             {
-                return Err(invalid(
-                    "An attached item moved to another Connected Folder.",
-                ));
+                return Err(invalid("An attached item moved to another Connected Folder.").into());
             }
             let file = opened(&path)?;
             if image_file(&a.name) {
@@ -314,7 +313,7 @@ impl Engine {
         parent: Option<Uuid>,
         paths: &[String],
         addressed_connected_folder_ids: &[String],
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_with_attachments(
             request,
             Some(folder_id),
@@ -335,7 +334,7 @@ impl Engine {
         surface: &str,
         parent: Option<Uuid>,
         paths: &[String],
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_agent_message(request, surface, parent, paths, &[])
     }
 
@@ -346,7 +345,7 @@ impl Engine {
         parent: Option<Uuid>,
         paths: &[String],
         addressed_connected_folder_ids: &[String],
-    ) -> io::Result<TurnRecord> {
+    ) -> crate::EngineResult<TurnRecord> {
         self.start_with_attachments(
             request,
             None,
