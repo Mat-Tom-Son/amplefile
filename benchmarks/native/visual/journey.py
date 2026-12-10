@@ -725,7 +725,8 @@ class Journey:
         self.capture("first-launch", "Start Tour", focus=False)
 
         def connect_ai():
-            self.click("Skip", "button")
+            activate(self.find("Skip", "button"))
+            wait("the welcome tour to close", lambda: not get(self.rows(), "Start Tour", "button"))
             self.enter_info()
             self.click("Set Up AI.*", "button")
             self.find("Claude Code.*", seconds=25)
