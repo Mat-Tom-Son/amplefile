@@ -458,7 +458,7 @@ impl FileManager {
                 )
             }
             Body::Text(lines, truncated) => {
-                body = body.child(
+                body = body.child(PreviewFrame::text_content(
                     uniform_list(
                         "preview-lines",
                         lines.len(),
@@ -479,9 +479,8 @@ impl FileManager {
                                 .collect()
                         }),
                     )
-                    .flex_1()
-                    .py(tokens::SPACE_14),
-                );
+                    .flex_1(),
+                ));
                 if *truncated {
                     body = body.child(
                         caption("Preview stops at 256 KB.")

@@ -454,7 +454,7 @@ impl Gallery {
                         .build(),
                 ),
             );
-        let info = ItemInfo::body()
+        let info = ItemInfo::entry_body()
             .child(
                 ItemInfo::header(false)
                     .child(icon("folder", FILE_ROW_ICON_SLOT))
@@ -493,9 +493,11 @@ impl Gallery {
                                 .build(),
                             ),
                     )
-                    .child(PreviewFrame::body(self.paper).pt(SPACE_14).child(
-                        PreviewFrame::text_line(ui, "Bring the budget and the field notes."),
-                    )),
+                    .child(
+                        PreviewFrame::body(self.paper).child(PreviewFrame::text_content(
+                            PreviewFrame::text_line(ui, "Bring the budget and the field notes."),
+                        )),
+                    ),
             )
     }
 }

@@ -47,6 +47,15 @@ impl PreviewFrame {
         super::column().flex_1().min_h_0().bg(background)
     }
 
+    pub fn text_content(content: impl gpui::IntoElement) -> Div {
+        // UniformList applies its own vertical padding twice during layout.
+        super::column()
+            .flex_1()
+            .min_h_0()
+            .py(SPACE_14)
+            .child(content)
+    }
+
     pub fn text_line(ui: Ui, text: impl Into<gpui::SharedString>) -> Div {
         let font_size = ui.metrics.font(Text::Compact);
         let leading = font_size * 1.5;
@@ -147,6 +156,11 @@ impl ItemInfo {
             .pb(SPACE_18)
     }
 
+    /// The selected item uses .fm-sec spacing above its details and related files.
+    pub fn entry_body() -> Div {
+        Self::body().gap(SPACE_20)
+    }
+
     pub fn header(preview: bool) -> Div {
         row()
             .w_full()
@@ -157,12 +171,22 @@ impl ItemInfo {
             })
     }
 
-    pub fn thumbnail(image: impl gpui::IntoElement) -> Div {
+    pub fn thumbnail(artwork: impl gpui::IntoElement) -> Div {
         row()
             .w_full()
             .h(INFO_THUMBNAIL_FRAME)
             .justify_center()
-            .child(image)
+            .child(artwork)
+    }
+
+    pub fn thumbnail_image(image: gpui::Img) -> Div {
+        Self::thumbnail(
+            image
+                .w_full()
+                .h(INFO_THUMBNAIL_HEIGHT)
+                .object_fit(gpui::ObjectFit::Contain)
+                .rounded(RADIUS_COMPACT),
+        )
     }
 
     pub fn title(ui: Ui, label: impl Into<gpui::SharedString>, preview: bool) -> Div {

@@ -212,20 +212,10 @@ impl FileManager {
         let preview = thumbnail.is_some();
         let image = thumbnail.map_or_else(
             || super::views::file_glyph(&entry.path, is_folder, 38.).into_any_element(),
-            |image| {
-                ItemInfo::thumbnail(
-                    gpui::img(image)
-                        .w_full()
-                        .h(tokens::INFO_THUMBNAIL_HEIGHT)
-                        .object_fit(gpui::ObjectFit::Contain),
-                )
-                .into_any_element()
-            },
+            |image| ItemInfo::thumbnail_image(gpui::img(image)).into_any_element(),
         );
         let mut content =
-            body()
-                .gap(tokens::SPACE_12)
-                .child(header(entry.name.clone(), detail, image, preview));
+            ItemInfo::entry_body().child(header(entry.name.clone(), detail, image, preview));
         let mut rows = card();
         let mut count = 0;
         for (label, text) in self

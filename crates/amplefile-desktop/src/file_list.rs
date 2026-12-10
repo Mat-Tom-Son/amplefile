@@ -624,7 +624,7 @@ impl FileManager {
                             dragging,
                             drop_feedback,
                             accessible,
-                            focused: this.focus.is_focused(w)
+                            focused: (this.focus.is_focused(w) || this.preview.is_some())
                                 && !crate::dialog::active(w, cx)
                                 && w.is_window_active(),
                             tile_stride: FileTile::stride(this.contents_width(w), columns),
