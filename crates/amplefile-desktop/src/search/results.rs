@@ -181,7 +181,7 @@ impl FileManager {
                                 if row_index == result_rows
                                     && let Some(label) = &ask_label
                                 {
-                                    return Description::new(
+                                    let ask = Description::new(
                                         "ask-to-find",
                                         Role::Button,
                                         label.clone(),
@@ -194,8 +194,12 @@ impl FileManager {
                                         )
                                         .control_feedback(),
                                         cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
-                                    )
-                                    .into_any_element();
+                                    );
+                                    return div()
+                                        .w_full()
+                                        .px(tokens::SPACE_8)
+                                        .child(ask)
+                                        .into_any_element();
                                 }
                                 Self::search_result_row(
                                     this,
@@ -326,6 +330,11 @@ impl FileManager {
                 }
                 HitTarget::Chat { .. } => glyph(false, false, f32::from(tokens::FILE_ROW_ICON)),
             };
+            let match_text = if !recents && this.search.is_name_match(i) {
+                "Name".into()
+            } else {
+                hit.detail.clone()
+            };
             FileRow::render(
                 ui,
                 (i - this.search.work.ranked.len()) % 2 == 1,
@@ -344,18 +353,16 @@ impl FileManager {
                 FileRow::detail(ui, active && focused)
                     .w(detail)
                     .flex_shrink_0()
-                    .child(if !recents && this.search.is_name_match(i) {
-                        "Name".into()
-                    } else {
-                        hit.detail.clone()
-                    }),
+                    .child(ui.ellipsis(match_text, tokens::Text::Body)),
             )
             .when(location > Pixels::ZERO, |row| {
                 row.child(
                     FileRow::detail(ui, active && focused)
                         .w(location)
                         .flex_shrink_0()
-                        .child(hit.folder.clone().unwrap_or_default()),
+                        .child(
+                            ui.ellipsis(hit.folder.clone().unwrap_or_default(), tokens::Text::Body),
+                        ),
                 )
             })
         };

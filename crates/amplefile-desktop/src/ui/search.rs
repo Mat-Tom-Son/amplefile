@@ -47,7 +47,7 @@ impl SearchAsk {
             .id(id)
             .tab_index(0)
             .h(ui.metrics.search_ask())
-            .mx(SPACE_8)
+            .w_full()
             .mt(SPACE_6)
             .mb(SPACE_8)
             .px(SPACE_10)

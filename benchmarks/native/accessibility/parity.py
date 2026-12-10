@@ -1266,7 +1266,8 @@ def listing_details(exe, folder, scratch):
     new = scratch / "home" / "New folder"
     new.mkdir()
     long_name = "An icon caption with enough distinct words to need more than two lines at the viewport edge when this file is selected.txt"
-    for index in range(34):
+    # Five tiles fit across the file pane with the inspector open.
+    for index in range(22):
         (new / f"000 Fixture {index:02}.txt").touch()
     (new / long_name).touch()
     Image.new("RGB", (400, 250), (224, 24, 150)).save(new / "Fixture picture.png")
