@@ -248,13 +248,23 @@ impl RenderOnce for MotionPopover {
                         .max_h(max_height)
                         .overflow_y_scroll()
                 };
-                popover.child(
-                    surface
-                        .paint_transform(transform)
-                        .opacity(opacity)
-                        .when(!reduced, |surface| surface.capture_paint(capture))
-                        .child(content),
-                )
+                let surface = surface
+                    .paint_transform(transform)
+                    .opacity(opacity)
+                    .when(!reduced, |surface| surface.capture_paint(capture))
+                    .child(content);
+                match self.composer_menu {
+                    Some(ComposerMenu::Context) => popover.child(
+                        crate::semantics::Description::new(
+                            "context-details",
+                            accesskit::Role::Dialog,
+                            "Context",
+                        )
+                        .identified_by(crate::accessibility::id("context-details"))
+                        .wrap(surface),
+                    ),
+                    _ => popover.child(surface),
+                }
             });
         div()
             .relative()

@@ -73,6 +73,7 @@ ICONS = {
     "window-maximize": "Square16Regular",
     "window-minimize": "Subtract16Regular",
     "window-restore": "SquareMultiple16Regular",
+    "wrench": "Wrench16Regular",
 }
 
 

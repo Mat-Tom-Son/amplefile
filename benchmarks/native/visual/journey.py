@@ -515,7 +515,7 @@ class Journey:
                        "button|list item|tree item", (0, 228))
             self.find(r"Survey Picture\.png", "image", (1000, 1440), seconds=12)
             self.find(r"Field notes\.txt", "link|button", (1000, 1440))
-        self.stage("worker-chat-media", media, r"Survey Picture\.png")
+        self.stage("worker-chat-media", media, r"Survey Picture\.png", "Used Generate Image")
 
         settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour"))
         if settings_requested:

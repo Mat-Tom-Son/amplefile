@@ -29,6 +29,7 @@ enum Action {
     Edit,
     Command,
     Search,
+    Picture,
     Other,
 }
 
@@ -40,6 +41,7 @@ impl Action {
             "edit" | "filechange" | "file change" | "apply_patch" | "multiedit" => Self::Edit,
             "bash" | "command" | "commandexecution" | "shell" | "executing" => Self::Command,
             "grep" | "find" | "search" | "websearch" | "glob" => Self::Search,
+            "generate_image" => Self::Picture,
             _ => Self::Other,
         }
     }
@@ -49,7 +51,7 @@ impl Action {
             Self::Write | Self::Edit => "documents",
             Self::Command => "terminal",
             Self::Search => "search",
-            Self::Other => "options",
+            Self::Picture | Self::Other => "wrench",
         }
     }
 
@@ -69,6 +71,8 @@ impl Action {
             (Self::Command, false, n) => format!("Ran {n} commands"),
             (Self::Search, true, _) => "Searching".into(),
             (Self::Search, false, _) => "Searched".into(),
+            (Self::Picture, true, _) => "Using Generate Image".into(),
+            (Self::Picture, false, _) => "Used Generate Image".into(),
             (Self::Other, true, _) => "Using a tool".into(),
             (Self::Other, false, 1) => "Used a tool".into(),
             (Self::Other, false, n) => format!("Used {n} tools"),
@@ -313,9 +317,6 @@ impl FileManager {
         let steps = rows
             .iter()
             .filter_map(|row| {
-                if row.get("image").is_some() {
-                    return None;
-                }
                 let kind = match row["kind"].as_str()? {
                     "tool" => StepKind::Tool,
                     "thinking" => StepKind::Thought,
@@ -381,7 +382,6 @@ impl FileManager {
         let start = turn.tools.len().saturating_sub(count);
         let steps = turn.tools[start..]
             .iter()
-            .filter(|tool| tool.image.is_none())
             .map(|tool| Step {
                 id: Some(&tool.id),
                 name: &tool.name,

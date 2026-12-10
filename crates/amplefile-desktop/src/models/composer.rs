@@ -251,7 +251,7 @@ impl FileManager {
                             ui,
                             ("composer-model", index),
                             item.title,
-                            item.selected,
+                            item.selected && self.agent,
                             picker.cursor == Some(index),
                         )
                         .w_full()
@@ -674,13 +674,7 @@ impl FileManager {
         )
         .composer(self.chat.models.panel_bounds.get(), ComposerMenu::Context)
         .replaced_by_menu(self.chat.models.open)
-        .when(expanded, |popover| {
-            popover.child(
-                Description::new("context-details", Role::Dialog, "Context")
-                    .identified_by(crate::accessibility::id("context-details"))
-                    .wrap(details),
-            )
-        })
+        .when(expanded, |popover| popover.child(details))
     }
 
     fn set_context_open(&mut self, open: bool, w: &mut Window, cx: &mut Context<Self>) {
