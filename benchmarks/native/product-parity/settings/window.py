@@ -672,6 +672,7 @@ def exercise_device():
         ])
 
     try:
+        move(500, 19)
         # Close has a diagonal cross at the start of the rail. Minimize has
         # a single horizontal lower stroke in the next 24×24 control.
         try:
@@ -784,13 +785,12 @@ def exercise_connect():
         keys("Control_L+j")
         agent = wait_window("AmpleFile Agent")
         front(agent)
-        frame = attributes(agent)
-        click(frame.x + 62, frame.y + frame.height - 17)
+        accessible_control("--activate", "push button", "Choose Model")
+        accessible_control("--wait", "heading", "Connect Your AI")
         settle(lambda: focused_window() == win, "The setup dialog did not come forward")
         from x11 import unfocus
         time.sleep(.55)
-        shutil.copy(fixture, programs / "pi")
-        (programs / "pi").chmod(0o700)
+        subprocess.run(["install", "-m", "0700", fixture, programs / "pi"], check=True)
         unfocus()
         time.sleep(.25)
         front(win)
