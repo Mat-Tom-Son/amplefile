@@ -144,9 +144,9 @@ impl FileManager {
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(5.))
-                        .rounded(px(6.))
-                        .px(px(5.))
+                        .gap(tokens::SPACE_5)
+                        .rounded(tokens::RADIUS_COMPACT)
+                        .px(tokens::SPACE_5)
                         .bg(rgb(Color::Button))
                         .child(crate::views::glyph(folder, false, 14.))
                         .child(
@@ -173,7 +173,7 @@ impl FileManager {
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(5.))
+                        .gap(tokens::SPACE_5)
                         .child(chip)
                         .when(count > 1, |v| {
                             v.child(crate::semantics::text(
@@ -190,7 +190,7 @@ impl FileManager {
         }
         use crate::semantics::Description;
         use accesskit::Role;
-        let mut chips = div().w_full().flex().flex_wrap().gap(px(3.));
+        let mut chips = div().w_full().flex().flex_wrap().gap(tokens::SPACE_3);
         for (i, path) in refs.items.iter().enumerate() {
             let target = path.clone();
             let label = if path.contains("://") {
@@ -277,8 +277,8 @@ impl FileManager {
                         .flex()
                         .flex_wrap()
                         .justify_end()
-                        .gap(px(4.))
-                        .mb(px(4.))
+                        .gap(tokens::SPACE_4)
+                        .mb(tokens::SPACE_4)
                         .children(chips.enumerate().map(|(index, (kind, path, name))| {
                             let target = path.to_owned();
                             let chip = Button::new(("sent-attachment", index))

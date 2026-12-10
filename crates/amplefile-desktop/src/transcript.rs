@@ -1,5 +1,8 @@
 use super::*;
 use amplefile_core::ChatMessage;
+use amplefile_desktop::ui::tokens::{
+    SPACE_1, TRANSCRIPT_FOLLOW_DISTANCE, TRANSCRIPT_JUMP_DISTANCE, TRANSCRIPT_OVERSCAN,
+};
 use amplefile_engine::TurnRecord;
 use gpui::{ListAlignment, ListOffset, ListState, Pixels, ScrollHandle};
 use std::{cell::Cell, collections::HashSet, rc::Rc};
@@ -40,7 +43,7 @@ pub struct Transcript {
 }
 impl Transcript {
     pub fn new(focus: FocusHandle, owner: gpui::WeakEntity<FileManager>) -> Self {
-        let list = ListState::new(0, ListAlignment::Bottom, px(96.));
+        let list = ListState::new(0, ListAlignment::Bottom, TRANSCRIPT_OVERSCAN);
         let follow = Rc::new(Cell::new(true));
         let tracked = follow.clone();
         list.set_scroll_handler(move |e, _, cx| {
@@ -119,7 +122,8 @@ impl Transcript {
             || if self.virtualized() {
                 self.follow.get()
             } else {
-                self.compact_scroll.max_offset().height + self.compact_scroll.offset().y < px(20.)
+                self.compact_scroll.max_offset().height + self.compact_scroll.offset().y
+                    < TRANSCRIPT_FOLLOW_DISTANCE
             };
         let prefix = self.portable.len();
         let old = self.tail.len();
@@ -259,13 +263,13 @@ impl Transcript {
         let scroll = self.compact_scroll.clone();
         let anchor = gpui::canvas(
             move |_, _, _| {
-                if scroll.max_offset().height + scroll.offset().y <= px(1.) {
+                if scroll.max_offset().height + scroll.offset().y <= SPACE_1 {
                     scroll.scroll_to_bottom();
                 }
             },
             |_, _, _, _| {},
         )
-        .h(px(0.))
+        .h(Pixels::ZERO)
         .flex_shrink_0();
         gpui::div()
             .id("compact-transcript")
@@ -281,9 +285,9 @@ impl Transcript {
         self.follow.set(false);
         self.list.scroll_to(ListOffset {
             item_ix: 0,
-            offset_in_item: px(0.),
+            offset_in_item: Pixels::ZERO,
         });
-        self.compact_scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.compact_scroll.set_offset(gpui::Point::default());
     }
 
     pub fn page(&self, distance: Pixels) {
@@ -296,7 +300,7 @@ impl Transcript {
             let max = self.compact_scroll.max_offset().height;
             self.compact_scroll.set_offset(gpui::point(
                 previous.x,
-                (previous.y - distance).clamp(-max, px(0.)),
+                (previous.y - distance).clamp(-max, Pixels::ZERO),
             ));
         }
     }
@@ -306,7 +310,7 @@ impl Transcript {
         let count = self.list.item_count();
         self.list.scroll_to(ListOffset {
             item_ix: count,
-            offset_in_item: px(0.),
+            offset_in_item: Pixels::ZERO,
         });
         self.compact_scroll.scroll_to_bottom();
     }
@@ -314,7 +318,8 @@ impl Transcript {
         if self.virtualized() {
             !self.follow.get()
         } else {
-            self.compact_scroll.max_offset().height + self.compact_scroll.offset().y > px(24.)
+            self.compact_scroll.max_offset().height + self.compact_scroll.offset().y
+                > TRANSCRIPT_JUMP_DISTANCE
         }
     }
 

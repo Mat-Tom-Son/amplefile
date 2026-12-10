@@ -2,7 +2,11 @@
 //! State lives with the panel so updates to its contents do not replay its entry.
 use crate::appearance::theme::Color;
 use crate::{appearance, chat::PanelTab};
-use gpui::{PaintSnapshot, PaintTransform, Window, point, prelude::*, px};
+use amplefile_desktop::ui::tokens::{
+    COPIED_CHECK_ICON, DISCLOSURE_CHEVRON, SPACE_2, SPACE_3, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
+    SPACE_14, SPACE_16, SPACE_32,
+};
+use gpui::{PaintSnapshot, PaintTransform, Pixels, Window, point, prelude::*};
 use std::time::{Duration, Instant};
 use std::{cell::Cell, rc::Rc};
 
@@ -84,7 +88,11 @@ pub(crate) fn work_step_entry(item: gpui::Div, key: String) -> gpui::AnyElement 
 fn work_step_frame(time: f32) -> (PaintTransform, f32) {
     let progress = smooth(time);
     (
-        PaintTransform::new(1., point(px(0.), px(2. * (1. - progress))), point(0., 0.)),
+        PaintTransform::new(
+            1.,
+            point(Pixels::ZERO, SPACE_2 * (1. - progress)),
+            point(0., 0.),
+        ),
         progress,
     )
 }
@@ -144,7 +152,7 @@ pub fn copied_check(since: Instant, window: &Window) -> gpui::Svg {
     };
     gpui::svg()
         .path("check")
-        .size(px(13.))
+        .size(COPIED_CHECK_ICON)
         .text_color(crate::appearance::rgb(Color::TextMuted))
         .opacity(opacity)
         .with_transformation(gpui::Transformation::scale(gpui::size(scale, scale)))
@@ -176,16 +184,16 @@ impl FolderSlide {
     pub fn apply(self, started: Instant, window: &Window, contents: gpui::Div) -> gpui::Div {
         let (x, y, opacity) = self.position(fraction(started, 220, window));
         contents
-            .paint_transform(PaintTransform::new(1., point(px(x), px(y)), point(0., 0.)))
+            .paint_transform(PaintTransform::new(1., point(x, y), point(0., 0.)))
             .opacity(opacity)
     }
 
-    fn position(self, fraction: f32) -> (f32, f32, f32) {
+    fn position(self, fraction: f32) -> (Pixels, Pixels, f32) {
         let remaining = 1. - smooth(fraction);
         let (x, y) = match self {
-            Self::Left => (-14., 0.),
-            Self::Right => (14., 0.),
-            Self::InPlace | Self::Settle => (0., 3.),
+            Self::Left => (-SPACE_14, Pixels::ZERO),
+            Self::Right => (SPACE_14, Pixels::ZERO),
+            Self::InPlace | Self::Settle => (Pixels::ZERO, SPACE_3),
         };
         let fade = if self == Self::Settle { 0.75 } else { 0.8 };
         (x * remaining, y * remaining, 1. - fade * remaining)
@@ -487,9 +495,9 @@ impl ChatsDisclosure {
 
 const MENU_ENTRANCE: Duration = Duration::from_millis(150);
 
-fn menu_frame(progress: f32, opens_up: bool) -> (f32, f32) {
+fn menu_frame(progress: f32, opens_up: bool) -> (Pixels, f32) {
     let opacity = smooth(progress);
-    let from = if opens_up { 4. } else { -4. };
+    let from = if opens_up { SPACE_4 } else { -SPACE_4 };
     (from * (1. - opacity), opacity)
 }
 
@@ -533,7 +541,7 @@ fn menu_paint(progress: f32, opens_up: bool) -> (PaintTransform, f32) {
     let (y, opacity) = menu_frame(progress, opens_up);
     let transform = PaintTransform::new(
         0.96 + 0.04 * opacity,
-        point(px(0.), px(y)),
+        point(Pixels::ZERO, y),
         point(0., if opens_up { 1. } else { 0. }),
     );
     (transform, opacity)
@@ -620,13 +628,13 @@ impl OverlayExit {
         let (scale, y) = match self {
             Self::Dialog => {
                 let progress = smooth(time);
-                (1. - 0.02 * progress, 4. * progress)
+                (1. - 0.02 * progress, SPACE_4 * progress)
             }
-            Self::Menu { .. } => (0.97 + 0.03 * opacity, 0.),
-            Self::TourStep => (1., 0.),
+            Self::Menu { .. } => (0.97 + 0.03 * opacity, Pixels::ZERO),
+            Self::TourStep => (1., Pixels::ZERO),
         };
         Some((
-            PaintTransform::new(scale, point(px(0.), px(y)), origin),
+            PaintTransform::new(scale, point(Pixels::ZERO, y), origin),
             opacity,
         ))
     }
@@ -860,7 +868,7 @@ impl Track {
 #[derive(Default, Clone, Copy)]
 pub struct EntryFrame {
     remaining: f32,
-    offset: f32,
+    offset: Pixels,
 }
 
 impl EntryFrame {
@@ -870,7 +878,7 @@ impl EntryFrame {
         }
         element
             .relative()
-            .left(px(self.offset * self.remaining))
+            .left(self.offset * self.remaining)
             .opacity(1. - self.remaining)
     }
 }
@@ -902,15 +910,15 @@ impl PanelMotion {
             self.arriving = None;
         } else if self.page != tab {
             let (distance, duration) = match (self.page, tab) {
-                (None, _) => (16., SLOW),
-                (_, Some(PanelTab::Chat)) => (32., SLOW),
-                (Some(PanelTab::Info), Some(PanelTab::History)) => (16., PAGE),
-                _ => (-16., PAGE),
+                (None, _) => (SPACE_16, SLOW),
+                (_, Some(PanelTab::Chat)) => (SPACE_32, SLOW),
+                (Some(PanelTab::Info), Some(PanelTab::History)) => (SPACE_16, PAGE),
+                _ => (-SPACE_16, PAGE),
             };
             let travel = Some(Travel {
                 start: now,
                 duration,
-                from: distance,
+                from: distance.into(),
                 to: 0.,
             });
             if self.page.is_none() {
@@ -942,7 +950,7 @@ impl PanelMotion {
             }
             EntryFrame {
                 remaining: 1. - t.fraction(now),
-                offset: t.from,
+                offset: t.from.into(),
             }
         };
         let result = PanelFrame {
@@ -965,7 +973,7 @@ impl PanelMotion {
 pub fn disclosure_chevron(fraction: f32) -> gpui::Svg {
     gpui::svg()
         .path("forward")
-        .size(px(12.))
+        .size(DISCLOSURE_CHEVRON)
         .text_color(crate::appearance::rgb(Color::TextMuted))
         .with_transformation(gpui::Transformation::rotate(gpui::Radians(
             std::f32::consts::FRAC_PI_2 * fraction,
@@ -1064,13 +1072,13 @@ impl DialogMotion {
 
 pub fn dialog_card_transform(progress: f32, motion: DialogMotion) -> PaintTransform {
     let (from_scale, from_y) = match motion {
-        DialogMotion::Modal => (0.97, 8.),
-        DialogMotion::Sheet => (0.98, -10.),
-        DialogMotion::Review => (0.98, 8.),
+        DialogMotion::Modal => (0.97, SPACE_8),
+        DialogMotion::Sheet => (0.98, -SPACE_10),
+        DialogMotion::Review => (0.98, SPACE_8),
     };
     PaintTransform::new(
         from_scale + (1. - from_scale) * progress,
-        point(px(0.), px(from_y * (1. - progress))),
+        point(Pixels::ZERO, from_y * (1. - progress)),
         point(0.5, 0.5),
     )
 }
@@ -1102,7 +1110,11 @@ impl SettingsPageMotion {
 }
 
 pub(crate) fn settings_page_paint(progress: f32) -> PaintTransform {
-    PaintTransform::new(1., point(px(0.), px(4. * (1. - progress))), point(0., 0.))
+    PaintTransform::new(
+        1.,
+        point(Pixels::ZERO, SPACE_4 * (1. - progress)),
+        point(0., 0.),
+    )
 }
 
 /// A branch owns travel only during an explicit disclosure. Logical expansion
@@ -1170,7 +1182,7 @@ pub(crate) fn toast_entry(card: gpui::Stateful<gpui::Div>, id: u64) -> gpui::Any
         |card, t| {
             card.paint_transform(PaintTransform::new(
                 1.,
-                point(px(0.), px(8. * (1. - t))),
+                point(Pixels::ZERO, SPACE_8 * (1. - t)),
                 point(0., 0.),
             ))
             .opacity(t)
@@ -1225,7 +1237,7 @@ fn rise<S: Styled + IntoElement + 'static>(
     let total = duration + delay;
     row.with_animation(id, gpui::Animation::new(total), move |row, t| {
         let t = smooth((total.as_secs_f32() * t - delay.as_secs_f32()) / duration.as_secs_f32());
-        row.relative().top(px(6. * (1. - t))).opacity(t)
+        row.relative().top(SPACE_6 * (1. - t)).opacity(t)
     })
     .into_any_element()
 }
@@ -1256,8 +1268,8 @@ mod tests {
                 (1.00, 0.000000, 1.000000),
             ] {
                 let frame = slide.position(progress);
-                near(frame.0, dx * remaining);
-                near(frame.1, dy * remaining);
+                near(frame.0.into(), dx * remaining);
+                near(frame.1.into(), dy * remaining);
                 near(frame.2, opacity);
             }
         }
@@ -1268,7 +1280,7 @@ mod tests {
             (1., 0., 1.),
         ] {
             let (_, actual_y, actual_opacity) = FolderSlide::Settle.position(progress);
-            near(actual_y, y);
+            near(actual_y.into(), y);
             near(actual_opacity, opacity);
         }
     }
@@ -1321,10 +1333,10 @@ mod tests {
     #[test]
     fn composer_menus_rise_from_below_while_downward_menus_enter_from_above() {
         assert_eq!(MENU_ENTRANCE.as_millis(), 150);
-        assert_eq!(menu_frame(0., true), (4., 0.));
-        assert_eq!(menu_frame(0., false), (-4., 0.));
-        near(menu_frame(0.5, true).0, 0.488666);
-        assert_eq!(menu_frame(1., true), (0., 1.));
+        assert_eq!(menu_frame(0., true), (SPACE_4, 0.));
+        assert_eq!(menu_frame(0., false), (-SPACE_4, 0.));
+        near(menu_frame(0.5, true).0.into(), 0.488666);
+        assert_eq!(menu_frame(1., true), (Pixels::ZERO, 1.));
     }
 
     #[test]
