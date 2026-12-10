@@ -169,10 +169,10 @@ violations in the five Standard pairs and 498 in the four Large pairs.
 | --- | --- |
 | `ChatHeader` | `.fm-ph`, `.fm-ph-t`, `.popover-header`, `.popover-chat-title` |
 | `Transcript` | `.message-list`, `.popover-transcript`, `.message-surface`, `.message-footer`, `.message-copy-button` |
-| `Field` and `ComposerMeta` | `.fm-comp`, `.composer-input-shell`, `.agent-composer`, `.composer-field`, `.composer-panel-meta`, `.composer-controls`, `.composer-model-chip`, `.conversation-context-meter` |
+| `Field` and `ComposerMeta` | `.fm-comp`, `.composer-input-shell`, `.agent-composer`, `.composer-field`, `.composer-panel-meta`, `.composer-controls`, `.composer-model-chip`, `.composer-action`, `.conversation-context-meter` |
 | `ComposerMenu` | `.composer-model-menu`, `.composer-command-menu`, `.composer-model-provider`, `.composer-model-options`, `.composer-context-bar` |
 | `WorkSteps` | `.work-steps-summary`, `.work-step`, `.work-step-verb`, `.work-step-target.file` |
-| `WorkQuestion` | `.work-question`, `.work-question label`, `.work-question textarea` |
+| `WorkQuestion` | `.work-question`, `.work-question-field > small`, `.work-question label`, `.work-question textarea`, `.work-primary-button` |
 | `ChildChatRow` | `.child-work-row`, `.child-row-title`, `.child-breadcrumb` |
 | `ChatPicture` | `.generated-image`, `.generated-image-loading` |
 
@@ -190,15 +190,25 @@ The harness launches with private HOME and XDG directories, Xvfb, and D-Bus.
 ```sh
 for text_size in standard large; do
   benchmarks/native/visual/run.sh --text-size "$text_size" --measure-chat \
-    --state worker-chat --state message-suggestions --state model-picker \
-    --state context-control --state agent-popover \
-    --state worker-chat-media --state older-chat --state older-chat-steps
+    --state worker-chat --state worker-chat-media --state worker-chat-header \
+    --state chat-menu --state message-suggestions --state model-picker \
+    --state context-control --state agent-popover --state agent-model-picker \
+    --state older-chat --state older-chat-steps
 done
 ```
 
 `--measure-chat` saves computed style and DOM bounds from the running release
 alongside its raw captures. The geometry comparison still uses the checked-in
 tolerances and AT-SPI bounds.
+
+Child Chats use the released Connected Folder fixture and the native
+Engine delegation journey. Build the `window-smoke` example next to the Rust
+desktop, then capture the four appearance combinations under an unused
+output directory in `target/`.
+
+```sh
+/usr/bin/python3 benchmarks/native/product-parity/ui-chat/capture-child.py target/chat-child-pairs
+```
 
 ## Qualification
 
@@ -252,6 +262,69 @@ deltas were file-table cell widths. The two captures also contained different
 drive inventories. The published pair crops to the Chat pane.
 [Chat pane pair](resumed/standard/dark/worker-chat-pair.png) ·
 [0.4.1 answers](resumed/standard/dark/worker-question-release.json) · [Rust answers](resumed/standard/dark/worker-question-rust.json)
+
+### Qualification after the Settings merge
+
+The branch includes `26258a83`, the Settings merge `87190641`, and the
+vendor hygiene merge `ca566a08`. The screenshots use the builds before
+the warning-only vendor changes.
+The two full X11 sweeps emitted all 44 pairs at Standard (1.0) and Large
+(1.2). Every pair places 0.4.1 on the left. The published images crop to
+the Chat or popover under review. The harness scores use the full window.
+[Capture provenance and executable hashes](final/capture-provenance.json) ·
+[Per-state scores and Chat bounds](final/metrics.tsv)
+
+| State | Standard before (dark / light) | Standard after (dark / light) | Large after (dark / light) |
+| --- | ---: | ---: | ---: |
+| Worker Chat | 8.6% / 8.6% | 21.1% / 21.1% | 21.6% / 21.6% |
+| Message suggestions | 11.8% / 11.8% | 30.5% / 30.5% | 29.9% / 29.9% |
+| Model picker | 10.5% / 10.5% | 26.6% / 26.6% | 26.0% / 24.9% |
+| Context control | 9.9% / 9.9% | 26.2% / 26.2% | 25.0% / 25.0% |
+| Agent popover | 8.7% / 8.6% | 25.0% / 25.0% | 24.5% / 24.2% |
+
+The strict gate reported 2,770 selected element violations at Standard
+and 2,798 at Large across the full sweeps. The largest deltas came from
+file-table accessibility bounds. Chat also has outstanding differences.
+The released model picker exposes **Pi default** with this fixture. Its
+additional provider heading and row place **Field Notes Model** 60 px
+above Rust at Standard. The closed historical step chip is 7 px higher
+in Rust than in 0.4.1 at Standard. The geometry files record these
+differences alongside the matched composer controls and header button.
+
+The final Worker recheck reported 292 selected element violations at
+Standard and 290 at Large. The short question heading stays on one line
+at Standard, and the answer placeholder starts at the top left at both
+sizes. In both Large pairs **Send Answer** starts at (1157, 738) and is
+122 px wide. The accessible height differs by 1 px. At Standard the
+Rust answer button is 34 px higher in the transcript. The Rust answer
+field is wider and the released textarea shows a resize grip.
+
+The Worker title ellipsizes beside the disclosure arrow. **Rename…**
+in the Chat actions menu differs by at most 1 px at Standard and has
+identical bounds at Large. The model trigger points down, the Stop glyph
+is outlined, and the Agent's disabled Send arrow stays visible.
+
+Both apps completed the typed and offered answers in the full sweeps.
+The final Large dark 0.4.1 repeat captured the question and timed out
+waiting for the follow-up. Its attached continuation receipt comes
+from the full sweep. Rust completed both answers in all four final
+rechecks.
+
+## Paired screenshots
+
+| State | Standard dark | Standard light | Large dark | Large light |
+| --- | --- | --- | --- | --- |
+| Worker Chat | [Pair](final/standard/dark/worker-chat-pair.png) | [Pair](final/standard/light/worker-chat-pair.png) | [Pair](final/large/dark/worker-chat-pair.png) | [Pair](final/large/light/worker-chat-pair.png) |
+| Worker pictures and links | [Pair](final/standard/dark/worker-chat-media-pair.png) | [Pair](final/standard/light/worker-chat-media-pair.png) | [Pair](final/large/dark/worker-chat-media-pair.png) | [Pair](final/large/light/worker-chat-media-pair.png) |
+| Worker title and Chat switcher | [Pair](final/standard/dark/worker-chat-header-pair.png) | [Pair](final/standard/light/worker-chat-header-pair.png) | [Pair](final/large/dark/worker-chat-header-pair.png) | [Pair](final/large/light/worker-chat-header-pair.png) |
+| Chat rename control | [Pair](final/standard/dark/chat-menu-pair.png) | [Pair](final/standard/light/chat-menu-pair.png) | [Pair](final/large/dark/chat-menu-pair.png) | [Pair](final/large/light/chat-menu-pair.png) |
+| Message suggestions | [Pair](final/standard/dark/message-suggestions-pair.png) | [Pair](final/standard/light/message-suggestions-pair.png) | [Pair](final/large/dark/message-suggestions-pair.png) | [Pair](final/large/light/message-suggestions-pair.png) |
+| Worker model picker | [Pair](final/standard/dark/model-picker-pair.png) | [Pair](final/standard/light/model-picker-pair.png) | [Pair](final/large/dark/model-picker-pair.png) | [Pair](final/large/light/model-picker-pair.png) |
+| Context control | [Pair](final/standard/dark/context-control-pair.png) | [Pair](final/standard/light/context-control-pair.png) | [Pair](final/large/dark/context-control-pair.png) | [Pair](final/large/light/context-control-pair.png) |
+| AmpleFile Agent | [Pair](final/standard/dark/agent-popover-pair.png) | [Pair](final/standard/light/agent-popover-pair.png) | [Pair](final/large/dark/agent-popover-pair.png) | [Pair](final/large/light/agent-popover-pair.png) |
+| Agent model picker | [Pair](final/standard/dark/agent-model-picker-pair.png) | [Pair](final/standard/light/agent-model-picker-pair.png) | [Pair](final/large/dark/agent-model-picker-pair.png) | [Pair](final/large/light/agent-model-picker-pair.png) |
+| Historical Chat, folded | [Pair](final/standard/dark/older-chat-pair.png) | [Pair](final/standard/light/older-chat-pair.png) | [Pair](final/large/dark/older-chat-pair.png) | [Pair](final/large/light/older-chat-pair.png) |
+| Historical Chat, expanded | [Pair](final/standard/dark/older-chat-steps-pair.png) | [Pair](final/standard/light/older-chat-steps-pair.png) | [Pair](final/large/dark/older-chat-steps-pair.png) | [Pair](final/large/light/older-chat-steps-pair.png) |
 
 ## Downloads
 

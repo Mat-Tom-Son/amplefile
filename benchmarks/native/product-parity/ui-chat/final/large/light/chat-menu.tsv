@@ -1,0 +1,55 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	table cell	Archives		244, 133, 396, 22	244, 126, 91, 25	0	-7	-305	3	305	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0	0.0.12.1.0
+outside	table cell	Field Studies		244, 195, 396, 22	244, 188, 121, 25	0	-7	-275	3	275	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0	0.0.12.3.0
+outside	table cell	Field notes.txt		244, 164, 396, 22	244, 157, 131, 25	0	-7	-265	3	265	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.0	0.0.12.2.0
+outside	column header	Name		244, 97, 396, 26	244, 96, 335, 26	0	-1	-61	0	61	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0	0.0.12.0.0
+outside	menu item	Delete…		118, 622, 218, 24	118, 646, 218, 24	0	24	0	0	24	11.5		0.0.0.0.0.0.0.0.1.0.0.1.6.1	0.0.27.2
+outside	separator	Resize the sidebar		228, 40, 0, 860	224, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.1	0.0.25
+outside	heading	Research Atlas		318, 55, 160, 26	318, 55, 159, 23	0	0	-1	-3	3	13.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.2	0.0.7
+within	button	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	Sidebar	191, 677, 24, 25	191, 677, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.1	0.0.4.5.8
+within	button	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	Sidebar	191, 581, 24, 25	191, 581, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.1	0.0.4.5.4
+within	button	Actions for Sort the Quarterly Research Notes by Date and Topic in Research Atlas	Sidebar	191, 629, 24, 25	191, 629, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.1	0.0.4.5.6
+within	button	Add a Connected Folder	Sidebar	195, 371, 20, 21	195, 371, 20, 20	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.4.1	0.0.4.3.0
+within	button	Add a Folder to the Sidebar	Sidebar	195, 134, 20, 21	195, 133, 20, 20	0	-1	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.2	0.0.4.2.0
+within	button	Back		243, 55, 28, 26	243, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.0	0.0.5
+within	button	Forward		273, 55, 28, 26	273, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.1	0.0.6
+within	button	New Chat	Sidebar	191, 542, 24, 25	191, 542, 24, 24	0	0	0	-1	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.1	0.0.4.5.1
+within	table	Research Atlas contents		228, 96, 892, 776	228, 95, 892, 777	0	-1	0	1	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1	0.0.12
+within	menu item	Rename…		118, 598, 218, 24	118, 598, 218, 24	0	0	0	0	0	11.5		0.0.0.0.0.0.0.0.1.0.0.1.6.0	0.0.27.0
+reference only	button	Edit		182, 4, 49, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.1	—
+reference only	button	File		134, 4, 47, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
+rust only	button	Filter Chats	Sidebar		163, 542, 24, 24								—	0.0.4.5.2
+reference only	button	Help		291, 4, 56, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.3	—
+reference only	button	View		232, 4, 58, 31							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1.2	—
+reference only	header			228, 40, 892, 56							11.5, 13.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0	—
+reference only	landmark	Application menu		134, 0, 213, 39							12.5		0.0.0.0.0.0.0.0.1.0.0.0.1	—
+reference only	landmark	Research Atlas		228, 40, 892, 860							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.2	—
+reference only	menu			113, 593, 228, 58							11.5		0.0.0.0.0.0.0.0.1.0.0.1.6	—
+rust only	menu	Context Menu			113, 593, 228, 82								—	0.0.27
+rust only	menu bar	Application Menu			46, 4, 194, 30								—	0.0.0
+rust only	menu item	Archive			118, 622, 218, 24								—	0.0.27.1
+rust only	menu item	Edit			90, 4, 42, 30								—	0.0.0.1
+rust only	menu item	File			46, 4, 40, 30								—	0.0.0.0
+rust only	menu item	Help			191, 4, 49, 30								—	0.0.0.3
+rust only	menu item	View			136, 4, 51, 30								—	0.0.0.2
+reference only	section			272, 133, 65, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0.0	—
+reference only	section			272, 164, 105, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.0.0	—
+reference only	section			272, 195, 95, 22							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0.0	—
+reference only	static	AmpleFile		42, 9, 81, 21							12.5		0.0.0.0.0.0.0.0.1.0.0.0.0	—
+reference only	static	Archives		272, 134, 65, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0.0.0	—
+reference only	static	Compare the North and South Field Studies Before the Workshop	Sidebar	57, 670, 146, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.0.0	—
+reference only	static	Field Studies		272, 196, 95, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0.0.0	—
+reference only	static	Field notes.txt		272, 165, 105, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.0.0.0	—
+reference only	static	Name		244, 100, 44, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.0.0	—
+reference only	static	Research Atlas	Sidebar	57, 595, 93, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0.1	—
+reference only	static	Research Atlas	Sidebar	57, 643, 93, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0.1	—
+reference only	static	Review the Field Notes and Prepare a Long Summary for the Planning Meeting	Sidebar	57, 574, 150, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.0.0	—
+reference only	static	Sort the Quarterly Research Notes by Date and Topic	Sidebar	57, 622, 150, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0.0	—
+rust only	table row				236, 95, 876, 28								—	0.0.12.0
+rust only	table row	Archives			236, 123, 876, 31								—	0.0.12.1
+reference only	table row	Archives Today at 7:04 AM -- Folder		236, 128, 876, 32							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
+rust only	table row	Field Studies			236, 185, 876, 31								—	0.0.12.3
+reference only	table row	Field Studies Today at 7:04 AM -- Connected Folder		236, 190, 876, 32							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
+rust only	table row	Field notes.txt			236, 154, 876, 31								—	0.0.12.2
+reference only	table row	Field notes.txt Today at 7:04 AM 60 B Plain text		236, 159, 876, 32							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
+reference only	table row	Name Date Modified Size Kind		236, 96, 876, 28							11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0	—

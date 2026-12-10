@@ -1,0 +1,60 @@
+{
+  "standard": {
+    "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+    "rust_worktree": "adab27c6cb1ae60f64807c838e1c55ca72387274",
+    "text_size": "standard",
+    "executables_sha256": {
+      "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+      "Rust desktop": "c8a81dbd6c372ceb7f477352ef1a0f9512e4827a0bc52f6e8b4865ded3013ea2",
+      "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+      "Rust amplefile-engine": "5457fd3a79c201e7e5bb84d9d95e43862e7e560d20a2d88bdaab4f992dfc8300",
+      "Rust amplefile": "9bd19133eb656c67119731be68ade4f57a2da6ec8164f86b6895be7a19366ba6"
+    },
+    "strictViolations": 2770,
+    "workerRecheck": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "daf0cce46d314f0e5c1d2cfa1daa03dbbc45e814",
+      "text_size": "standard",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "abfd9c5ba0a42edc981ccdb7b27cb40af6d07c6d1004699ee7df00aaa028c079",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "5457fd3a79c201e7e5bb84d9d95e43862e7e560d20a2d88bdaab4f992dfc8300",
+        "Rust amplefile": "9bd19133eb656c67119731be68ade4f57a2da6ec8164f86b6895be7a19366ba6"
+      },
+      "strictViolations": 292
+    }
+  },
+  "large": {
+    "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+    "rust_worktree": "adab27c6cb1ae60f64807c838e1c55ca72387274",
+    "text_size": "large",
+    "executables_sha256": {
+      "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+      "Rust desktop": "c8a81dbd6c372ceb7f477352ef1a0f9512e4827a0bc52f6e8b4865ded3013ea2",
+      "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+      "Rust amplefile-engine": "5457fd3a79c201e7e5bb84d9d95e43862e7e560d20a2d88bdaab4f992dfc8300",
+      "Rust amplefile": "9bd19133eb656c67119731be68ade4f57a2da6ec8164f86b6895be7a19366ba6"
+    },
+    "strictViolations": 2798,
+    "workerRecheck": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "daf0cce46d314f0e5c1d2cfa1daa03dbbc45e814",
+      "text_size": "large",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "abfd9c5ba0a42edc981ccdb7b27cb40af6d07c6d1004699ee7df00aaa028c079",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "5457fd3a79c201e7e5bb84d9d95e43862e7e560d20a2d88bdaab4f992dfc8300",
+        "Rust amplefile": "9bd19133eb656c67119731be68ade4f57a2da6ec8164f86b6895be7a19366ba6"
+      },
+      "strictViolations": 290
+    },
+    "workerAnswerFromFullSweep": [
+      {
+        "theme": "dark",
+        "build": "release"
+      }
+    ]
+  }
+}
