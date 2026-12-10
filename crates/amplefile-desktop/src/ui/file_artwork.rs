@@ -2,10 +2,11 @@
 
 use super::{colors::*, tokens::BORDER};
 use gpui::{
-    Bounds, Div, FontWeight, Pixels, Rgba, SharedString, black, canvas, div, fill, point,
-    prelude::*, rgb, size, white,
+    Div, FontWeight, Pixels, Rgba, SharedString, Size, black, div, prelude::*, rgb, size, white,
 };
 use std::path::Path;
+
+pub(super) const DOCUMENT_RULES: &str = "file-document-rules";
 
 #[derive(Clone, Debug)]
 pub enum FileArtwork {
@@ -82,6 +83,10 @@ impl FileArtwork {
         Self::folder(em, rgb(FOLDER_TAB), rgb(FOLDER_FRONT))
     }
 
+    pub fn document_size(em: Pixels) -> Size<Pixels> {
+        size(em * 0.76, em * 0.98)
+    }
+
     /// .fm-ic-folder and its tab and highlighted front edge.
     pub fn folder(em: Pixels, tab: Rgba, front: Rgba) -> Div {
         div()
@@ -128,24 +133,17 @@ impl FileArtwork {
 
     fn document(em: Pixels, tag: u32, label: &SharedString, show_label: bool) -> Div {
         let text_size = em * 0.15;
-        let rules = canvas(
-            |_, _, _| (),
-            move |bounds, (), window, _| {
-                for index in 0..5 {
-                    let origin = bounds.origin + point(em * 0.13, em * (0.16 + 0.1 * index as f32));
-                    window.paint_quad(fill(
-                        Bounds::new(origin, size(em * 0.48, em * 0.03)),
-                        rgb(DOCUMENT_RULE),
-                    ));
-                }
-            },
-        )
-        .absolute()
-        .inset_0();
+        let paper = Self::document_size(em);
+        // Reuse one sprite for the rules across the visible documents.
+        let rules = super::icons::glyph(DOCUMENT_RULES, em)
+            .absolute()
+            .top_0()
+            .left_0()
+            .text_color(rgb(DOCUMENT_RULE));
         div()
             .relative()
-            .w(em * 0.76)
-            .h(em * 0.98)
+            .w(paper.width)
+            .h(paper.height)
             .flex_shrink_0()
             .rounded(em * 0.07)
             .border((em * 0.045).max(BORDER))
