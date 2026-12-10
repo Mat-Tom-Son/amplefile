@@ -11,7 +11,7 @@ from PIL import Image
 
 from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
 from fixture import PARENT, STANDARD, write_json
-from feature_states import FEATURE_STATES, feature_states
+from feature_states import FEATURE_STATES, activate, feature_states
 from peer import FOLLOW_UP, QUESTION, REFRESHED_SUGGESTION, SUGGESTION_MARKER
 from x11 import expose, maximize
 
@@ -590,9 +590,9 @@ class Journey:
             def tour_model():
                 if not get(self.rows(), "Connect Any Folder", "dialog"):
                     intro()
-                self.click("Next", "button")
+                activate(self.find("Next", "button"))
                 self.find("Connected Folders", "dialog")
-                self.click("Next", "button")
+                activate(self.find("Next", "button"))
             self.stage("tour-model", tour_model, "AI Agent Apps")
             self.key("Escape")
         self.stage("notice", self.copied_path_notice, "Path copied")
