@@ -1400,7 +1400,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["mousemove", "--window", &agent, "180", "400"])?;
     let submit_agent_message = |message: &str| -> Result<()> {
         #[cfg(target_os = "linux")]
-        let composer = focused(atspi::Role::Entry, "Message the AmpleFile Agent")?;
+        let composer = focused(atspi::Role::Entry, "Message AmpleFile Agent")?;
         #[cfg(not(target_os = "linux"))]
         thread::sleep(Duration::from_millis(220));
         xd(&["type", "--", message])?;
@@ -1448,7 +1448,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&agent, evidence, "agent.png")?;
     #[cfg(target_os = "linux")]
     {
-        let composer = accessibility.find(atspi::Role::Entry, "Message the AmpleFile Agent")?;
+        let composer = accessibility.find(atspi::Role::Entry, "Message AmpleFile Agent")?;
         let (x, y, width, height) = composer.screen_bounds(&accessibility.bus)?;
         xd(&[
             "windowfocus",
