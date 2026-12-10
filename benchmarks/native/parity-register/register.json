@@ -19676,8 +19676,13 @@
       },
       "closeWhen": "Opening a file's context menu visibly grows it from the pointer side within 150ms.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "0d951c06",
+        "note": "Motion parity lane: pointer-anchored menu/popover grow-in (150ms) and fade-out (110ms) with Reduced Motion support",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-106",
@@ -19700,8 +19705,13 @@
       },
       "closeWhen": "Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "0d951c06",
+        "note": "Motion parity lane: shared control 110ms hover transitions and 70ms button press scale to 96% with Reduced Motion support",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-107",

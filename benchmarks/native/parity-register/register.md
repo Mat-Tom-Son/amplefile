@@ -10,26 +10,19 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | --- | ---: | ---: | ---: | ---: | ---: |
 | FE-WIN | 0 | 0 | 0 | 0 | 0 |
 | FE-PANEL | 0 | 0 | 0 | 0 | 0 |
-| FE-SET | 0 | 0 | 0 | 2 | 2 |
+| FE-SET | 0 | 0 | 0 | 0 | 0 |
 | BE-ENG | 0 | 0 | 0 | 0 | 0 |
 | BE-DOM | 0 | 0 | 0 | 0 | 0 |
 | BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **0** | **0** | **2** | **2** |
+| **All** | **0** | **0** | **0** | **0** | **0** |
 
-Kinds: missing 2.
+Kinds: .
 
-**Progress:** 858 closed, 2 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 860 closed, 2 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 6 findings are deferred by an owner decision; see [Deferred](#deferred).
 
 37 cross-slice duplicates are folded into their canonical finding and kept in `register.json` with status `duplicate`.
-
-## P3: wording, layout, cosmetic
-
-| ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
-| --- | --- | --- | --- | --- | --- | --- |
-| FE-SET-105 | Visual design | missing | Menus and popovers appear without the grow-in and fade-out | Context menus, the file manager's menus, the composer menus and the model popover grow from the side of their button (scale 96%, 4px rise) in 150ms and fade out in 110ms. | Menus appear and vanish instantly; the only animations in the desktop crate are the motion module's panel/rise helpers and the Settings page fade. | Opening a file's context menu visibly grows it from the pointer side within 150ms. |
-| FE-SET-106 | Visual design | missing | Controls change state instantly and buttons do not settle to 96% when pressed | Hover and press fills transition in 110ms; a button scales to 96% while held (70ms) and springs back. | Hover and active fills are applied without a transition and there is no press scale. | Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in. |
 
 ## Closed and blocked
 
@@ -669,6 +662,8 @@ Kinds: missing 2.
 | FE-SET-099 | P3 | The desktop's accent color recolors file-window selection and buttons | closed | bab6f4bb | Settings and visuals parity, second pass |
 | FE-SET-100 | P3 | App Font: Default picks Noto Sans/Cantarell instead of the desktop's UI font, and Inter is not bundled | closed | bab6f4bb | Settings and visuals parity, second pass |
 | FE-SET-104 | P3 | Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade | closed | 4caa2c92 | Motion-dialogs lane: dialog entrance and exit rise, scale and backdrop fade fit 0.4.1 curves; Reduce Motion honored |
+| FE-SET-105 | P3 | Menus and popovers appear without the grow-in and fade-out | closed | 0d951c06 | Motion parity lane: pointer-anchored menu/popover grow-in (150ms) and fade-out (110ms) with Reduced Motion support |
+| FE-SET-106 | P3 | Controls change state instantly and buttons do not settle to 96% when pressed | closed | 0d951c06 | Motion parity lane: shared control 110ms hover transitions and 70ms button press scale to 96% with Reduced Motion support |
 | FE-SET-107 | P3 | Settings pages only fade instead of rising in | closed | b76328ce | Settings and dialog parity |
 | FE-SET-108 | P3 | Copied-check pop, activity dot pop-in and reply-landed ring are missing | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
 | FE-SET-109 | P3 | Going into or out of a folder does not slide the contents | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |

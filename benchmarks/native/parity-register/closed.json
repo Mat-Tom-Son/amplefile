@@ -2841,6 +2841,16 @@
   "note": "Motion-dialogs lane: dialog entrance and exit rise, scale and backdrop fade fit 0.4.1 curves; Reduce Motion honored",
   "status": "closed"
  },
+ "FE-SET-105": {
+  "merge": "0d951c06",
+  "note": "Motion parity lane: pointer-anchored menu/popover grow-in (150ms) and fade-out (110ms) with Reduced Motion support",
+  "status": "closed"
+ },
+ "FE-SET-106": {
+  "merge": "0d951c06",
+  "note": "Motion parity lane: shared control 110ms hover transitions and 70ms button press scale to 96% with Reduced Motion support",
+  "status": "closed"
+ },
  "FE-SET-107": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
