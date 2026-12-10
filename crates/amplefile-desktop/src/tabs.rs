@@ -9,7 +9,6 @@ use crate::motion::{ClosingTab, TabEntry, control_glyph};
 use amplefile_desktop::ui::tokens::{self, TAB_GAP, TAB_HEIGHT, TAB_WIDTH};
 use amplefile_platform::OpenTarget;
 use gpui::{EventEmitter, ScrollHandle, Subscription, div};
-use gpui_component::tooltip::Tooltip;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -1122,7 +1121,7 @@ impl Render for FileTabs {
                                     .text_color(rgb(Color::TextMuted))
                                     .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
                                     .transition_feedback(110, None)
-                                    .child(control_glyph("close", tokens::SPACE_10, 0.)),
+                                    .child(control_glyph("close-12", tokens::SPACE_10, 0.)),
                             ),
                         cx.listener(move |this, _, w, cx| {
                             cx.stop_propagation();
@@ -1149,7 +1148,7 @@ impl Render for FileTabs {
                         tab_view.capture_paint(tab.paint.clone())
                     })
                     .when_some(tooltip.clone(), |tab, text| {
-                        tab.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                        tab.tooltip(move |_, cx| crate::controls::tooltip(text.clone(), cx))
                     })
                     .on_drag(
                         DraggedTab {

@@ -47,7 +47,7 @@ impl SectionHeader {
 #[derive(Clone, Copy, Debug)]
 pub enum NavRowKind {
     Place { depth: usize },
-    Chat,
+    Chat { reserve_action: bool },
     ChildChat { depth: usize },
     Footer,
 }
@@ -73,12 +73,16 @@ impl NavRow {
                 NAV_LABEL_GAP,
                 NAV_END,
             ),
-            NavRowKind::Chat => (
+            NavRowKind::Chat { reserve_action } => (
                 ui.metrics.chat_row(),
                 NAV_GUTTER,
                 ICON_GUTTER,
                 NAV_LABEL_GAP,
-                NAV_END,
+                if reserve_action {
+                    NAV_ACTION_INSET + CHAT_HEADING_ACTION + SPACE_4
+                } else {
+                    NAV_END
+                },
             ),
             NavRowKind::ChildChat { depth } => (
                 ui.metrics.chat_row(),
@@ -182,7 +186,7 @@ fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div
     column.relative().child(
         gpui::canvas(
             |_, _, _| (),
-            move |bounds, (), _, _| {
+            move |bounds, (), window, _| {
                 eprintln!(
                     "sidebar-layout\t{part}\t{id}\t{}\t{}\t{}\t{}",
                     f32::from(bounds.origin.x),
@@ -190,6 +194,17 @@ fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div
                     f32::from(bounds.size.width),
                     f32::from(bounds.size.height),
                 );
+                if part == "heading-title" || part == "heading" {
+                    let style = window.text_style();
+                    let rgb: gpui::Rgba = style.color.into();
+                    eprintln!(
+                        "sidebar-style\t{id}\t{}\t{}\t{}\t{}",
+                        style.font_weight.0,
+                        (rgb.r * 255.).round(),
+                        (rgb.g * 255.).round(),
+                        (rgb.b * 255.).round(),
+                    );
+                }
             },
         )
         .absolute()
@@ -285,12 +300,19 @@ impl MenuRow {
         label: impl Into<SharedString>,
         enabled: bool,
     ) -> Stateful<Div> {
+        Self::layout(ui, id, enabled)
+            .when(enabled, |row| Self::keyboard_focus(ui, row))
+            .child(label.into())
+    }
+
+    pub fn layout(ui: Ui, id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
         let palette = ui.palette;
-        row()
+        ui.metrics
+            .text(row(), Text::Body)
             .id(id)
-            .w_full()
             .min_h(ui.metrics.menu_row())
             .px(SPACE_10)
+            .gap(SPACE_5)
             .rounded(RADIUS_SMALL)
             .text_color(if enabled {
                 palette.text
@@ -299,9 +321,11 @@ impl MenuRow {
             })
             .when(enabled, |row| {
                 row.hover(|style| style.bg(palette.accent).text_color(palette.on_accent))
-                    .focus(|style| style.bg(palette.accent).text_color(palette.on_accent))
             })
-            .child(ui.ellipsis(label, Text::Body))
+    }
+
+    pub fn keyboard_focus(ui: Ui, row: Stateful<Div>) -> Stateful<Div> {
+        row.focus(move |style| style.bg(ui.palette.accent).text_color(ui.palette.on_accent))
     }
 }
 
@@ -399,8 +423,8 @@ impl UpdateRow {
     }
 
     pub fn hide(ui: Ui, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-        super::IconButton::new(ui, id, label, "close")
-            .size(super::IconButtonSize::Heading)
+        super::IconButton::new(ui, id, label, "update-hide")
+            .size(super::IconButtonSize::UpdateHide)
             .build()
             .opacity(0.)
             .group_hover("app-update", |style| style.opacity(1.))

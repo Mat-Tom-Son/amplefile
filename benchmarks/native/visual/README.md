@@ -18,7 +18,7 @@ are unavailable on PATH. No system installation is needed for that setup.
 Use the checkout's existing linker environment when building on Fedora.
 The baseline uses the debug desktop with the Rust development identity.
 
-- A full run exercises 46 states in dark and light at 1440 × 900, 96 DPI
+- A full run exercises 53 states in dark and light at 1440 × 900, 96 DPI
   and 100% app scale. The file window is maximized by the same EWMH
   request. Settings, dialogs and the Agent retain the bounds picked by the
   app. Each uses Inter for interface text and the Original palette with a
@@ -47,13 +47,24 @@ released Chat controls alongside the screenshots. Use `--replay target/visual/ru
 to compare saved captures again. Add `--publish` to write the complete
 matrix into [report.md](report.md) and [evidence/](evidence/).
 
-The focused `--state sidebar` run opens Research Atlas and checks horizontal
-geometry with a 2 px tolerance. It uses Chromium layout bounds, GPUI paint
-bounds for icon and label columns, and AT-SPI bounds for native controls.
+`--state tour` captures the welcome from Settings → About. `--state tour-intro`
+advances through Start Tour and checks the Connect Any Folder card.
+`--state tour-model` advances to AI Agent Apps with a Connected Folder present.
+`--state tooltip` keeps the pointer on the Action control during capture.
+`--state path-completions` enters a partial path and waits for its completion.
+The `folder-menu`, `drive-menu`, `chat-menu` and `notice` states open the menus
+or copy the path through the visible commands.
+
+The focused `--state sidebar` run opens Research Atlas and checks sidebar,
+toolbar, and Info positions and widths with a 2 px tolerance. It uses
+Chromium layout bounds, GPUI paint bounds for icon and label columns, and
+AT-SPI bounds for native controls. The sidebar heading checks also compare
+the resolved font weight and color and the bottom of the painted text.
 Build the Rust candidate in the default debug profile to collect the GPUI
 bounds. Pass `--text-size large` for the 1.2 scale. The driver also checks that
 Chat Actions appears on hover, opens by click and right-click, and that the
 Connected Folder caret closes and reopens the nested rows.
+[Paired captures and measurement scope](../product-parity/design-system/glyphs/README.md)
 
 The Search, file table, Custom Color and saved Chat states also assert
 keyboard behavior and actions through AT-SPI.

@@ -35,14 +35,14 @@ struct Link {
 }
 
 impl Link {
-    fn read(path: PathBuf) -> io::Result<Option<Self>> {
+    fn read(path: PathBuf) -> crate::HostResult<Option<Self>> {
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         };
         if !metadata.file_type().is_symlink() {
-            return Err(in_use());
+            return Err(in_use().into());
         }
         let target = fs::read_link(&path)?;
         Ok(Some(Self {
@@ -52,24 +52,25 @@ impl Link {
         }))
     }
 
-    fn publish(path: PathBuf, target: &Path) -> io::Result<Self> {
+    fn publish(path: PathBuf, target: &Path) -> crate::HostResult<Self> {
         symlink(target, &path)?;
         Self::read(path)?
             .filter(|link| link.target == target)
             .ok_or_else(in_use)
+            .map_err(Into::into)
     }
 
-    fn remove(self) -> io::Result<()> {
+    fn remove(self) -> crate::HostResult<()> {
         match fs::symlink_metadata(&self.path) {
             Ok(metadata)
                 if inode(&metadata) == self.identity
                     && fs::read_link(&self.path).is_ok_and(|target| target == self.target) =>
             {
-                fs::remove_file(&self.path)
+                fs::remove_file(&self.path).map_err(Into::into)
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-            Ok(_) => Err(in_use()),
+            Err(error) => Err(error.into()),
+            Ok(_) => Err(in_use().into()),
         }
     }
 }
@@ -81,12 +82,12 @@ fn in_use() -> io::Error {
     )
 }
 
-fn released_executable(pid: u32) -> io::Result<bool> {
+fn released_executable(pid: u32) -> crate::HostResult<bool> {
     let path = format!("/proc/{pid}/exe");
     let file = match File::open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     let identity = inode(&file.metadata()?);
     let mut header = Vec::new();
@@ -101,24 +102,24 @@ fn released_executable(pid: u32) -> io::Result<bool> {
     match fs::metadata(path) {
         Ok(metadata) => Ok(inode(&metadata) == identity),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
     }
 }
 
-fn reclaim(state: &Path, hostname: &str) -> io::Result<()> {
+fn reclaim(state: &Path, hostname: &str) -> crate::HostResult<()> {
     let lock = Link::read(state.join(LOCK))?;
     let socket = Link::read(state.join(SOCKET))?;
     let cookie = Link::read(state.join(COOKIE))?;
     if let Some(link) = &socket {
         // The target is short enough for sockaddr_un even for long profiles.
         match UnixStream::connect(&link.target) {
-            Ok(_) => return Err(in_use()),
+            Ok(_) => return Err(in_use().into()),
             Err(error)
                 if matches!(
                     error.kind(),
                     io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
                 ) => {}
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         }
     }
     if let Some(lock) = &lock {
@@ -133,7 +134,7 @@ fn reclaim(state: &Path, hostname: &str) -> io::Result<()> {
             .filter(|pid| *pid > 0)
             .ok_or_else(in_use)?;
         if host != hostname || released_executable(pid)? {
-            return Err(in_use());
+            return Err(in_use().into());
         }
     }
     for link in [socket, cookie, lock].into_iter().flatten() {
@@ -151,7 +152,7 @@ pub(super) struct ProfileLock {
 }
 
 impl ProfileLock {
-    pub(super) fn acquire(state: &Path) -> io::Result<Self> {
+    pub(super) fn acquire(state: &Path) -> crate::HostResult<Self> {
         let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
         let hostname = hostname.trim();
         let deadline = Instant::now() + Duration::from_secs(2);

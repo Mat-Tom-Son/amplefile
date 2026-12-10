@@ -23,11 +23,11 @@ fn format() -> (&'static [u8], NonZeroU32) {
         (b"v11", NonZeroU32::MIN)
     }
 }
-fn ensure_provider(provider: &str) -> io::Result<()> {
+fn ensure_provider(provider: &str) -> crate::EngineResult<()> {
     if matches!(provider, "google" | "openai") {
         Ok(())
     } else {
-        Err(invalid("Unknown image provider."))
+        Err(invalid("Unknown image provider.").into())
     }
 }
 // Development imports are opt-in for a separately named copy, for one Engine launch.
@@ -46,7 +46,7 @@ fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
 // Serializes inspection and quarantine of a separately selected profile copy.
 static INSPECTING: Mutex<()> = Mutex::new(());
 
-fn folder(state: &Path, provider: &str) -> io::Result<Option<PathBuf>> {
+fn folder(state: &Path, provider: &str) -> crate::EngineResult<Option<PathBuf>> {
     ensure_provider(provider)?;
     if amplefile_core::identity::RELEASED_LINUX {
         return Ok(Some(state.join("secure-settings")));
@@ -55,7 +55,7 @@ fn folder(state: &Path, provider: &str) -> io::Result<Option<PathBuf>> {
     Ok(import_requested(state, selected.as_deref()).then(|| state.join("secure-settings")))
 }
 
-fn each(directory: &Path, provider: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
+fn each(directory: &Path, provider: &str) -> crate::EngineResult<Vec<(PathBuf, Vec<u8>)>> {
     let mut records = vec![];
     for ext in ["bin", "bin.bak"] {
         let path = directory.join(format!("{provider}.{ext}"));
@@ -65,7 +65,7 @@ fn each(directory: &Path, provider: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>>
                 fd.take(16401).read_to_end(&mut bytes)?;
                 records.push((path, bytes));
             }
-            Ok(_) => return Err(invalid("Expected an ordinary credential record.")),
+            Ok(_) => return Err(invalid("Expected an ordinary credential record.").into()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
@@ -80,7 +80,11 @@ enum InheritedKey {
     Decoded(Zeroizing<String>),
 }
 
-fn inspect(directory: &Path, provider: &str, for_status: bool) -> io::Result<InheritedKey> {
+fn inspect(
+    directory: &Path,
+    provider: &str,
+    for_status: bool,
+) -> crate::EngineResult<InheritedKey> {
     let records = each(directory, provider)?;
     if !records.is_empty() {
         let (header, _) = format();
@@ -134,11 +138,11 @@ pub(super) fn retained_release_key(state: &Path, provider: &str) -> bool {
         })
 }
 
-fn unreadable_records(directory: &Path, provider: &str) -> io::Result<Vec<PathBuf>> {
+fn unreadable_records(directory: &Path, provider: &str) -> crate::EngineResult<Vec<PathBuf>> {
     let names = match std::fs::read_dir(directory) {
         Ok(names) => names,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     let primary = format!("{provider}.bin.unreadable-");
     let backup = format!("{provider}.bin.bak.unreadable-");
@@ -157,7 +161,7 @@ fn unreadable_records(directory: &Path, provider: &str) -> io::Result<Vec<PathBu
     Ok(records)
 }
 
-pub(super) fn supersede(state: &Path, provider: &str) -> io::Result<()> {
+pub(super) fn supersede(state: &Path, provider: &str) -> crate::EngineResult<()> {
     if amplefile_core::identity::RELEASED_LINUX {
         return Ok(());
     }
@@ -173,7 +177,7 @@ pub(super) fn supersede(state: &Path, provider: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
+pub(super) fn status(state: &Path, provider: &str) -> crate::EngineResult<(bool, bool)> {
     let Some(directory) = folder(state, provider)? else {
         return Ok((false, false));
     };
@@ -187,14 +191,14 @@ pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
     })
 }
 
-pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
+pub(super) fn read(state: &Path, provider: &str) -> crate::EngineResult<Option<Zeroizing<String>>> {
     let Some(directory) = folder(state, provider)? else {
         return Ok(None);
     };
     let _guard = crate::lock(&INSPECTING);
     match inspect(&directory, provider, false)? {
         InheritedKey::Decoded(key) => Ok(Some(key)),
-        InheritedKey::Unreadable => Err(unreadable()),
+        InheritedKey::Unreadable => Err(unreadable().into()),
         InheritedKey::Missing | InheritedKey::Sealed => Ok(None),
     }
 }

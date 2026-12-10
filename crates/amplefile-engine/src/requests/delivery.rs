@@ -25,7 +25,12 @@ impl Graph {
                     })
             })
     }
-    pub fn note_child_read(&mut self, reader: &str, task: &str, result: bool) -> io::Result<()> {
+    pub fn note_child_read(
+        &mut self,
+        reader: &str,
+        task: &str,
+        result: bool,
+    ) -> crate::EngineResult<()> {
         let Some(child) = self.tasks.get(task).and_then(|key| self.records.get(key)) else {
             return Ok(());
         };
@@ -89,7 +94,7 @@ impl Graph {
             ..Default::default()
         })
     }
-    pub fn mark_read(&mut self, rid: &str, job: &str) -> io::Result<()> {
+    pub fn mark_read(&mut self, rid: &str, job: &str) -> crate::EngineResult<()> {
         let mut r = self.records.get(rid).cloned().ok_or_else(missing)?;
         if r.delivered_job_ids.iter().any(|v| v == job) {
             return Ok(());
@@ -115,7 +120,7 @@ impl Graph {
             .filter_map(|id| id.as_deref().map(str::to_owned))
             .collect()
     }
-    pub fn delivery(&self, id: &str, manual: bool) -> io::Result<Option<Delivery>> {
+    pub fn delivery(&self, id: &str, manual: bool) -> crate::EngineResult<Option<Delivery>> {
         let Some(r) = self.records.get(id) else {
             return Ok(None);
         };
@@ -184,7 +189,7 @@ impl Graph {
                 let rid = required(&child.request_id, "requestId")?;
                 let result_id = required(&result.result_id, "resultId")?;
                 if !safe_id(rid, "req") || !safe_id(result_id, "res") {
-                    return Err(invalid("Invalid recorded result id."));
+                    return Err(invalid("Invalid recorded result id.").into());
                 }
                 let path = self
                     .base
@@ -247,7 +252,7 @@ impl Graph {
         }) {
             let jid = required(&job.job_id, "jobId")?;
             if !crate::jobs::valid_id(jid) {
-                return Err(invalid("Invalid job id in request record."));
+                return Err(invalid("Invalid job id in request record.").into());
             }
             // Output remains in the owning machine-local job store. Only this task's
             // own end-of-output reaches a continuation in its own Chat.
@@ -257,7 +262,7 @@ impl Graph {
                 .ok_or_else(|| invalid("Missing request profile folder."))?
                 .join("jobs")
                 .join(jid);
-            let counts = serde_json::json!({"bytes":0,"lines":0,"droppedBytes":0,"droppedLines":0});
+            let counts = JobOutput::new(0, 0, 0, 0);
             let output = crate::job_output::read(&files, &counts, None, Some(100))?;
             releases.push(json!({
                 "job": job,

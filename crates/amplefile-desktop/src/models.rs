@@ -3,13 +3,10 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
-use amplefile_desktop::ui::{
-    icons,
-    tokens::{self, *},
-};
+use amplefile_desktop::ui::{ModelCatalog, tokens::*};
 use amplefile_engine::{HarnessModels, ModelChoice, ModelInfo};
 use amplefile_host::HostClient;
-use gpui::{Div, FontWeight, SharedString, div};
+use gpui::{Div, SharedString, div};
 use gpui_component::{
     Sizable,
     input::{InputEvent, InputState},
@@ -68,11 +65,9 @@ pub fn options<V: 'static>(
     choose: impl Fn(&mut V, ModelChoice, &mut Context<V>) + Copy + 'static,
     cx: &Context<V>,
 ) -> Div {
-    let mut list = div()
-        .id("model-options")
-        .max_h(CATALOG_OPTIONS_HEIGHT)
-        .min_h_0()
-        .overflow_y_scroll();
+    use crate::semantics::Description;
+    let ui = crate::appearance::overlay_ui();
+    let mut list = ModelCatalog::list("model-options");
     let mut any = false;
     for (h, provider) in catalog.iter().enumerate() {
         let mut items = provider
@@ -85,15 +80,7 @@ pub fn options<V: 'static>(
             continue;
         }
         any = true;
-        list = list.child(
-            div()
-                .py_1()
-                .px_2()
-                .text_size(crate::appearance::ui().metrics.font(Text::Compact))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(Color::TextMuted))
-                .child(provider.status.harness.label()),
-        );
+        list = list.child(ModelCatalog::heading(ui, provider.status.harness.label()));
         for (i, model) in items {
             let choice = ModelChoice {
                 id: provider.status.harness,
@@ -103,27 +90,18 @@ pub fn options<V: 'static>(
             let current = selected.is_some_and(|c| {
                 c.id == choice.id && (c.model == model.id || model.aliases.contains(&c.model))
             });
+            let id = (SharedString::from(format!("model-{h}")), i);
             list = list.child(
-                Button::new((SharedString::from(format!("model-{h}")), i))
-                    .accessible_as(accesskit::Role::ListBoxOption, model.name.clone())
-                    .accessible_properties(move |node| node.set_selected(current))
-                    .ghost()
-                    .compact()
-                    .w_full()
-                    .justify_start()
-                    .small()
-                    .h(TOOL_WIDTH)
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .text_size(crate::appearance::ui().metrics.font(Text::Body))
-                            .child(model.name.clone()),
-                    )
-                    .when(current, |b| {
-                        b.child(icons::glyph("check", tokens::SPACE_12))
-                    })
-                    .on_click(cx.listener(move |v, _, _, cx| choose(v, choice.clone(), cx))),
+                Description::new(
+                    id.clone(),
+                    accesskit::Role::ListBoxOption,
+                    model.name.clone(),
+                )
+                .properties(|node| node.set_selected(current))
+                .press(
+                    ModelCatalog::option(ui, id, model.name.clone(), current),
+                    cx.listener(move |v, _, _, cx| choose(v, choice.clone(), cx)),
+                ),
             );
         }
     }
@@ -155,7 +133,7 @@ pub fn options<V: 'static>(
                     .small()
                     .child(
                         div()
-                            .text_size(crate::appearance::ui().metrics.font(Text::Body))
+                            .text_size(ui.metrics.font(Text::Body))
                             .child(level_name(level)),
                     )
                     .when(current == Some(level), |b| {
@@ -170,12 +148,7 @@ pub fn options<V: 'static>(
                 .border_color(rgb(Color::Border))
                 .mt_1()
                 .pt_1()
-                .child(
-                    div()
-                        .text_size(crate::appearance::ui().metrics.font(Text::Compact))
-                        .text_color(rgb(Color::TextMuted))
-                        .child("Reasoning"),
-                )
+                .child(ModelCatalog::heading(ui, "Reasoning"))
                 .child(buttons),
         );
     }

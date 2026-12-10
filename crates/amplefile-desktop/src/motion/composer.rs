@@ -1,15 +1,16 @@
 //! Controlled model and Context popovers share placement and paint lifetime.
 use super::{MenuEntrance, OutgoingOverlay, OverlayExit, appearance};
 use crate::controls::Button;
+use crate::semantics::Description;
 use amplefile_desktop::ui::{
-    ComposerMenu,
-    tokens::{self, *},
+    ComposerMenu, PopoverSurface,
+    tokens::{self, RADIUS_CAPSULE, RADIUS_MESSAGE, SPACE_2, SPACE_3},
 };
 use gpui::{
     AnyElement, App, Bounds, Corner, ElementId, FocusHandle, PaintCapture, Pixels, Window, canvas,
     deferred, div, point, prelude::*,
 };
-use gpui_component::{Selectable, StyledExt, popover::Popover};
+use gpui_component::{Selectable, popover::Popover};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -26,6 +27,7 @@ pub(crate) struct MotionPopover {
     focus: Option<FocusHandle>,
     change: OpenChange,
     content: Option<AnyElement>,
+    description: Option<Description>,
     panel: Option<Bounds<Pixels>>,
     right: bool,
     gap: Pixels,
@@ -98,6 +100,7 @@ impl MotionPopover {
             focus: None,
             change: Rc::new(change),
             content: None,
+            description: None,
             panel: None,
             right: false,
             gap: tokens::SPACE_6,
@@ -135,6 +138,11 @@ impl MotionPopover {
 
     pub(crate) fn child(mut self, child: impl IntoElement) -> Self {
         self.content = Some(child.into_any_element());
+        self
+    }
+
+    pub(crate) fn describe(mut self, description: Description) -> Self {
+        self.description = Some(description);
         self
     }
 }
@@ -241,11 +249,8 @@ impl RenderOnce for MotionPopover {
                         appearance::composer_menu_surface(),
                     )
                 } else {
-                    div()
+                    PopoverSurface::frame(div(), appearance::ui(), max_height)
                         .id("motion-popover-surface")
-                        .popover_style(cx)
-                        .p_3()
-                        .max_h(max_height)
                         .overflow_y_scroll()
                 };
                 let surface = surface
@@ -253,18 +258,10 @@ impl RenderOnce for MotionPopover {
                     .opacity(opacity)
                     .when(!reduced, |surface| surface.capture_paint(capture))
                     .child(content);
-                match self.composer_menu {
-                    Some(ComposerMenu::Context) => popover.child(
-                        crate::semantics::Description::new(
-                            "context-details",
-                            accesskit::Role::Dialog,
-                            "Context",
-                        )
-                        .identified_by(crate::accessibility::id("context-details"))
-                        .wrap(surface),
-                    ),
-                    _ => popover.child(surface),
-                }
+                popover.child(match self.description {
+                    Some(description) => description.wrap(surface).into_any_element(),
+                    None => surface.into_any_element(),
+                })
             });
         div()
             .relative()

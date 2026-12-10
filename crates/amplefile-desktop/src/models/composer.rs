@@ -571,7 +571,7 @@ impl FileManager {
             ComposerMeta::meter(ui, percent, ink),
             expanded,
         )
-        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(w, cx));
+        .tooltip(move |_w, cx| crate::controls::tooltip(tooltip.clone(), cx));
         let button = Description::new(
             "conversation-context",
             Role::Button,
@@ -673,6 +673,10 @@ impl FileManager {
             cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)),
         )
         .composer(self.chat.models.panel_bounds.get(), ComposerMenu::Context)
+        .describe(
+            Description::new("context-details", Role::Dialog, "Context")
+                .identified_by(crate::accessibility::id("context-details")),
+        )
         .replaced_by_menu(self.chat.models.open)
         .when(expanded, |popover| popover.child(details))
     }
@@ -688,15 +692,37 @@ impl FileManager {
 }
 
 fn format_tokens(value: u64) -> String {
-    for (scale, suffix) in [(1_000_000, "M"), (1_000, "K")] {
+    for (scale, whole_at, suffix) in [(1_000_000, 10_000_000, "m"), (1_000, 100_000, "k")] {
         if value >= scale {
-            let rounded = format!("{:.1}", value as f64 / scale as f64);
-            return format!(
-                "{}{}",
-                rounded.strip_suffix(".0").unwrap_or(&rounded),
-                suffix
-            );
+            let precise = value < whole_at;
+            let unit = if precise { scale / 10 } else { scale };
+            let rounded = value / unit + u64::from(value % unit >= unit / 2);
+            if precise && !rounded.is_multiple_of(10) {
+                return format!("{}.{}{suffix}", rounded / 10, rounded % 10);
+            }
+            let whole = if precise { rounded / 10 } else { rounded };
+            return format!("{whole}{suffix}");
         }
     }
     value.to_string()
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::format_tokens;
+
+    #[test]
+    fn context_counts_use_the_released_units_and_precision() {
+        for (tokens, display) in [
+            (999, "999"),
+            (1_000, "1k"),
+            (18_400, "18.4k"),
+            (26_700, "26.7k"),
+            (128_000, "128k"),
+            (1_250_000, "1.3m"),
+            (10_500_000, "11m"),
+        ] {
+            assert_eq!(format_tokens(tokens), display);
+        }
+    }
 }

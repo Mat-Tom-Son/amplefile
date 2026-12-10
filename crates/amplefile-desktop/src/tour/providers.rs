@@ -1,9 +1,8 @@
 //! Inline provider setup and Worker Model selection use the same Engine and control implementations as Settings.
 use super::*;
-use crate::appearance::theme::Color;
-use crate::controls::ControlFeedback;
 use crate::semantics::{self, Description};
 use accesskit::Role;
+use amplefile_desktop::ui::{ModelCatalog, TourCard};
 impl FileManager {
     pub(crate) fn read_tour_apps(&mut self, cx: &mut Context<Self>) {
         self.tour.check += 1;
@@ -122,7 +121,8 @@ impl FileManager {
     }
     pub(super) fn tour_ai(&self, cx: &Context<Self>) -> Div {
         use gpui_component::{Disableable, Sizable};
-        let mut body = div().flex().flex_col().gap(px(6.));
+        let ui = appearance::ui();
+        let mut body = div().flex().flex_col();
         let Some(catalog) = self.tour.catalog.as_ref() else {
             return body;
         };
@@ -131,24 +131,12 @@ impl FileManager {
                 || "Choose a Model".into(),
                 |c| models::display_name(catalog, c),
             );
-            let trigger = div()
-                .id("tour-models")
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .justify_between()
-                .items_center()
-                .filled_feedback(crate::appearance::rgb(Color::Card))
-                .border_1()
-                .border_color(crate::appearance::rgb(Color::Border))
-                .rounded(px(6.))
-                .h(px(28.))
-                .px(px(9.))
-                .child(div().truncate().child(label.clone()))
-                .child(crate::controls::Chevron::catalog(
-                    "tour-model-chevron",
-                    self.tour.picker,
-                ));
+            let trigger = ModelCatalog::trigger(
+                ui,
+                "tour-models",
+                label.clone(),
+                crate::controls::Chevron::catalog("tour-model-chevron", self.tour.picker),
+            );
             let trigger = Description::new(
                 "tour-model-trigger",
                 Role::Button,
@@ -162,15 +150,7 @@ impl FileManager {
                 trigger,
                 cx.listener(|s, _, w, cx| s.tour_command(Model, Command::Models, w, cx)),
             );
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .text_size(px(13.))
-                    .child("Worker Model")
-                    .child(trigger),
-            );
+            body = body.child(ModelCatalog::field(ui, "Worker Model", trigger));
             let picker = self
                 .tour
                 .filter
@@ -182,14 +162,7 @@ impl FileManager {
                         .filter(|h| h.ready())
                         .cloned()
                         .collect::<Vec<_>>();
-                    div()
-                        .flex()
-                        .flex_col()
-                        .p(px(5.))
-                        .rounded(px(7.))
-                        .border_1()
-                        .border_color(crate::appearance::rgb(Color::Border))
-                        .bg(crate::appearance::rgb(Color::Stripe))
+                    ModelCatalog::popup(ui)
                         .child(semantics::input(
                             "tour-model-filter",
                             "Search Models",
@@ -210,13 +183,7 @@ impl FileManager {
                 picker,
             ));
         }
-        let mut apps = div()
-            .flex()
-            .flex_col()
-            .border_1()
-            .border_color(crate::appearance::rgb(Color::Border))
-            .rounded(px(9.))
-            .overflow_hidden();
+        let mut apps = TourCard::providers(ui);
         let mut ordered = catalog
             .iter()
             .filter(|h| !harness_setup::other(h))

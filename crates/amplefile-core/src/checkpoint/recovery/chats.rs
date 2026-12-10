@@ -3,22 +3,22 @@ use super::*;
 
 pub(super) const AGENT_SCOPE: &str = "amplefile-agent";
 
-pub(super) fn chat_directory(scope: &Scope) -> io::Result<OwnedFd> {
+pub(super) fn chat_directory(scope: &Scope) -> crate::CoreResult<OwnedFd> {
     let metadata = crate::chats::pinned_metadata(&scope.path, &scope.id)?;
     child_dir(&metadata, "conversations")
 }
 
-pub(super) fn agent_chat_directory(state: &Path, create: bool) -> io::Result<OwnedFd> {
+pub(super) fn agent_chat_directory(state: &Path, create: bool) -> crate::CoreResult<OwnedFd> {
     let open = if create { ensure_dir_at } else { child_dir };
     let management = open(&crate::portable::root_dir_no_link(state)?, "management")?;
     open(&open(&management, ".amplefile")?, "conversations")
 }
 
-fn verify_chat_directory(parent: &OwnedFd, live: OwnedFd) -> io::Result<()> {
+fn verify_chat_directory(parent: &OwnedFd, live: OwnedFd) -> crate::CoreResult<()> {
     let a = fs::fstat(&live)?;
     let b = fs::fstat(parent)?;
     if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino) {
-        return Err(invalid("The Chat directory changed."));
+        return Err(invalid("The Chat directory changed.").into());
     }
     Ok(())
 }
@@ -46,14 +46,14 @@ pub fn delete_chat(
     folder: &ConnectedFolder,
     chat: &str,
     receipt: &str,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let scope = Scope::new(state, folder, true)?;
     delete_chat_at(state, folder.into(), chat, receipt, || {
-        chat_directory(&scope)
+        chat_directory(&scope).map_err(Into::into)
     })
 }
 
-pub fn delete_agent_chat(state: &Path, chat: &str, receipt: &str) -> io::Result<Value> {
+pub fn delete_agent_chat(state: &Path, chat: &str, receipt: &str) -> crate::CoreResult<Value> {
     let root = state.join("management");
     delete_chat_at(
         state,
@@ -64,7 +64,7 @@ pub fn delete_agent_chat(state: &Path, chat: &str, receipt: &str) -> io::Result<
         },
         chat,
         receipt,
-        || agent_chat_directory(state, false),
+        || agent_chat_directory(state, false).map_err(Into::into),
     )
 }
 
@@ -74,7 +74,7 @@ fn delete_chat_at(
     chat: &str,
     receipt: &str,
     open_parent: impl Fn() -> io::Result<OwnedFd>,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let parent = open_parent()?;
     let summary = crate::chats::chat_summary_at(&parent, chat)?;
     let name = format!("{chat}.jsonl");
@@ -83,10 +83,10 @@ fn delete_chat_at(
     fs::flock(&file, FlockOperation::LockExclusive)?;
     let original = fs::fstat(&file)?;
     if original.st_nlink != 1 {
-        return Err(invalid("Expected a Chat transcript with one file link."));
+        return Err(invalid("Expected a Chat transcript with one file link.").into());
     }
     let source = DeleteSource {
-        check_parent: &|| verify_chat_directory(&parent, open_parent()?),
+        check_parent: &|| verify_chat_directory(&parent, open_parent()?).map_err(Into::into),
         reason: DeleteReason::Chat(&summary.title),
         parent: &parent,
         path: &path,
@@ -104,14 +104,14 @@ pub(super) fn restore_chat_payload(
     id: &str,
     initial: &Value,
     open_parent: impl Fn() -> io::Result<OwnedFd>,
-) -> io::Result<bool> {
+) -> crate::CoreResult<bool> {
     let dir = child_dir(entries, id)?;
     if entry_manifest(&dir, id)? != *initial {
-        return Err(invalid("The recovery record changed."));
+        return Err(invalid("The recovery record changed.").into());
     }
     let manifest = read_entry(&dir, id, true)?;
     if !manifest["held"].is_null() {
-        return Err(invalid("The deleted Chat is held for recovery."));
+        return Err(invalid("The deleted Chat is held for recovery.").into());
     }
     let payload = child_dir(&dir, "payload")?;
     let leaf = value_text(&manifest["payload"], "name")?;

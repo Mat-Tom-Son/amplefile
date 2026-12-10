@@ -1,17 +1,17 @@
 //! Menu rows own their paint, focus and activation. The selected row is the
 //! actual GPUI focus target, so keyboard travel and the accessibility tree
 //! follow the same path through the menu.
-use crate::appearance::{rgb, theme::Color};
 use crate::semantics::{Click, Description};
 use accesskit::Role;
-use amplefile_desktop::ui::{icons, tokens};
+use amplefile_desktop::ui::{MenuRow, MenuSurface, icons, tokens};
 use gpui::{
-    Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Corner, DismissEvent, Entity,
-    EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton,
-    ParentElement, Pixels, Point, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    WeakEntity, Window, actions, anchored, canvas, div, point, prelude::*, px,
+    Action, AnyElement, App, AppContext, AsKeystroke, Bounds, ClickEvent, Context, Corner,
+    DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyBinding, MouseButton, ParentElement, Pixels, Point, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, WeakEntity, Window, actions, anchored, canvas, div, point,
+    prelude::*,
 };
-use gpui_component::{StyledExt, kbd::Kbd};
+use gpui_component::kbd::Kbd;
 use std::{cell::Cell, rc::Rc};
 
 const CONTEXT: &str = "AmpleFileMenu";
@@ -195,6 +195,7 @@ pub(crate) struct PopupMenu {
     navigation: MenuFocus<FocusHandle>,
     command_focus: Option<FocusHandle>,
     focus: FocusHandle,
+    keyboard_focus: bool,
     rows: Vec<Row>,
     controls: Vec<Option<FocusHandle>>,
     scroll: ScrollHandle,
@@ -226,6 +227,7 @@ impl PopupMenu {
                 navigation: MenuFocus::new(w.focused(cx)),
                 command_focus: None,
                 focus: cx.focus_handle(),
+                keyboard_focus: false,
                 rows: Vec::new(),
                 controls: Vec::new(),
                 scroll: ScrollHandle::new(),
@@ -279,6 +281,15 @@ impl PopupMenu {
     pub(crate) fn action_context(mut self, focus: FocusHandle) -> Self {
         self.command_focus = Some(focus);
         self
+    }
+
+    pub(crate) fn keyboard_focus(mut self, visible: bool) -> Self {
+        self.keyboard_focus = visible;
+        self
+    }
+
+    pub(crate) fn show_keyboard_focus(&mut self) {
+        self.keyboard_focus = true;
     }
 
     pub(crate) fn entry(mut self, item: PopupMenuItem) -> Self {
@@ -366,6 +377,7 @@ impl PopupMenu {
 
     fn focus_row(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(focus) = self.navigation.focus_row(&self.controls, index) {
+            self.keyboard_focus = true;
             self.scroll.scroll_to_item(index);
             focus.focus(w);
             cx.notify();
@@ -386,7 +398,11 @@ impl PopupMenu {
                     return;
                 }
                 self.navigation.show_submenu(Some(index));
-                child.read(cx).focus_first(w);
+                child.update(cx, |child, cx| {
+                    child.keyboard_focus = event.is_keyboard();
+                    child.focus_first(w);
+                    cx.notify();
+                });
                 cx.notify();
             }
             Some(Row::Command(item)) if !item.disabled => {
@@ -491,18 +507,15 @@ impl Render for PopupMenu {
             .iter()
             .any(|row| matches!(row, Row::Command(item) if item.mark.is_some()));
         let count = self.rows.len();
-        let mut items = div()
-            .id("items")
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .p_1()
-            .min_w(px(128.))
-            .max_w(px(440.));
-        items = items
-            .max_h((w.viewport_size().height - px(16.)).min(px(450.)))
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll);
+        let ui = crate::appearance::overlay_ui();
+        let mut items = MenuSurface::items(
+            ui,
+            "items",
+            w.viewport_size().height,
+            icon_column,
+            self.inline,
+        )
+        .track_scroll(&self.scroll);
         for (i, entry) in self.rows.iter().enumerate() {
             let (label, role, checked, disabled, submenu, content, shortcut) = match entry {
                 Row::Separator if i + 1 == count => continue,
@@ -511,7 +524,7 @@ impl Render for PopupMenu {
                     // maps DocPageBreak to a passive AT-SPI separator.
                     items = items.child(
                         Description::new(("menu-separator", i), Role::DocPageBreak, "")
-                            .wrap(div().h(px(1.)).my_0p5().bg(rgb(Color::Border))),
+                            .wrap(MenuSurface::separator(ui)),
                     );
                     continue;
                 }
@@ -519,7 +532,7 @@ impl Render for PopupMenu {
                     items = items.child(crate::semantics::text(
                         ("menu-label", i),
                         label.to_string(),
-                        div().px_2().py_1().child(label.clone()),
+                        MenuSurface::label(ui, label.clone()),
                     ));
                     continue;
                 }
@@ -536,23 +549,18 @@ impl Render for PopupMenu {
                     };
                     let shortcut = match &item.shortcut {
                         Some(label) if label.is_empty() => None,
-                        Some(label) => Some(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(Color::TextMuted))
-                                .child(label.clone())
-                                .into_any_element(),
-                        ),
+                        Some(label) => Some(label.clone()),
                         None => item.command.as_deref().and_then(|action| {
                             self.command_focus
                                 .as_ref()
-                                .and_then(|focus| Kbd::binding_for_action_in(action, focus, w))
-                                .or_else(|| Kbd::binding_for_action(action, None, w))
-                                .map(|key| {
-                                    key.p_0()
-                                        .border_0()
-                                        .bg(gpui::transparent_black())
-                                        .into_any_element()
+                                .and_then(|focus| {
+                                    w.highest_precedence_binding_for_action_in(action, focus)
+                                })
+                                .or_else(|| w.highest_precedence_binding_for_action(action))
+                                .and_then(|key| {
+                                    key.keystrokes()
+                                        .first()
+                                        .map(|stroke| Kbd::format(stroke.as_keystroke()).into())
                                 })
                         }),
                     };
@@ -580,27 +588,20 @@ impl Render for PopupMenu {
                         node.set_expanded(self.navigation.submenu == Some(i));
                     }
                 });
-            let mut row = div()
-                .id(("popup-row", i))
-                .flex()
+            let mut row = MenuRow::layout(ui, ("popup-row", i), !disabled)
+                .when(!disabled && self.keyboard_focus, |row| {
+                    MenuRow::keyboard_focus(ui, row)
+                })
                 .relative()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .min_h(px(26.))
-                .rounded_md()
-                .when(disabled, |row| row.text_color(rgb(Color::TextMuted)))
                 .when(icon_column, |row| {
-                    row.child(div().w(tokens::SMALL_ICON).children(
-                        (checked == Some(true)).then(|| icons::glyph("check", tokens::SPACE_12)),
-                    ))
+                    row.child(MenuSurface::check(checked == Some(true)))
                 })
                 .child(
                     div()
                         .flex_1()
                         .child(content.unwrap_or_else(|| div().child(label).into_any_element())),
                 )
-                .children(shortcut)
+                .children(shortcut.map(|label| MenuSurface::shortcut(ui, label)))
                 .when(submenu, |row| {
                     if self.inline_children {
                         row.child(crate::motion::chat::StepChevron {
@@ -621,8 +622,6 @@ impl Render for PopupMenu {
                 description = description.focused_with(focus.clone()).click(click.clone());
                 row = row
                     .track_focus(focus)
-                    .focus(|row| row.bg(rgb(Color::ButtonHover)))
-                    .hover(|row| row.bg(rgb(Color::ButtonHover)))
                     .on_hover(cx.listener(move |menu, hovered, _, cx| {
                         if *hovered
                             && !menu.inline_children
@@ -647,8 +646,12 @@ impl Render for PopupMenu {
             {
                 items = items.child(crate::motion::chat::BlockFold {
                     id: ("menu-child-branch", i).into(),
-                    rows: (self.navigation.submenu == Some(i))
-                        .then(|| div().pl(px(12.)).child(child.clone()).into_any_element()),
+                    rows: (self.navigation.submenu == Some(i)).then(|| {
+                        div()
+                            .pl(MenuSurface::BRANCH_INDENT)
+                            .child(child.clone())
+                            .into_any_element()
+                    }),
                     kind: crate::motion::chat::FoldKind::ChildBranch,
                 });
             }
@@ -699,7 +702,7 @@ impl Render for PopupMenu {
                 Row::Submenu(_, child, row) if !child.read(cx).inline => {
                     let row = row.get();
                     let right = self.bounds.get().right();
-                    let open_left = right + px(230.) > w.viewport_size().width;
+                    let open_left = right + MenuSurface::MIN_WIDTH > w.viewport_size().width;
                     let (edge, x) = if open_left {
                         (Corner::TopRight, self.bounds.get().left())
                     } else {
@@ -709,7 +712,7 @@ impl Render for PopupMenu {
                         anchored()
                             .anchor(edge)
                             .position(point(x, row.top()))
-                            .snap_to_window_with_margin(px(8.))
+                            .snap_to_window_with_margin(MenuSurface::WINDOW_INSET)
                             .child(child.clone()),
                     )
                 }
@@ -732,7 +735,7 @@ impl Render for PopupMenu {
                 .when(!reduced, |popup| popup.capture_paint(self.paint.clone()))
                 .occlude()
                 .track_focus(&self.focus)
-                .when(!self.inline, |popup| popup.popover_style(cx))
+                .when(!self.inline, |popup| MenuSurface::frame(popup, ui))
                 .key_context(CONTEXT)
                 .on_action(
                     cx.listener(|menu, _: &Previous, w, cx| menu.navigate(Travel::Previous, w, cx)),

@@ -99,31 +99,32 @@ mod linux {
         .add(b'[')
         .add(b']')
         .add(b'\\');
-    pub(super) fn data_home() -> io::Result<PathBuf> {
+    pub(super) fn data_home() -> crate::PlatformResult<PathBuf> {
         env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
             .ok_or_else(|| io::Error::other("Cannot locate the system Trash."))
+            .map_err(Into::into)
     }
-    fn ensure_trash_directory(path: &Path, home_trash: bool) -> io::Result<()> {
+    fn ensure_trash_directory(path: &Path, home_trash: bool) -> crate::PlatformResult<()> {
         match fs::DirBuilder::new().mode(0o700).create(path) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         }
         let m = fs::symlink_metadata(path)?;
         let forbidden = if home_trash { 0o022 } else { 0o077 };
         if !m.is_dir() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & forbidden != 0
         {
-            return Err(io::Error::new(
+            return Err(crate::PlatformError::with_kind(
                 io::ErrorKind::PermissionDenied,
                 "The system Trash directory is not private.",
             ));
         }
         Ok(())
     }
-    pub fn put_with_id(state: &Path, entry: &Entry) -> io::Result<String> {
+    pub fn put_with_id(state: &Path, entry: &Entry) -> crate::PlatformResult<String> {
         let home = data_home()?;
         fs::DirBuilder::new()
             .recursive(true)
@@ -164,7 +165,7 @@ mod linux {
             ensure_trash_directory(dir, home_trash)?;
         }
         if entry.path.starts_with(&trash) || trash.starts_with(&entry.path) {
-            return Err(io::Error::new(
+            return Err(crate::PlatformError::with_kind(
                 io::ErrorKind::InvalidInput,
                 "This item contains the system Trash or is already in it.",
             ));
@@ -187,7 +188,7 @@ mod linux {
             {
                 Ok(file) => file,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             };
             let write = (|| {
                 writeln!(
@@ -201,13 +202,13 @@ mod linux {
             })();
             if let Err(e) = write {
                 let _ = fs::remove_file(&info_path);
-                return Err(e);
+                return Err(e.into());
             }
             match entry.move_into(state, &files, &name) {
                 Ok(path) => {
                     let payload = fs::symlink_metadata(&path)?;
                     if (payload.dev(), payload.ino()) != entry.identity() {
-                        return Err(conflict());
+                        return Err(conflict().into());
                     }
                     return Ok(format!(
                         "{}.{}",
@@ -230,7 +231,7 @@ mod linux {
                 }
             }
         }
-        Err(io::Error::new(
+        Err(crate::PlatformError::with_kind(
             io::ErrorKind::AlreadyExists,
             "Could not reserve a name in Trash.",
         ))
@@ -241,7 +242,7 @@ mod linux {
 #[cfg(target_os = "linux")]
 pub use linux::put_with_id;
 #[cfg(target_os = "linux")]
-pub fn put(state: &Path, entry: &Entry) -> io::Result<()> {
+pub fn put(state: &Path, entry: &Entry) -> crate::PlatformResult<()> {
     put_with_id(state, entry).map(|_| ())
 }
 #[cfg(target_os = "linux")]
@@ -249,12 +250,12 @@ use linux::records;
 #[cfg(target_os = "linux")]
 pub use linux_records::{PutBackFiles, PutBackPlan, prepare_put_back};
 #[cfg(target_os = "macos")]
-pub fn put(_state: &Path, entry: &Entry) -> io::Result<()> {
+pub fn put(_state: &Path, entry: &Entry) -> crate::PlatformResult<()> {
     entry.check()?;
     trash::delete(&entry.path).map_err(io::Error::other)
 }
 #[cfg(target_os = "macos")]
-fn records() -> io::Result<Vec<Record>> {
+fn records() -> crate::PlatformResult<Vec<Record>> {
     let root = PathBuf::from(env::var_os("HOME").ok_or_else(conflict)?).join(".Trash");
     let mut roots = vec![];
     if fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
@@ -318,7 +319,7 @@ fn records() -> io::Result<Vec<Record>> {
     Ok(result)
 }
 #[cfg(target_os = "macos")]
-pub fn put_back(_: &str, _: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
+pub fn put_back(_: &str, _: impl Fn(&Path) -> io::Result<()>) -> crate::PlatformResult<PathBuf> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "Use Finder to put back this item.",
@@ -352,13 +353,13 @@ struct Inventory {
 }
 
 #[cfg(target_os = "macos")]
-fn inventory() -> io::Result<Inventory> {
+fn inventory() -> crate::PlatformResult<Inventory> {
     Ok(Inventory {
         items: records()?,
         ..Inventory::default()
     })
 }
-fn leftovers() -> io::Result<Vec<(PathBuf, String)>> {
+fn leftovers() -> crate::PlatformResult<Vec<(PathBuf, String)>> {
     #[cfg(target_os = "linux")]
     {
         linux_records::strays()
@@ -368,7 +369,7 @@ fn leftovers() -> io::Result<Vec<(PathBuf, String)>> {
         Ok(vec![])
     }
 }
-fn size_caches(rows: &[Record]) -> io::Result<Vec<(PathBuf, String)>> {
+fn size_caches(rows: &[Record]) -> crate::PlatformResult<Vec<(PathBuf, String)>> {
     #[cfg(target_os = "linux")]
     {
         let mut caches = Vec::new();
@@ -383,7 +384,7 @@ fn size_caches(rows: &[Record]) -> io::Result<Vec<(PathBuf, String)>> {
                     let id = identifier(&path, &meta);
                     caches.push((path, id));
                 }
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
                 _ => {}
             }
         }
@@ -416,7 +417,7 @@ fn digest<'a>(
     }
     format!("{:x}", hash.finalize())
 }
-pub fn listing() -> io::Result<Listing<TrashItemDetails>> {
+pub fn listing() -> crate::PlatformResult<Listing<TrashItemDetails>> {
     #[cfg(target_os = "linux")]
     use linux_records::inventory;
     let Inventory {
@@ -450,7 +451,7 @@ pub fn listing() -> io::Result<Listing<TrashItemDetails>> {
         unavailable_volumes,
     })
 }
-pub fn list() -> io::Result<Vec<TrashItem>> {
+pub fn list() -> crate::PlatformResult<Vec<TrashItem>> {
     Ok(listing()?.items.into_iter().map(|row| row.item).collect())
 }
 #[derive(Default, Serialize, Deserialize)]
@@ -476,16 +477,16 @@ pub enum PurgeSelection<'a> {
 pub fn purge(
     selection: PurgeSelection<'_>,
     begin_item: impl FnMut(usize, usize, &str) -> bool,
-) -> io::Result<PurgeResult> {
+) -> crate::PlatformResult<PurgeResult> {
     purge_records(selection, records()?, leftovers, begin_item)
 }
 
 fn purge_records(
     selection: PurgeSelection<'_>,
     rows: Vec<Record>,
-    stray_records: impl FnOnce() -> io::Result<Vec<(PathBuf, String)>>,
+    stray_records: impl FnOnce() -> crate::PlatformResult<Vec<(PathBuf, String)>>,
     mut begin_item: impl FnMut(usize, usize, &str) -> bool,
-) -> io::Result<PurgeResult> {
+) -> crate::PlatformResult<PurgeResult> {
     let mut result = PurgeResult::default();
     let (chosen, strays, caches) = match selection {
         PurgeSelection::Items(ids) => {
@@ -580,10 +581,15 @@ fn purge_records(
 /// The person chose Replace for a pinned item in an ordinary folder. Preserve
 /// it in the system Trash when possible. If the system refuses the move, only
 /// the same selected item can be removed, and the result reports that fact.
-pub fn dispose_replaced(state: &Path, path: &Path, device: u64, inode: u64) -> io::Result<String> {
+pub fn dispose_replaced(
+    state: &Path,
+    path: &Path,
+    device: u64,
+    inode: u64,
+) -> crate::PlatformResult<String> {
     let selected = Entry::open(path)?;
     if selected.identity() != (device, inode) {
-        return Err(conflict());
+        return Err(conflict().into());
     }
     match put(state, &selected) {
         Ok(()) => Ok("trash".into()),

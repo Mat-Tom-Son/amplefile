@@ -1,12 +1,9 @@
 use super::{Engine, ModelChoice, TurnRecord, TurnStatus, now};
 use amplefile_core::{ChatMessage, append_automatic_title};
 use serde_json::{Value, json};
-use std::{
-    io,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 struct TitleRequest {
@@ -14,7 +11,7 @@ struct TitleRequest {
     turn: TurnRecord,
 }
 impl TitleRequest {
-    fn write(&self, source: &str, title: &str) -> io::Result<bool> {
+    fn write(&self, source: &str, title: &str) -> crate::EngineResult<bool> {
         let turn = &self.turn;
         let mut msg = ChatMessage::turn(
             format!("{}-title-{source}", turn.request.id),
@@ -31,6 +28,7 @@ impl TitleRequest {
             &turn.user_message_id(),
             &msg,
         )
+        .map_err(Into::into)
     }
 }
 fn title_from_reply(reply: &str) -> Option<String> {
@@ -69,7 +67,7 @@ fn title_from_reply(reply: &str) -> Option<String> {
     (!title.trim().is_empty()).then(|| title.trim().to_owned())
 }
 impl Engine {
-    pub(super) fn generate_chat_title(&self, turn: TurnRecord) -> io::Result<()> {
+    pub(super) fn generate_chat_title(&self, turn: TurnRecord) -> crate::EngineResult<()> {
         let Some(scope) = turn.connected_folder_id.clone() else {
             return Ok(());
         };

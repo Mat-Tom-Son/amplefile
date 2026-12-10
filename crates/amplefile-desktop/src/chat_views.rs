@@ -14,7 +14,7 @@ use amplefile_desktop::ui::{
     tokens::{self, *},
 };
 use gpui::{Animation, AnimationExt, Div, FontWeight, SharedString, Stateful, div};
-use gpui_component::{Sizable, input::Input, tooltip::Tooltip};
+use gpui_component::{Sizable, input::Input};
 use std::rc::Rc;
 
 #[path = "chat_announcement.rs"]
@@ -57,7 +57,7 @@ impl FileManager {
             .id("chat-harness")
             .flex_shrink_0()
             .child(icon(asset, 14., MUTED))
-            .tooltip(move |w, cx| Tooltip::new(harness.label()).build(w, cx));
+            .tooltip(move |_, cx| crate::controls::tooltip(harness.label(), cx));
         let mark = if crate::appearance::reduce_motion() {
             mark.into_any_element()
         } else {
@@ -582,7 +582,7 @@ impl FileManager {
                 };
                 let copy = Description::new(copy_id.clone(), Role::Button, label).press(
                     Transcript::copy(style::ui(), copy_id, self.agent)
-                        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                        .tooltip(move |_w, cx| crate::controls::tooltip(label, cx))
                         .child(copied_at.map_or_else(
                             || crate::motion::chat::control_icon("copy", 13.).into_any_element(),
                             |started| {
@@ -747,7 +747,7 @@ impl FileManager {
                     .transition_feedback_with(160, None, crate::motion::smooth)
                     .hover(highlight)
                     .in_focus(highlight)
-                    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                    .tooltip(move |_w, cx| crate::controls::tooltip(tooltip.clone(), cx))
                     .child(
                         div()
                             .truncate()
@@ -846,16 +846,27 @@ impl FileManager {
             "Stop" => "Stop (Ctrl+.)",
             _ => "Send Message (Return)",
         };
-        let command = IconButton::new(
-            ui,
-            "send-stop",
-            tooltip,
-            if running { "stop" } else { "arrow-up" },
-        )
-        .size(IconButtonSize::Send)
-        .selected(enabled)
-        .disabled(!enabled)
-        .build();
+        let command = if self.agent {
+            crate::controls::agent_composer_button(tooltip, running, enabled)
+        } else {
+            IconButton::new(
+                ui,
+                "send-stop",
+                tooltip,
+                if running {
+                    "stop"
+                } else if chat_panel {
+                    "send"
+                } else {
+                    "message-send"
+                },
+            )
+            .size(IconButtonSize::Send)
+            .selected(enabled)
+            .disabled(!enabled)
+            .build()
+        }
+        .flex_shrink_0();
         let command = if chat_panel {
             command
                 .opacity(1.)

@@ -28,7 +28,7 @@ pub(super) struct Note {
     id: String,
     record: Record,
 }
-fn side(stage: &Stage) -> io::Result<Side> {
+fn side(stage: &Stage) -> crate::CoreResult<Side> {
     Ok(Side {
         name: stage.name.clone(),
         identity: dir_pin(&stage.dir)?,
@@ -42,7 +42,7 @@ impl Note {
         target: &Endpoint,
         stage: &Stage,
         receipt: &str,
-    ) -> io::Result<Self> {
+    ) -> crate::CoreResult<Self> {
         fs::flock(&stage.dir, FlockOperation::LockExclusive)?;
         let store = ensure_dir_at(&root_dir(state)?, "native-transfer-recovery")?;
         let id = format!("{}.json", uuid::Uuid::new_v4());
@@ -64,20 +64,20 @@ impl Note {
         fs::fsync(&target.dir)?;
         Ok(Self { store, id, record })
     }
-    pub(super) fn cross(&mut self, stage: &Stage, stamp: &[u8]) -> io::Result<()> {
+    pub(super) fn cross(&mut self, stage: &Stage, stamp: &[u8]) -> crate::CoreResult<()> {
         self.record.verified_copy = Some(stamp.to_owned());
         self.record.source_stage = Some(side(stage)?);
         atomic_json(&self.store, &self.id, &self.record, true)
     }
-    pub(super) fn copied(&mut self, stamp: &[u8]) -> io::Result<()> {
+    pub(super) fn copied(&mut self, stamp: &[u8]) -> crate::CoreResult<()> {
         self.record.verified_copy = Some(stamp.to_owned());
         atomic_json(&self.store, &self.id, &self.record, true)
     }
-    pub(super) fn finish(&self) -> io::Result<()> {
+    pub(super) fn finish(&self) -> crate::CoreResult<()> {
         remove_note(&self.store, &self.id)
     }
 }
-fn remove_note(dir: &OwnedFd, id: &str) -> io::Result<()> {
+fn remove_note(dir: &OwnedFd, id: &str) -> crate::CoreResult<()> {
     if let Err(e) = fs::unlinkat(dir, id, AtFlags::empty())
         && e != rustix::io::Errno::NOENT
     {
@@ -94,13 +94,13 @@ pub struct InterruptedTransfer {
     pub path: Option<PathBuf>,
     pub error: Option<String>,
 }
-fn validated(dir: &OwnedFd, side: &Side) -> io::Result<Option<OwnedFd>> {
+fn validated(dir: &OwnedFd, side: &Side) -> crate::CoreResult<Option<OwnedFd>> {
     if !side
         .name
         .strip_prefix(".amplefile-copy-")
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
     {
-        return Err(invalid("Unrecognized transfer staging directory."));
+        return Err(invalid("Unrecognized transfer staging directory.").into());
     }
     let Some(fd) = optional(child_dir(dir, &side.name))? else {
         return Ok(None);
@@ -108,9 +108,9 @@ fn validated(dir: &OwnedFd, side: &Side) -> io::Result<Option<OwnedFd>> {
     check_dir(&fd, side.identity)?;
     Ok(Some(fd))
 }
-fn empty_directory(dir: &OwnedFd, side: &Side, fd: &OwnedFd) -> io::Result<()> {
+fn empty_directory(dir: &OwnedFd, side: &Side, fd: &OwnedFd) -> crate::CoreResult<()> {
     if !names(fd)?.is_empty() {
-        return Err(invalid("A staging directory has additional material."));
+        return Err(invalid("A staging directory has additional material.").into());
     }
     if validated(dir, side)?.is_none() {
         return Ok(());
@@ -123,9 +123,9 @@ fn recover(
     state: &Path,
     reg: &Registry,
     r: &Record,
-) -> io::Result<(&'static str, Option<PathBuf>)> {
+) -> crate::CoreResult<(&'static str, Option<PathBuf>)> {
     if r.version != 1 || r.original_stamp.len() != 32 {
-        return Err(invalid("Unrecognized transfer recovery record."));
+        return Err(invalid("Unrecognized transfer recovery record.").into());
     }
     let src = Endpoint::new(state, reg, &r.source, true)?;
     let dest = Endpoint::new(state, reg, &r.target, false)?;
@@ -163,7 +163,7 @@ fn recover(
     let staged = child_pin(&stage, c"item")?.is_some();
     let staged_stamp = r.verified_copy.as_ref().unwrap_or(&r.original_stamp);
     if staged && fingerprint(&stage, c"item")? != *staged_stamp {
-        return Err(invalid("The staged material changed and was preserved."));
+        return Err(invalid("The staged material changed and was preserved.").into());
     }
     let hidden_intact = if let Some(side) = &hidden {
         child_pin(side, &src.name)?.is_some() && fingerprint(side, &src.name)? == r.original_stamp
@@ -196,9 +196,7 @@ fn recover(
         };
         let restored = move_checked(state, parent, item, &src.dir, &free_c, before, check)?;
         if !restored.original_removed {
-            return Err(invalid(
-                "The complete staged material was retained for recovery.",
-            ));
+            return Err(invalid("The complete staged material was retained for recovery.").into());
         }
         written = Some(
             src.path
@@ -234,7 +232,7 @@ fn recover(
 }
 /// Reconcile unfinished staging without dispatching the original copy or move.
 /// Unrecognized material remains present under its recorded staging name.
-pub fn recover_pending_transfers(state: &Path) -> io::Result<Vec<InterruptedTransfer>> {
+pub fn recover_pending_transfers(state: &Path) -> crate::CoreResult<Vec<InterruptedTransfer>> {
     let root = root_dir(state)?;
     fs::flock(&root, FlockOperation::LockShared)?;
     let Some(store) = optional(child_dir(&root, "native-transfer-recovery"))? else {

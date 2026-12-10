@@ -139,7 +139,7 @@ impl Server {
         act: FolderAct,
         parent: Option<Uuid>,
         surface: crate::Surface,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let registry = Registry::load(&self.root)?;
         let f = match surface {
             crate::Surface::Cli => crate::select_cli_folder(&registry, &selector)?,
@@ -183,6 +183,7 @@ impl Server {
             FolderAct::Appearance(act) => self.appearance(f, act)?,
             FolderAct::DeleteFolder => self.remove_connected_folder_when_settled(f, || {
                 amplefile_core::delete_managed_folder(&self.root, f, &id.to_string())
+                    .map_err(Into::into)
             })?,
             FolderAct::UnregisterFolder => self.remove_connected_folder_when_settled(f, || {
                 let pending = amplefile_core::unregister_folder(&self.root, f)?;
@@ -269,7 +270,7 @@ impl Server {
                     "files" => (true, false),
                     "chats" => (false, true),
                     _ => {
-                        return Err(io::Error::new(
+                        return Err(crate::HostError::with_kind(
                             io::ErrorKind::InvalidInput,
                             "Use all, files or chats for search scope.",
                         ));
@@ -297,6 +298,7 @@ impl Server {
                 let removed = self.automations.capture_removal(f, parent, &path);
                 let entry = self.with_settled_deletion(f, || {
                     amplefile_core::delete_entry(&self.root, f, &path, &id.to_string())
+                        .map_err(Into::into)
                 })?;
                 if entry.deleted
                     && let Some(removed) = removed

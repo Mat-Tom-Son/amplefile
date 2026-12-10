@@ -2,7 +2,7 @@
 //! same journal and verified transfer as a native managed deletion.
 use super::*;
 
-pub(super) fn transaction(claim: &str) -> io::Result<String> {
+pub(super) fn transaction(claim: &str) -> crate::CoreResult<String> {
     let id = claim
         .strip_prefix(".space-removal-")
         .and_then(|id| uuid::Uuid::parse_str(id).ok())
@@ -11,7 +11,7 @@ pub(super) fn transaction(claim: &str) -> io::Result<String> {
     Ok(format!("space-removal_{id}"))
 }
 
-pub(super) fn resume(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+pub(super) fn resume(state: &Path, lease: &OwnedFd) -> crate::CoreResult<()> {
     let (raw, data) = registry_data(state)?;
     let deferred = deferred(lease)?;
     for intent in raw["pendingRemovals"].as_array().into_iter().flatten() {
@@ -62,7 +62,7 @@ fn resume_one(
     lease: &OwnedFd,
     folder: &ConnectedFolder,
     intent: &Value,
-) -> io::Result<()> {
+) -> crate::CoreResult<()> {
     let expected = &intent["managedRootIdentity"];
     let base = std::fs::canonicalize(managed_base(state)?)?;
     if folder.root.parent() != Some(base.as_path())
@@ -74,9 +74,9 @@ fn resume_one(
         || expected["managedBaseRealPath"] != json!(base)
         || expected["realPath"] != json!(folder.root)
     {
-        return Err(invalid(
-            "The managed folder is outside its registered content directory.",
-        ));
+        return Err(
+            invalid("The managed folder is outside its registered content directory.").into(),
+        );
     }
     let episode = intent["transactionId"]
         .as_str()
@@ -86,7 +86,7 @@ fn resume_one(
         episode.strip_prefix("space-removal_").unwrap_or_default()
     );
     if transaction(&claim)? != episode {
-        return Err(invalid("Invalid managed folder removal claim."));
+        return Err(invalid("Invalid managed folder removal claim.").into());
     }
     let number = |key: &str| {
         expected[key]
@@ -110,7 +110,7 @@ fn resume_one(
         || pin(&root)? != identity
         || identity_from(json_at(&metadata, MANIFEST, 1024 * 1024)?)?.id != folder.id
     {
-        return Err(invalid("The claimed folder identity changed."));
+        return Err(invalid("The claimed folder identity changed.").into());
     }
     if already_claimed.is_none() {
         transfer(&parent, physical, &parent, &claim, &identity)?;

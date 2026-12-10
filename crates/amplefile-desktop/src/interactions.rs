@@ -171,7 +171,11 @@ impl FileManager {
             .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
             block = block
-                .children(q.header.as_ref().map(|header| caption(header.clone())))
+                .children(
+                    q.header
+                        .as_ref()
+                        .map(|header| WorkQuestion::heading(ui, header.clone())),
+                )
                 .child(WorkQuestion::prompt(ui, q.prompt.clone()));
             if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
                 block = block.child(caption(format!("Choose at least {minimum}.")));
@@ -269,10 +273,13 @@ impl FileManager {
                         q.prompt.clone(),
                         input,
                         cx,
-                        Input::new(input)
-                            .w_full()
-                            .disabled(form.sending || form.sent)
-                            .appearance(false),
+                        WorkQuestion::field_input(
+                            ui,
+                            Input::new(input)
+                                .w_full()
+                                .disabled(form.sending || form.sent)
+                                .appearance(false),
+                        ),
                     )
                     .properties(|node| node.set_role(accesskit::Role::MultilineTextInput))
                     .into_any_element(),
@@ -287,28 +294,36 @@ impl FileManager {
             );
         }
         let active_id = (turn, form.ask.id.clone());
-        Some(
-            block.child(
-                crate::views::row().child(
-                    Button::new("answer-interaction")
-                        .disabled(!form.can_stash() || form.values(cx).is_err())
-                        .primary()
-                        .min_h(SEARCH_TOOL_WIDTH)
-                        .px(SPACE_12)
-                        .accessible()
-                        .label(if form.sent {
-                            "Answer Sent"
-                        } else if form.sending {
-                            "Sending…"
-                        } else {
-                            "Send Answer"
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.submit_interaction(active_id.0, &active_id.1, cx);
-                        })),
-                ),
-            ),
-        )
+        let disabled = !form.can_stash() || form.values(cx).is_err();
+        let label = if form.sent {
+            "Answer Sent"
+        } else if form.sending {
+            "Sending…"
+        } else {
+            "Send Answer"
+        };
+        let button = WorkQuestion::answer(ui, "answer-interaction", label, disabled);
+        let action = crate::semantics::Description::new(
+            "answer-interaction",
+            accesskit::Role::Button,
+            label,
+        );
+        let button = if disabled {
+            action
+                .properties(|node| node.set_disabled())
+                .wrap(button)
+                .into_any_element()
+        } else {
+            action
+                .press(
+                    button,
+                    cx.listener(move |this, _, _, cx| {
+                        this.submit_interaction(active_id.0, &active_id.1, cx);
+                    }),
+                )
+                .into_any_element()
+        };
+        Some(block.child(crate::views::row().child(button)))
     }
     fn submit_interaction(&mut self, turn: Uuid, interaction: &str, cx: &mut Context<Self>) {
         let Some(form) = self

@@ -265,10 +265,13 @@ impl FileManager {
                             format!("Your answer to {}", question.text),
                             &input,
                             cx,
-                            Input::new(&input)
-                                .w_full()
-                                .disabled(sending)
-                                .appearance(false),
+                            WorkQuestion::field_input(
+                                ui,
+                                Input::new(&input)
+                                    .w_full()
+                                    .disabled(sending)
+                                    .appearance(false),
+                            ),
                         )
                         .into_any_element(),
                     })

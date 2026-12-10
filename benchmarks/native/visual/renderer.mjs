@@ -25,8 +25,11 @@ for (let i = 0; i < 80 && !target; i++) {
   try {
     const [port] = (await readFile(join(state, "DevToolsActivePort"), "utf8")).split("\n");
     assert.match(port, /^\d+$/);
-    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    target = pages.find(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"));
+    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(1000),
+    })).json();
+    target = pages.find(page => page.type === "page" && new URL(page.url).pathname === "/index.html"
+      && page.url.startsWith("amplefile-desktop://app/"));
   } catch { /* The renderer is still starting. */ }
   if (!target) await delay(125);
 }
@@ -50,3 +53,6 @@ await new Promise((resolve, reject) => {
   socket.addEventListener("error", reject);
 });
 socket.close();
+// The peer can keep the closing WebSocket referenced while the renderer
+// reloads. The acknowledged evaluation already wrote the preferences.
+process.exit(0);

@@ -46,7 +46,7 @@ impl Chip {
                 spread_radius: HAIRLINE,
             }])
             .text_color(p.text)
-            .child(icons::glyph("chat", SMALL_ICON).text_color(p.link))
+            .child(icons::glyph("suggest-chat", SMALL_ICON).text_color(p.link))
             .child(ui.ellipsis(value, Text::Body).flex_1());
         feedback(chip, ui, Some(p.control), disabled, Some(0.95))
     }

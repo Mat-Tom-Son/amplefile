@@ -35,9 +35,9 @@ impl Engine {
         owner: Option<&str>,
         task: Uuid,
         text: &str,
-    ) -> io::Result<Value> {
+    ) -> crate::EngineResult<Value> {
         if text.trim().is_empty() || text.len() > 1024 * 1024 {
-            return Err(invalid("Provide a steering message of up to 1 MiB."));
+            return Err(invalid("Provide a steering message of up to 1 MiB.").into());
         }
         let (tx, rx) = mpsc::sync_channel(1);
         let (chat, wait) = {
@@ -46,7 +46,7 @@ impl Engine {
             if active.record.connected_folder_id.as_deref() != owner
                 || (owner.is_none() && !active.record.is_agent)
             {
-                return Err(invalid("The running task belongs to another Chat."));
+                return Err(invalid("The running task belongs to another Chat.").into());
             }
             if active.cancelled.load(Ordering::Acquire)
                 || !active.record.can_steer
@@ -54,7 +54,8 @@ impl Engine {
             {
                 return Err(invalid(
                     "This harness is not accepting steering for the current turn.",
-                ));
+                )
+                .into());
             }
             let r = &active.record;
             let harness = r.request.harness;
@@ -100,7 +101,7 @@ impl Engine {
             json!({"taskId":task,"conversationId":chat,"messageId":format!("{receipt}-steer"),"accepted":true}),
         )
     }
-    pub(crate) fn steering_available(&self, id: Uuid) -> io::Result<()> {
+    pub(crate) fn steering_available(&self, id: Uuid) -> crate::EngineResult<()> {
         self.update(id, false, |r| r.can_steer = true)
     }
     pub(crate) fn take_steer(&self, id: Uuid) -> Option<Steer> {
@@ -138,7 +139,7 @@ impl Steering {
             && (Self::accepted_claude_prompt(v, &self.turn)
                 || (v["user_message_uuid"].is_null() && ids.as_array().is_none_or(Vec::is_empty)))
     }
-    pub fn launch(&mut self, wire: &mut Wire, request: Steer) -> io::Result<()> {
+    pub fn launch(&mut self, wire: &mut Wire, request: Steer) -> crate::EngineResult<()> {
         if Instant::now() >= request.deadline {
             let _ = request.done.send(Err(io::Error::new(
                 io::ErrorKind::TimedOut,
@@ -202,16 +203,16 @@ impl Steering {
                 }))
                 .map(|_| json!(id))
             }
-            _ => Err(invalid(
+            _ => Err(crate::EngineError::from(invalid(
                 "This harness does not expose acknowledged live steering.",
-            )),
+            ))),
         };
         match status {
             Ok(id) => self.waiting = Some((id, request)),
             Err(err) => {
                 let msg = err.to_string();
-                let _ = request.done.send(Err(err));
-                return Err(io::Error::other(msg));
+                let _ = request.done.send(Err(err.into()));
+                return Err(crate::EngineError::failure(msg));
             }
         }
         Ok(())
@@ -241,14 +242,14 @@ impl Steering {
                 if r["turnId"] == self.turn {
                     Ok(())
                 } else {
-                    Err(invalid("The external turn changed during steering."))
+                    Err(invalid("The external turn changed during steering.").into())
                 }
             }),
             Harness::Antigravity => crate::process::result(v).and_then(|r| {
                 if r["stopReason"] == "end_turn" {
                     Ok(())
                 } else {
-                    Err(invalid("Antigravity did not complete the steering prompt."))
+                    Err(invalid("Antigravity did not complete the steering prompt.").into())
                 }
             }),
             Harness::ClaudeCode => {
@@ -256,12 +257,12 @@ impl Steering {
                 Ok(())
             }
             Harness::Pi if v["success"] == true => Ok(()),
-            _ => Err(io::Error::other(
+            _ => Err(crate::EngineError::from(io::Error::other(
                 v["error"]
                     .as_str()
                     .unwrap_or("The harness refused the steering message.")
                     .to_owned(),
-            )),
+            ))),
         };
         let result = result.and_then(|()| {
             if let Some(id) = &steer.owner {
@@ -274,8 +275,9 @@ impl Steering {
             } else {
                 amplefile_core::append_agent_chat_message(&steer.base, &steer.chat, &steer.message)
             }
+            .map_err(crate::EngineError::from)
         });
-        let _ = steer.done.send(result);
+        let _ = steer.done.send(result.map_err(io::Error::from));
         true
     }
 }

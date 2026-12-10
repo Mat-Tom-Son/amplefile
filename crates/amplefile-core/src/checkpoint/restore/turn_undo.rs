@@ -122,7 +122,7 @@ fn pair(
     history: &OwnedFd,
     before: &str,
     after: &str,
-) -> io::Result<(Checkpoint, Checkpoint, Difference)> {
+) -> crate::CoreResult<(Checkpoint, Checkpoint, Difference)> {
     let mut rows = checkpoints(history)?;
     let mut take = |id: &str| -> io::Result<_> {
         let index = rows
@@ -142,7 +142,7 @@ pub fn worker_changes(
     folder: &ConnectedFolder,
     before: &str,
     after: &str,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let scope = Scope::new(state, folder, false)?;
     let history = scope
         .history(false)?
@@ -156,7 +156,7 @@ pub fn undo_worker_changes(
     folder: &ConnectedFolder,
     before: &str,
     after: &str,
-) -> io::Result<Value> {
+) -> crate::CoreResult<Value> {
     let scope = Scope::new(state, folder, false)?;
     let history = scope
         .history(false)?
@@ -211,7 +211,7 @@ pub fn undo_worker_changes(
             let paths = kept.into_iter().collect::<Vec<_>>().join(", ");
             return Err(invalid(&format!(
                 "Everything the Worker changed has changed again since, so nothing was undone: {paths}."
-            )));
+            )).into());
         }
         if !changes.no_earlier.is_empty() {
             let paths = changes
@@ -221,9 +221,9 @@ pub fn undo_worker_changes(
                 .join(", ");
             return Err(invalid(&format!(
                 "History holds no earlier version of what the Worker changed, because it was online-only when the turn began, so nothing was undone: {paths}."
-            )));
+            )).into());
         }
-        return Err(invalid("The Worker's turn changed nothing to undo."));
+        return Err(invalid("The Worker's turn changed nothing to undo.").into());
     }
     let directories: BTreeSet<_> = before.directories.iter().cloned().collect();
     before.files.retain(|f| expected.contains_key(&f.path));

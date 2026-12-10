@@ -159,7 +159,7 @@ pub(super) fn claude(
     result: &Value,
     model: Option<&str>,
     resumed: bool,
-) -> io::Result<Option<TurnUsage>> {
+) -> crate::EngineResult<Option<TurnUsage>> {
     if result["local_command"]
         .as_str()
         .is_some_and(|s| !s.is_empty())
@@ -184,7 +184,7 @@ pub(super) fn claude(
             match fs::read(&path) {
                 Ok(b) => serde_json::from_slice::<Ledger>(&b).ok(),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             }
         } else {
             None

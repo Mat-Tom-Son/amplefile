@@ -69,12 +69,13 @@ fn complete(root: &Path, bin: &Path) -> bool {
         && root.join("lib/node_modules/npm/package.json").is_file()
 }
 
-pub(crate) fn prepend(bin: &Path, path: &OsStr) -> io::Result<OsString> {
+pub(crate) fn prepend(bin: &Path, path: &OsStr) -> crate::EngineResult<OsString> {
     std::env::join_paths(std::iter::once(bin.to_owned()).chain(std::env::split_paths(path)))
         .map_err(io::Error::other)
+        .map_err(Into::into)
 }
 
-pub(super) fn ensure(state: &Path, op: &Operation) -> io::Result<Option<PathBuf>> {
+pub(super) fn ensure(state: &Path, op: &Operation) -> crate::EngineResult<Option<PathBuf>> {
     if let Some(bin) = bin(state) {
         return Ok(Some(bin));
     }
@@ -101,7 +102,7 @@ fn publish(
     sha256: &str,
     mut reader: impl Read,
     op: &Operation,
-) -> io::Result<PathBuf> {
+) -> crate::EngineResult<PathBuf> {
     let destination = root(state);
     let parent = state.join("engine/tools");
     private_dir(&parent)?;
@@ -121,16 +122,14 @@ fn publish(
         }
         total += n as u64;
         if total > MAX_ARCHIVE {
-            return Err(invalid("The Node runtime download is too large."));
+            return Err(invalid("The Node runtime download is too large.").into());
         }
         digest.update(&buf[..n]);
         output.write_all(&buf[..n])?;
     }
     drop(output);
     if format!("{:x}", digest.finalize()) != sha256 {
-        return Err(invalid(
-            "The Node runtime download did not match its checksum.",
-        ));
+        return Err(invalid("The Node runtime download did not match its checksum.").into());
     }
     let unpacked = stage.path().join("runtime");
     fs::create_dir(&unpacked)?;
@@ -148,14 +147,16 @@ fn publish(
     match fs::rename(&destination, stage.path().join("incomplete")) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     }
     fs::rename(&unpacked, &destination)?;
     directory.sync_all()?;
-    bin(state).ok_or_else(|| invalid("The installed Node runtime is incomplete."))
+    bin(state)
+        .ok_or_else(|| invalid("The installed Node runtime is incomplete."))
+        .map_err(Into::into)
 }
 
-fn unpack(download: &Path, prefix: &str, to: &Path, op: &Operation) -> io::Result<()> {
+fn unpack(download: &Path, prefix: &str, to: &Path, op: &Operation) -> crate::EngineResult<()> {
     let decoder = flate2::read::GzDecoder::new(fs::File::open(download)?);
     let mut archive = tar::Archive::new(decoder);
     let mut bytes = 0u64;
@@ -176,7 +177,7 @@ fn unpack(download: &Path, prefix: &str, to: &Path, op: &Operation) -> io::Resul
             .components()
             .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
-            return Err(invalid("Invalid path in the Node runtime archive."));
+            return Err(invalid("Invalid path in the Node runtime archive.").into());
         }
         let target = to.join(relative);
         let kind = entry.header().entry_type();
@@ -185,7 +186,7 @@ fn unpack(download: &Path, prefix: &str, to: &Path, op: &Operation) -> io::Resul
         } else if kind.is_file() {
             bytes = bytes.saturating_add(entry.size());
             if bytes > MAX_UNPACKED {
-                return Err(invalid("The unpacked Node runtime is too large."));
+                return Err(invalid("The unpacked Node runtime is too large.").into());
             }
             if let Some(dir) = target.parent() {
                 fs::create_dir_all(dir)?;
@@ -194,7 +195,7 @@ fn unpack(download: &Path, prefix: &str, to: &Path, op: &Operation) -> io::Resul
             io::copy(&mut entry, &mut output)?;
             output.sync_all()?;
         } else {
-            return Err(invalid("Unexpected file type in the Node runtime archive."));
+            return Err(invalid("Unexpected file type in the Node runtime archive.").into());
         }
     }
     let bin = to.join("bin");

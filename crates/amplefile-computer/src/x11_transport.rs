@@ -68,6 +68,7 @@ impl Stream for BoundedStream {
             let remaining = self.budget.remaining()?;
             let interval = remaining.min(Duration::from_millis(50));
             // The descriptor belongs to the wrapped stream for the whole poll.
+            // SAFETY: The wrapped stream owns the descriptor and fd is writable for one result.
             let result = unsafe { libc::poll(&mut fd, 1, interval.as_millis().max(1) as i32) };
             if result > 0 {
                 return Ok(());

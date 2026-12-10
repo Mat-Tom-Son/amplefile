@@ -22,7 +22,7 @@ pub fn checkpoint_handoff(
     before: &str,
     after: &str,
     matches: impl Fn(&str) -> bool,
-) -> io::Result<CheckpointHandoff> {
+) -> crate::CoreResult<CheckpointHandoff> {
     let scope = Scope::new(state, folder, false)?;
     let missing = |id| {
         invalid(&format!(
@@ -60,7 +60,7 @@ pub fn checkpoint_handoff(
             return Err(invalid(&format!(
                 "The {label} checkpoint skipped {count} file(s) matching this handoff (first: {}), so the created files cannot be proven complete. Check that path in History or select the source paths explicitly.",
                 first.path
-            )));
+            )).into());
         }
     }
     let prior: std::collections::HashMap<_, _> = pre

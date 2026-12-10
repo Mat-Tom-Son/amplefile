@@ -17,8 +17,6 @@ impl FileManager {
     }
 
     fn agent_header(&self, cx: &Context<Self>) -> gpui::Div {
-        use gpui_component::tooltip::Tooltip;
-
         let history = self
             .agent_history
             .as_ref()
@@ -65,7 +63,7 @@ impl FileManager {
                     .id("agent-title")
                     .flex_1()
                     .when(!history, |label| {
-                        label.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                        label.tooltip(move |_w, cx| crate::controls::tooltip(title.clone(), cx))
                     }),
             ),
         )

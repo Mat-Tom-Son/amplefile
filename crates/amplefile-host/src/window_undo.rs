@@ -15,9 +15,10 @@ use uuid::Uuid;
 fn changed(s: &str) -> io::Error {
     io::Error::other(s)
 }
-fn text<'a>(v: &'a Value, k: &str) -> io::Result<&'a str> {
+fn text<'a>(v: &'a Value, k: &str) -> crate::HostResult<&'a str> {
     v[k].as_str()
         .ok_or_else(|| changed("The file operation did not report its recovery details."))
+        .map_err(Into::into)
 }
 fn items<'a>(v: &'a Value, k: &str) -> impl DoubleEndedIterator<Item = &'a Value> {
     v[k].as_array().into_iter().flatten()
@@ -29,7 +30,7 @@ struct Place {
     owner: Option<String>,
 }
 impl Place {
-    fn new(s: &Server, r: &Registry, path: &Path) -> io::Result<Self> {
+    fn new(s: &Server, r: &Registry, path: &Path) -> crate::HostResult<Self> {
         let parent = path
             .parent()
             .ok_or_else(|| changed("Missing parent."))?
@@ -43,12 +44,13 @@ impl Place {
             owner,
         })
     }
-    fn check(&self, s: &Server, r: &Registry) -> io::Result<()> {
+    fn check(&self, s: &Server, r: &Registry) -> crate::HostResult<()> {
         let now = Self::new(s, r, &self.path)?;
         if now.parent != self.parent || now.owner != self.owner || now.path != self.path {
             return Err(changed(
                 "The original folder or its Connected Folder registration changed.",
-            ));
+            )
+            .into());
         }
         Ok(())
     }
@@ -57,7 +59,7 @@ impl Place {
         &self,
         s: &Server,
         r: &Registry,
-    ) -> io::Result<(std::os::fd::OwnedFd, &std::ffi::OsStr)> {
+    ) -> crate::HostResult<(std::os::fd::OwnedFd, &std::ffi::OsStr)> {
         use rustix::fs::{Mode, OFlags, fstat, open};
         self.check(s, r)?;
         let path = self
@@ -75,7 +77,7 @@ impl Place {
         )?;
         let actual = fstat(&parent)?;
         if (actual.st_dev as u64, actual.st_ino as u64) != self.parent {
-            return Err(changed("The original folder changed."));
+            return Err(changed("The original folder changed.").into());
         }
         Ok((parent, name))
     }
@@ -88,14 +90,14 @@ struct MoveTarget {
     anchors: Vec<(PathBuf, (u64, u64))>,
 }
 impl MoveTarget {
-    fn new(s: &Server, r: &Registry, path: &Path) -> io::Result<Self> {
+    fn new(s: &Server, r: &Registry, path: &Path) -> crate::HostResult<Self> {
         if !path.is_absolute()
             || path
                 .components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
             || core::is_reserved_path(path)
         {
-            return Err(changed("Choose an ordinary original location."));
+            return Err(changed("Choose an ordinary original location.").into());
         }
         let parent = path.parent().ok_or_else(|| changed("Missing parent."))?;
         let owner = r.context(parent).map(|f| f.id.clone());
@@ -112,10 +114,10 @@ impl MoveTarget {
             let m = match fs::symlink_metadata(dir) {
                 Ok(m) => m,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             };
             if !m.is_dir() || dir.canonicalize()? != dir {
-                return Err(changed("The original folder path contains a link."));
+                return Err(changed("The original folder path contains a link.").into());
             }
             let id = (m.dev(), m.ino());
             if anchors
@@ -134,7 +136,7 @@ impl MoveTarget {
             }
         }
         if anchors.is_empty() {
-            return Err(changed("The original folder is unavailable."));
+            return Err(changed("The original folder is unavailable.").into());
         }
         let target = Self {
             path: path.into(),
@@ -150,11 +152,9 @@ impl MoveTarget {
         target.scope(s, r, &anchor.join(next))?;
         Ok(target)
     }
-    fn scope(&self, s: &Server, r: &Registry, path: &Path) -> io::Result<()> {
+    fn scope(&self, s: &Server, r: &Registry, path: &Path) -> crate::HostResult<()> {
         if s.window_scope(r, path, true)?.map(|f| &f.id) != self.owner.as_ref() {
-            return Err(changed(
-                "The original destination changed Connected Folders.",
-            ));
+            return Err(changed("The original destination changed Connected Folders.").into());
         }
         Ok(())
     }
@@ -163,7 +163,7 @@ impl MoveTarget {
         s: &Server,
         r: &Registry,
         made: &std::collections::HashMap<PathBuf, (u64, u64)>,
-    ) -> io::Result<core::MoveParents> {
+    ) -> crate::HostResult<core::MoveParents> {
         let parent = self
             .path
             .parent()
@@ -172,7 +172,7 @@ impl MoveTarget {
             let m = match fs::symlink_metadata(dir) {
                 Ok(m) => m,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             };
             let recorded = made
                 .get(dir)
@@ -180,15 +180,16 @@ impl MoveTarget {
                 .or_else(|| self.anchors.iter().find(|(d, _)| d == dir).map(|(_, k)| *k));
             let id = (m.dev(), m.ino());
             if !m.is_dir() || dir.canonicalize()? != dir || recorded != Some(id) {
-                return Err(changed(
-                    "A different folder occupies the original destination.",
-                ));
+                return Err(
+                    changed("A different folder occupies the original destination.").into(),
+                );
             }
-            return core::recreate_move_parents(dir, id, parent, |p| self.scope(s, r, p));
+            return core::recreate_move_parents(dir, id, parent, |p| {
+                self.scope(s, r, p).map_err(Into::into)
+            })
+            .map_err(Into::into);
         }
-        Err(changed(
-            "The original location has no remaining parent folder.",
-        ))
+        Err(changed("The original location has no remaining parent folder.").into())
     }
 }
 enum Step {
@@ -327,19 +328,19 @@ impl Tokens {
     }
 }
 impl Server {
-    fn history_step(&self, r: &Registry, owner: &str, id: &str) -> io::Result<Step> {
+    fn history_step(&self, r: &Registry, owner: &str, id: &str) -> crate::HostResult<Step> {
         let f = r.select(owner)?;
         Ok(Step::History(
             f.clone(),
             core::checkpoint_guard(&self.root, f, id)?,
         ))
     }
-    fn remove_step(&self, r: &Registry, path: &Path) -> io::Result<Step> {
+    fn remove_step(&self, r: &Registry, path: &Path) -> crate::HostResult<Step> {
         let at = Place::new(self, r, path)?;
         let stamp = core::entry_tree_stamp(&at.path)?;
         Ok(Step::Remove { at, stamp })
     }
-    fn move_step(&self, r: &Registry, current: &Path, previous: &Path) -> io::Result<Step> {
+    fn move_step(&self, r: &Registry, current: &Path, previous: &Path) -> crate::HostResult<Step> {
         let from = Place::new(self, r, current)?;
         let to = MoveTarget::new(self, r, previous)?;
         let identity = Entry::open(&from.path)?.identity();
@@ -361,7 +362,12 @@ impl Server {
             Err(e) => out["fileUndo"] = json!({"unavailable":e.to_string()}),
         }
     }
-    fn inverse_for(&self, r: &Registry, a: &WindowAction, v: &Value) -> io::Result<Option<Plan>> {
+    fn inverse_for(
+        &self,
+        r: &Registry,
+        a: &WindowAction,
+        v: &Value,
+    ) -> crate::HostResult<Option<Plan>> {
         let mut steps = vec![];
         let mut incomplete = None;
         let label = match a {
@@ -468,7 +474,8 @@ impl Server {
                 if v["sourceRetained"] == true {
                     return Err(changed(
                         "The original is still in Trash. The restored copy remains in its folder.",
-                    ));
+                    )
+                    .into());
                 }
                 if let Some(row) = v["restorePoint"].as_object() {
                     let row = Value::Object(row.clone());
@@ -500,7 +507,8 @@ impl Server {
                         } else {
                             "could not be kept in Trash"
                         }
-                    )));
+                    ))
+                    .into());
                 }
                 let incomplete_move = items(v, "partlyRemoved").next().is_some()
                     || items(v, "leftInTarget").next().is_some()
@@ -511,7 +519,7 @@ impl Server {
                 if incomplete_move {
                     let note = "Some sources were retained or only partly removed. Their copies remain in the destination.";
                     if !moving {
-                        return Err(changed(note));
+                        return Err(changed(note).into());
                     }
                     incomplete = Some(note.to_owned());
                 }
@@ -552,7 +560,7 @@ impl Server {
                             if moving {
                                 return Err(changed(
                                     "The move merged content across folders. Its completed items can be restored individually.",
-                                ));
+                                ).into());
                             }
                             steps.push(self.remove_step(r, path)?);
                         }
@@ -594,7 +602,7 @@ impl Server {
         r: &Registry,
         id: Uuid,
         receipt: Uuid,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let mut plan = self
             .file_undo
             .lock()
@@ -651,7 +659,7 @@ impl Server {
                         plan.steps.pop_front();
                         continue;
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => return Err(e.into()),
                 };
                 let step = plan
                     .steps
@@ -721,7 +729,7 @@ impl Server {
                 return Ok(out);
             }
             if completed == 0 {
-                return Err(e);
+                return Err(e.into());
             }
             out["partial"] = json!(true);
             out["error"] = json!(e.to_string());
@@ -735,7 +743,7 @@ impl Server {
             }
             let message = notes.join(" ");
             if completed == 0 {
-                return Err(changed(&message));
+                return Err(changed(&message).into());
             }
             out["partial"] = json!(true);
             out["error"] = json!(message);
@@ -751,7 +759,7 @@ impl Server {
         step: &Step,
         receipt: Uuid,
         created_parents: &mut std::collections::HashMap<PathBuf, (u64, u64)>,
-    ) -> io::Result<Step> {
+    ) -> crate::HostResult<Step> {
         match step {
             Step::History(f, guard) => {
                 let result = core::restore_guarded_checkpoint(&self.root, f, guard)?;
@@ -798,7 +806,8 @@ impl Server {
                 if &core::entry_tree_stamp(&at.path)? != stamp {
                     return Err(changed(
                         "The item changed after this operation and was left in place.",
-                    ));
+                    )
+                    .into());
                 }
                 entry.check()?;
                 if let Some(o) = &at.owner {
@@ -836,7 +845,7 @@ impl Server {
                 let (parent, name) = at.open_parent(self, r)?;
                 let current = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
                 if (current.st_dev as u64, current.st_ino as u64) != *identity {
-                    return Err(changed("The new folder has changed and was left in place."));
+                    return Err(changed("The new folder has changed and was left in place.").into());
                 }
                 unlinkat(&parent, name, AtFlags::REMOVEDIR)?;
                 Ok(Step::CreateEmptyFolder(at.clone()))

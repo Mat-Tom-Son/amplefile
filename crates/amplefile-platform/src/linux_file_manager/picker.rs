@@ -5,7 +5,7 @@ use super::{PICKER_BUS, problem};
 use async_channel::{Receiver, Sender};
 use std::{
     collections::{HashMap, HashSet},
-    env, fs, io,
+    env, fs,
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
@@ -75,14 +75,16 @@ fn bytes_path(bytes: Vec<u8>) -> Option<PathBuf> {
     let p = PathBuf::from(std::ffi::OsString::from_vec(b.to_owned()));
     p.is_absolute().then_some(p)
 }
-fn leaf(s: &str) -> io::Result<&str> {
+fn leaf(s: &str) -> crate::PlatformResult<&str> {
     if s.is_empty() || matches!(s, "." | "..") || s.contains(['\0', '/']) || s.len() > 255 {
-        return Err(problem("Enter a file name without a slash."));
+        return Err(problem("Enter a file name without a slash.").into());
     }
     Ok(s)
 }
-fn owned<T: Into<Value<'static>>>(v: T) -> io::Result<OwnedValue> {
-    OwnedValue::try_from(v.into()).map_err(problem)
+fn owned<T: Into<Value<'static>>>(v: T) -> crate::PlatformResult<OwnedValue> {
+    OwnedValue::try_from(v.into())
+        .map_err(problem)
+        .map_err(Into::into)
 }
 fn mime_parents() -> &'static HashMap<String, Vec<String>> {
     static PARENTS: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
@@ -155,27 +157,27 @@ impl Request {
                 _ => false,
             })
     }
-    pub fn save_target(&self, folder: &Path, name: &str) -> io::Result<PathBuf> {
+    pub fn save_target(&self, folder: &Path, name: &str) -> crate::PlatformResult<PathBuf> {
         let target = folder.join(leaf(name)?);
         if target.is_dir() {
-            return Err(problem("A folder already has that name."));
+            return Err(problem("A folder already has that name.").into());
         }
         if fs::symlink_metadata(&target).is_ok() && !target.is_file() {
-            return Err(problem("Choose a regular file or a new name."));
+            return Err(problem("Choose a regular file or a new name.").into());
         }
         Ok(target)
     }
 
-    fn paths(&self, s: &Selection) -> io::Result<Vec<PathBuf>> {
+    fn paths(&self, s: &Selection) -> crate::PlatformResult<Vec<PathBuf>> {
         let folder = &s.folder;
         if !folder.is_absolute() || !folder.is_dir() {
-            return Err(problem("Choose an existing folder."));
+            return Err(problem("Choose an existing folder.").into());
         }
         if matches!(self.mode, Mode::Save) {
             return Ok(vec![self.save_target(folder, &s.save_name)?]);
         }
         if (!self.multiple && s.names.len() > 1) || s.names.len() > 4096 {
-            return Err(problem("Choose one item."));
+            return Err(problem("Choose one item.").into());
         }
         let mut selected = vec![];
         for n in &s.names {
@@ -185,9 +187,7 @@ impl Request {
             } else {
                 !p.is_file()
             } {
-                return Err(problem(
-                    "The selection has changed. Choose an existing item.",
-                ));
+                return Err(problem("The selection has changed. Choose an existing item.").into());
             }
             selected.push(p);
         }
@@ -195,9 +195,7 @@ impl Request {
             selected.push(folder.clone());
         }
         if selected.is_empty() {
-            return Err(problem(
-                "The selection has changed. Choose an existing item.",
-            ));
+            return Err(problem("The selection has changed. Choose an existing item.").into());
         }
         if !matches!(self.mode, Mode::SaveFiles) {
             return Ok(selected);
@@ -216,7 +214,7 @@ impl Request {
             while fs::symlink_metadata(&dest).is_ok() || used.contains(&dest) {
                 i += 1;
                 if i > 10000 {
-                    return Err(problem("Choose a different destination folder."));
+                    return Err(problem("Choose a different destination folder.").into());
                 }
                 dest = selected[0].join(format!("{stem} ({i}){suffix}"));
             }
@@ -225,7 +223,7 @@ impl Request {
         }
         Ok(result)
     }
-    pub fn accept(&self, s: Selection) -> io::Result<()> {
+    pub fn accept(&self, s: Selection) -> crate::PlatformResult<()> {
         let paths = self.paths(&s)?;
         self.reply
             .try_send(Outcome::Selected {
@@ -234,6 +232,7 @@ impl Request {
                 choices: s.choices,
             })
             .map_err(|_| problem("The file request has ended."))
+            .map_err(Into::into)
     }
 }
 struct Backend {
@@ -503,7 +502,7 @@ impl Backend {
         .await
     }
 }
-pub fn start() -> io::Result<(zbus::blocking::Connection, Receiver<Event>)> {
+pub fn start() -> crate::PlatformResult<(zbus::blocking::Connection, Receiver<Event>)> {
     let (events, rx) = async_channel::bounded(64);
     let c = zbus::blocking::connection::Builder::session()
         .map_err(problem)?

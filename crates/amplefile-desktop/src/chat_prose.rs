@@ -485,7 +485,7 @@ impl Render for Prose {
                     .tooltip(if copied { "Copied Code" } else { "Copy Code" })
                     .child(
                         gpui::svg()
-                            .path(if copied { "check" } else { "copy" })
+                            .path(if copied { "check-20" } else { "copy" })
                             .size(SPACE_14)
                             .text_color(style::rgb(Color::TextMuted)),
                     )

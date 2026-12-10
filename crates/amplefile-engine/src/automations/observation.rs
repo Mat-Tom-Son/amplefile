@@ -16,7 +16,7 @@ impl Watch {
         trigger: &Value,
         scan: io::Result<Snapshot>,
         ms: u64,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let saved = saved_snapshot::Saved::new(root, id, trigger)?;
         let keep = trigger["ifMissed"] == "run";
         let current = match scan {
@@ -24,7 +24,7 @@ impl Watch {
             Err(error) => {
                 self.begin_gap("unavailable", keep);
                 self.error = Some(error.to_string());
-                return Err(error);
+                return Err(error.into());
             }
         };
         self.observation_revision = Arc::default();
@@ -142,7 +142,13 @@ impl Automations {
                     continue; // A concurrent observation already updated this watch.
                 }
                 let watch = state.watch.entry(id.clone()).or_default();
-                if let Err(error) = watch.refresh(&self.inner.root, &id, &trigger, scan, now()) {
+                if let Err(error) = watch.refresh(
+                    &self.inner.root,
+                    &id,
+                    &trigger,
+                    scan.map_err(std::io::Error::from),
+                    now(),
+                ) {
                     eprintln!(
                         "AmpleFile could not observe the Automation folder before a run: {error}"
                     );

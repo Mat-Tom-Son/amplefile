@@ -99,11 +99,11 @@ impl CliFile {
         ))
     }
 
-    pub fn read(self, path: &Path) -> io::Result<String> {
+    pub fn read(self, path: &Path) -> crate::HostResult<String> {
         self.read_from(Path::new(""), path)
     }
 
-    fn read_from(self, cwd: &Path, path: &Path) -> io::Result<String> {
+    fn read_from(self, cwd: &Path, path: &Path) -> crate::HostResult<String> {
         let flag = self.flag();
         let unreadable = |error: io::Error| {
             if matches!(self, Self::Data) && error.kind() == io::ErrorKind::NotFound {
@@ -172,7 +172,7 @@ impl CliFile {
             .read_to_end(&mut bytes)
             .map_err(unreadable)?;
         if bytes.len() > self.limit() {
-            return Err(self.too_long());
+            return Err(self.too_long().into());
         }
         let text = String::from_utf8(bytes).map_err(|_| {
             if matches!(self, Self::Message) {
@@ -185,7 +185,8 @@ impl CliFile {
             return Err(invalid(format!(
                 "{flag} {} contains unsupported control characters.",
                 path.display()
-            )));
+            ))
+            .into());
         }
         if matches!(self, Self::Instructions)
             && text
@@ -194,41 +195,43 @@ impl CliFile {
                 .count()
                 > Self::INSTRUCTION_UNITS
         {
-            return Err(self.too_long());
+            return Err(self.too_long().into());
         }
         if !matches!(self, Self::Instructions | Self::Message | Self::Data)
             && text.trim().is_empty()
         {
-            return Err(invalid(format!("{flag} {} is empty.", path.display())));
+            return Err(invalid(format!("{flag} {} is empty.", path.display())).into());
         }
         Ok(text)
     }
 }
 
 impl ActText {
-    pub(crate) fn resolve_file(&mut self, input: CliFile) -> io::Result<()> {
+    pub(crate) fn resolve_file(&mut self, input: CliFile) -> crate::HostResult<()> {
         if let Self::File(InputPath { cwd, path }) = self {
             *self = Self::Inline(input.read_from(cwd, path)?);
         }
         Ok(())
     }
 
-    pub(crate) fn inline(&self) -> io::Result<&str> {
+    pub(crate) fn inline(&self) -> crate::HostResult<&str> {
         match self {
             Self::Inline(text) => Ok(text),
-            Self::File(_) => Err(invalid(
-                "Act text must be resolved before the command runs.",
-            )),
+            Self::File(_) => {
+                Err(invalid("Act text must be resolved before the command runs.").into())
+            }
         }
     }
 }
 
-pub(crate) fn result_data(file: &InputPath) -> io::Result<Value> {
+pub(crate) fn result_data(file: &InputPath) -> crate::HostResult<Value> {
     let text = CliFile::Data.read_from(&file.cwd, &file.path)?;
-    serde_json::from_str(&text).map_err(|_| {
-        invalid(format!(
-            "--data @{}: the file is not valid JSON.",
-            file.path.display()
-        ))
-    })
+    serde_json::from_str(&text)
+        .map_err(|_| {
+            invalid(format!(
+                "--data @{}: the file is not valid JSON.",
+                file.path.display()
+            ))
+        })
+        .map_err(crate::HostError::from)
 }

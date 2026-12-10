@@ -13,8 +13,11 @@ use gpui::{
     Div, ElementId, PressTransition, Rgba, SharedString, Stateful, StyleTransition, div,
     prelude::*, px, svg,
 };
-use gpui_component::tooltip::Tooltip;
 use std::time::Duration;
+
+pub(crate) fn tooltip(label: impl Into<SharedString>, cx: &mut gpui::App) -> gpui::AnyView {
+    amplefile_desktop::ui::Tooltip::view(appearance::ui(), label, cx)
+}
 
 pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     fn control_feedback(self) -> Self {
@@ -96,7 +99,7 @@ pub(crate) fn focus_ring(color: impl Into<gpui::Hsla>, spread: f32) -> gpui::Box
 pub(crate) fn spinner(id: impl Into<ElementId>, size: f32) -> gpui::AnyElement {
     use gpui::AnimationExt;
     let glyph = svg()
-        .path("refresh")
+        .path("spinner")
         .size(px(size))
         .flex_shrink_0()
         .text_color(appearance::rgb(Color::TextMuted));
@@ -117,39 +120,50 @@ pub(crate) fn spinner(id: impl Into<ElementId>, size: f32) -> gpui::AnyElement {
     }
 }
 
-pub(crate) fn icon_button(
-    id: impl Into<ElementId>,
+pub(crate) fn agent_composer_button(
     label: &'static str,
-    glyph: &'static str,
-    selected: bool,
+    running: bool,
     enabled: bool,
-    press: Option<f32>,
 ) -> Stateful<Div> {
-    let surface = crate::appearance::rgb(Color::ButtonHover);
+    let accent = appearance::accent_roles();
     div()
-        .id(id)
+        .id("send-stop")
         .flex()
         .items_center()
         .justify_center()
-        .size(px(30.))
+        .size(px(28.))
         .rounded_full()
-        .when(selected, |b| b.bg(surface))
-        .map(|b| {
-            if enabled {
-                b.pointer_tint(selected.then_some(surface))
-            } else {
-                b.opacity(0.45)
-            }
+        .text_color(if enabled {
+            gpui::rgb(accent.on_solid)
+        } else {
+            appearance::rgb(Color::TextMuted)
         })
-        .transition_feedback(110, press.filter(|_| enabled))
+        .bg(if enabled {
+            gpui::rgb(accent.solid)
+        } else {
+            appearance::rgb(Color::ControlSelected)
+        })
+        .when(enabled, |button| {
+            button
+                .cursor_default()
+                .hover(move |mut style| {
+                    style.paint_brightness = Some(if running { 1.08 } else { 1.06 });
+                    style
+                })
+                .when(!running, |button| {
+                    button.active(|mut style| {
+                        style.paint_brightness = Some(0.92);
+                        style
+                    })
+                })
+        })
+        .transition_feedback(110, enabled.then_some(CONTROL_PRESS_SCALE))
         .child(
             svg()
-                .path(glyph)
-                .size(px(16.))
-                .flex_shrink_0()
-                .text_color(crate::appearance::rgb(Color::Text)),
+                .path(if running { "stop" } else { "send" })
+                .size(px(if running { 10. } else { 14. })),
         )
-        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+        .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
 }
 
 pub(crate) fn text_button(

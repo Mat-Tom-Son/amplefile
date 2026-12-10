@@ -42,7 +42,7 @@ impl Wire {
         args: &[OsString],
         cwd: &Path,
         cancelled: Arc<AtomicBool>,
-    ) -> io::Result<Self> {
+    ) -> crate::EngineResult<Self> {
         command
             .args(args)
             .current_dir(cwd)
@@ -126,7 +126,7 @@ impl Wire {
                                 "The harness sent invalid JSON.",
                             )),
                         },
-                        Err(e) => Err(e),
+                        Err(e) => Err(std::io::Error::from(e)),
                     };
                     line.clear();
                     let failed = message.is_err();
@@ -144,22 +144,28 @@ impl Wire {
     pub(crate) fn stopped(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
     }
-    pub fn send(&mut self, value: Value) -> io::Result<()> {
+    pub fn send(&mut self, value: Value) -> crate::EngineResult<()> {
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
         self.send_bytes(bytes)
     }
-    pub(crate) fn send_bytes(&mut self, bytes: Vec<u8>) -> io::Result<()> {
+    pub(crate) fn send_bytes(&mut self, bytes: Vec<u8>) -> crate::EngineResult<()> {
         self.input
             .as_ref()
             .ok_or_else(|| io::Error::other("The harness input is closed."))?
             .try_send(bytes)
             .map_err(|_| io::Error::other("The harness stopped accepting commands."))
+            .map_err(Into::into)
     }
     pub fn close_input(&mut self) {
         self.input.take();
     }
-    pub fn steering(&mut self, harness: Harness, session: &str, turn_id: &str) -> io::Result<()> {
+    pub fn steering(
+        &mut self,
+        harness: Harness,
+        session: &str,
+        turn_id: &str,
+    ) -> crate::EngineResult<()> {
         if let Some((engine, id)) = &self.turn {
             engine.update(*id, false, |r| r.can_steer = true)?;
         }
@@ -170,7 +176,7 @@ impl Wire {
     pub fn acp_steer_id(&self) -> Option<u64> {
         self.steering.as_ref()?.acp_prompt()
     }
-    pub fn settle_acp_steer(&mut self, v: &Value, retry: bool) -> io::Result<()> {
+    pub fn settle_acp_steer(&mut self, v: &Value, retry: bool) -> crate::EngineResult<()> {
         if self.steering.as_mut().is_some_and(|s| s.resolve(v))
             && retry
             && let Some((engine, id)) = &self.turn
@@ -190,7 +196,7 @@ impl Wire {
     pub fn set_cancel(&mut self, command: Value) {
         self.cancel = Some(command);
     }
-    pub fn next(&mut self, deadline: Option<Instant>) -> io::Result<Value> {
+    pub fn next(&mut self, deadline: Option<Instant>) -> crate::EngineResult<Value> {
         loop {
             if self.cancelled.load(Ordering::Acquire) {
                 if let Some(value) = self.cancel.take()
@@ -211,7 +217,7 @@ impl Wire {
                         }
                     }
                 }
-                return Err(io::Error::new(
+                return Err(crate::EngineError::with_kind(
                     io::ErrorKind::Interrupted,
                     "The turn was stopped.",
                 ));
@@ -244,7 +250,7 @@ impl Wire {
                 .chain(self.deadline)
                 .any(|d| Instant::now() >= d)
             {
-                return Err(io::Error::new(
+                return Err(crate::EngineError::with_kind(
                     io::ErrorKind::TimedOut,
                     "The harness did not finish connecting in time.",
                 ));
@@ -262,10 +268,10 @@ impl Wire {
                     }
                     continue;
                 }
-                Ok(result) => return result,
+                Ok(result) => return result.map_err(Into::into),
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(io::Error::new(
+                    return Err(crate::EngineError::with_kind(
                         io::ErrorKind::UnexpectedEof,
                         "The harness closed before completing its turn.",
                     ));
@@ -273,13 +279,13 @@ impl Wire {
             }
         }
     }
-    pub fn request(&mut self, method: &str, params: Value) -> io::Result<u64> {
+    pub fn request(&mut self, method: &str, params: Value) -> crate::EngineResult<u64> {
         self.next_id += 1;
         let id = self.next_id;
         self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
         Ok(id)
     }
-    pub fn call(&mut self, method: &str, params: Value) -> io::Result<Value> {
+    pub fn call(&mut self, method: &str, params: Value) -> crate::EngineResult<Value> {
         let id = self.request(method, params)?;
         let deadline = Instant::now() + SETUP;
         loop {
@@ -296,7 +302,7 @@ impl Wire {
     pub fn session(&mut self, id: &str) {
         self.session = Some(id.into());
     }
-    pub fn interaction(&mut self, value: &Value) -> io::Result<bool> {
+    pub fn interaction(&mut self, value: &Value) -> crate::EngineResult<bool> {
         if let Some(own) = &self.session
             && ["threadId", "sessionId"]
                 .iter()
@@ -313,7 +319,11 @@ impl Wire {
         }
         self.scoped_interaction(value, None)
     }
-    pub fn scoped_interaction(&mut self, value: &Value, child: Option<&str>) -> io::Result<bool> {
+    pub fn scoped_interaction(
+        &mut self,
+        value: &Value,
+        child: Option<&str>,
+    ) -> crate::EngineResult<bool> {
         let Some((engine, turn)) = &self.turn else {
             return Ok(false);
         };
@@ -321,7 +331,7 @@ impl Wire {
             return Ok(false);
         };
         if self.pending.is_some() {
-            return Err(io::Error::other(
+            return Err(crate::EngineError::failure(
                 "The harness requested two simultaneous interactions.",
             ));
         }
@@ -332,7 +342,7 @@ impl Wire {
         self.pending = Some(p);
         Ok(true)
     }
-    pub fn wait_for_acp_compact(&mut self, session: &str) -> io::Result<()> {
+    pub fn wait_for_acp_compact(&mut self, session: &str) -> crate::EngineResult<()> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             if let Some((id, offered)) = &self.acp_compaction
@@ -341,9 +351,10 @@ impl Wire {
                 return if *offered {
                     Ok(())
                 } else {
-                    Err(crate::invalid(
-                        "This harness does not offer /compact for this Chat.",
-                    ))
+                    Err(
+                        crate::invalid("This harness does not offer /compact for this Chat.")
+                            .into(),
+                    )
                 };
             }
             match self.next(Some(deadline)) {
@@ -351,13 +362,14 @@ impl Wire {
                 Err(error) if error.kind() == io::ErrorKind::TimedOut => {
                     return Err(crate::invalid(
                         "This harness does not offer /compact for this Chat.",
-                    ));
+                    )
+                    .into());
                 }
                 Err(error) => return Err(error),
             }
         }
     }
-    pub fn record_acp_compaction(&self) -> io::Result<()> {
+    pub fn record_acp_compaction(&self) -> crate::EngineResult<()> {
         if let Some((session, offered)) = &self.acp_compaction
             && self.session.as_deref() == Some(session.as_str())
             && let Some((engine, turn)) = &self.turn
@@ -369,7 +381,7 @@ impl Wire {
         Ok(())
     }
 
-    pub fn handle_server_request(&mut self, value: &Value) -> io::Result<()> {
+    pub fn handle_server_request(&mut self, value: &Value) -> crate::EngineResult<()> {
         let params = &value["params"];
         if value["method"] == "session/update"
             && params["update"]["sessionUpdate"] == "available_commands_update"
@@ -389,7 +401,7 @@ impl Wire {
         self.decline_server_request(value)
     }
 
-    pub fn decline_server_request(&mut self, value: &Value) -> io::Result<()> {
+    pub fn decline_server_request(&mut self, value: &Value) -> crate::EngineResult<()> {
         const FEEDBACK: &str = "Ask the person through AmpleFile’s chat ask verb.";
         let response = if value["type"] == "control_request"
             && value["request"]["subtype"] == "can_use_tool"
@@ -449,7 +461,7 @@ impl Wire {
             if error.kind() == io::ErrorKind::Interrupted {
                 error
             } else {
-                io::Error::other("The harness requested input outside this Chat. Continue the Chat and ask the Worker to use chat ask.")
+                crate::EngineError::failure("The harness requested input outside this Chat. Continue the Chat and ask the Worker to use chat ask.")
             }
         })
     }
@@ -474,7 +486,10 @@ impl Drop for Wire {
         let _ = self.child.wait();
     }
 }
-pub(crate) fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<bool> {
+pub(crate) fn read_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+) -> crate::EngineResult<bool> {
     let before = line.len();
     loop {
         let bytes = reader.fill_buf()?;
@@ -484,7 +499,7 @@ pub(crate) fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Re
         let end = bytes.iter().position(|b| *b == b'\n');
         let n = end.map(|i| i + 1).unwrap_or(bytes.len());
         if line.len() + n > MAX_LINE {
-            return Err(io::Error::new(
+            return Err(crate::EngineError::with_kind(
                 io::ErrorKind::InvalidData,
                 "A harness event exceeded 8 MiB.",
             ));
@@ -496,19 +511,24 @@ pub(crate) fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Re
         }
     }
 }
-pub(crate) fn result(value: &Value) -> io::Result<Value> {
+pub(crate) fn result(value: &Value) -> crate::EngineResult<Value> {
     if let Some(e) = value.get("error") {
         return Err(crate::turn_failure::harness(
             &e["message"],
             "The harness rejected the request.",
-        ));
-    }
-    value.get("result").cloned().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            "The harness did not return a result.",
         )
-    })
+        .into());
+    }
+    value
+        .get("result")
+        .cloned()
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "The harness did not return a result.",
+            )
+        })
+        .map_err(Into::into)
 }
 
 pub(crate) struct Sink<'a> {
@@ -563,15 +583,15 @@ impl Sink<'_> {
         record: &TurnRecord,
         session: &str,
         instructions: &str,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let token = copilot_instructions_token(record, session, instructions);
-        crate::store::atomic(&self.copilot_instructions_path(record), &token)
+        crate::store::atomic(&self.copilot_instructions_path(record), &token).map_err(Into::into)
     }
     pub fn save_native_children(
         &mut self,
         nodes: &[crate::NativeChild],
         first: bool,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         self.engine
             .update(self.id, true, |turn| turn.native_children = nodes.to_vec())?;
         if first {
@@ -579,32 +599,37 @@ impl Sink<'_> {
         }
         Ok(())
     }
-    pub fn session(&self, id: &str) -> io::Result<()> {
+    pub fn session(&self, id: &str) -> crate::EngineResult<()> {
         if id.is_empty() || id.len() > 4096 {
-            return Err(io::Error::other(
+            return Err(crate::EngineError::failure(
                 "The harness returned an invalid session id.",
             ));
         }
         self.engine
             .update(self.id, true, |r| r.session_id = Some(id.to_owned()))
     }
-    pub fn append(&mut self, text: &str) -> io::Result<()> {
+    pub fn append(&mut self, text: &str) -> crate::EngineResult<()> {
         if text.is_empty() {
             return Ok(());
         }
         self.reply_len += text.len();
         if self.reply_len > MAX_REPLY {
-            return Err(io::Error::other("The reply exceeds 8 MiB."));
+            return Err(crate::EngineError::failure("The reply exceeds 8 MiB."));
         }
         let save = self.checkpoint_due();
         self.engine
             .update(self.id, save, |r| r.reply.push_str(text))
     }
-    pub fn tool(&mut self, id: &str, name: &str, status: &str) -> io::Result<()> {
+    pub fn tool(&mut self, id: &str, name: &str, status: &str) -> crate::EngineResult<()> {
         self.tool_detail(id, name, status, None)
     }
 
-    pub fn bind_picture_call(&mut self, id: &str, tool: &str, args: &Value) -> io::Result<()> {
+    pub fn bind_picture_call(
+        &mut self,
+        id: &str,
+        tool: &str,
+        args: &Value,
+    ) -> crate::EngineResult<()> {
         let direct = matches!(tool, "generate_image" | "mcp__amplefile__generate_image");
         let proxy = matches!(tool, "tool_call" | "mcp__amplefile__tool_call")
             && args["name"] == "generate_image";
@@ -624,7 +649,7 @@ impl Sink<'_> {
         self.bind_picture_activity(id, crate::generated_image::activity_id(call))
     }
 
-    pub fn bind_picture_result(&mut self, id: &str, result: &Value) -> io::Result<()> {
+    pub fn bind_picture_result(&mut self, id: &str, result: &Value) -> crate::EngineResult<()> {
         if id.is_empty() || id.len() > 1024 || self.picture_calls.contains_key(id) {
             return Ok(());
         }
@@ -658,7 +683,7 @@ impl Sink<'_> {
         Ok(())
     }
 
-    fn bind_picture_activity(&mut self, id: &str, canonical: String) -> io::Result<()> {
+    fn bind_picture_activity(&mut self, id: &str, canonical: String) -> crate::EngineResult<()> {
         let _writer = crate::lock(&self.engine.inner.turn_writer);
         let mut state = crate::lock(&self.engine.inner.state);
         let Some(active) = state.active.get_mut(&self.id) else {
@@ -703,7 +728,7 @@ impl Sink<'_> {
         name: &str,
         status: &str,
         detail: Option<&str>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         self.tool_activity(id, name, status, detail, Vec::new(), None)
     }
 
@@ -714,7 +739,7 @@ impl Sink<'_> {
         status: &str,
         detail: Option<&str>,
         paths: impl Iterator<Item = impl AsRef<str>>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         let paths = paths
             .filter_map(|path| {
                 let path = path.as_ref();
@@ -725,7 +750,7 @@ impl Sink<'_> {
         self.tool_activity(id, name, status, detail, paths, None)
     }
 
-    pub fn thought(&mut self, delta: &str) -> io::Result<()> {
+    pub fn thought(&mut self, delta: &str) -> crate::EngineResult<()> {
         let (id, began, text) = self.thought.get_or_insert_with(|| {
             self.next_thought += 1;
             (
@@ -747,7 +772,7 @@ impl Sink<'_> {
         )
     }
 
-    pub fn finish_thought(&mut self) -> io::Result<()> {
+    pub fn finish_thought(&mut self) -> crate::EngineResult<()> {
         if let Some((id, began, text)) = self.thought.take() {
             self.tool_activity(
                 &id,
@@ -769,7 +794,7 @@ impl Sink<'_> {
         detail: Option<&str>,
         paths: Vec<String>,
         duration_ms: Option<u64>,
-    ) -> io::Result<()> {
+    ) -> crate::EngineResult<()> {
         if id.is_empty() || id.len() > 1024 {
             return Ok(());
         }
@@ -817,7 +842,7 @@ impl Sink<'_> {
             }
         })
     }
-    pub fn codex_image(&self, id: &str, item: &Value) -> io::Result<()> {
+    pub fn codex_image(&self, id: &str, item: &Value) -> crate::EngineResult<()> {
         let base = &self.engine.inner.store.base;
         let bytes = crate::generated_image::codex_bytes(base, item)?;
         let record = self.engine.get(self.id)?;
@@ -832,7 +857,12 @@ impl Sink<'_> {
             }
         })
     }
-    pub fn claude_usage(&self, v: &Value, model: Option<&str>, resumed: bool) -> io::Result<()> {
+    pub fn claude_usage(
+        &self,
+        v: &Value,
+        model: Option<&str>,
+        resumed: bool,
+    ) -> crate::EngineResult<()> {
         let previous = self.engine.get(self.id)?.usage;
         let Some(mut u) = crate::usage::claude(
             &self.engine.inner.store.root,
@@ -856,7 +886,11 @@ impl Sink<'_> {
         }
         self.usage(Some(u))
     }
-    pub fn context_usage(&self, used: Option<u64>, capacity: Option<u64>) -> io::Result<()> {
+    pub fn context_usage(
+        &self,
+        used: Option<u64>,
+        capacity: Option<u64>,
+    ) -> crate::EngineResult<()> {
         if let Some(used) = used {
             let context = crate::ChatContextUsage {
                 used,
@@ -867,15 +901,15 @@ impl Sink<'_> {
         }
         Ok(())
     }
-    pub fn usage(&self, usage: Option<crate::TurnUsage>) -> io::Result<()> {
+    pub fn usage(&self, usage: Option<crate::TurnUsage>) -> crate::EngineResult<()> {
         if usage.is_some() {
             self.engine.update(self.id, false, |r| r.usage = usage)?;
         }
         Ok(())
     }
-    pub fn replace(&mut self, text: &str) -> io::Result<()> {
+    pub fn replace(&mut self, text: &str) -> crate::EngineResult<()> {
         if text.len() > MAX_REPLY {
-            return Err(io::Error::other("The reply exceeds 8 MiB."));
+            return Err(crate::EngineError::failure("The reply exceeds 8 MiB."));
         }
         self.reply_len = text.len();
         let save = self.checkpoint_due();
@@ -901,9 +935,9 @@ pub(crate) fn run(
     cancel: &Arc<AtomicBool>,
     before: Option<&amplefile_core::TurnCheckpointCoverage>,
     automation_title: Option<&str>,
-) -> io::Result<()> {
+) -> crate::EngineResult<()> {
     if cancel.load(Ordering::Acquire) {
-        return Err(io::Error::new(
+        return Err(crate::EngineError::with_kind(
             io::ErrorKind::Interrupted,
             "The turn was stopped.",
         ));
@@ -914,9 +948,7 @@ pub(crate) fn run(
     } else if prepared.connected_folder_id.is_some()
         && engine.inner.store.folder_id(&prepared.request.cwd)? != prepared.connected_folder_id
     {
-        return Err(crate::invalid(
-            "The Connected Folder moved before compaction.",
-        ));
+        return Err(crate::invalid("The Connected Folder moved before compaction.").into());
     }
     let standing =
         crate::turn_context::standing(&engine.inner.store.base, &prepared, automation_title)?;

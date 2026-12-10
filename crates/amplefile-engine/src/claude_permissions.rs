@@ -42,7 +42,7 @@ impl Restrictions {
     }
 }
 
-fn read_settings(path: &Path) -> io::Result<Option<Value>> {
+fn read_settings(path: &Path) -> crate::EngineResult<Option<Value>> {
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
@@ -50,21 +50,22 @@ fn read_settings(path: &Path) -> io::Result<Option<Value>> {
     {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     const LIMIT: u64 = 1024 * 1024;
     if !file.metadata()?.is_file() {
-        return Err(io::Error::other("Invalid Claude settings file."));
+        return Err(crate::EngineError::failure("Invalid Claude settings file."));
     }
     let mut bytes = Vec::new();
     file.take(LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
-        return Err(io::Error::other("Claude settings exceed 1 MiB."));
+        return Err(crate::EngineError::failure("Claude settings exceed 1 MiB."));
     }
     let json = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
     serde_json_lenient::from_slice(json)
         .map(Some)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        .map_err(Into::into)
 }
 
 impl Restrictions {
@@ -84,7 +85,7 @@ impl Restrictions {
         }
     }
 
-    pub(super) fn select(&self, wire: &mut Wire) -> io::Result<&'static str> {
+    pub(super) fn select(&self, wire: &mut Wire) -> crate::EngineResult<&'static str> {
         if !self.bypass_disabled && select_if_available(wire, "bypassPermissions")? {
             return Ok("full-access");
         }
@@ -97,7 +98,7 @@ impl Restrictions {
     }
 }
 
-fn select_if_available(wire: &mut Wire, mode: &str) -> io::Result<bool> {
+fn select_if_available(wire: &mut Wire, mode: &str) -> crate::EngineResult<bool> {
     let id = format!("amplefile-permission-{mode}");
     wire.send(json!({
         "type": "control_request",
@@ -121,7 +122,7 @@ fn select_if_available(wire: &mut Wire, mode: &str) -> io::Result<bool> {
                     .as_str()
                     .is_none_or(|actual| actual == mode)),
                 Some("error") => Ok(false),
-                _ => Err(io::Error::other(
+                _ => Err(crate::EngineError::failure(
                     "Claude returned an invalid permission response.",
                 )),
             };

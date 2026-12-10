@@ -10,7 +10,7 @@ impl HostClient {
         selected: Option<String>,
         folder: Option<String>,
         proposals: bool,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         self.call(Command::AutomationSettings {
             selected,
             folder,
@@ -24,7 +24,7 @@ impl Server {
         selected: Option<&str>,
         folder: Option<&str>,
         proposals: bool,
-    ) -> io::Result<Value> {
+    ) -> crate::HostResult<Value> {
         let continuations = self.engine.continuation_settings()?["continuationsEnabled"].clone();
         let mut rows = match self.automations.settings_summaries() {
             Ok(rows) => rows,
@@ -34,7 +34,7 @@ impl Server {
                     "continuationsEnabled":continuations
                 }));
             }
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         };
         let registry = Registry::load(&self.root)?;
         let mut ids = BTreeSet::new();

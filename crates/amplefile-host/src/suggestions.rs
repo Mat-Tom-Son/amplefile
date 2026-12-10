@@ -155,7 +155,7 @@ impl Server {
         &self,
         id: String,
         path: PathBuf,
-    ) -> io::Result<SuggestionReply> {
+    ) -> crate::HostResult<SuggestionReply> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let folder = registry.select(&id)?;
         let Some(mut choice) = self.engine.saved_model(Some(&folder.id), None)? else {
@@ -208,7 +208,7 @@ impl Server {
         &self,
         reader: Uuid,
         leave: bool,
-    ) -> io::Result<SuggestionReply> {
+    ) -> crate::HostResult<SuggestionReply> {
         Ok(self
             .suggestions
             .lock()
@@ -222,7 +222,7 @@ impl HostClient {
         folder: String,
         path: PathBuf,
         cancel: &AtomicBool,
-    ) -> io::Result<FolderSuggestions> {
+    ) -> crate::HostResult<FolderSuggestions> {
         if cancel.load(Ordering::Acquire) {
             return Ok(Default::default());
         }

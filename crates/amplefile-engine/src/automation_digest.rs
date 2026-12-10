@@ -11,14 +11,18 @@ static ENGLISH: LazyLock<Result<CollatorBorrowed<'static>, String>> = LazyLock::
         .map_err(|error| error.to_string())
 });
 
-pub(crate) fn digest(value: &Value) -> io::Result<String> {
+pub(crate) fn digest(value: &Value) -> crate::EngineResult<String> {
     let collator = ENGLISH.as_ref().map_err(invalid)?;
     let mut text = String::new();
     write_value(value, collator, &mut text)?;
     Ok(format!("{:x}", Sha256::digest(text)))
 }
 
-fn write_value(value: &Value, collator: &CollatorBorrowed<'_>, out: &mut String) -> io::Result<()> {
+fn write_value(
+    value: &Value,
+    collator: &CollatorBorrowed<'_>,
+    out: &mut String,
+) -> crate::EngineResult<()> {
     match value {
         Value::Object(object) => {
             let mut pairs: Vec<_> = object.iter().collect();
@@ -50,7 +54,7 @@ fn write_value(value: &Value, collator: &CollatorBorrowed<'_>, out: &mut String)
     Ok(())
 }
 
-fn write_number(value: &Number, out: &mut String) -> io::Result<()> {
+fn write_number(value: &Number, out: &mut String) -> crate::EngineResult<()> {
     let value = value
         .as_f64()
         .filter(|n| n.is_finite())

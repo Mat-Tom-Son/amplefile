@@ -1,11 +1,10 @@
 //! File window messages share a card, a pauseable lifetime, and their accessibility announcement.
 use super::*;
 use crate::appearance::{rgb, theme::Color};
-use crate::controls::{ControlFeedback, text_button};
 use crate::semantics::Description;
-use crate::views::{column, icon, row};
 use accesskit::{Live, Role};
-use gpui::{Div, FontWeight, PaintCapture, PaintSnapshot, PaintTransform, Task, div};
+use amplefile_desktop::ui::{Button, ButtonSize, IconButton, IconButtonSize, NoticeCard};
+use gpui::{Div, PaintCapture, PaintSnapshot, PaintTransform, Pixels, Task, div};
 use std::time::{Duration, Instant};
 
 pub(super) enum OperationNotice {
@@ -87,8 +86,8 @@ impl OutgoingNotice {
                     gpui::canvas(
                         |_, _, _| (),
                         move |bounds, (), w, _| {
-                            let offset =
-                                bounds.origin - original.origin + gpui::point(px(x), px(0.));
+                            let offset = bounds.origin - original.origin
+                                + gpui::point(x.into(), Pixels::ZERO);
                             paint.replay(
                                 w,
                                 PaintTransform::new(1., offset, gpui::point(0., 0.)),
@@ -323,23 +322,11 @@ impl FileManager {
         } else {
             0.
         };
-        Some(
-            column()
-                .absolute()
-                .left(px(self.side_width(window)))
-                .right(px(inspector))
-                .bottom(px(40.))
-                .px(px(16.))
-                .items_center()
-                .child(
-                    column()
-                        .w_full()
-                        .max_w(px(560.))
-                        .items_center()
-                        .gap(px(8.))
-                        .children(cards.into_iter().map(|(_, card)| card)),
-                ),
-        )
+        Some(NoticeCard::stack(
+            self.side_width(window).into(),
+            inspector.into(),
+            cards.into_iter().map(|(_, card)| card),
+        ))
     }
 
     fn notice_card(&self, notice: &Notice, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -351,110 +338,48 @@ impl FileManager {
             (Role::Status, Live::Polite)
         };
         let (glyph, color) = notice.kind.icon();
-        let close = div()
-            .id(("notice-close", id))
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(22.))
-            .rounded_full()
-            .control_feedback()
-            .flex_shrink_0()
-            .child(icon("close", 14., Color::TextMuted));
+        let ui = crate::appearance::ui();
+        let close = IconButton::new(ui, ("notice-close", id), "Dismiss Notification", "close")
+            .size(IconButtonSize::NoticeClose)
+            .build();
         Description::new(("window-notice", id), role, notice.text.clone())
             .properties(|node| node.set_live(live))
             .wrap(
-                row()
-                    .id(("notice", id))
-                    .relative()
-                    .when(!crate::appearance::reduce_motion(), |card| {
-                        card.capture_paint(notice.paint.clone())
-                    })
-                    .min_h(px(44.))
-                    .min_w_0()
-                    .max_w_full()
-                    .gap(px(10.))
-                    .pl(px(12.))
-                    .pr(px(8.))
-                    .py(px(8.))
-                    .map(|mut card| {
-                        let border = &mut card.style().border_widths;
-                        let half_pixel = Some(px(0.5).into());
-                        border.top = half_pixel;
-                        border.right = half_pixel;
-                        border.bottom = half_pixel;
-                        border.left = half_pixel;
-                        card
-                    })
-                    .border_color(if error {
-                        gpui::Rgba {
-                            a: 0.45,
-                            ..rgb(Color::DangerText)
-                        }
-                    } else {
-                        rgb(Color::Border)
-                    })
-                    .bg(rgb(Color::Card))
-                    .rounded(px(12.))
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .line_height(px(17.55))
-                    .on_hover(
-                        cx.listener(move |view, hovered, _, cx| {
-                            view.hover_notice(id, *hovered, cx)
-                        }),
+                NoticeCard::layout(
+                    ui,
+                    ("notice", id),
+                    glyph,
+                    rgb(color),
+                    error,
+                    notice.text.clone(),
+                )
+                .when(!ui.reduce_motion, |card| {
+                    card.capture_paint(notice.paint.clone())
+                })
+                .on_hover(
+                    cx.listener(move |view, hovered, _, cx| view.hover_notice(id, *hovered, cx)),
+                )
+                .when_some(notice.reveal.clone(), |card, path| {
+                    card.child(
+                        Description::new(("show-put-back", id), Role::Button, "Show").press(
+                            Button::new(ui, ("show-put-back", id), "Show")
+                                .size(ButtonSize::Notice)
+                                .build(),
+                            cx.listener(move |view, _, w, cx| {
+                                view.dismiss_notice(id, cx);
+                                view.show_put_back(&path, w, cx);
+                            }),
+                        ),
                     )
-                    .when(error, |card| {
-                        card.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top_0()
-                                .bottom_0()
-                                .w(px(3.))
-                                .bg(rgb(Color::DangerText)),
-                        )
-                    })
-                    .child(
-                        row()
-                            .size(px(20.))
-                            .flex_shrink_0()
-                            .justify_center()
-                            .child(icon(glyph, 18., color)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_color(rgb(Color::Text))
-                            .child(notice.text.clone()),
-                    )
-                    .when_some(notice.reveal.clone(), |card, path| {
-                        card.child(
-                            Description::new(("show-put-back", id), Role::Button, "Show").press(
-                                text_button(("show-put-back", id), "Show")
-                                    .h(px(26.))
-                                    .flex_shrink_0(),
-                                cx.listener(move |view, _, w, cx| {
-                                    view.dismiss_notice(id, cx);
-                                    view.show_put_back(&path, w, cx);
-                                }),
-                            ),
-                        )
-                    })
-                    .child(
-                        Description::new(
-                            ("dismiss-notice", id),
-                            Role::Button,
-                            "Dismiss Notification",
-                        )
+                })
+                .child(
+                    Description::new(("dismiss-notice", id), Role::Button, "Dismiss Notification")
                         .press(
                             close,
                             cx.listener(move |view, _, _, cx| view.dismiss_notice(id, cx)),
                         ),
-                    )
-                    .map(|card| crate::motion::toast_entry(card, id)),
+                )
+                .map(|card| crate::motion::toast_entry(card, id)),
             )
     }
 }

@@ -53,7 +53,7 @@ pub(super) fn first_entries(
     length: u64,
     count: u64,
     op: &FileOperation,
-) -> io::Result<OpenZip> {
+) -> crate::CoreResult<OpenZip> {
     file.seek(SeekFrom::Start(start))?;
     let mut input = (&mut file).take(length);
     let mut seen = BTreeSet::new();
@@ -64,7 +64,7 @@ pub(super) fn first_entries(
         let mut h = [0; 46];
         input.read_exact(&mut h)?;
         if !h.starts_with(b"PK\x01\x02") {
-            return Err(corrupted());
+            return Err(corrupted().into());
         }
         let n = le16(&h[28..]) as usize;
         let mut rest = vec![0; n + le16(&h[30..]) as usize + le16(&h[32..]) as usize];
@@ -113,7 +113,7 @@ pub(super) fn first_entries(
     });
     let archive = ZipArchive::new(reader)?;
     if archive.has_duplicate_names() || archive.len() != seen.len() {
-        return Err(corrupted());
+        return Err(corrupted().into());
     }
     Ok((archive, repeats))
 }

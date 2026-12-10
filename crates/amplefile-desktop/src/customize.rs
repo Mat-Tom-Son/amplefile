@@ -523,7 +523,7 @@ impl Render for Customize {
                             .size(px(22.))
                             .ghost()
                             .tooltip("Close Customize Connected Folder")
-                            .child(control_glyph("close", tokens::SMALL_ICON))
+                            .child(control_glyph("close-20", tokens::SMALL_ICON))
                             .accessible_as(
                                 accesskit::Role::Button,
                                 "Close Customize Connected Folder",

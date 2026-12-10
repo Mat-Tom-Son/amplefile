@@ -135,7 +135,11 @@ fn installation(engine: &Engine, h: Harness) -> Option<Installation> {
         brew,
     })
 }
-fn command_version(engine: &Engine, i: &Installation, op: &Operation) -> io::Result<Version> {
+fn command_version(
+    engine: &Engine,
+    i: &Installation,
+    op: &Operation,
+) -> crate::EngineResult<Version> {
     let mut c = Command::new(&i.path);
     c.arg("--version")
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
@@ -144,6 +148,7 @@ fn command_version(engine: &Engine, i: &Installation, op: &Operation) -> io::Res
     text.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '+'))
         .find_map(|s| Version::parse(s.trim_start_matches('v').trim_end_matches('.')).ok())
         .ok_or_else(|| invalid("The app did not report its installed version."))
+        .map_err(Into::into)
 }
 fn claude_channel(user: &Path, managed: &Path) -> &'static str {
     let mut files = vec![
@@ -172,7 +177,12 @@ fn claude_channel(user: &Path, managed: &Path) -> &'static str {
         .next_back()
         .unwrap_or("latest")
 }
-fn latest(engine: &Engine, h: Harness, i: &Installation, current: &Version) -> io::Result<Version> {
+fn latest(
+    engine: &Engine,
+    h: Harness,
+    i: &Installation,
+    current: &Version,
+) -> crate::EngineResult<Version> {
     match i.owner {
         InstallOwner::Homebrew => {
             return i
@@ -186,9 +196,9 @@ fn latest(engine: &Engine, h: Harness, i: &Installation, current: &Version) -> i
     }
     match h {
         Harness::Codex if i.owner == InstallOwner::AmpleFile => codex_install::latest_version(),
-        Harness::Antigravity => {
-            Version::parse(&install::antigravity_source()?.0).map_err(io::Error::other)
-        }
+        Harness::Antigravity => Version::parse(&install::antigravity_source()?.0)
+            .map_err(io::Error::other)
+            .map_err(Into::into),
         Harness::Pi | Harness::Copilot => Ok(install::npm_source(h)?.1),
         Harness::ClaudeCode if i.owner == InstallOwner::Native => {
             let home = env::var_os("CLAUDE_CONFIG_DIR")
@@ -209,6 +219,7 @@ fn latest(engine: &Engine, h: Harness, i: &Installation, current: &Version) -> i
             response.into_reader().take(128).read_to_string(&mut text)?;
             Version::parse(text.trim())
                 .map_err(|_| invalid("The Claude release channel returned an invalid version."))
+                .map_err(Into::into)
         }
         _ => {
             let name = package(h).ok_or_else(|| invalid("Unknown vendor package."))?;
@@ -218,10 +229,11 @@ fn latest(engine: &Engine, h: Harness, i: &Installation, current: &Version) -> i
             );
             let v = install::metadata(&address, 2 * 1024 * 1024)?;
             if v["name"] != name {
-                return Err(invalid("The registry returned another package."));
+                return Err(invalid("The registry returned another package.").into());
             }
             Version::parse(v["version"].as_str().unwrap_or(""))
                 .map_err(|_| invalid("The registry returned an invalid version."))
+                .map_err(Into::into)
         }
     }
 }
@@ -277,27 +289,33 @@ impl Engine {
             .filter_map(|h| cache.get(h).map(|a| a.row.clone()))
             .collect()
     }
-    pub(super) fn update_offer(&self, h: Harness, version: &str) -> io::Result<Offer> {
+    pub(super) fn update_offer(&self, h: Harness, version: &str) -> crate::EngineResult<Offer> {
         lock(&self.inner.update_cache)
             .get(&h)
             .and_then(|a| a.offer.clone())
             .filter(|o| o.version.to_string() == version)
             .ok_or_else(|| invalid("Check for updates to this app first."))
+            .map_err(Into::into)
     }
 }
 impl Offer {
-    pub fn verify(&self, engine: &Engine, h: Harness) -> io::Result<()> {
+    pub fn verify(&self, engine: &Engine, h: Harness) -> crate::EngineResult<()> {
         if installation(engine, h).as_ref() != Some(&self.install)
             || command_version(engine, &self.install, &Operation::new(SetupAction::Update))?
                 != self.current
         {
-            return Err(invalid(
-                "The selected installation changed. Check for updates again.",
-            ));
+            return Err(
+                invalid("The selected installation changed. Check for updates again.").into(),
+            );
         }
         Ok(())
     }
-    pub fn external_update(&self, engine: &Engine, h: Harness, op: &Operation) -> io::Result<bool> {
+    pub fn external_update(
+        &self,
+        engine: &Engine,
+        h: Harness,
+        op: &Operation,
+    ) -> crate::EngineResult<bool> {
         let mut command = match self.install.owner {
             InstallOwner::AmpleFile => return Ok(false),
             InstallOwner::Native => {
@@ -317,7 +335,7 @@ impl Offer {
             }
             InstallOwner::Npm => managers::npm_upgrade(engine, &self.install, h, &self.version)?,
             InstallOwner::External => {
-                return Err(invalid("Use the original installer to update this app."));
+                return Err(invalid("Use the original installer to update this app.").into());
             }
         };
         op.check()?;
@@ -333,9 +351,9 @@ impl Offer {
             .filter(|i| i.owner == self.install.owner && i.prefix == self.install.prefix)
             .ok_or_else(|| invalid("The updated installation could not be located."))?;
         if command_version(engine, &new, op)? != self.version {
-            return Err(invalid(
-                "The original installer did not activate the selected version.",
-            ));
+            return Err(
+                invalid("The original installer did not activate the selected version.").into(),
+            );
         }
         Ok(true)
     }

@@ -1,4 +1,6 @@
-use super::{Ui, button::feedback, column, icons, row, tokens::*};
+use super::{
+    Button, ButtonSize, ButtonVariant, Ui, button::feedback, column, icons, row, tokens::*,
+};
 use gpui::{
     BoxShadow, Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, Styled, div,
     point, prelude::*, relative,
@@ -447,6 +449,29 @@ impl WorkQuestion {
             .text(div(), Text::Prompt)
             .font_weight(FontWeight::MEDIUM)
             .child(label.into())
+    }
+
+    /// .work-question-field > small uses the document's small-text size.
+    pub fn heading(ui: Ui, label: impl Into<SharedString>) -> Div {
+        ui.metrics.text(div(), Text::Caption).child(label.into())
+    }
+
+    /// .work-primary-button uses the Work accent at the disabled opacity.
+    pub fn answer(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        disabled: bool,
+    ) -> impl IntoElement<Element = Stateful<Div>> {
+        Button::new(ui, id, label)
+            .size(ButtonSize::WorkAnswer)
+            .variant(ButtonVariant::Primary)
+            .disabled(disabled)
+            .build()
+    }
+
+    pub fn field_input<T: Styled>(ui: Ui, input: T) -> T {
+        ui.metrics.text(input, Text::Body).items_start().p_0()
     }
 
     pub fn field(ui: Ui) -> Div {

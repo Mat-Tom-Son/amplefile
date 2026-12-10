@@ -1,6 +1,7 @@
 //! ICCCM selection exchange from the released AmpleFile Rust X11 helper.
 //! One worker serves an active selection until another client takes ownership.
 use super::{Files, MAX_BYTES, TIMEOUT, read_files, too_large};
+use amplefile_sync::RecoverPoison;
 use rustix::event::{PollFd, PollFlags, poll};
 use std::{
     io,
@@ -126,7 +127,7 @@ impl X11 {
                 data,
             });
         }
-        let mut owner = self.owner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut owner = self.owner.lock().recover_poison();
         let window = create_window(&conn, screen)?;
         let acquired = server_time(
             &conn,
@@ -165,7 +166,7 @@ impl X11 {
     /// have copied unrelated data while a file operation was in progress.
     pub fn clear_if_owned(&self, token: &str) -> io::Result<()> {
         (|| -> Result<()> {
-            let mut owner = self.owner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut owner = self.owner.lock().recover_poison();
             let Some((ours, saved)) = owner.as_ref() else {
                 return Ok(());
             };
@@ -187,7 +188,7 @@ impl X11 {
         .map_err(io::Error::other)
     }
     pub fn clear_reviewed(&self, generation: u64) -> io::Result<()> {
-        let mut changes = self.changes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changes = self.changes.lock().recover_poison();
         if let Some(changes) = changes.as_mut() {
             changes
                 .clear_reviewed(generation)
@@ -199,7 +200,7 @@ impl X11 {
         (|| -> Result<(Files, u64)> {
             let (conn, screen) = x11rb::connect(None)?;
             let atoms = Atoms::new(&conn)?.reply()?;
-            let mut changes = self.changes.lock().unwrap_or_else(|e| e.into_inner());
+            let mut changes = self.changes.lock().recover_poison();
             let changes = match changes.as_mut() {
                 Some(changes) => changes,
                 None => changes.insert(SelectionChanges::new()?),

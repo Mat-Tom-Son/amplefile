@@ -1,6 +1,7 @@
 //! CLI waits poll read commands. Their deadline is separate from each IPC request.
+use crate::error::{CliError, CliResult};
 use std::{
-    io, thread,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -32,16 +33,13 @@ impl Wait {
         }
     }
 
-    pub fn pause(&self) -> io::Result<()> {
+    pub fn pause(&self) -> CliResult<()> {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                format!(
-                    "{} wait timed out after {}s. Run the same wait again to keep following the work.",
-                    self.group, self.seconds
-                ),
-            ));
+            return Err(CliError::WaitTimeout {
+                group: self.group,
+                seconds: self.seconds,
+            });
         }
         thread::sleep(POLL_INTERVAL.min(remaining));
         Ok(())

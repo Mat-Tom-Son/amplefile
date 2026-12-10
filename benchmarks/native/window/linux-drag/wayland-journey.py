@@ -106,7 +106,9 @@ class NiriInput:
 
 @contextmanager
 def compositor(name, evidence):
-    with tempfile.TemporaryDirectory(prefix="w.", dir=at.ROOT / "target") as tmp, ExitStack() as stack:
+    # The compositor appends its display and PID to the IPC socket name.
+    # Keep that Unix socket path short while the larger evidence stays in target.
+    with tempfile.TemporaryDirectory(prefix="amplefile-wayland.", dir="/tmp") as tmp, ExitStack() as stack:
         runtime = Path(tmp)
         os.environ["XDG_RUNTIME_DIR"] = tmp
         os.environ.pop("WAYLAND_DISPLAY", None)

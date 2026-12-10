@@ -57,6 +57,7 @@ pub const NAV_ACTION_INSET: Pixels = SPACE_2;
 pub const TOOL_WIDTH: Pixels = px(28.);
 pub const TOOL_HEIGHT: Pixels = px(26.);
 pub const TOOLBAR_HEIGHT: Pixels = px(56.);
+pub const TOOLBAR_TITLE_OFFSET: Pixels = SPACE_4;
 pub const TOOL_GROUP_HEIGHT: Pixels = px(32.);
 pub const SEARCH_TOOL_WIDTH: Pixels = px(34.);
 pub const SEARCH_EXPANDED_WIDTH: Pixels = px(236.);
@@ -75,6 +76,9 @@ pub const SWITCH_KNOB: Pixels = px(16.);
 pub const DIALOG_WIDTH: Pixels = px(420.);
 pub const DIALOG_BUTTON_WIDTH: Pixels = px(84.);
 pub const SEND_SIZE: Pixels = px(28.);
+pub const COMPOSER_META_HEIGHT: Pixels = SPACE_20;
+pub const COMPOSER_META_ICON: Pixels = px(11.);
+pub const NOTICE_CLOSE: Pixels = px(22.);
 pub const TAB_WIDTH: Pixels = px(200.);
 pub const TAB_HEIGHT: Pixels = px(28.);
 pub const TAB_GAP: Pixels = SPACE_2;
@@ -84,6 +88,7 @@ pub const SEARCH_FIELD_HEIGHT: Pixels = px(32.);
 pub const DROP_TARGET_OUTLINE: Pixels = px(1.5);
 pub const TITLE_ROW_HEIGHT: Pixels = px(30.);
 pub const QUESTION_FIELD_HEIGHT: Pixels = px(64.);
+pub const WORK_ANSWER_DISABLED_OPACITY: f32 = 0.5;
 pub const QUESTION_OPTION_HEIGHT: Pixels = px(31.);
 pub const AGENT_HISTORY_ROW_HEIGHT: Pixels = px(39.);
 pub const AGENT_WINDOW_OFFSET: Pixels = px(46.);
@@ -104,6 +109,10 @@ pub const AGENT_MODEL_MENU_WIDTH: Pixels = px(300.);
 pub const POPOVER_SHADOW_BLUR: Pixels = px(35.);
 pub const CONTEXT_MENU_WIDTH: Pixels = px(248.);
 pub const MESSAGE_LINES: usize = 4;
+pub const INFO_PREVIEW_HEIGHT: Pixels = px(124.);
+pub const INFO_FOLDER_ICON: Pixels = px(106.72);
+pub const INFO_TABS_WIDTH: Pixels = px(240.);
+pub const INFO_TABS_HEIGHT: Pixels = px(28.);
 
 const BODY_LEADING: f32 = 1.35;
 const SETTINGS_LEADING: f32 = 1.4;
@@ -157,6 +166,8 @@ pub enum Text {
     Emphasis,
     Title,
     Heading,
+    TourTitle,
+    TourBody,
     Settings,
     Prompt,
 }
@@ -166,16 +177,17 @@ impl Text {
         match self {
             Self::Caption => 11.,
             Self::Compact => 12.,
-            Self::Body | Self::Emphasis | Self::Settings => 13.,
+            Self::Body | Self::Emphasis | Self::Settings | Self::TourBody => 13.,
             Self::Prompt => 14.,
             Self::Title => 15.,
-            Self::Heading => 17.,
+            Self::Heading | Self::TourTitle => 17.,
         }
     }
 
     const fn leading(self) -> f32 {
         match self {
-            Self::Title => TITLE_LEADING,
+            Self::Title | Self::TourTitle => TITLE_LEADING,
+            Self::TourBody => 1.48,
             Self::Settings => SETTINGS_LEADING,
             Self::Prompt => 1.55,
             _ => BODY_LEADING,
@@ -212,7 +224,7 @@ impl Metrics {
         (self.scaled(standard) * self.density.factor()).max(self.line(Text::Body))
     }
 
-    fn control(self, standard: f32, style: Text) -> Pixels {
+    pub(super) fn control(self, standard: f32, style: Text) -> Pixels {
         px(standard).max(self.line(style) + SPACE_2)
     }
 
@@ -248,6 +260,14 @@ impl Metrics {
 
     pub fn sidebar_folder_icon(self) -> Pixels {
         self.scaled(17.4)
+    }
+
+    pub fn toolbar_folder_icon(self) -> Pixels {
+        self.scaled(19.72)
+    }
+
+    pub fn automation_heading(self) -> Pixels {
+        self.line(Text::Compact) + SPACE_8
     }
 
     pub fn chat_row(self) -> Pixels {

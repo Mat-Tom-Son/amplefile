@@ -1,6 +1,6 @@
 use amplefile_core::Registry;
 use serde::Serialize;
-use std::{collections::BTreeSet, io};
+use std::collections::BTreeSet;
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(serde::Deserialize))]
@@ -32,7 +32,7 @@ pub(crate) fn resolve(
         .collect()
 }
 
-pub(crate) fn context(resolved: &[Worker], worker: bool) -> io::Result<Option<String>> {
+pub(crate) fn context(resolved: &[Worker], worker: bool) -> crate::EngineResult<Option<String>> {
     if resolved.is_empty() {
         return Ok(None);
     }
@@ -52,7 +52,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn addressed_context_uses_at_most_eight_known_other_workers() -> io::Result<()> {
+    fn addressed_context_uses_at_most_eight_known_other_workers() -> std::io::Result<()> {
         let scratch = tempfile::tempdir()?;
         let root = scratch.path();
         let state = root.join("state");
@@ -62,7 +62,7 @@ mod tests {
                 std::fs::create_dir(&path)?;
                 Registry::connect(&state, &path)
             })
-            .collect::<io::Result<Vec<_>>>()?;
+            .collect::<std::io::Result<Vec<_>>>()?;
         let registry = Registry::load(&state)?;
         let source = Some(folders[0].id.as_str());
         let unknown = "space-0000000000000000".to_owned();

@@ -1,9 +1,8 @@
 //! One supervisor owns the group leader until all native signals have been
 //! issued. Terminal jobs use a real PTY so stdin, output and line discipline
 //! survive the turn that launched the job.
-use super::{Engine, Value, job_output, lock, now, stamp, store};
+use super::{Engine, JobOutput, JobRecord, job_output, lock, now, stamp, store};
 use rustix::process::{Pid, WaitIdOptions, waitid};
-use serde_json::json;
 use std::{
     fs::File,
     io::{self, Read},
@@ -126,11 +125,13 @@ fn fingerprint(pid: i32) -> Option<String> {
     let text = String::from_utf8(output.stdout).ok()?.trim().to_owned();
     (!text.is_empty() && output.status.success()).then_some(text)
 }
-pub(super) fn recover(r: &Value) {
+pub(super) fn recover(r: &JobRecord) {
     // Never act on a bare PID: the command may have been replaced by another
     // user's process since the record was written.
-    let Some(pid) = r["pid"]
-        .as_i64()
+    let Some(pid) = r
+        .pid
+        .as_ref()
+        .copied()
         .and_then(|v| i32::try_from(v).ok())
         .filter(|v| *v > 1)
     else {
@@ -139,7 +140,7 @@ pub(super) fn recover(r: &Value) {
     // SAFETY: getpgid only queries the validated positive PID.
     let is_leader = unsafe { libc::getpgid(pid) } == pid;
     if is_leader
-        && let Some(expected) = r["processStartedAt"].as_str()
+        && let Some(expected) = r.process_started_at.as_deref()
         && has_fingerprint(pid, expected)
     {
         // SAFETY: the process group leader matches the recorded process identity.
@@ -148,7 +149,7 @@ pub(super) fn recover(r: &Value) {
         }
     }
 }
-fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)> {
+fn channels(command: &mut Command, pty: bool) -> crate::EngineResult<(File, Option<File>)> {
     if pty {
         let mut master = -1;
         let mut slave = -1;
@@ -163,7 +164,7 @@ fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)
             )
         } != 0
         {
-            return Err(io::Error::last_os_error());
+            return Err(io::Error::last_os_error().into());
         }
         // SAFETY: successful openpty transfers ownership of both fresh descriptors.
         let read = unsafe { File::from_raw_fd(master) };
@@ -197,24 +198,25 @@ fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)
         Ok((File::from(OwnedFd::from(read)), None))
     }
 }
-pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
+pub(super) fn run(e: &Engine, r: &JobRecord) -> crate::EngineResult<(ExitStatus, JobOutput)> {
     let jobs = &e.inner.jobs;
-    let id = r["jobId"]
-        .as_str()
+    let id = r
+        .job_id
+        .as_deref()
         .ok_or_else(|| crate::invalid("Missing job id."))?;
     let dir = jobs.dir.join(id);
-    let cwd = Path::new(
-        r["cwd"]
-            .as_str()
-            .ok_or_else(|| crate::invalid("Missing job working folder."))?,
-    );
+    let cwd = r
+        .cwd
+        .as_deref()
+        .ok_or_else(|| crate::invalid("Missing job working folder."))?;
     let mut cmd = Command::new(if Path::new("/bin/bash").is_file() {
         "/bin/bash"
     } else {
         "/bin/sh"
     });
-    let source = r["command"]
-        .as_str()
+    let source = r
+        .command
+        .as_deref()
         .ok_or_else(|| crate::invalid("Missing job command."))?;
     if source.len() < 64 * 1024 {
         cmd.args(["-c", source]);
@@ -227,7 +229,7 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
         .current_dir(cwd)
         .env("AMPLEFILE_JOB_ID", id)
         .env("AMPLEFILE_CLI_STATE_DIR", &e.inner.store.base);
-    let (mut pipe, input) = channels(&mut cmd, r["interactive"] == true)?;
+    let (mut pipe, input) = channels(&mut cmd, r.interactive.as_ref() == Some(&true))?;
     rustix::fs::fcntl_setfl(
         &pipe,
         rustix::fs::fcntl_getfl(&pipe)? | rustix::fs::OFlags::NONBLOCK,
@@ -250,7 +252,7 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
     let mut writer = job_output::Writer::new(&dir)?;
     let mut st = lock(&jobs.state);
     if st.live.get(id).is_none_or(|l| l.stop.is_some()) {
-        return Err(io::Error::new(
+        return Err(crate::EngineError::with_kind(
             io::ErrorKind::Interrupted,
             "The job was stopped before its command ran.",
         ));
@@ -265,12 +267,12 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
         Pid::from_raw(pid).ok_or_else(|| crate::invalid("Missing child process id."))?;
     let start = Instant::now();
     let mut running = r.clone();
-    running["state"] = "running".into();
-    running["pid"] = json!(pid);
-    running["processStartedAt"] = json!(fingerprint(pid));
+    running.state = "running".into();
+    running.pid = i64::from(pid).into();
+    running.process_started_at = fingerprint(pid).into();
     let at = stamp(now());
-    running["startedAt"] = json!(at);
-    running["updatedAt"] = json!(at);
+    running.started_at = at.clone().into();
+    running.updated_at = at.into();
     jobs.save(&mut st, &running)?;
     st.live
         .get_mut(id)
@@ -291,10 +293,10 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
                 Ok(n) => {
                     writer.write(&read_buf[..n])?;
                     dirty = true;
-                    if running["serving"].is_null() {
+                    if running.serving.as_ref().is_none() {
                         serving_tail.push_str(&String::from_utf8_lossy(&read_buf[..n]));
                         if let Some(m) = serving.find(&serving_tail) {
-                            running["serving"] = m.as_str().into();
+                            running.serving = m.as_str().into();
                         }
                         let cut = serving_tail
                             .floor_char_boundary(serving_tail.len().saturating_sub(256));
@@ -307,15 +309,16 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
                 {
                     break;
                 }
-                Err(err) => return Err(err),
+                Err(err) => return Err(err.into()),
             }
         }
         let live = st
             .live
             .get_mut(id)
             .ok_or_else(|| crate::invalid("The active job is missing."))?;
-        if r["timeoutSeconds"]
-            .as_f64()
+        if r.timeout_seconds
+            .as_ref()
+            .and_then(serde_json::Number::as_f64)
             .is_some_and(|seconds| start.elapsed().as_secs_f64() >= seconds)
         {
             live.stop.get_or_insert(("timeout", Instant::now()));
@@ -329,7 +332,7 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
             }
         }
         if dirty {
-            running["output"] = writer.counters();
+            running.output = writer.counters().into();
             st.records.insert(id.into(), running.clone());
             jobs.signal(&mut st);
         }
@@ -355,11 +358,11 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
                     {
                         break;
                     }
-                    Err(err) => return Err(err),
+                    Err(err) => return Err(err.into()),
                 }
             }
             let counts = writer.counters();
-            running["output"] = counts.clone();
+            running.output = counts.clone().into();
             state.records.insert(id.into(), running);
             jobs.signal(&mut state);
             return Ok((status, counts));

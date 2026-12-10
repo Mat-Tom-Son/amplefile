@@ -1,5 +1,6 @@
 //! The sidebar shows the Engine's offers and operations. Dismissals belong to the preview profile.
 use super::*;
+use crate::appearance::theme::Color;
 use crate::views::row;
 use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, ButtonVariant, UpdateRow, tokens};
 #[cfg(target_os = "linux")]
@@ -240,7 +241,7 @@ fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
                     .map(|value| div().text_color(ui.palette.muted).child(value.clone())),
             ),
     )
-    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx));
+    .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
     let announcement = version.as_ref().map(|version| {
         Description::new(
             "installed-update-announcement",
@@ -316,12 +317,18 @@ pub(super) fn footer(
         let command = update.clone();
         let run = cx.listener(move |view, _, _, cx| request(view, harness, command.clone(), cx));
         let id = ("sidebar-update", harness as usize);
-        let main = UpdateRow::command(ui, id, label.clone(), ui.palette.link, disabled);
+        let main = UpdateRow::command(
+            ui,
+            id,
+            label.clone(),
+            appearance::rgb(Color::ActiveSelection),
+            disabled,
+        );
         let line = match update {
             Update::Available(version) => {
                 let version = version.clone();
                 let tooltip = format!("Version {version} is available.");
-                let main = main.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx));
+                let main = main.tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
                 let description = Description::new(id, Role::Button, label);
                 let main = if disabled {
                     description

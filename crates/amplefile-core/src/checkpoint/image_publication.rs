@@ -19,17 +19,17 @@ pub struct ImagePublication {
     original: Option<fs::Stat>,
 }
 
-fn directory_id(fd: &OwnedFd) -> io::Result<(u64, u64)> {
+fn directory_id(fd: &OwnedFd) -> crate::CoreResult<(u64, u64)> {
     let s = fs::fstat(fd)?;
     Ok((s.st_dev, s.st_ino))
 }
 
-fn ordinary_file(dir: &OwnedFd, name: &str) -> io::Result<Option<fs::Stat>> {
-    let file = optional(fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?;
+fn ordinary_file(dir: &OwnedFd, name: &str) -> crate::CoreResult<Option<fs::Stat>> {
+    let file = optional(fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW))?;
     if file.as_ref().is_some_and(|s| {
         DiskType::from_raw_mode(s.st_mode) != DiskType::RegularFile || s.st_nlink != 1
     }) {
-        return Err(invalid("Choose an ordinary image file with a single link."));
+        return Err(invalid("Choose an ordinary image file with a single link.").into());
     }
     Ok(file)
 }
@@ -39,12 +39,12 @@ fn same_file(a: &fs::Stat, b: &fs::Stat) -> bool {
         == (b.st_dev, b.st_ino, b.st_ctime, b.st_ctime_nsec, b.st_nlink)
 }
 
-fn deepest_existing(scope: &Scope, path: &Path) -> io::Result<(OwnedFd, PathBuf)> {
+fn deepest_existing(scope: &Scope, path: &Path) -> crate::CoreResult<(OwnedFd, PathBuf)> {
     let mut dir = rustix::io::dup(&scope.root)?;
     let mut ancestor = PathBuf::new();
     for part in path.components() {
         let Component::Normal(name) = part else {
-            return Err(changed());
+            return Err(changed().into());
         };
         let name = name.to_str().ok_or_else(changed)?;
         let Some(next) = optional(child_dir(&dir, name))? else {
@@ -57,12 +57,12 @@ fn deepest_existing(scope: &Scope, path: &Path) -> io::Result<(OwnedFd, PathBuf)
     Ok((dir, ancestor))
 }
 
-fn check_path(path: &Path) -> io::Result<()> {
+fn check_path(path: &Path) -> crate::CoreResult<()> {
     relative(path)?;
     crate::validate_picture_git_path(path)
 }
 
-fn management_scope(state: &Path) -> io::Result<Scope> {
+fn management_scope(state: &Path) -> crate::CoreResult<Scope> {
     let lease = crate::portable::root_dir_no_link(state)?;
     fs::flock(&lease, FlockOperation::LockShared)?;
     let root = child_dir(&lease, "management")?;
@@ -99,7 +99,7 @@ impl ImagePublication {
         folder: &ConnectedFolder,
         requested: &Path,
         replace_named_image: bool,
-    ) -> io::Result<Self> {
+    ) -> crate::CoreResult<Self> {
         Self::prepare_in(
             &Scope::new(state, folder, false)?,
             requested,
@@ -112,11 +112,15 @@ impl ImagePublication {
         state: &Path,
         requested: &Path,
         replace_named_image: bool,
-    ) -> io::Result<Self> {
+    ) -> crate::CoreResult<Self> {
         Self::prepare_in(&management_scope(state)?, requested, replace_named_image)
     }
 
-    fn prepare_in(scope: &Scope, requested: &Path, replace_named_image: bool) -> io::Result<Self> {
+    fn prepare_in(
+        scope: &Scope,
+        requested: &Path,
+        replace_named_image: bool,
+    ) -> crate::CoreResult<Self> {
         check_path(requested)?;
         let parent = requested.parent().ok_or_else(changed)?;
         scope.contains(requested)?;
@@ -149,7 +153,7 @@ impl ImagePublication {
         path: &Path,
         bytes: &[u8],
         ready: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         let scope = Scope::new(state, folder, true)?;
         let history = scope.history(true)?.ok_or_else(changed)?;
         fs::flock(&history, FlockOperation::LockExclusive)?;
@@ -162,7 +166,7 @@ impl ImagePublication {
         path: &Path,
         bytes: &[u8],
         ready: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         self.publish_in(&management_scope(state)?, None, path, bytes, ready)
     }
 
@@ -173,11 +177,11 @@ impl ImagePublication {
         path: &Path,
         bytes: &[u8],
         ready: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> crate::CoreResult<()> {
         check_path(path)?;
         let parent = path.parent().ok_or_else(changed)?;
         if Some(parent) != self.requested.parent() {
-            return Err(changed());
+            return Err(changed().into());
         }
         let name = path
             .file_name()
@@ -219,7 +223,7 @@ impl ImagePublication {
             fs::accessat(&dir, name, Access::WRITE_OK, AtFlags::EACCESS)?;
             let source = file_at(&dir, name)?;
             if !same_file(expected, &fs::fstat(&source)?) {
-                return Err(changed());
+                return Err(changed().into());
             }
             preserve_metadata(&source, &output).map_err(|_| {
                 invalid("Could not preserve the existing image’s Linux file information. Choose a new file name.")
@@ -234,7 +238,7 @@ impl ImagePublication {
             if directory_id(&current_root)? != self.root
                 || directory_id(&current_parent)? != directory_id(&dir)?
             {
-                return Err(changed());
+                return Err(changed().into());
             }
         }
         check_location()?;
@@ -262,7 +266,7 @@ impl ImagePublication {
     }
 }
 
-fn attributes(file: &File) -> io::Result<BTreeMap<OsString, Vec<u8>>> {
+fn attributes(file: &File) -> crate::CoreResult<BTreeMap<OsString, Vec<u8>>> {
     let mut attrs = BTreeMap::new();
     match file.list_xattr() {
         Ok(names) => {
@@ -272,12 +276,12 @@ fn attributes(file: &File) -> io::Result<BTreeMap<OsString, Vec<u8>>> {
             }
         }
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     }
     Ok(attrs)
 }
 
-fn preserve_metadata(source: &File, staged: &File) -> io::Result<()> {
+fn preserve_metadata(source: &File, staged: &File) -> crate::CoreResult<()> {
     let flags = |file: &File| match fs::ioctl_getflags(file) {
         Ok(value) => Ok(value.bits()),
         Err(rustix::io::Errno::NOTTY | rustix::io::Errno::OPNOTSUPP) => Ok(0),
@@ -292,7 +296,7 @@ fn preserve_metadata(source: &File, staged: &File) -> io::Result<()> {
             .any(|name| original.contains_key(std::ffi::OsStr::new(name)))
         || flags(source)? != flags(staged)?
     {
-        return Err(changed());
+        return Err(changed().into());
     }
     let (staged_uid, staged_gid, _) = identity(staged)?;
     if (uid, gid) != (staged_uid, staged_gid) {
@@ -309,7 +313,7 @@ fn preserve_metadata(source: &File, staged: &File) -> io::Result<()> {
         }
     }
     if identity(staged)? != (uid, gid, mode) || attributes(staged)? != original {
-        return Err(changed());
+        return Err(changed().into());
     }
     Ok(())
 }

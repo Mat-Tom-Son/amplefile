@@ -51,18 +51,22 @@ impl FileManager {
                 key,
                 NavRowKind::Place { depth: 0 },
                 active,
-                place_icon("drive"),
+                place_icon(if drive.ejectable {
+                    "place-removable-drive"
+                } else {
+                    "place-drive"
+                }),
                 ui.ellipsis(drive.name.clone(), tokens::Text::Body),
             )
             .when(drive.ejectable && mounted, |row| {
                 row.pr(tokens::NAV_EJECT_END)
             })
-            .tooltip(move |w, cx| {
+            .tooltip(move |_, cx| {
                 let tooltip = capacity.as_ref().map_or_else(
                     || tooltip_name.clone(),
                     |space| format!("{tooltip_name}\n{space}"),
                 );
-                Tooltip::new(tooltip).build(w, cx)
+                crate::controls::tooltip(tooltip, cx)
             });
             let eject = (drive.ejectable && mounted).then(|| {
                 let id = gpui::SharedString::from(format!("drive-eject:{}", drive.id));
