@@ -434,7 +434,11 @@ impl FileManager {
                                     }),
                                 )
                         }));
-                    column().pt(tokens::SPACE_4).child(card).into_any_element()
+                    column()
+                        .w_full()
+                        .pt(tokens::SPACE_4)
+                        .child(card)
+                        .into_any_element()
                 });
                 content = content.child(
                     column()

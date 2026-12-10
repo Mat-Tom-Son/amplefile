@@ -1,4 +1,4 @@
-use super::{Ui, button::feedback, icons, row, tokens::*};
+use super::{Ui, button::feedback, colors::interpolate_rgba, icons, row, tokens::*};
 use gpui::{Div, ElementId, FontWeight, Pixels, SharedString, Stateful, div, prelude::*};
 
 /// .fm-sidebar-heading, including a slot for the .fm-heading-add action.
@@ -385,7 +385,7 @@ impl Toggle {
             .flex_shrink_0()
             .px(SWITCH_KNOB_INSET)
             .rounded(RADIUS_CAPSULE)
-            .bg(off.blend(gpui::Rgba { a: progress, ..on }))
+            .bg(interpolate_rgba(off, on, progress))
             .child(
                 div()
                     .size(SWITCH_KNOB)
