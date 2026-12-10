@@ -49,19 +49,19 @@ on the left and Rust on the right.
 
 | Text scale | Theme | Before | After | Outside tolerance or only in one app after |
 | --- | --- | ---: | ---: | ---: |
-| 1.0 | dark | 123 / 1554 (7.92%) | 550 / 1553 (35.42%) | 1003 |
-| 1.0 | light | 123 / 1554 (7.92%) | 552 / 1553 (35.54%) | 1001 |
-| 1.2 | dark | 44 / 1547 (2.84%) | 556 / 1553 (35.80%) | 997 |
-| 1.2 | light | 44 / 1554 (2.83%) | 459 / 1562 (29.39%) | 1103 |
+| 1.0 | dark | 123 / 1554 (7.92%) | 552 / 1553 (35.54%) | 1001 |
+| 1.0 | light | 123 / 1554 (7.92%) | 554 / 1553 (35.67%) | 999 |
+| 1.2 | dark | 44 / 1547 (2.84%) | 558 / 1553 (35.93%) | 995 |
+| 1.2 | light | 44 / 1554 (2.83%) | 560 / 1553 (36.06%) | 993 |
 
 ### Text scale 1.0
 
 | State | Dark before → after | Light before → after |
 | --- | ---: | ---: |
 | List selection | 7.4% → [34.7%](1.0/dark/list-selection-pair.png) | 7.4% → [34.7%](1.0/light/list-selection-pair.png) |
-| Icons selection | 11.5% → [32.4%](1.0/dark/icons-selection-pair.png) | 11.5% → [33.8%](1.0/light/icons-selection-pair.png) |
+| Icons selection | 11.5% → [33.8%](1.0/dark/icons-selection-pair.png) | 11.5% → [33.8%](1.0/light/icons-selection-pair.png) |
 | File Info | 7.4% → [34.7%](1.0/dark/info-file-pair.png) | 7.4% → [34.7%](1.0/light/info-file-pair.png) |
-| Folder Info | 7.3% → [33.7%](1.0/dark/info-folder-pair.png) | 7.3% → [33.7%](1.0/light/info-folder-pair.png) |
+| Folder Info | 7.3% → [33.7%](1.0/dark/info-folder-pair.png) | 7.3% → [34.7%](1.0/light/info-folder-pair.png) |
 | Standard Folder Info | 13.7% → [40.4%](1.0/dark/info-standard-pair.png) | 13.7% → [40.4%](1.0/light/info-standard-pair.png) |
 | Search | 11.9% → [33.0%](1.0/dark/search-pair.png) | 11.9% → [33.0%](1.0/light/search-pair.png) |
 | Best Matches | — → [25.3%](1.0/dark/best-matches-pair.png) | — → [25.3%](1.0/light/best-matches-pair.png) |
@@ -75,23 +75,23 @@ on the left and Rust on the right.
 
 | State | Dark before → after | Light before → after |
 | --- | ---: | ---: |
-| List selection | 2.5% → [35.2%](1.2/dark/list-selection-pair.png) | 2.5% → [29.5%](1.2/light/list-selection-pair.png) |
-| Icons selection | 4.3% → [33.1%](1.2/dark/icons-selection-pair.png) | 4.3% → [26.3%](1.2/light/icons-selection-pair.png) |
-| File Info | 2.5% → [35.2%](1.2/dark/info-file-pair.png) | 2.5% → [29.5%](1.2/light/info-file-pair.png) |
-| Folder Info | 2.4% → [34.2%](1.2/dark/info-folder-pair.png) | 2.4% → [28.6%](1.2/light/info-folder-pair.png) |
-| Standard Folder Info | 5.2% → [41.2%](1.2/dark/info-standard-pair.png) | 5.1% → [31.3%](1.2/light/info-standard-pair.png) |
-| Search | 4.3% → [33.0%](1.2/dark/search-pair.png) | 4.2% → [23.3%](1.2/light/search-pair.png) |
+| List selection | 2.5% → [35.2%](1.2/dark/list-selection-pair.png) | 2.5% → [35.2%](1.2/light/list-selection-pair.png) |
+| Icons selection | 4.3% → [34.6%](1.2/dark/icons-selection-pair.png) | 4.3% → [34.6%](1.2/light/icons-selection-pair.png) |
+| File Info | 2.5% → [35.2%](1.2/dark/info-file-pair.png) | 2.5% → [35.2%](1.2/light/info-file-pair.png) |
+| Folder Info | 2.4% → [34.2%](1.2/dark/info-folder-pair.png) | 2.4% → [35.1%](1.2/light/info-folder-pair.png) |
+| Standard Folder Info | 5.2% → [41.2%](1.2/dark/info-standard-pair.png) | 5.1% → [41.2%](1.2/light/info-standard-pair.png) |
+| Search | 4.3% → [33.0%](1.2/dark/search-pair.png) | 4.2% → [33.0%](1.2/light/search-pair.png) |
 | Best Matches | — → [25.3%](1.2/dark/best-matches-pair.png) | — → [25.3%](1.2/light/best-matches-pair.png) |
-| Trash | 4.5% → [35.8%](1.2/dark/trash-pair.png) | 4.5% → [25.5%](1.2/light/trash-pair.png) |
-| Recents | 4.2% → [33.9%](1.2/dark/recents-pair.png) | 4.1% → [24.4%](1.2/light/recents-pair.png) |
+| Trash | 4.5% → [35.8%](1.2/dark/trash-pair.png) | 4.5% → [35.8%](1.2/light/trash-pair.png) |
+| Recents | 4.2% → [33.9%](1.2/dark/recents-pair.png) | 4.1% → [33.9%](1.2/light/recents-pair.png) |
 | Folder tabs | 0.6% → [40.8%](1.2/dark/folder-tabs-pair.png) | 0.6% → [40.8%](1.2/light/folder-tabs-pair.png) |
-| Preview | 0.6% → [36.3%](1.2/dark/preview-pair.png) | 0.6% → [30.7%](1.2/light/preview-pair.png) |
+| Preview | 0.6% → [36.3%](1.2/dark/preview-pair.png) | 0.6% → [36.3%](1.2/light/preview-pair.png) |
 | Nested Connected Folder Kind | — → [35.5%](1.2/dark/connected-folder-kind-pair.png) | — → [35.5%](1.2/light/connected-folder-kind-pair.png) |
 
 ### Local run reports
 
-- **Text scale 1.0** — [baseline](../../../../target/visual/run-hecdonjz/report.md), [merged candidate](../../../../target/visual/run-mp6d82tj/report.md).
-- **Text scale 1.2** — [baseline](../../../../target/visual/run-wd0v0agl/report.md), [merged candidate](../../../../target/visual/run-q0j9h1l5/report.md).
+- **Text scale 1.0** — [baseline](../../../../target/visual/run-hecdonjz/report.md), [merged candidate](../../../../target/visual/run-dqaxewuk/report.md).
+- **Text scale 1.2** — [baseline](../../../../target/visual/run-wd0v0agl/report.md), [merged candidate](../../../../target/visual/run-69ckgiha/report.md).
 
 ## Visual review
 
@@ -105,6 +105,8 @@ card uses the measured 20 px section gap and rounded thumbnail corners.
 The Path landmark covers the breadcrumb trail. Its bounds and the Preview
 dialog bounds match exactly in the Standard dark Preview capture. Preview
 retains the blue file selection and keeps the window available to AT-SPI.
+The first line's painted bounds are within 1 px in all four appearances
+with the system monospace fallback.
 
 The 2 px gate remains open. Several breadcrumb segments, tab controls and
 toolbar controls exceed the tolerance. The Info connection card has different
@@ -159,7 +161,9 @@ LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualif
 
 The full window sweep used the optimized `d2966fe5` build. The later
 captures and AT-SPI sweep used `99b237ce`, after merging the overlays
-and `codex/rust-rebuild` at `0562a0f2`. GUI journeys pointed
+and `codex/rust-rebuild` at `0562a0f2`. The pairs in this README were
+captured at `c973f27f`, with the typed backend and Preview font fix. GUI
+journeys pointed
 `AMPLEFILE_JOURNEY_BUILD` at `target/release` and
 `AMPLEFILE_JOURNEY_RELEASE_DESKTOP` at the extracted 0.4.1 executable.
 They used private display sessions and disposable profiles.
