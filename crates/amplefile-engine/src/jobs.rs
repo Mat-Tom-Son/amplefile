@@ -466,7 +466,25 @@ impl Jobs {
         else {
             unreachable!()
         };
-        let actor = lock(&e.inner.state);
+        let writer = lock(&e.inner.turn_writer);
+        let (source, shutting_down) = {
+            let actor = lock(&e.inner.state);
+            let source = actor
+                .active
+                .get(task)
+                .filter(|active| {
+                    !active.cancelled.load(std::sync::atomic::Ordering::Acquire)
+                        && active.record.connected_folder_id.as_deref() == owner
+                })
+                .map(|active| {
+                    (
+                        active.record.request_id.clone(),
+                        active.record.request.cwd.clone(),
+                        active.record.request.chat_id.clone(),
+                    )
+                });
+            (source, actor.shutting_down)
+        };
         let mut st = lock(&self.state);
         let identity = self.acts.join(receipt.to_string());
         let (claim, timeout) = match surface {
@@ -482,16 +500,10 @@ impl Jobs {
             }
             return Ok(json!({"job":self.scoped(&st,pin["jobId"].as_str().unwrap_or(""),owner)?}));
         }
-        let source = actor
-            .active
-            .get(task)
-            .filter(|active| {
-                !active.cancelled.load(std::sync::atomic::Ordering::Acquire)
-                    && active.record.connected_folder_id.as_deref() == owner
-            })
-            .ok_or_else(|| invalid("A job needs its owner's active task."))?;
+        let (request_id, root, chat) =
+            source.ok_or_else(|| invalid("A job needs its owner's active task."))?;
         use crate::limits::{COMMAND_BYTES, RUNNING_JOBS, refusal};
-        if source.record.request_id.is_none() || actor.shutting_down || st.closing {
+        if request_id.is_none() || shutting_down || st.closing {
             return Err(invalid("A background job cannot be started now."));
         }
         if st.live.len() >= RUNNING_JOBS {
@@ -530,7 +542,6 @@ impl Jobs {
         if name.trim().is_empty() || name.len() > 512 || name.chars().any(char::is_control) {
             return Err(invalid("Invalid background job name."));
         }
-        let root = &source.record.request.cwd;
         let cwd = root
             .join(cwd.as_deref().unwrap_or(Path::new(".")))
             .canonicalize()?;
@@ -538,7 +549,7 @@ impl Jobs {
             return Err(invalid("The job working folder does not exist."));
         }
         if let Some(pin) = owner
-            && (e.inner.store.folder_id(root)?.as_deref() != Some(pin)
+            && (e.inner.store.folder_id(&root)?.as_deref() != Some(pin)
                 || amplefile_core::Registry::load(&e.inner.store.base)?
                     .context(&cwd)
                     .is_none_or(|c| c.id != pin))
@@ -561,8 +572,8 @@ impl Jobs {
             "schema": "amplefile.job.v1",
             "jobId": id,
             "taskId": task,
-            "requestId": source.record.request_id,
-            "conversationId": source.record.request.chat_id,
+            "requestId": request_id,
+            "conversationId": chat,
             "name": name,
             "command": command,
             "cwd": cwd,
@@ -615,7 +626,7 @@ impl Jobs {
             },
         );
         drop(st);
-        drop(actor);
+        drop(writer);
         let engine = e.clone();
         let accepted = r.clone();
         let running_id = id.clone();

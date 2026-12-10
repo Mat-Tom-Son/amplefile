@@ -68,7 +68,7 @@ impl Engine {
         Ok(json!({"continuationsEnabled":settings["continuationsEnabled"]}))
     }
     pub fn set_continuations(&self, enabled: bool) -> io::Result<Value> {
-        let _actor = lock(&self.inner.state);
+        let _writer = lock(&self.inner.turn_writer);
         let path = self.inner.store.base.join("requests/settings.json");
         let mut settings = read_settings(&path)?;
         settings["continuationsEnabled"] = json!(enabled);
@@ -76,7 +76,7 @@ impl Engine {
         Ok(json!({"continuationsEnabled":enabled}))
     }
     pub fn purge_if_due(&self) -> io::Result<Value> {
-        let _actor = lock(&self.inner.state);
+        let _writer = lock(&self.inner.turn_writer);
         let path = self.inner.store.base.join("requests/settings.json");
         let mut settings = read_settings(&path)?;
         let ms = now();
