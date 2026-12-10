@@ -64,6 +64,24 @@ impl TourCard {
             .bg(ui.palette.card)
     }
 
+    pub fn scrolling_content(content: impl IntoElement, max_height: Pixels) -> impl IntoElement {
+        div()
+            .id("tour-scroll")
+            .max_h(max_height)
+            .overflow_y_scroll()
+            .rounded(Self::RADIUS)
+            .child(content)
+    }
+
+    pub fn outgoing_content(content: impl IntoElement) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .rounded(Self::RADIUS)
+            .child(content)
+    }
+
     pub fn title(ui: Ui, title: impl Into<gpui::SharedString>) -> Div {
         ui.metrics
             .text(div(), Text::TourTitle)

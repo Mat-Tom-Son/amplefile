@@ -268,23 +268,9 @@ impl FileManager {
                 s.tour_command(step, a[s.tour.selected.min(a.len() - 1)].0, w, cx);
             }))
             .on_action(cx.listener(|s, _: &Dismiss, w, cx| s.close_tour_or_picker(w, cx)))
-            .child(
-                div()
-                    .id("tour-scroll")
-                    .max_h(placement.max_height)
-                    .overflow_y_scroll()
-                    .rounded(TourCard::RADIUS)
-                    .child(content),
-            )
+            .child(TourCard::scrolling_content(content, placement.max_height))
             .when_some(outgoing, |card, outgoing| {
-                card.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .overflow_hidden()
-                        .rounded(TourCard::RADIUS)
-                        .child(outgoing),
-                )
+                card.child(TourCard::outgoing_content(outgoing))
             })
             .when(
                 self.tour.focus.is_focused(w)
