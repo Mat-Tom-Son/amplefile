@@ -1,7 +1,7 @@
 use super::{Ui, column, icons, row, tokens::*};
 use gpui::{
     AnyView, App, AppContext, BoxShadow, Div, ElementId, FontWeight, IntoElement, Pixels, Render,
-    Rgba, SharedString, Stateful, Styled, canvas, div, point, prelude::*, px, relative, rgba,
+    Rgba, SharedString, Stateful, Styled, canvas, div, point, prelude::*, px, relative,
 };
 
 fn shadow(y: Pixels, blur: Pixels, color: Rgba) -> Vec<BoxShadow> {
@@ -28,7 +28,7 @@ impl PopoverSurface {
             .bg(ui.palette.card)
             .text_color(ui.palette.text)
             .rounded(SPACE_8)
-            .shadow(shadow(SPACE_10, px(35.), rgba(0x00000029)))
+            .shadow(shadow(SPACE_10, px(35.), ui.palette.popover_shadow))
             .max_h((available - SPACE_8).clamp(px(36.), px(460.)))
     }
 
@@ -208,7 +208,7 @@ impl ModelCatalog {
             .border(BORDER)
             .border_color(ui.palette.field_border)
             .bg(ui.palette.card)
-            .shadow(shadow(SPACE_14, px(34.), rgba(0x0f172a29)))
+            .shadow(shadow(SPACE_14, px(34.), ui.palette.catalog_shadow))
     }
 
     pub fn list(id: impl Into<ElementId>) -> Stateful<Div> {
@@ -421,7 +421,7 @@ impl NoticeCard {
             })
             .bg(ui.palette.card)
             .rounded(RADIUS_DIALOG)
-            .shadow(shadow(SPACE_12, px(32.), rgba(0x00000033)))
+            .shadow(shadow(SPACE_12, px(32.), ui.palette.notice_shadow))
             .overflow_hidden()
             .text_color(ui.palette.text)
             .when(error, |card| {
@@ -476,7 +476,7 @@ impl Tooltip {
             .text_color(ui.palette.text)
             .text_size(ui.metrics.font(Text::Compact))
             .line_height(ui.metrics.font(Text::Compact) * 1.45)
-            .shadow(shadow(SPACE_12, px(34.), rgba(0x00000038)))
+            .shadow(shadow(SPACE_12, px(34.), ui.palette.menu_shadow))
             .child(label.into())
     }
 }

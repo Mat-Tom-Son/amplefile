@@ -674,15 +674,37 @@ impl FileManager {
 }
 
 fn format_tokens(value: u64) -> String {
-    for (scale, suffix) in [(1_000_000, "M"), (1_000, "K")] {
+    for (scale, whole_at, suffix) in [(1_000_000, 10_000_000, "m"), (1_000, 100_000, "k")] {
         if value >= scale {
-            let rounded = format!("{:.1}", value as f64 / scale as f64);
-            return format!(
-                "{}{}",
-                rounded.strip_suffix(".0").unwrap_or(&rounded),
-                suffix
-            );
+            let precise = value < whole_at;
+            let unit = if precise { scale / 10 } else { scale };
+            let rounded = value / unit + u64::from(value % unit >= unit / 2);
+            if precise && rounded % 10 != 0 {
+                return format!("{}.{}{suffix}", rounded / 10, rounded % 10);
+            }
+            let whole = if precise { rounded / 10 } else { rounded };
+            return format!("{whole}{suffix}");
         }
     }
     value.to_string()
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::format_tokens;
+
+    #[test]
+    fn context_counts_use_the_released_units_and_precision() {
+        for (tokens, display) in [
+            (999, "999"),
+            (1_000, "1k"),
+            (18_400, "18.4k"),
+            (26_700, "26.7k"),
+            (128_000, "128k"),
+            (1_250_000, "1.3m"),
+            (10_500_000, "11m"),
+        ] {
+            assert_eq!(format_tokens(tokens), display);
+        }
+    }
 }

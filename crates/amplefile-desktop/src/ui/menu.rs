@@ -1,7 +1,6 @@
 use super::{Ui, column, icons, row, tokens::*};
 use gpui::{
     BoxShadow, Div, ElementId, Pixels, SharedString, Stateful, Styled, div, point, prelude::*, px,
-    rgba,
 };
 
 /// The renderer QuickMenu, .fm-menu and its separator and check columns.
@@ -20,7 +19,7 @@ impl MenuSurface {
             .bg(ui.palette.window)
             .shadow(vec![
                 BoxShadow {
-                    color: rgba(0x00000038).into(),
+                    color: ui.palette.menu_shadow.into(),
                     offset: point(zero, SPACE_12),
                     blur_radius: px(34.),
                     spread_radius: zero,

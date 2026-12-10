@@ -195,6 +195,7 @@ pub(crate) struct PopupMenu {
     navigation: MenuFocus<FocusHandle>,
     command_focus: Option<FocusHandle>,
     focus: FocusHandle,
+    keyboard_focus: bool,
     rows: Vec<Row>,
     controls: Vec<Option<FocusHandle>>,
     scroll: ScrollHandle,
@@ -226,6 +227,7 @@ impl PopupMenu {
                 navigation: MenuFocus::new(w.focused(cx)),
                 command_focus: None,
                 focus: cx.focus_handle(),
+                keyboard_focus: false,
                 rows: Vec::new(),
                 controls: Vec::new(),
                 scroll: ScrollHandle::new(),
@@ -279,6 +281,15 @@ impl PopupMenu {
     pub(crate) fn action_context(mut self, focus: FocusHandle) -> Self {
         self.command_focus = Some(focus);
         self
+    }
+
+    pub(crate) fn keyboard_focus(mut self, visible: bool) -> Self {
+        self.keyboard_focus = visible;
+        self
+    }
+
+    pub(crate) fn show_keyboard_focus(&mut self) {
+        self.keyboard_focus = true;
     }
 
     pub(crate) fn entry(mut self, item: PopupMenuItem) -> Self {
@@ -366,6 +377,7 @@ impl PopupMenu {
 
     fn focus_row(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(focus) = self.navigation.focus_row(&self.controls, index) {
+            self.keyboard_focus = true;
             self.scroll.scroll_to_item(index);
             focus.focus(w);
             cx.notify();
@@ -386,7 +398,11 @@ impl PopupMenu {
                     return;
                 }
                 self.navigation.show_submenu(Some(index));
-                child.read(cx).focus_first(w);
+                child.update(cx, |child, cx| {
+                    child.keyboard_focus = event.is_keyboard();
+                    child.focus_first(w);
+                    cx.notify();
+                });
                 cx.notify();
             }
             Some(Row::Command(item)) if !item.disabled => {
@@ -573,6 +589,9 @@ impl Render for PopupMenu {
                     }
                 });
             let mut row = MenuRow::layout(ui, ("popup-row", i), !disabled)
+                .when(!disabled && self.keyboard_focus, |row| {
+                    MenuRow::keyboard_focus(ui, row)
+                })
                 .relative()
                 .when(icon_column, |row| {
                     row.child(MenuSurface::check(checked == Some(true)))

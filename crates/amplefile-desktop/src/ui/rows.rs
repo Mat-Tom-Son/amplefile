@@ -285,7 +285,9 @@ impl MenuRow {
         label: impl Into<SharedString>,
         enabled: bool,
     ) -> Stateful<Div> {
-        Self::layout(ui, id, enabled).child(label.into())
+        Self::layout(ui, id, enabled)
+            .when(enabled, |row| Self::keyboard_focus(ui, row))
+            .child(label.into())
     }
 
     pub fn layout(ui: Ui, id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
@@ -304,8 +306,11 @@ impl MenuRow {
             })
             .when(enabled, |row| {
                 row.hover(|style| style.bg(palette.accent).text_color(palette.on_accent))
-                    .focus(|style| style.bg(palette.accent).text_color(palette.on_accent))
             })
+    }
+
+    pub fn keyboard_focus(ui: Ui, row: Stateful<Div>) -> Stateful<Div> {
+        row.focus(move |style| style.bg(ui.palette.accent).text_color(ui.palette.on_accent))
     }
 }
 

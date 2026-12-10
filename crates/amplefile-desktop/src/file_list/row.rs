@@ -407,7 +407,7 @@ impl FileManager {
             gpui::MouseButton::Right,
             cx.listener(move |this, event: &gpui::MouseDownEvent, w, cx| {
                 cx.stop_propagation();
-                this.open_item_menu(i, event.position, w, cx);
+                this.open_item_menu(i, event.position, false, w, cx);
             }),
         );
         let out = if selected && spotlighted {

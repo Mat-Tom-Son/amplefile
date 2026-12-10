@@ -1,7 +1,7 @@
 use super::{Ui, column, row, tokens::*};
 use gpui::{
     Bounds, BoxShadow, Div, FontWeight, IntoElement, PathBuilder, Pixels, Point, Rgba, Size,
-    Styled, canvas, div, point, prelude::*, px, rgba,
+    Styled, canvas, div, point, prelude::*, px,
 };
 
 const MARGIN: Pixels = SPACE_12;
@@ -43,7 +43,7 @@ impl TourCard {
             .text_color(ui.palette.text)
             .shadow(vec![
                 BoxShadow {
-                    color: rgba(0x00000038).into(),
+                    color: ui.palette.menu_shadow.into(),
                     offset: point(Pixels::ZERO, SPACE_8),
                     blur_radius: px(32.),
                     spread_radius: Pixels::ZERO,

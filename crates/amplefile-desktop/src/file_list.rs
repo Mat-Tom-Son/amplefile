@@ -464,7 +464,7 @@ impl FileManager {
                         .accessibility
                         .file_menu_position(&entry.path, w)
                         .unwrap_or_else(|| gpui::point(px(this.side_width(w) + 16.), px(92.)));
-                    this.open_item_menu(index, position, w, cx);
+                    this.open_item_menu(index, position, true, w, cx);
                     cx.stop_propagation();
                     w.prevent_default();
                 }

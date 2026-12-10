@@ -266,7 +266,7 @@ fn toggle(
     builder: Rc<Builder>,
     dropdowns: Option<Dropdowns>,
 ) -> Click {
-    Rc::new(move |_, w, cx| {
+    Rc::new(move |event, w, cx| {
         cx.stop_propagation();
         if let Some(popup) = state.read(cx).popup.clone() {
             popup.update(cx, |menu, cx| menu.dismiss(w, cx));
@@ -279,7 +279,10 @@ fn toggle(
             dropdowns.changed();
         }
         let menu = PopupMenu::build(w, cx, |menu, w, cx| {
-            let menu = menu.named(label.to_string()).returning_to(focus.clone());
+            let menu = menu
+                .named(label.to_string())
+                .returning_to(focus.clone())
+                .keyboard_focus(event.is_keyboard());
             builder(
                 menu.when_some(commands.clone(), PopupMenu::action_context),
                 w,
