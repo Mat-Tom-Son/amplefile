@@ -37,6 +37,8 @@ The installed AmpleFile is 0.5.0. The official 0.4.1 RPM and the Fedora tools we
 | [Fedora 44 libxdo 3.20211022.1-10 x86_64](https://packages.fedoraproject.org/pkgs/xdotool/libxdo/) | LicenseRef-Callaway-BSD | `9b29cf648aee5ec31350fb416d1df37d2af55ef63bf77a72097befaa542ca324` |
 | [Fedora 44 imlib2 1.12.5-2 x86_64](https://packages.fedoraproject.org/pkgs/imlib2/imlib2/) | Imlib2 | `a014abd7682ffa7d49d047b10537eff151ce1bb82db00662259845c84fecb42a` |
 | [Fedora 44 startup-notification 0.12-33 x86_64](https://packages.fedoraproject.org/pkgs/startup-notification/startup-notification/) | LGPL-2.0-or-later AND MIT | `6d099369affd42841472df5280d3e63027f85e2ef7b58a6a20cc222461ab960b` |
+| [Fedora 44 Tesseract 5.5.4-1 x86_64](https://kojipkgs.fedoraproject.org/packages/tesseract/5.5.4/1.fc44/x86_64/tesseract-5.5.4-1.fc44.x86_64.rpm) | Apache-2.0 | `1bbeea706e3b8b7109c8005a2706f5ed68cdc3bc989fefa2faa8f8daf9d81982` |
+| [Fedora 44 Tesseract English data 4.1.0-12](https://kojipkgs.fedoraproject.org/packages/tesseract-tessdata/4.1.0/12.fc44/noarch/tesseract-langpack-eng-4.1.0-12.fc44.noarch.rpm) | Apache-2.0 | `62ae59fc6f9e048b0dcca0b5726c240d55741f15cef5cb045da8387f08fde356` |
 
 ## Reproduction
 
@@ -66,22 +68,31 @@ The renderer measurement uses the same extracted binary.
 
 ## Full-window scores
 
-The baseline is the frozen Rust Development binary from `d59fbe5e`. The initial migration captures use the desktop built from `4befde79`. Each score shows the number of named elements within tolerance over the number paired or found on only one side. A dash marks an unavailable capture.
+The baseline is the frozen Rust Development binary from `d59fbe5e`. Standard migration captures use the desktop built from `9d0f057e` and earlier captures from `4befde79` for folder, drive, Chat, Worker model, Context and notices. The Large matrix uses `4befde79`. Each score shows the number of named elements within tolerance over the number paired or found on only one side. A dash marks an unavailable capture.
 
 | State | Text Size | Dark before | Dark after | Light before | Light after |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| context-menu | 1.0 | 8.4% (18/214) | — | 13.6% (29/213) | 13.8% (30/218) |
+| context-menu | 1.0 | 8.4% (18/214) | 13.9% (30/216) | 13.6% (29/213) | 19.1% (41/215) |
 | context-menu | 1.2 | 13.1% (28/213) | 18.6% (40/215) | 7.9% (17/214) | 18.6% (40/215) |
-| action-menu | 1.0 | 21.0% (33/157) | — | 21.7% (34/157) | 17.5% (28/160) |
+| action-menu | 1.0 | 21.0% (33/157) | 22.2% (35/158) | 21.7% (34/157) | 23.4% (37/158) |
 | action-menu | 1.2 | 21.0% (33/157) | 23.4% (37/158) | 22.3% (35/157) | 22.2% (35/158) |
 | first-launch | 1.0 | 0.8% (1/118) | 3.4% (4/118) | 0.8% (1/118) | 3.4% (4/118) |
 | first-launch | 1.2 | 0.8% (1/118) | 3.4% (4/118) | 0.8% (1/118) | 3.4% (4/118) |
-| tour | 1.0 | 0.6% (1/168) | 2.4% (4/168) | 0.6% (1/168) | 2.4% (4/170) |
+| tour | 1.0 | 0.6% (1/168) | 2.4% (4/168) | 0.6% (1/168) | 2.4% (4/168) |
 | tour | 1.2 | 0.6% (1/166) | 2.4% (4/168) | 0.6% (1/168) | 2.4% (4/168) |
 
-The strict visual gate failed. It reported 3,228 violations across the Standard migration sweep with supplemental states and 1,150 across the four required Large states. The Standard baseline runs report 771 violations in the initial sweep and 961 in the targeted retry. The Large baseline reports 1,027. Baseline coverage varies by run because some windows did not reach the requested state. The table reports each available pair.
+The strict gate failed at both sizes. These totals sum the named violations for the same eight required theme and state pairs at each text size. Some baseline pairs came from targeted retries.
+
+| Text Size | Before within tolerance | After within tolerance | Before violations | After violations |
+| --- | ---: | ---: | ---: | ---: |
+| 1.0 | 9.0% (118/1,313) | 12.1% (159/1,319) | 1,195 | 1,160 |
+| 1.2 | 8.9% (117/1,311) | 12.7% (168/1,318) | 1,194 | 1,150 |
+
+The Standard refresh that included supplemental states reported 2,614 violations. The matched required states use runs `run-f55mhc0y` and `run-_adnfczn` for the Standard baseline, `run-w9w5ljd0` and `run-_6zvfpme` for the Large baseline, `run-xoorn7zg` for Standard after and `run-c644n2vt` for Large after. Raw reports and screenshots live under `target/visual`.
 
 In the Large captures, both context-menu surfaces measure 255 × 272 px at the same pointer position. Their ten 245 × 24 px rows have matching bounds. The Action menus measure 244 × 93 px with three 234 × 24 px rows. The Action trigger is 44 px farther right in Rust in the toolbar without Browser, and the menu follows its trigger. At Standard Text Size, Action measures 228 × 93 px. The Large welcome and returning tour cards measure 356 × 226 px. Their buttons differ by at most 1 px in size. The full-window gate also counts file-table columns and the accessibility nodes behind the modal.
+
+In the supplemental AI Agent Apps capture, the 0.4.1 card is 431 × 404 px and the Rust card is 430 × 392 px. The cards follow model controls in different Connected Folders after the preceding tour step. The Agent's own model picker also inherits position differences from the Agent window. The warm Folder Suggestions check timed out waiting for Weekly Tidy-Up in the refresh.
 
 ## Screenshot pairs
 
@@ -89,21 +100,23 @@ Each link opens a pair with 0.4.1 on the left and Rust on the right. The label i
 
 | State | Text Size | Dark | Light |
 | --- | ---: | --- | --- |
-| context-menu | 1.0 | — | [77.3%](evidence/standard/light/context-menu-pair.png) |
+| context-menu | 1.0 | [68.9%](evidence/standard/dark/context-menu-pair.png) | [77.6%](evidence/standard/light/context-menu-pair.png) |
 | context-menu | 1.2 | [66.7%](evidence/large/dark/context-menu-pair.png) | [74.8%](evidence/large/light/context-menu-pair.png) |
-| action-menu | 1.0 | — | [86.5%](evidence/standard/light/action-menu-pair.png) |
+| action-menu | 1.0 | [73.4%](evidence/standard/dark/action-menu-pair.png) | [86.8%](evidence/standard/light/action-menu-pair.png) |
 | action-menu | 1.2 | [72.1%](evidence/large/dark/action-menu-pair.png) | [85.2%](evidence/large/light/action-menu-pair.png) |
 | first-launch | 1.0 | [23.7%](evidence/standard/dark/first-launch-pair.png) | [48.2%](evidence/standard/light/first-launch-pair.png) |
 | first-launch | 1.2 | [22.8%](evidence/large/dark/first-launch-pair.png) | [47.0%](evidence/large/light/first-launch-pair.png) |
-| tour | 1.0 | [23.4%](evidence/standard/dark/tour-pair.png) | [45.2%](evidence/standard/light/tour-pair.png) |
+| tour | 1.0 | [23.4%](evidence/standard/dark/tour-pair.png) | [45.3%](evidence/standard/light/tour-pair.png) |
 | tour | 1.2 | [23.0%](evidence/large/dark/tour-pair.png) | [44.5%](evidence/large/light/tour-pair.png) |
+| agent-model-picker | 1.0 | [53.8%](evidence/standard/dark/agent-model-picker-pair.png) | [70.2%](evidence/standard/light/agent-model-picker-pair.png) |
 | chat-menu | 1.0 | [74.4%](evidence/standard/dark/chat-menu-pair.png) | [85.2%](evidence/standard/light/chat-menu-pair.png) |
 | context-control | 1.0 | [75.4%](evidence/standard/dark/context-control-pair.png) | [88.3%](evidence/standard/light/context-control-pair.png) |
 | drive-menu | 1.0 | [72.7%](evidence/standard/dark/drive-menu-pair.png) | [84.9%](evidence/standard/light/drive-menu-pair.png) |
 | folder-menu | 1.0 | [74.0%](evidence/standard/dark/folder-menu-pair.png) | [84.9%](evidence/standard/light/folder-menu-pair.png) |
+| message-suggestions | 1.0 | [75.1%](evidence/standard/dark/message-suggestions-pair.png) | [90.5%](evidence/standard/light/message-suggestions-pair.png) |
 | model-picker | 1.0 | [67.0%](evidence/standard/dark/model-picker-pair.png) | — |
 | notice | 1.0 | [71.3%](evidence/standard/dark/notice-pair.png) | [81.2%](evidence/standard/light/notice-pair.png) |
-| path-completions | 1.0 | — | [84.8%](evidence/standard/light/path-completions-pair.png) |
-| tooltip | 1.0 | [74.8%](evidence/standard/dark/tooltip-pair.png) | [89.2%](evidence/standard/light/tooltip-pair.png) |
+| path-completions | 1.0 | [72.2%](evidence/standard/dark/path-completions-pair.png) | [84.9%](evidence/standard/light/path-completions-pair.png) |
+| tooltip | 1.0 | [75.3%](evidence/standard/dark/tooltip-pair.png) | [90.6%](evidence/standard/light/tooltip-pair.png) |
 | tour-intro | 1.0 | [23.3%](evidence/standard/dark/tour-intro-pair.png) | [45.1%](evidence/standard/light/tour-intro-pair.png) |
-| tour-model | 1.0 | — | [60.4%](evidence/standard/light/tour-model-pair.png) |
+| tour-model | 1.0 | [15.2%](evidence/standard/dark/tour-model-pair.png) | [59.8%](evidence/standard/light/tour-model-pair.png) |
