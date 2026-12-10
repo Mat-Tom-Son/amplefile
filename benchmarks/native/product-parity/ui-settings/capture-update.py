@@ -117,34 +117,37 @@ def main():
     settings = {key: os.environ[key] for key in ("VISUAL_NODE", "VISUAL_OPENBOX", "VISUAL_XDOTOOL")}
     themes = args.theme or ("dark", "light")
     builds = args.build or ("release", "rust")
-    for theme in themes:
-        for kind in builds:
-            fixture = args.output / theme / kind
-            profile = fixture / "profile"
-            prepare(profile, theme, seeded=False, text_size=args.text_size)
-            package = fixture / "installed"
-            if kind == "release":
-                shutil.copytree(args.reference, package, symlinks=True)
-            else:
-                populate_install(package, args.binaries)
-                write_json(profile / "state/native-window/tour-done.json", False)
-            (package / ".visual-update-fixture").touch()
-            raw = args.output / "raw" / theme / kind
-            with tempfile.TemporaryDirectory(prefix="afupd.", dir="/tmp") as tmp:
-                env = environment(profile, tmp, settings)
-                result = subprocess.run([
-                    "/usr/bin/python3", REPO / "benchmarks/native/journey-process.py",
-                    "bwrap", "--die-with-parent", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev",
-                    "--proc", "/proc", "--bind", args.output, args.output, "--bind", "/tmp", "/tmp",
-                    "--tmpfs", "/opt", "--bind", package, INSTALL,
-                    "--tmpfs", "/etc/yum.repos.d", "--ro-bind", dnf, "/etc/yum.repos.d/amplefile.repo",
-                    "--", "dbus-run-session", f"--config-file={VISUAL / 'session-bus.conf'}",
-                    "--", "xvfb-run", "-a", "-n", str(1000 + secrets.randbelow(30000)),
-                    "-s", SCREEN, "/usr/bin/python3",
-                    __file__, "--inner", profile, source, raw, kind, theme, args.text_size,
-                ], env=env, cwd=profile, check=False)
-                if result.returncode:
-                    print(f"{theme}/{kind} exited {result.returncode}", file=sys.stderr)
+    # Keep the Engine's Unix socket paths independent of the evidence directory name.
+    with tempfile.TemporaryDirectory(prefix="up.", dir=REPO / "target") as scratch:
+        for theme in themes:
+            for kind in builds:
+                fixture = Path(scratch) / theme / kind
+                profile = fixture / "p"
+                prepare(profile, theme, seeded=False, text_size=args.text_size)
+                package = fixture / "installed"
+                if kind == "release":
+                    shutil.copytree(args.reference, package, symlinks=True)
+                else:
+                    populate_install(package, args.binaries)
+                    write_json(profile / "state/native-window/tour-done.json", False)
+                (package / ".visual-update-fixture").touch()
+                raw = args.output / "raw" / theme / kind
+                with tempfile.TemporaryDirectory(prefix="afupd.", dir="/tmp") as tmp:
+                    env = environment(profile, tmp, settings)
+                    result = subprocess.run([
+                        "/usr/bin/python3", REPO / "benchmarks/native/journey-process.py",
+                        "bwrap", "--die-with-parent", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev",
+                        "--proc", "/proc", "--bind", args.output, args.output, "--bind", "/tmp", "/tmp",
+                        "--bind", scratch, scratch,
+                        "--tmpfs", "/opt", "--bind", package, INSTALL,
+                        "--tmpfs", "/etc/yum.repos.d", "--ro-bind", dnf, "/etc/yum.repos.d/amplefile.repo",
+                        "--", "dbus-run-session", f"--config-file={VISUAL / 'session-bus.conf'}",
+                        "--", "xvfb-run", "-a", "-n", str(1000 + secrets.randbelow(30000)),
+                        "-s", SCREEN, "/usr/bin/python3",
+                        __file__, "--inner", profile, source, raw, kind, theme, args.text_size,
+                    ], env=env, cwd=profile, check=False)
+                    if result.returncode:
+                        print(f"{theme}/{kind} exited {result.returncode}", file=sys.stderr)
     return int(any(not (args.output / "raw" / theme / kind / f"{STATE}.png").is_file()
                    for theme in themes for kind in builds))
 
