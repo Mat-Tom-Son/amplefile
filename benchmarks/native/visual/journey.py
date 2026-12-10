@@ -372,14 +372,21 @@ class Journey:
         self.click("Send Message", "button", (1000, 1440))
 
     def answer_worker_question(self):
+        def press(label):
+            target = self.find(label, "button", (1000, 1440))
+            try:
+                activate(target)
+            except RuntimeError:
+                self.click(label, "button", (1000, 1440))
+
         self.find("North Plot North Plot", "button")
         self.find("South Plot South Plot", "button")
         answer = "Use the plots with the most recent samples."
         self.click(re.escape(QUESTION), "entry|text", (1000, 1440))
         self.type("  " + answer + "  ")
-        activate(self.find("Send Answer", "button", (1000, 1440)))
+        press("Send Answer")
         self.find(re.escape(FOLLOW_UP), "entry|text", (1000, 1440))
-        activate(self.find("South Plot South Plot", "button", (1000, 1440)))
+        press("South Plot South Plot")
         outcome = "The fixture received both field visit answers."
         self.find(f".*{re.escape(outcome)}.*", seconds=12)
         record = self.profile / "data/visual-question-answers.jsonl"
