@@ -54,6 +54,10 @@ bounds. Pass `--text-size large` for the 1.2 scale. The driver also checks that
 Chat Actions appears on hover, opens by click and right-click, and that the
 Connected Folder caret closes and reopens the nested rows.
 
+The Search, file table, Custom Color and saved Chat states also assert
+keyboard behavior and actions through AT-SPI.
+[Focused command and paired screenshots](missing-features-2.md)
+
 ## Read the results
 
 The run path printed on startup contains original screenshots, complete

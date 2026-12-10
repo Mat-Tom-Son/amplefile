@@ -26,7 +26,7 @@ impl Page {
             Self::Providers => "providers",
             Self::Models => "models",
             Self::ComputerControl => "desktop",
-            Self::Search => "search",
+            Self::Search => "search-20",
             Self::Automations => "automations",
             Self::CommandLine => "terminal",
             #[cfg(target_os = "linux")]
@@ -42,7 +42,7 @@ fn close() -> impl IntoElement {
         crate::appearance::ui(),
         "close-settings",
         "Close Settings",
-        "close",
+        "close-20",
     )
     .size(IconButtonSize::SettingsClose)
     .build();

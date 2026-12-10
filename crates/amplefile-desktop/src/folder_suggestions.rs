@@ -80,7 +80,7 @@ impl FileManager {
             && self.selected.is_empty()
             && self.chat.refs.items.is_empty()
             && !self.chat.has_message
-            && !self.search.open
+            && !self.search.has_query
             && self.tour.step.is_none();
         let Some((folder, relative)) = eligible.then(|| self.suggestion_scope()).flatten() else {
             self.extras.suggestion_read = None;

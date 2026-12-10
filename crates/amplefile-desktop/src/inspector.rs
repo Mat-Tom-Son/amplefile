@@ -3,6 +3,7 @@ use super::*;
 use crate::item_info::Measurement;
 use crate::semantics::{self, Click, Description};
 use accesskit::Role;
+use gpui::Stateful;
 use std::rc::Rc;
 
 fn body() -> Div {
@@ -158,7 +159,7 @@ impl FileManager {
                 } else {
                     "In the Trash".into()
                 },
-                icon("trash", 36., BLUE).into_any_element(),
+                icon("place-trash", 36., BLUE).into_any_element(),
                 false,
             ));
         };
@@ -206,7 +207,7 @@ impl FileManager {
         body().child(header(
             "Recents".into(),
             "Files changed in the last 30 days".into(),
-            icon("history", 36., BLUE).into_any_element(),
+            icon("place-recents", 36., BLUE).into_any_element(),
             false,
         ))
     }
@@ -454,7 +455,7 @@ impl FileManager {
                     cx.listener(move |this, _, w, cx| {
                         this.measure(path.clone(), cx);
                         // The button is replaced by a status label during measurement.
-                        if this.search.open {
+                        if this.search.has_query {
                             this.search.input.update(cx, |input, cx| input.focus(w, cx));
                         } else {
                             this.focus.focus(w);
@@ -875,7 +876,7 @@ impl FileManager {
         let tabs = row()
             .relative()
             .w(px(width))
-            .h(px(29.))
+            .h(tokens::INFO_TABS_HEIGHT)
             .bg(rgb(CONTROL))
             .rounded(px(7.))
             .p(px(2.))

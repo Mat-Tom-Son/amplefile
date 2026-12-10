@@ -59,8 +59,9 @@ await appendMessage(parent, conversationId, {
   id: "30000000-0000-4000-8000-000000000002", role: "assistant",
   content: "Both plots recorded the same oak species. The north plot had three more samples.", createdAt: now,
   workTrail: [
-    { kind: "thinking", text: "Compare the plot notes side by side.", phase: "complete", order: 0 },
-    { kind: "tool", text: "Read field notes", toolName: "read", toolTitle: "Read field notes", phase: "complete", order: 1 },
+    { kind: "thinking", text: "Compare the plot notes side by side. Check the sample totals.", phase: "complete", order: 0 },
+    { kind: "tool", text: "Read field notes", toolName: "read", toolTitle: "Read field notes",
+      detail: "Field notes.txt", phase: "complete", order: 1 },
   ],
 });
 await createConnectedFolderCheckpoint(parent, { label: "Before the field visit" });

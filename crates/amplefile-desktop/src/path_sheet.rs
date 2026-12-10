@@ -300,7 +300,7 @@ impl Render for PathSheet {
                     .when(!self.input.read(cx).value().is_empty(), |field| {
                         field.child(
                             Description::new("clear", Role::Button, "Clear").press(
-                                IconButton::new(ui, "clear-path", "Clear", "close")
+                                IconButton::new(ui, "clear-path", "Clear", "close-12")
                                     .size(IconButtonSize::PathClear)
                                     .build(),
                                 cx.listener(|s, _, w, cx| {

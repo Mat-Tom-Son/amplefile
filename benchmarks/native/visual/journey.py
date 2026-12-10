@@ -10,6 +10,7 @@ from PIL import Image
 
 from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
 from fixture import PARENT, STANDARD, write_json
+from feature_states import FEATURE_STATES, feature_states
 from peer import FOLLOW_UP, QUESTION, REFRESHED_SUGGESTION, SUGGESTION_MARKER
 from x11 import expose, maximize
 
@@ -23,6 +24,7 @@ STATES = (
     *SETTINGS_STATES, "rename", "new-folder", "new-connected-folder", "delete", "go-to-folder",
     "copy-conflict", "move-conflict", "connect-ai", "recently-deleted-confirmation", "context-menu",
     "action-menu", "search", "agent-popover", "trash", "recents", "tour",
+    *FEATURE_STATES,
 )
 
 
@@ -124,6 +126,9 @@ class Journey:
                 if line.startswith("sidebar-layout\t"):
                     _, part, key, *box = line.split("\t")
                     columns.setdefault(key, {"id": key})[part] = list(map(float, box))
+                elif line.startswith("sidebar-style\t"):
+                    _, key, *style = line.split("\t")
+                    columns.setdefault(key, {"id": key})["style"] = list(map(float, style))
             if not columns:
                 raise RuntimeError("The sidebar geometry gate requires a debug Rust build")
             write_json(self.output / "sidebar-layout.json", list(columns.values()))
@@ -436,6 +441,7 @@ class Journey:
                 except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                     self.failure("sidebar-actions", error)
             return
+        feature_states(self)
         self.stage("list-selection", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
         self.stage("info-file", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
         self.stage("info-folder", lambda: self.info_item("Drafts"), "Drafts")

@@ -177,7 +177,7 @@ impl SavedTab {
                 }),
             query: view
                 .search
-                .open
+                .has_query
                 .then(|| view.search.input.read(cx).value().to_string()),
             search_scope: view.search.scope,
             history: view.chat.tab == chat::PanelTab::History || view.chat.return_to_history,
@@ -1122,7 +1122,7 @@ impl Render for FileTabs {
                                     .text_color(rgb(Color::TextMuted))
                                     .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
                                     .transition_feedback(110, None)
-                                    .child(control_glyph("close", tokens::SPACE_10, 0.)),
+                                    .child(control_glyph("close-12", tokens::SPACE_10, 0.)),
                             ),
                         cx.listener(move |this, _, w, cx| {
                             cx.stop_propagation();
@@ -1433,7 +1433,6 @@ impl FileManager {
         if let Some(q) = saved.query
             && self.special != Some(SpecialPlace::Recents)
         {
-            self.search.open = true;
             self.search.input.update(cx, |s, cx| s.set_value(q, w, cx));
             self.search_files(false, cx);
         }

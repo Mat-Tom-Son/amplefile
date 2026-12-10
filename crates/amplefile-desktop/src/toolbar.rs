@@ -1,11 +1,12 @@
 use super::*;
+use crate::appearance::{rgb, theme::Color};
 use crate::menus::MenuButton;
 use crate::semantics::Description;
 use crate::views::{BLUE, icon, row, styled_glyph, with_separator};
 use accesskit::Role;
-use amplefile_desktop::ui::{IconButton, IconButtonSize, ToolGroup, Ui, tokens::*};
-use gpui::{Div, FontWeight};
-use gpui_component::Placement;
+use amplefile_desktop::ui::{Field, IconButton, IconButtonSize, Palette, ToolGroup, Ui, tokens::*};
+use gpui::{Div, FontWeight, Pixels, div, relative};
+use gpui_component::{Placement, tooltip::Tooltip};
 
 impl FileManager {
     fn toolbar_navigation(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
@@ -69,17 +70,83 @@ impl FileManager {
         )
     }
 
-    fn toolbar_search(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
-        Description::new("toolbar-search", Role::Button, "Search").press(
-            IconButton::new(ui, "find", "Search", "search")
-                .size(IconButtonSize::Search)
-                .selected(self.search.open)
-                .build(),
-            cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
+    fn toolbar_search(&mut self, ui: Ui, w: &Window, cx: &Context<Self>) -> impl IntoElement {
+        let focused = self.search.toolbar_focus.contains_focused(w, cx);
+        let has_text = !self.search.input.read(cx).value().is_empty();
+        let fraction = self.search.focus_motion.focus(focused, w);
+        let label = format!("Search {}", self.place_name());
+        let tooltip = if self.is_trash() {
+            "Search Trash"
+        } else {
+            "Search names and contents"
+        };
+        let ring_opacity = if crate::appearance::is_light() {
+            0.14
+        } else {
+            0.30
+        };
+        let field_ui = Ui {
+            palette: Palette {
+                accent: rgb(Color::ActiveSelection),
+                ..ui.palette
+            },
+            ..ui
+        };
+        Field::toolbar_search(
+            field_ui,
+            "toolbar-search",
+            focused || has_text,
+            fraction,
+            ring_opacity,
         )
+        .key_context("SearchFiles")
+        .track_focus(&self.search.toolbar_focus)
+        .capture_action(
+            cx.listener(|this, _: &gpui_component::input::Escape, w, cx| {
+                this.end_search(w, cx);
+                cx.stop_propagation();
+            }),
+        )
+        .on_action(cx.listener(|this, _: &crate::search::NextMatch, w, cx| {
+            if this.search.has_query && !this.is_trash() {
+                this.enter_search_results(w, cx);
+            }
+        }))
+        .on_action(
+            cx.listener(|this, _: &crate::search::PreviousMatch, w, cx| {
+                if this.search.has_query && !this.is_trash() {
+                    this.choose_search_result(false, w, cx);
+                }
+            }),
+        )
+        .on_action(cx.listener(|this, _: &crate::search::OpenMatch, w, cx| {
+            this.open_chosen_hit(w, cx);
+        }))
+        .tooltip(move |w, cx| Tooltip::new(tooltip).build(w, cx))
+        .child(
+            crate::semantics::input(
+                "file-search",
+                label,
+                &self.search.input,
+                cx,
+                Field::toolbar_search_input(ui, &self.search.input),
+            )
+            .properties(|node| node.set_role(Role::SearchInput)),
+        )
+        .when(has_text, |search| {
+            search.child(
+                Description::new("clear-search-control", Role::Button, "Clear search").press(
+                    IconButton::new(ui, "clear-search", "Clear Search", "close")
+                        .size(IconButtonSize::SearchClear)
+                        .build()
+                        .mr(SPACE_6),
+                    cx.listener(|this, _, w, cx| this.clear_search(w, cx)),
+                ),
+            )
+        })
     }
 
-    pub(super) fn toolbar(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn toolbar(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let ui = crate::appearance::ui();
         let toolbar = row()
             .w_full()
@@ -90,35 +157,60 @@ impl FileManager {
             .pr(SPACE_14)
             .map(|pane| with_separator(pane, Placement::Bottom))
             .child(self.toolbar_navigation(ui, cx));
-        let title = ui
-            .ellipsis(self.place_name(), Text::Title)
-            .flex_1()
-            .font_weight(FontWeight::SEMIBOLD);
-        if self.special.is_some() {
-            return toolbar
-                .child(icon(
-                    if self.is_trash() { "trash" } else { "history" },
-                    f32::from(SPACE_20),
-                    BLUE,
-                ))
-                .child(title)
-                .child(self.toolbar_search(ui, cx))
-                .child(self.toolbar_panel(ui, cx));
-        }
-        let view = cx.weak_entity();
-        let focus = self.focus.clone();
-        toolbar
-            .child(styled_glyph(
+        let title = self.place_name();
+        let title_glyph = if self.special.is_some() {
+            icon(
+                if self.is_trash() {
+                    "place-trash"
+                } else {
+                    "place-recents"
+                },
+                f32::from(SPACE_18),
+                BLUE,
+            )
+            .into_any_element()
+        } else {
+            styled_glyph(
                 true,
                 self.folder.as_ref().is_some_and(|f| f.root == self.path),
                 self.folder
                     .as_ref()
                     .filter(|f| f.root == self.path)
                     .and_then(|f| self.extras.styles.get(&f.id)),
-                f32::from(SPACE_20),
-            ))
-            .child(title)
-            .when(!self.search.has_query, |toolbar| {
+                f32::from(ui.metrics.toolbar_folder_icon()),
+            )
+            .into_any_element()
+        };
+        let toolbar = toolbar
+            .child(
+                Description::new("toolbar-title", Role::Heading, title.clone()).wrap(
+                    row()
+                        .ml(TOOLBAR_TITLE_OFFSET)
+                        .max_w(relative(0.42))
+                        .min_w_0()
+                        .gap(SPACE_8)
+                        .child(title_glyph)
+                        .child(
+                            ui.ellipsis(title, Text::Title)
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
+                ),
+            )
+            .child(div().flex_1().min_w_0());
+        if self.special.is_some() {
+            return toolbar
+                .child(self.toolbar_search(ui, w, cx))
+                .child(self.toolbar_panel(ui, cx));
+        }
+        let view = cx.weak_entity();
+        let focus = self.focus.clone();
+        let panes = self.side_width(w) + if self.panel { self.panel_width(w) } else { 0. };
+        let center = w.viewport_size().width - Pixels::from(panes);
+        let show_view_switch = !self.search.has_query
+            && (center > NARROW_TOOLBAR_WIDTH
+                || !self.search.toolbar_focus.contains_focused(w, cx));
+        toolbar
+            .when(show_view_switch, |toolbar| {
                 toolbar.child(
                     Description::new("folder-view", Role::Group, "View").wrap(ToolGroup::render(
                         ui,
@@ -157,7 +249,7 @@ impl FileManager {
                     })],
                 ))
             })
-            .child(self.toolbar_search(ui, cx))
+            .child(self.toolbar_search(ui, w, cx))
             .child(self.toolbar_panel(ui, cx))
     }
 }

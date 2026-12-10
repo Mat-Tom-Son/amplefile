@@ -12,7 +12,7 @@ pub mod tokens;
 pub use appearance::{AppearancePreview, PresetSwatch};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
 pub use rows::{
-    InfoRow, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
+    InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
 };
 pub use settings::{

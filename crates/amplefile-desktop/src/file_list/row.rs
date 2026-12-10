@@ -2,6 +2,22 @@
 use super::*;
 use crate::file_icons::EntryIcon;
 
+fn table_cell(
+    accessible: bool,
+    column: usize,
+    label: &str,
+    content: impl IntoElement,
+) -> gpui::AnyElement {
+    if accessible {
+        Description::new(("file-cell", column), Role::Cell, label)
+            .properties(|node| node.set_column_index(column))
+            .wrap(content)
+            .into_any_element()
+    } else {
+        content.into_any_element()
+    }
+}
+
 fn entry_glyph(
     artwork: &EntryIcon,
     styles: &HashMap<String, crate::folder_panel::FolderStyle>,
@@ -229,30 +245,42 @@ impl FileManager {
                 .child(artwork)
                 .child(name);
         } else if self.special == Some(SpecialPlace::Recents) {
+            let date = cell_text(&mut modified, "");
+            let glyph = glyph(19., false);
+            let location = self.recent_location(&file.path);
             out = out
                 .h(px(crate::appearance::row_height()))
                 .w_full()
                 .px(px(8.))
                 .gap(px(8.))
-                .child(
+                .child(table_cell(
+                    accessible,
+                    0,
+                    &name_text,
                     row()
                         .w(gpui::relative(0.38))
                         .gap(px(7.))
                         .min_w_0()
-                        .child(glyph(19., false))
+                        .child(glyph)
                         .child(
                             div()
                                 .truncate()
                                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                                .child(name_text),
+                                .child(name_text.clone()),
                         ),
-                )
-                .child(caption(cell_text(&mut modified, "")).flex_1().truncate())
-                .child(
-                    caption(self.recent_location(&file.path))
-                        .w(gpui::relative(0.26))
-                        .truncate(),
-                );
+                ))
+                .child(table_cell(
+                    accessible,
+                    1,
+                    &date,
+                    caption(date.clone()).flex_1().truncate(),
+                ))
+                .child(table_cell(
+                    accessible,
+                    2,
+                    &location,
+                    caption(location.clone()).w(gpui::relative(0.26)).truncate(),
+                ));
         } else {
             let mut name = row()
                 .id(("entry-name", i))
@@ -272,7 +300,7 @@ impl FileManager {
                         .min_w_0()
                         .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                         .truncate()
-                        .child(name_text),
+                        .child(name_text.clone()),
                 )
                 .when(changed, |r| {
                     r.child(worker_change_dot(&file.path, selected && focused))
@@ -285,46 +313,58 @@ impl FileManager {
                 .h(px(crate::appearance::row_height()))
                 .w_full()
                 .px(px(8.))
-                .child(name);
+                .child(table_cell(accessible, 0, &name_text, name));
             // The first detail column takes up unused width. Keep that space
             // out of the name hitbox so a drag there starts the rectangle.
             if !compact {
-                out = out.child(
-                    caption(cell_text(&mut modified, ""))
+                let date = cell_text(&mut modified, "");
+                out = out.child(table_cell(
+                    accessible,
+                    1,
+                    &date,
+                    caption(date.clone())
                         .ml_auto()
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
-                        .w(px(date_width))
+                        .w(date_width)
                         .when(hidden, |cell| cell.opacity(0.55))
                         .flex_shrink_0()
                         .truncate(),
-                );
+                ));
             }
-            out = out.child(
-                caption(cell_text(&mut size, "–"))
+            let bytes = cell_text(&mut size, "–");
+            out = out.child(table_cell(
+                accessible,
+                if compact { 1 } else { 2 },
+                &bytes,
+                caption(bytes.clone())
                     .when(compact, |d| d.ml_auto())
                     .when(selected && focused, |d| {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
-                    .w(px(size_width))
+                    .w(size_width)
                     .when(hidden, |cell| cell.opacity(0.55))
                     .flex_shrink_0()
                     .pr(px(14.))
                     .text_right()
                     .truncate(),
-            );
+            ));
             if !compact {
-                out = out.child(
-                    caption(cell_text(&mut kind, ""))
+                let kind_text = cell_text(&mut kind, "");
+                out = out.child(table_cell(
+                    accessible,
+                    3,
+                    &kind_text,
+                    caption(kind_text.clone())
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
-                        .w(px(kind_width))
+                        .w(kind_width)
                         .when(hidden, |cell| cell.opacity(0.55))
                         .flex_shrink_0()
                         .truncate(),
-                );
+                ));
             }
         }
         if (grid || self.special.is_some()) && draggable {
@@ -383,11 +423,7 @@ impl FileManager {
         let position = file.path.clone();
         let description = Description::new(
             ("file-row", key.0),
-            if grid {
-                Role::GridCell
-            } else {
-                Role::ListBoxOption
-            },
+            if grid { Role::GridCell } else { Role::Row },
             file.name.clone(),
         )
         .identified_by(key)
@@ -415,6 +451,8 @@ impl FileManager {
                 node.set_column_index(i % columns);
                 node.set_row_index_text(format!("Row {}", i / columns + 1));
                 node.set_column_index_text(format!("Column {}", i % columns + 1));
+            } else {
+                node.set_row_index(i + 1);
             }
         })
         .actions(

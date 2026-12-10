@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import re
 
 from PIL import Image, ImageDraw
 
@@ -24,8 +25,8 @@ def controls(rows, root):
 
 
 def measurement(name, part, reference, native, origin):
-    released = [reference[0], reference[2]]
-    actual = [native[0] - origin[0], native[2]]
+    released = [reference[0], reference[1], reference[2]]
+    actual = [native[0] - origin[0], native[1] - origin[1], native[2]]
     delta = [round(gpui - chromium, 3) for chromium, gpui in zip(released, actual)]
     return {"name": name, "part": part, "reference": released, "native": actual, "delta": delta}
 
@@ -47,6 +48,28 @@ def check_chat_actions(path, box):
                 raise ValueError(f"{path.name} Chat Actions visibility differs in {shot}")
 
 
+def ink_bottom(image, box):
+    x, y, w, h = map(round, box)
+    rows = [line for line in range(y, y + h)
+            if foreground_pixels(image, (x, line, w, 1))]
+    return max(rows)
+
+
+def heading_sample(name, released, native, release_image, rust_image, old_origin, origin):
+    if native.get("style") is None:
+        return []
+    weight, *rgb = native["style"]
+    expected_rgb = list(map(int, re.findall(r"\d+", released["color"])))
+    if weight != int(released["fontWeight"]) or rgb != expected_rgb:
+        raise ValueError(f"{name} expected {released['fontWeight']}/{expected_rgb}, got {weight}/{rgb}")
+    old_box = released["box"]
+    frame_box = [old_box[0] + old_origin[0], old_box[1] + old_origin[1], *old_box[2:]]
+    old_y = ink_bottom(release_image, frame_box) - old_origin[1]
+    new_y = ink_bottom(rust_image, native["heading-title"]) - origin[1]
+    return [measurement(name, "heading ink bottom", [0, old_y, 0, 0],
+                        [origin[0], new_y + origin[1], 0, 0], origin)]
+
+
 def check(root, scale):
     release, rust = root / "release", root / "rust"
     reference, native = (load(path, "sidebar-layout.json") for path in (release, rust))
@@ -58,6 +81,8 @@ def check(root, scale):
     output = [measurement("Sidebar", "box", [0, 0, reference["width"], 0], origin, origin)]
     with Image.open(rust / "sidebar.png") as capture:
         image = capture.convert("RGB")
+    with Image.open(release / "sidebar.png") as capture:
+        release_image = capture.convert("RGB")
     by_id = {row["id"]: row for row in native}
     used = set()
     for released in reference["controls"]:
@@ -67,6 +92,9 @@ def check(root, scale):
             part = part or "heading"
             output.append(measurement(name, part, released["box"],
                                       by_id[f'Name("{name}")'][part], origin))
+            if part == "heading-title":
+                output.extend(heading_sample(name, released, by_id[f'Name("{name}")'],
+                                             release_image, image, old_root["box"], origin))
             continue
         if not classes.intersection({"fm-sidebar-item", "fm-sidebar-caret", "fm-chats-disclosure",
                                      "fm-heading-add", "fm-update-button", "fm-update-hide",
@@ -100,7 +128,40 @@ def check(root, scale):
                         if "fm-chat-more" in row["classes"].split())
     check_chat_actions(release, controls(load(release, "sidebar.json"), old_root)[first_action])
     check_chat_actions(rust, live[first_action])
+    output.extend(surfaces(reference, load(rust, "sidebar.json"), origin))
     return output, old_root["box"], origin
+
+
+def surfaces(reference, nodes, origin):
+    # Measure shared controls in their normal flow with the released Browser
+    # capsule projected out. Its button, padding and gap occupy a live 44 px.
+    candidates = [node for node in nodes if node["box"] and node["showing"] and node["mapped"]]
+    rows = []
+    for surface in ("toolbar", "info"):
+        for released in reference.get(surface, ()):
+            classes = released["classes"].split()
+            name = released["name"]
+            if name == "Browser" or "fm-title-text" in classes or "fm-pv" in classes:
+                continue
+            if not name:
+                if "fm-search" in classes:
+                    name = "Search"
+                else:
+                    continue
+            native_names = (name, f"Search {next((item['name'] for item in reference['toolbar'] if item['classes'] == 'fm-title'), '')}") if name == "Search" else (name,)
+            matches = [node["box"] for node in candidates if node["name"] in native_names
+                       and (228 <= node["box"][0] < 1120 and 40 <= node["box"][1] < 96
+                            if surface == "toolbar" else node["box"][0] >= 1120 and node["box"][1] >= 39)]
+            if len(matches) != 1:
+                raise ValueError(f"{surface}: expected one control for {name}, got {matches}")
+            box = released["box"].copy()
+            if surface == "toolbar" and name in ("Icons", "List", "Action"):
+                box[0] += reference["browserSlot"]
+            part = surface
+            if "fm-suggest" in classes or "fm-send" in classes:
+                part = "Info composer"
+            rows.append(measurement(name, part, box, matches[0], origin))
+    return rows
 
 
 def pair(path, release_box, rust_box, output, shot):
@@ -146,8 +207,8 @@ def main():
             pair(root, left, right, args.output / f"{name}-hover.png", "sidebar-hover.png")
     with (args.output / "geometry.tsv").open("w", encoding="utf-8", newline="") as table:
         writer = csv.writer(table, delimiter="\t", lineterminator="\n")
-        writer.writerow(("variant", "element", "part", "release x", "release width",
-                         "Rust x", "Rust width", "x delta", "width delta"))
+        writer.writerow(("variant", "element", "part", "release x", "release y", "release width",
+                         "Rust x", "Rust y", "Rust width", "x delta", "y delta", "width delta"))
         for name, rows in results.items():
             for row in rows:
                 writer.writerow((name, row["name"], row["part"], *row["reference"],

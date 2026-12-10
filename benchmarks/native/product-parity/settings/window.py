@@ -217,14 +217,14 @@ def transfer_journey(win, scratch):
         keys("Return")
         settle(lambda: showing(location), f"Could not navigate to {location.name}")
         accessible_control("--wait", "list box", f"{location.name} contents")
-        accessible_control("--wait", "list item", "0.txt")
+        accessible_control("--wait", "table row", "0.txt")
 
     incoming = scratch / "z-incoming"
     go(incoming)
     # Confirm the incoming listing owns the shortcuts. A retained clipboard
     # payload from an earlier journey can otherwise paste unrelated files.
     click(310, 135)
-    accessible_control("--focused", "list item", "0.txt")
+    accessible_control("--focused", "table row", "0.txt")
     keys("Control_L+a", "Control_L+c")
     go(destination)
     accessible_control("--focus", "list box", "z-destination contents")
@@ -432,7 +432,7 @@ def exercise_native():
         assert not inbox.exists()
         print("Rename selected and replaced the existing name", flush=True)
         renamed.rename(inbox)
-        accessible_control("--wait", "list item", "Inbox")
+        accessible_control("--wait", "table row", "Inbox")
 
         def open_settings():
             if center_pixels() != file_view:
@@ -532,9 +532,9 @@ def exercise_native():
         click(63, 242)
         time.sleep(0.5)
         transfer_journey(win, scratch)
-        x, y, width, height = map(int, accessible_control("--bounds", "list item", "0.txt").split())
+        x, y, width, height = map(int, accessible_control("--bounds", "table row", "0.txt").split())
         click(x + width // 2, y + height // 2)
-        accessible_control("--focused", "list item", "0.txt")
+        accessible_control("--focused", "table row", "0.txt")
         keys("Control_L+Alt_L+n")
         accessible_control("--focused", "entry", "Name")
         keys(*(["x"] * 81), delay=.012)

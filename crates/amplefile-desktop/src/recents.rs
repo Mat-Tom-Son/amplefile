@@ -204,7 +204,7 @@ impl FileManager {
                 match result {
                     Ok((entries, folders)) => {
                         let search_changed =
-                            this.search.open && !same_recent_rows(&this.entries, &entries);
+                            this.search.has_query && !same_recent_rows(&this.entries, &entries);
                         this.entry_icons.clear();
                         this.entries = entries;
                         this.replace_folders(folders, cx);
@@ -216,7 +216,7 @@ impl FileManager {
                         }
                     }
                     Err(e) => {
-                        let search_changed = this.search.open && !this.entries.is_empty();
+                        let search_changed = this.search.has_query && !this.entries.is_empty();
                         this.entries.clear();
                         this.error = Some(e.to_string());
                         if search_changed {

@@ -1,8 +1,9 @@
 use super::{Ui, button::feedback, column, icons, row, tokens::*};
 use gpui::{
-    Div, ElementId, FontWeight, Pixels, Rgba, ScrollHandle, SharedString, Stateful, Styled, div,
-    prelude::*,
+    Div, ElementId, Entity, FontWeight, Pixels, Rgba, ScrollHandle, SharedString, Stateful, Styled,
+    div, prelude::*,
 };
+use gpui_component::input::{Input, InputState};
 
 /// .fm-card, the shared surface for Info and Automation rows.
 pub struct Card;
@@ -46,7 +47,7 @@ impl Chip {
                 spread_radius: HAIRLINE,
             }])
             .text_color(p.text)
-            .child(icons::glyph("chat", SMALL_ICON).text_color(p.link))
+            .child(icons::glyph("suggest-chat", SMALL_ICON).text_color(p.link))
             .child(ui.ellipsis(value, Text::Body).flex_1());
         feedback(chip, ui, Some(p.control), disabled, Some(0.95))
     }
@@ -252,6 +253,67 @@ impl Field {
                 blur_radius: Pixels::ZERO,
                 spread_radius: SPACE_3,
             }])
+    }
+
+    /// The toolbar search capsule expands around the same editable control.
+    pub fn toolbar_search(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        expanded: bool,
+        focus: f32,
+        ring_opacity: f32,
+    ) -> Stateful<Div> {
+        let p = ui.palette;
+        let fill = p.capsule.blend(Rgba {
+            a: focus,
+            ..p.field
+        });
+        let capsule = row()
+            .id(id)
+            .h(SEARCH_FIELD_HEIGHT)
+            .min_w(SEARCH_TOOL_WIDTH)
+            .rounded(RADIUS_CAPSULE)
+            .bg(fill)
+            .when(expanded, |field| field.w(SEARCH_EXPANDED_WIDTH))
+            .when(!expanded, |field| {
+                feedback(
+                    field.w(SEARCH_TOOL_WIDTH).flex_shrink_0(),
+                    ui,
+                    Some(fill),
+                    false,
+                    None,
+                )
+            });
+        capsule.when(focus > 0., |field| {
+            field
+                .inset_outline(
+                    BORDER * focus,
+                    Rgba {
+                        a: focus,
+                        ..p.accent
+                    },
+                )
+                .shadow(vec![gpui::BoxShadow {
+                    color: Rgba {
+                        a: ring_opacity * focus,
+                        ..p.accent
+                    }
+                    .into(),
+                    offset: gpui::point(Pixels::ZERO, Pixels::ZERO),
+                    blur_radius: Pixels::ZERO,
+                    spread_radius: SPACE_3 * focus,
+                }])
+        })
+    }
+
+    pub fn toolbar_search_input(ui: Ui, state: &Entity<InputState>) -> Input {
+        Input::new(state)
+            .flex_1()
+            .min_w_0()
+            .min_h(SEARCH_FIELD_HEIGHT)
+            .px(SPACE_9)
+            .prefix(icons::glyph("search", ICON).text_color(ui.palette.muted))
+            .appearance(false)
     }
 
     pub fn render(

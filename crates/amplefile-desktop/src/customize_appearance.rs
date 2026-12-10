@@ -4,6 +4,8 @@ use crate::{
     folder_panel::FolderStyle,
     views::{caption, styled_glyph},
 };
+use amplefile_desktop::ui::{Button as DesignButton, ButtonVariant};
+use gpui::Focusable as _;
 use gpui_component::{
     Selectable as _,
     color_picker::{ColorPicker, ColorPickerEvent},
@@ -153,16 +155,53 @@ impl Customize {
                     .on_click(cx.listener(move |view, _, w, cx| view.set_color(color, w, cx)))
             },
         ));
-        let custom = SettingsRow::render(
-            ui,
-            "Custom Color",
-            None,
+        let hex = format!("#{current:06X}");
+        let picker = ColorPicker::new(&self.color);
+        let focus = picker.focus_handle(cx);
+        let activate: crate::semantics::Click = std::rc::Rc::new({
+            let focus = focus.clone();
+            move |_, w, cx| {
+                focus.focus(w);
+                if let Ok(enter) = gpui::Keystroke::parse("enter") {
+                    w.dispatch_keystroke(enter, cx);
+                }
+            }
+        });
+        let trigger = crate::semantics::Description::new(
+            "custom-color",
+            accesskit::Role::ColorWell,
+            "Choose Connected Folder Color",
+        )
+        .properties(|node| {
+            let [_, red, green, blue] = current.to_be_bytes();
+            node.set_color_value(accesskit::Color {
+                red,
+                green,
+                blue,
+                alpha: 255,
+            });
+            node.set_description(hex.clone());
+        })
+        .focused_with(focus)
+        .click(activate.clone())
+        // The shared picker handles Confirm but only binds Escape. The
+        // component library's Dialog context supplies the Enter binding.
+        .wrap(
             h_flex()
+                .id("custom-color-trigger")
+                .key_context("Dialog")
                 .gap(SPACE_8)
-                .child(caption(format!("#{current:06X}")))
-                .child(ColorPicker::new(&self.color)),
-            true,
+                .child(
+                    DesignButton::new(ui, "custom-color-value", hex)
+                        .variant(ButtonVariant::Tool)
+                        .size(ButtonSize::Compact)
+                        .build()
+                        .into_element()
+                        .on_click(move |event, w, cx| activate(event, w, cx)),
+                )
+                .child(picker),
         );
+        let custom = SettingsRow::render(ui, "Custom Color", None, trigger, true);
         SettingsRow::section(ui, "Color", Card::render(ui, [presets, custom]))
     }
 

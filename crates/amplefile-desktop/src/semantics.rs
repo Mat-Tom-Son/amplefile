@@ -1080,6 +1080,7 @@ impl Element for SemanticElement {
             if matches!(
                 node.role(),
                 Role::TextInput
+                    | Role::SearchInput
                     | Role::MultilineTextInput
                     | Role::EditableComboBox
                     | Role::SpinButton

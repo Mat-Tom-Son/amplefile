@@ -1,5 +1,5 @@
-use super::{Ui, button::feedback, row, tokens::*};
-use gpui::{Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*};
+use super::{Ui, button::feedback, icons, row, tokens::*};
+use gpui::{Div, ElementId, FontWeight, Pixels, SharedString, Stateful, div, prelude::*};
 
 /// .fm-sidebar-heading, including a slot for the .fm-heading-add action.
 pub struct SectionHeader;
@@ -182,7 +182,7 @@ fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div
     column.relative().child(
         gpui::canvas(
             |_, _, _| (),
-            move |bounds, (), _, _| {
+            move |bounds, (), window, _| {
                 eprintln!(
                     "sidebar-layout\t{part}\t{id}\t{}\t{}\t{}\t{}",
                     f32::from(bounds.origin.x),
@@ -190,6 +190,17 @@ fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div
                     f32::from(bounds.size.width),
                     f32::from(bounds.size.height),
                 );
+                if part == "heading-title" || part == "heading" {
+                    let style = window.text_style();
+                    let rgb: gpui::Rgba = style.color.into();
+                    eprintln!(
+                        "sidebar-style\t{id}\t{}\t{}\t{}\t{}",
+                        style.font_weight.0,
+                        (rgb.r * 255.).round(),
+                        (rgb.g * 255.).round(),
+                        (rgb.b * 255.).round(),
+                    );
+                }
             },
         )
         .absolute()
@@ -201,6 +212,60 @@ fn sidebar_column_bounds(column: Div, part: &'static str, id: &ElementId) -> Div
 fn sidebar_probe_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("AMPLEFILE_VISUAL_SIDEBAR").is_some())
+}
+
+/// Column headers share the release's single-line labels and sort marker.
+pub struct ListHeader;
+
+impl ListHeader {
+    pub fn layout() -> Div {
+        row().h(LIST_HEADER_HEIGHT).px(SPACE_8).mx(SPACE_8)
+    }
+
+    pub fn label(ui: Ui, title: &'static str) -> Div {
+        ui.ellipsis(title, Text::Compact)
+            .text_color(ui.palette.muted)
+    }
+
+    pub fn sort_button(
+        ui: Ui,
+        id: impl Into<ElementId>,
+        title: &'static str,
+        descending: Option<bool>,
+        align_end: bool,
+    ) -> Stateful<Div> {
+        let heading = row()
+            .id(id)
+            .h(LIST_HEADER_HEIGHT - BORDER * 2.)
+            .gap(SPACE_3)
+            .text_color(if descending.is_some() {
+                ui.palette.text
+            } else {
+                ui.palette.muted
+            })
+            .when(align_end, |heading| heading.justify_end().pr(SPACE_14))
+            .child(ui.ellipsis(title, Text::Compact))
+            .when_some(descending, |heading, descending| {
+                heading.child(icons::glyph(
+                    if descending {
+                        "chevron-down"
+                    } else {
+                        "chevron-up"
+                    },
+                    SPACE_12,
+                ))
+            });
+        feedback(heading, ui, None, false, None)
+    }
+
+    pub fn detail_widths(pane: Pixels) -> [Pixels; 3] {
+        let available = (pane - SPACE_8 * 4.).max(SPACE_1);
+        [
+            available * 0.29,
+            (available * 0.085).clamp(LIST_SIZE_COLUMN_MIN, LIST_SIZE_COLUMN_MAX),
+            available * 0.235,
+        ]
+    }
 }
 
 /// .fm-row, including alternating and selected file-list rows.
