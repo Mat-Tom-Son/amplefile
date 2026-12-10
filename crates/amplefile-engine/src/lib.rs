@@ -645,6 +645,7 @@ impl Engine {
         let admitted = self.admit_turn(&mut record, &admission);
         let mut state = lock(&self.inner.state);
         state.admitting = None;
+        self.inner.drained.notify_all();
         if !admitted? {
             return Ok(record);
         }
@@ -732,10 +733,16 @@ impl Engine {
 
     pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
         let active = {
+            // The request journal can name this turn before the turn file is
+            // durable. Readers of that ID wait for its admission to finish.
             let state = lock(&self.inner.state);
-            if state.admitting.as_ref().is_some_and(|turn| turn.id == id) {
-                return Err(io::Error::from_raw_os_error(libc::ENOENT));
-            }
+            let state = self
+                .inner
+                .drained
+                .wait_while(state, |state| {
+                    state.admitting.as_ref().is_some_and(|turn| turn.id == id)
+                })
+                .recover_poison();
             state.active.get(&id).map(|turn| turn.record.clone())
         };
         match active {
