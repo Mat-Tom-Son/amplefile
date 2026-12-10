@@ -148,7 +148,8 @@ def surfaces(reference, nodes, origin):
                     name = "Search"
                 else:
                     continue
-            matches = [node["box"] for node in candidates if node["name"] == name
+            native_names = (name, f"Search {next((item['name'] for item in reference['toolbar'] if item['classes'] == 'fm-title'), '')}") if name == "Search" else (name,)
+            matches = [node["box"] for node in candidates if node["name"] in native_names
                        and (228 <= node["box"][0] < 1120 and 40 <= node["box"][1] < 96
                             if surface == "toolbar" else node["box"][0] >= 1120 and node["box"][1] >= 39)]
             if len(matches) != 1:

@@ -13,7 +13,7 @@ SHA256 = "5e2b66658efed7583d84dd83930f99ee347590364b71f786f71380f336d5d1f8"
 ICONS = {
     "agent-new-chat": "Compose16Regular",
     "appearance": "PaintBrush20Regular",
-    "arrow-down": "ArrowDown20Regular",
+    "arrow-down": "ArrowDown16Regular",
     "arrow-up": "ArrowUp16Regular",
     "automations": "Flash20Regular",
     "back": "ChevronLeft16Regular",
@@ -21,6 +21,7 @@ ICONS = {
     "chat": "Chat16Regular",
     "chat-archive": "Archive16Regular",
     "check": "Checkmark16Regular",
+    "check-20": "Checkmark20Regular",
     "checkbox-checked": "CheckboxChecked16Regular",
     "checkbox-unchecked": "CheckboxUnchecked16Regular",
     "check-circle": "CheckmarkCircle16Filled",

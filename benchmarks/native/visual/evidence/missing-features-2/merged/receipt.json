@@ -1,0 +1,138 @@
+{
+  "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+  "rust_worktree": "8eabc4987b8da69200a70c3c3089fcb6eeec080b",
+  "executables_sha256": {
+    "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "Rust desktop": "5a1484a6ffd3393ae3b4576671bbd1a6fea577aa52b825cb2094da3835c5bc32",
+    "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+    "Rust amplefile-engine": "489d2528e8fa2b2d99031e415c4f6326e0489bb35a396618038c025d1efa17c2",
+    "Rust amplefile": "75b3e16eb11010767b9ee111e86cdbcd6f8eca13b886110031a5cdd717250ebd"
+  },
+  "capture_runs": {
+    "dark": "run-80a_1erz",
+    "light": "run-jkh2b_fr"
+  },
+  "geometry_violations": 2188,
+  "journeys": {
+    "dark": [
+      "toolbar Search",
+      "file table",
+      "Custom Color",
+      "historical Chat"
+    ],
+    "light": [
+      "toolbar Search",
+      "file table",
+      "Custom Color",
+      "historical Chat"
+    ]
+  },
+  "search_pairs": {
+    "dark": {
+      "toolbar-search": {
+        "pair_sha256": "b2d05d7ebca8b0fd0d424af178c064abbb7a1611762859a545b59ed55b27f40d",
+        "atspi_search_box": {
+          "0.4.1": [
+            1028,
+            52,
+            34,
+            32
+          ],
+          "rust": [
+            1028,
+            51,
+            34,
+            32
+          ]
+        }
+      },
+      "toolbar-search-focused": {
+        "pair_sha256": "979dd3d56ea1606c7d5dcaaf3bfe011e4748deaf76221720aac79b9bd6001cca",
+        "atspi_search_box": {
+          "0.4.1": [
+            826,
+            52,
+            236,
+            32
+          ],
+          "rust": [
+            826,
+            51,
+            236,
+            32
+          ]
+        }
+      },
+      "toolbar-search-query": {
+        "pair_sha256": "8209d816bcc8bb0a064c3589ed96b2532a8520acd15b672a3e7489c6c846edb1",
+        "atspi_search_box": {
+          "0.4.1": [
+            826,
+            52,
+            210,
+            32
+          ],
+          "rust": [
+            826,
+            51,
+            210,
+            32
+          ]
+        }
+      }
+    },
+    "light": {
+      "toolbar-search": {
+        "pair_sha256": "aa468922e5a9441dc617ce1891c9419e1c414da17985d7cba97a0cfb085ef9c3",
+        "atspi_search_box": {
+          "0.4.1": [
+            1028,
+            52,
+            34,
+            32
+          ],
+          "rust": [
+            1028,
+            51,
+            34,
+            32
+          ]
+        }
+      },
+      "toolbar-search-focused": {
+        "pair_sha256": "c9a65376c5f6fd73dce90b0e02df25184a8bf7ca35cbcc5531301adcd4d4ca67",
+        "atspi_search_box": {
+          "0.4.1": [
+            826,
+            52,
+            236,
+            32
+          ],
+          "rust": [
+            826,
+            51,
+            236,
+            32
+          ]
+        }
+      },
+      "toolbar-search-query": {
+        "pair_sha256": "2078c4442289f84ebffe34a01c18c05fca00cb7d484e5008a0c85af84df621d9",
+        "atspi_search_box": {
+          "0.4.1": [
+            826,
+            52,
+            210,
+            32
+          ],
+          "rust": [
+            826,
+            51,
+            210,
+            32
+          ]
+        }
+      }
+    }
+  }
+}

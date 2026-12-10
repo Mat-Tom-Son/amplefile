@@ -89,7 +89,10 @@ impl Button {
     }
 
     pub fn icon(self, icon: &'static str) -> Self {
-        self.leading(icons::glyph(icon, ICON))
+        let glyph = icons::glyph(icon, ICON).when(matches!(self.size, ButtonSize::Tile), |glyph| {
+            glyph.text_color(self.ui.palette.muted)
+        });
+        self.leading(glyph)
     }
 
     pub fn leading(mut self, leading: impl IntoElement) -> Self {
@@ -149,7 +152,7 @@ impl Button {
             .gap(gap)
             .rounded(radius)
             .text_color(foreground)
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(if tile { FontWeight::NORMAL } else { FontWeight::MEDIUM })
             .when(tile, |button| {
                 button.border(BORDER).border_color(p.card_border)
             })
@@ -165,7 +168,7 @@ impl Button {
 #[derive(Clone, Copy, Debug)]
 pub enum IconButtonSize {
     Tool,
-    Search,
+    SearchClear,
     Heading,
     ChatHeading,
     DialogClose,
@@ -176,7 +179,12 @@ impl IconButtonSize {
     fn geometry(self) -> (Pixels, Pixels, Pixels, Pixels) {
         match self {
             Self::Tool => (TOOL_WIDTH, TOOL_HEIGHT, ICON, RADIUS_CAPSULE),
-            Self::Search => (SEARCH_TOOL_WIDTH, TOOL_GROUP_HEIGHT, ICON, RADIUS_CAPSULE),
+            Self::SearchClear => (
+                SEARCH_CLEAR_SIZE,
+                SEARCH_CLEAR_SIZE,
+                SPACE_10,
+                RADIUS_CAPSULE,
+            ),
             Self::Heading => (HEADING_ACTION, HEADING_ACTION, SMALL_ICON, RADIUS_SMALL),
             Self::ChatHeading => (
                 CHAT_HEADING_ACTION,
@@ -250,12 +258,9 @@ impl IconButton {
         };
         let fill = if matches!(self.size, IconButtonSize::Send) {
             Some(if self.selected { p.accent } else { p.selected })
-        } else if self.selected {
+        } else if self.selected || matches!(self.size, IconButtonSize::SearchClear) {
             Some(p.selected)
-        } else if matches!(
-            self.size,
-            IconButtonSize::Search | IconButtonSize::DialogClose
-        ) {
+        } else if matches!(self.size, IconButtonSize::DialogClose) {
             Some(p.capsule)
         } else {
             None

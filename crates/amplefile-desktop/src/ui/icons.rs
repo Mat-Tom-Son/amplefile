@@ -87,6 +87,7 @@ pub fn asset(path: &str) -> Option<&'static [u8]> {
         "chat-archive" => include_bytes!("../../assets/fluent/chat-archive.svg"),
         "chat" => include_bytes!("../../assets/fluent/chat.svg"),
         "check-circle" => include_bytes!("../../assets/fluent/check-circle.svg"),
+        "check-20" => include_bytes!("../../assets/fluent/check-20.svg"),
         "check" => include_bytes!("../../assets/fluent/check.svg"),
         "checkbox-checked" => include_bytes!("../../assets/fluent/checkbox-checked.svg"),
         "checkbox-unchecked" => include_bytes!("../../assets/fluent/checkbox-unchecked.svg"),
