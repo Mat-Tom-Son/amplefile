@@ -1323,7 +1323,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     color?;
     xd(&["key", "Escape"])?;
     #[cfg(target_os = "linux")]
-    accessibility.activate(atspi::Role::Button, "Desktop")?;
+    accessibility
+        .find_when(atspi::Role::Button, "Desktop", |item| {
+            Ok(atspi::inside(item, "Sidebar")? && atspi::in_active_window(item)?)
+        })?
+        .activate(&accessibility.bus)?;
     at("Desktop")?;
     #[cfg(target_os = "linux")]
     select_file("a-source.txt")?;
