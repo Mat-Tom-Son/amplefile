@@ -14,7 +14,7 @@ pub use conversation::{
     WorkSteps,
 };
 pub use rows::{
-    InfoRow, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
+    InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
 };
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};

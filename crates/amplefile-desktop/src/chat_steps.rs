@@ -76,12 +76,26 @@ impl Action {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StepKind {
+    Tool,
+    Thought,
+    Progress,
+}
+
+#[derive(Clone, Copy)]
+enum Trail {
+    Current { working: bool },
+    Saved { has_reply: bool },
+}
+
 struct Step<'a> {
     id: Option<&'a str>,
     name: &'a str,
     detail: Option<&'a str>,
     status: &'a str,
-    reasoning: bool,
+    kind: StepKind,
+    recorded_title: Option<&'a str>,
     duration_ms: Option<u64>,
     paths: Vec<&'a str>,
 }
@@ -109,7 +123,7 @@ impl Step<'_> {
     }
 
     fn words(&self) -> String {
-        if self.reasoning {
+        if self.kind == StepKind::Thought {
             return if self.status == "running" {
                 "Thinking…".into()
             } else if let Some(ms) = self.duration_ms {
@@ -156,7 +170,7 @@ fn summary(steps: &[Step<'_>]) -> String {
     let mut counts: Vec<(Action, usize)> = Vec::new();
     let mut failed = 0;
     let mut stopped = 0;
-    for step in steps.iter().filter(|step| !step.reasoning) {
+    for step in steps.iter().filter(|step| step.kind == StepKind::Tool) {
         match step.status {
             "error" | "failed" => failed += 1,
             "interrupted" => stopped += 1,
@@ -189,6 +203,63 @@ fn summary(steps: &[Step<'_>]) -> String {
     words.join(", ")
 }
 
+fn saved_summary(steps: &[Step<'_>]) -> String {
+    let mut tools = steps.iter().filter(|step| step.kind == StepKind::Tool);
+    if let Some(first) = tools.next() {
+        if tools.next().is_none() {
+            return first
+                .recorded_title
+                .map_or_else(|| first.words(), str::to_owned);
+        }
+        if steps
+            .iter()
+            .filter(|step| step.kind == StepKind::Tool)
+            .all(|step| step.recorded_title.is_some())
+        {
+            return format!("{} Steps", steps.len());
+        }
+        return summary(steps);
+    }
+    if steps.iter().any(|step| step.kind == StepKind::Progress) {
+        return "Progress Updates".into();
+    }
+    if steps.iter().any(|step| step.detail.is_some()) {
+        return "Thought it through".into();
+    }
+    let duration = steps
+        .iter()
+        .filter_map(|step| step.duration_ms)
+        .fold(0u64, u64::saturating_add);
+    format!("Thought for {}s", duration.div_ceil(1000))
+}
+
+fn thought_preview(text: &str) -> String {
+    let plain = text.replace(['*', '_', '`', '#', '>'], "");
+    let text = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let sentence = text
+        .split_inclusive(['.', '!', '?'])
+        .scan(0, |offset, part| {
+            *offset += part.len();
+            Some((*offset, part))
+        })
+        .find(|(end, part)| {
+            part.ends_with(['.', '!', '?'])
+                && text
+                    .get(*end..)
+                    .is_some_and(|tail| tail.is_empty() || tail.starts_with(' '))
+        })
+        .map_or(text.as_str(), |(end, _)| &text[..end]);
+    if let Some((end, _)) = sentence.char_indices().nth(110) {
+        let end = sentence[..end]
+            .char_indices()
+            .nth(107)
+            .map_or(end, |(i, _)| i);
+        format!("{}…", sentence[..end].trim_end())
+    } else {
+        sentence.to_owned()
+    }
+}
+
 impl FileManager {
     pub(super) fn native_steps(
         &self,
@@ -209,11 +280,21 @@ impl FileManager {
                         name: &row.title,
                         detail: Some(&row.text),
                         status: "complete",
-                        reasoning: row.title == "Thinking",
+                        kind: if row.title == "Thinking" {
+                            StepKind::Thought
+                        } else {
+                            StepKind::Tool
+                        },
+                        recorded_title: None,
                         duration_ms: None,
                         paths: Vec::new(),
                     };
-                    trail = trail.children(self.step_rows(&key, &[step], false, cx));
+                    trail = trail.children(self.step_rows(
+                        &key,
+                        &[step],
+                        Trail::Current { working: false },
+                        cx,
+                    ));
                 }
                 _ => {
                     trail = trail.child(crate::semantics::text(
@@ -235,19 +316,42 @@ impl FileManager {
                 if row.get("image").is_some() {
                     return None;
                 }
-                let kind = row["kind"].as_str()?;
-                if !matches!(kind, "tool" | "thinking" | "command") {
+                let kind = match row["kind"].as_str()? {
+                    "tool" => StepKind::Tool,
+                    "thinking" => StepKind::Thought,
+                    "progress" | "command" => StepKind::Progress,
+                    _ => return None,
+                };
+                let text = row["text"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty());
+                let phase = row["phase"].as_str().unwrap_or("complete");
+                let duration_ms = row["durationMs"].as_u64();
+                let detail = match kind {
+                    StepKind::Thought => row["detail"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|detail| !detail.is_empty())
+                        .or(text),
+                    StepKind::Progress => Some(text?),
+                    StepKind::Tool => row["detail"].as_str(),
+                };
+                if kind == StepKind::Thought
+                    && detail.is_none()
+                    && duration_ms.unwrap_or_default() == 0
+                    && !matches!(phase, "queued" | "running" | "streaming")
+                {
                     return None;
                 }
                 Some(Step {
                     id: row["id"].as_str(),
-                    name: row["toolName"].as_str().unwrap_or(kind),
-                    detail: row["detail"]
-                        .as_str()
-                        .or_else(|| (kind == "thinking").then(|| row["text"].as_str()).flatten()),
-                    status: row["phase"].as_str().unwrap_or("complete"),
-                    reasoning: kind == "thinking",
-                    duration_ms: row["durationMs"].as_u64(),
+                    name: row["toolName"].as_str().unwrap_or(""),
+                    detail,
+                    status: phase,
+                    kind,
+                    recorded_title: row["recordedTitle"].as_str(),
+                    duration_ms,
                     paths: row["paths"]
                         .as_array()
                         .into_iter()
@@ -257,8 +361,15 @@ impl FileManager {
                 })
             })
             .collect::<Vec<_>>();
-        self.step_rows(&message.id, &steps, false, cx)
-            .map(|rows| turn_steps(&message.id, rows, false))
+        self.step_rows(
+            &message.id,
+            &steps,
+            Trail::Saved {
+                has_reply: !message.content.trim().is_empty(),
+            },
+            cx,
+        )
+        .map(|rows| turn_steps(&message.id, rows, false))
     }
 
     pub(super) fn live_steps(&self, turn: &TurnRecord, cx: &Context<Self>) -> Option<Div> {
@@ -276,47 +387,62 @@ impl FileManager {
                 name: &tool.name,
                 detail: tool.detail.as_deref(),
                 status: &tool.status,
-                reasoning: tool.name == "Thinking",
+                kind: if tool.name == "Thinking" {
+                    StepKind::Thought
+                } else {
+                    StepKind::Tool
+                },
+                recorded_title: None,
                 duration_ms: tool.duration_ms,
                 paths: tool.paths.iter().map(String::as_str).collect(),
             })
             .collect::<Vec<_>>();
         let message = turn.assistant_message_id();
         let busy = !turn.status.is_terminal();
-        self.step_rows(&message, &steps, busy && turn.reply.is_empty(), cx)
-            .map(|rows| turn_steps(&message, rows, busy))
+        self.step_rows(
+            &message,
+            &steps,
+            Trail::Current {
+                working: busy && turn.reply.is_empty(),
+            },
+            cx,
+        )
+        .map(|rows| turn_steps(&message, rows, busy))
     }
 
     fn step_rows(
         &self,
         message: &str,
         steps: &[Step<'_>],
-        running: bool,
+        trail: Trail,
         cx: &Context<Self>,
     ) -> Option<Div> {
         if steps.is_empty() {
             return None;
         }
         let key = format!("{message}-steps");
-        let expanded = self.chat.expanded_steps.contains(&key);
-        let grouped = !running && steps.len() > 1;
+        let running = matches!(trail, Trail::Current { working: true });
+        let tool_steps = steps
+            .iter()
+            .filter(|step| step.kind == StepKind::Tool)
+            .count();
+        let show_progress = matches!(trail, Trail::Saved { has_reply: false })
+            && steps.iter().any(|step| step.kind == StepKind::Progress);
+        let group_label = match trail {
+            Trail::Saved { .. } if steps.len() > 1 && (!show_progress || tool_steps > 1) => {
+                Some(saved_summary(steps))
+            }
+            Trail::Current { working: false } if tool_steps > 1 => Some(summary(steps)),
+            _ => None,
+        };
+        let open =
+            group_label.is_none() || (self.chat.expanded_steps.contains(&key) ^ show_progress);
         let ui = crate::appearance::ui();
         let mut list = div().flex().flex_col().gap(SPACE_6).pb(SPACE_10);
-        if grouped {
-            let mut tools = steps.iter().filter(|step| !step.reasoning);
-            let first = tools.next();
-            let action = first.map(|step| Action::from_tool(step.name));
-            let single_read = action == Some(Action::Read)
-                && tools.next().is_none()
-                && first.is_some_and(|step| step.status == "complete");
-            let label = if single_read {
-                "Read".into()
-            } else {
-                summary(steps)
-            };
+        if let Some(label) = group_label {
             let chevron = crate::motion::chat::StepChevron {
                 id: SharedString::from(format!("{key}-chevron")).into(),
-                open: expanded,
+                open,
                 duration: 200,
             };
             list = list.child(
@@ -326,13 +452,16 @@ impl FileManager {
                         accesskit::Role::Button,
                         label.clone(),
                     )
-                    .properties(move |node| node.set_expanded(expanded))
+                    .properties(move |node| node.set_expanded(open))
                     .press(
                         WorkSteps::summary(
                             ui,
                             SharedString::from(key.clone()),
                             label,
-                            action.map_or("sparkle", Action::icon),
+                            steps
+                                .iter()
+                                .find(|step| step.kind == StepKind::Tool)
+                                .map_or("sparkle", |step| Action::from_tool(step.name).icon()),
                             chevron,
                         ),
                         cx.listener({
@@ -343,13 +472,22 @@ impl FileManager {
                 ),
             );
         }
-        let open = !grouped || expanded;
         let mut fold = div().flex().flex_col().gap(SPACE_3);
         for (index, step) in steps.iter().enumerate().filter(|_| open) {
             let key = step.id.map_or_else(
                 || format!("{message}-step-{index}"),
                 |id| format!("{message}-step-{id}"),
             );
+            if step.kind == StepKind::Progress
+                && let Some(text) = step.detail
+            {
+                fold = fold.child(crate::semantics::text(
+                    SharedString::from(key),
+                    text,
+                    caption(text.to_owned()),
+                ));
+                continue;
+            }
             let step_label = |text: String| -> gpui::AnyElement {
                 if running && step.running() {
                     crate::motion::chat::Shimmer {
@@ -363,7 +501,9 @@ impl FileManager {
             };
             let mut item = div().flex().items_center().flex_wrap().gap(SPACE_6);
             let mut expanded_detail = None;
-            let label = step.words();
+            let label = step
+                .recorded_title
+                .map_or_else(|| step.words(), str::to_owned);
             let detail = step
                 .detail
                 .filter(|detail| !detail.is_empty() && step.recorded_path() != Some(*detail));
@@ -411,17 +551,28 @@ impl FileManager {
                     ),
                 );
             }
+            let saved = matches!(trail, Trail::Saved { .. });
+            let file_links = has_links.then_some(file_links);
             if let Some(detail) = detail {
                 let open = self.chat.expanded_steps.contains(&key);
+                let label = if saved && step.kind == StepKind::Thought {
+                    if open {
+                        "Thought".into()
+                    } else {
+                        format!("Thought {}", thought_preview(detail))
+                    }
+                } else {
+                    label
+                };
                 item = item.child(
-                    Button::new(SharedString::from(key.clone()))
+                    Button::new(SharedString::from(key.to_owned()))
                         .compact()
                         .ghost()
                         .accessible_as(accesskit::Role::Button, label.clone())
                         .accessible_properties(move |node| node.set_expanded(open))
                         .child(step_label(label))
                         .on_click(cx.listener({
-                            let key = key.clone();
+                            let key = key.to_owned();
                             move |v, _, _, cx| v.toggle_step(&key, cx)
                         })),
                 );
@@ -458,29 +609,29 @@ impl FileManager {
                 }
             } else if read_file && has_links {
                 let verb = if step.running() { "Reading" } else { "Read" };
-                item = item.child(crate::semantics::text(
+                let verb = crate::semantics::text(
                     SharedString::from(key.clone()),
                     verb,
                     step_label(verb.into()),
-                ));
+                );
+                item = item.child(verb);
             } else if !has_links || step.recorded_path().is_none() {
                 item = item.child(crate::semantics::text(
-                    SharedString::from(key.clone()),
+                    SharedString::from(key.to_owned()),
                     label.clone(),
                     step_label(label),
                 ));
             }
-            if has_links {
-                item = item.child(file_links);
-            }
             let item = WorkSteps::line(
                 ui,
-                if step.reasoning {
+                if step.kind == StepKind::Thought {
                     "sparkle"
                 } else {
                     Action::from_tool(step.name).icon()
                 },
-                crate::views::column().child(item).children(expanded_detail),
+                crate::views::column()
+                    .child(item.children(file_links))
+                    .children(expanded_detail),
             );
             let row = {
                 let mut mounted = self.chat.mounted_steps.borrow_mut();

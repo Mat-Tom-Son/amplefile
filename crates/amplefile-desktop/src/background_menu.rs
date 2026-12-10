@@ -55,7 +55,7 @@ impl FileManager {
             let _ = view.update_in(cx, |this, w, cx| {
                 if !this.front_tab
                     || revision != this.revision
-                    || this.search.open
+                    || this.search.has_query
                     || this.special.is_some()
                 {
                     return;

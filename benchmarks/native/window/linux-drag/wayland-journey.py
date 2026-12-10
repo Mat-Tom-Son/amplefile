@@ -400,7 +400,7 @@ def terminal_drop(desktop, folder, evidence, driver):
     with trace.open("w") as log, at.process(desktop, folder, stderr=log):
         try:
             driver.focus("AmpleFile")
-            row = at.named("File #1.txt", "list item")
+            row = at.named("File #1.txt", "table row")
             with ((evidence / "foot.log").open("w") as terminal_log,
                   at.process("foot", "--title", title, "--term", "xterm-256color", "--hold",
                              "/bin/sh", "-c", script, "sh", ready, receipt, stderr=terminal_log)):
@@ -563,7 +563,7 @@ def drive_popup_and_zoom(desktop, folder, evidence, driver, trace, faults):
         if isinstance(driver, NiriInput):
             driver.focus(title)
         row = at.eventually("the painted file row is exposed", lambda: next(
-            (n for n in at.tree() if n.name == "File #1.txt" and n.getRoleName() == "list item"),
+            (n for n in at.tree() if n.name == "File #1.txt" and n.getRoleName() == "table row"),
             None), timeout=50)
         before = journey.extents(row)[3]
         assert before > 0, before

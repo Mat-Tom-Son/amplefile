@@ -277,7 +277,7 @@ def press(at, node, button=1):
 def review_dialog(window, at, reduced, binary, folder):
     at.cli(str(binary), "history", "save", "--connected-folder", "space-0000000000000001",
            "--label", "Motion fixture", cwd=folder, timeout=45)
-    note = at.named("Parity note.txt", "list item")
+    note = at.named("Parity note.txt", "table row")
     press(at, note, button=3)()
     review = at.named("Version History", "menu item", at.named("Context Menu", "menu"))
     # The strip crosses the center of the card and ends past the backdrop edge.

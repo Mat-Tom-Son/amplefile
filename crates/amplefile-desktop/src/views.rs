@@ -7,14 +7,14 @@ use super::places::{bytes, kind_label};
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
-use crate::controls::{Button, ControlFeedback, icon_button, text_button};
+use crate::controls::{Button, ControlFeedback, text_button};
 use crate::semantics::Description;
 use accesskit::Role;
 use amplefile_core::EntryKind;
 use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, tokens};
-use gpui::{ClickEvent, Div, ElementId, FontWeight, SharedString, Stateful, div, uniform_list};
+use gpui::{ClickEvent, Div, FontWeight, SharedString, div, uniform_list};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{Disableable as _, Placement};
-use gpui_component::{input::Input, tooltip::Tooltip};
 
 pub(super) const SIDE: Color = Color::Sidebar;
 const MAIN: Color = Color::Window;
@@ -85,21 +85,6 @@ pub(super) fn with_separator(pane: Div, edge: Placement) -> Div {
 }
 pub(super) fn icon(name: &'static str, pixels: f32, color: Color) -> impl IntoElement {
     amplefile_desktop::ui::icons::glyph(name, px(pixels)).text_color(rgb(color))
-}
-pub(super) fn button(
-    id: impl Into<ElementId>,
-    label: &'static str,
-    glyph: &'static str,
-    active: bool,
-) -> Stateful<Div> {
-    icon_button(
-        id,
-        label,
-        glyph,
-        active,
-        true,
-        Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
-    )
 }
 fn tint(color: u32, target: u32, amount: u32) -> u32 {
     [16, 8, 0].into_iter().fold(0, |result, s| {
@@ -713,16 +698,10 @@ impl Render for FileManager {
             .on_action(cx.listener(|s, _: &OpenFolder, w, cx| s.pick(false, w, cx)))
             .on_action(cx.listener(|s, _: &ConnectExistingFolder, w, cx| s.pick(true, w, cx)))
             .on_action(cx.listener(|this, _: &super::search::FindFiles, w, cx| {
-                if this.search.open {
-                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
-                } else {
-                    this.toggle_search(w, cx);
-                }
+                this.focus_search(w, cx);
             }))
             .on_action(cx.listener(|this, _: &super::search::CloseSearch, w, cx| {
-                if this.search.open {
-                    this.toggle_search(w, cx)
-                }
+                this.end_search(w, cx);
             }))
             .on_action(cx.listener(|v, _: &crate::file_actions::OpenTrash, w, cx| {
                 v.go_special(SpecialPlace::Trash, w, cx)
@@ -788,7 +767,7 @@ impl Render for FileManager {
                 this.hidden = !this.hidden;
                 cx.emit(tabs::TabEvent::HiddenFiles(this.hidden));
                 this.load(w, cx);
-                if this.search.open {
+                if this.search.has_query {
                     this.search_files(false, cx);
                 }
             }))

@@ -73,7 +73,10 @@ def report(scope):
         "Customize", "Search", "Info", "Update Codex", "Hide Codex Update",
         "Message the Worker", "Message Worker", "Work in Home projects", "Work in Bathroom remodel", "Send Message", "Send",
     }
-    prefixes = ("Smart Search:", "Draft a reply to the contractor", "Turn On Smart Search", "What’s in here?", "Organize this folder")
+    prefixes = (
+        "Search ", "Smart Search:", "Draft a reply to the contractor", "Turn On Smart Search",
+        "What’s in here?", "Organize this folder",
+    )
     seen = {}
     for node in at.tree(scope):
         if node.name in labels or node.name.startswith(prefixes):

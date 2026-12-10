@@ -439,7 +439,7 @@ impl FileManager {
     pub(super) fn visible_worker_receipt(&self) -> Option<&WorkerReceipt> {
         self.chat.worker_changes.as_ref().filter(|_| {
             self.selected.is_empty()
-                && !self.search.open
+                && !self.search.has_query
                 && self.chat.other_workers.is_empty()
                 && self.chat.running().is_none()
         })

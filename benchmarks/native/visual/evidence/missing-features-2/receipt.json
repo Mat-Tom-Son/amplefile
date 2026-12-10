@@ -1,0 +1,1916 @@
+{
+  "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+  "rust_worktree": "ae145f4bea40612c9358d3e63813090988a43907",
+  "executables_sha256": {
+    "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "Rust desktop": "b3ac08d8e6d05232df18f8141c5741a39c8c9b972c3ea26cf0dffb7aafc6165b",
+    "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+    "Rust amplefile-engine": "d26f52f4f272cfbfa326cdee996719377c46b11f98d7513c451109ce721e9a7c",
+    "Rust amplefile": "0b09195c0d29beec0b91bbde756a2f8da74f57f9957e83998c4c81e2814bb436"
+  },
+  "geometry_violations": 2322,
+  "captures": {
+    "dark": {
+      "toolbar-search": {
+        "pair_sha256": "d509f05072f050b7b8297539352a0248b74f110c3a0698fc9e4dbbccbf83d454",
+        "same_pixels_percent": 73.59,
+        "atspi": {
+          "release": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                1028,
+                52,
+                34,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                5,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                1038,
+                50,
+                34,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                8
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "toolbar-search-focused": {
+        "pair_sha256": "0d8aeafaf74b74163dcd1d42061e52a3781044a1ee80ff5d270aad4bf5ae4100",
+        "same_pixels_percent": 73.4,
+        "atspi": {
+          "release": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                826,
+                52,
+                236,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                5,
+                0
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                836,
+                50,
+                236,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                8
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "toolbar-search-query": {
+        "pair_sha256": "ac18290a6f740f2ceeec73b25c59d6140039abf7e6cf3f58e5c0e3341d6d7e44",
+        "same_pixels_percent": 80.72,
+        "atspi": {
+          "release": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                826,
+                52,
+                210,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                4,
+                0
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "button",
+              "name": "Clear search",
+              "box": [
+                1036,
+                58,
+                20,
+                20
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                4,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                836,
+                50,
+                210,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                7
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "button",
+              "name": "Clear search",
+              "box": [
+                1046,
+                56,
+                20,
+                20
+              ],
+              "path": [
+                0,
+                0,
+                8
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "file-table": {
+        "pair_sha256": "42c5445351412c5655b50c475221b36dc3da54535c8466a5fd3dfb08f5404d78",
+        "same_pixels_percent": 72.48,
+        "atspi": {
+          "release": [
+            {
+              "role": "table",
+              "name": "Project Notes contents",
+              "box": [
+                228,
+                96,
+                892,
+                776
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Name",
+              "box": [
+                244,
+                97,
+                396,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Date Modified",
+              "box": [
+                640,
+                97,
+                196,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Size",
+              "box": [
+                836,
+                97,
+                96,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                2
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Kind",
+              "box": [
+                932,
+                97,
+                172,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                3
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "table row",
+              "name": "Field Budget.xlsx Today at 12:38 AM 1.9 KB Excel spreadsheet",
+              "box": [
+                236,
+                258,
+                876,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                6
+              ],
+              "focused": true,
+              "selected": true,
+              "expanded": null
+            },
+            {
+              "role": "table cell",
+              "name": "Field Budget.xlsx",
+              "box": [
+                244,
+                262,
+                396,
+                18
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                6,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "table",
+              "name": "Project Notes contents",
+              "box": [
+                228,
+                94,
+                892,
+                778
+              ],
+              "path": [
+                0,
+                0,
+                10
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Name",
+              "box": [
+                244,
+                96,
+                335,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Date Modified",
+              "box": [
+                579,
+                96,
+                250,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Size",
+              "box": [
+                829,
+                96,
+                73,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                2
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Kind",
+              "box": [
+                902,
+                96,
+                202,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                3
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "table row",
+              "name": "Field Budget.xlsx",
+              "box": [
+                236,
+                251,
+                876,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                6
+              ],
+              "focused": true,
+              "selected": true,
+              "expanded": null
+            },
+            {
+              "role": "table cell",
+              "name": "Field Budget.xlsx",
+              "box": [
+                244,
+                253,
+                132,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                6,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "custom-color": {
+        "pair_sha256": "af9ffb95226ff9cbfaab4f56d816096154496c2a5a2b592e53af8ddc5c87ed8d",
+        "same_pixels_percent": 12.72,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                937,
+                659,
+                94,
+                27
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                5,
+                1,
+                3,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                890,
+                585,
+                92,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                59
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "custom-color-open": {
+        "pair_sha256": "40db3d6b6477ac2393d826b03e010c8de56fcab417ab966886844f0704738059",
+        "same_pixels_percent": 10.8,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                937,
+                659,
+                94,
+                27
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                5,
+                1,
+                3,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                890,
+                585,
+                92,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                59
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "older-chat": {
+        "pair_sha256": "01636ba498aea5401c053bc906f1f8a7f92c53564ea12e4ea9d6daee505d6836",
+        "same_pixels_percent": 77.3,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1143,
+                213,
+                168,
+                25
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1153,
+                218,
+                255,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            }
+          ]
+        }
+      },
+      "older-chat-steps": {
+        "pair_sha256": "ab84d58a2a5c2009df349f43a4a3c7c928c56efb5549008636964d6edc5dbc1c",
+        "same_pixels_percent": 77.1,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1143,
+                213,
+                168,
+                25
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                0
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": true
+            },
+            {
+              "role": "button",
+              "name": "Thought Compare the plot notes side by side.",
+              "box": [
+                1167,
+                247,
+                251,
+                19
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                1,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            },
+            {
+              "role": "button",
+              "name": "Field notes.txt",
+              "box": [
+                1202,
+                273,
+                81,
+                18
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                1,
+                0,
+                2
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1153,
+                218,
+                255,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": true
+            },
+            {
+              "role": "button",
+              "name": "Thought Compare the plot notes side by side.",
+              "box": [
+                1153,
+                248,
+                255,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            },
+            {
+              "role": "button",
+              "name": "Field notes.txt",
+              "box": [
+                1186,
+                277,
+                96,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                3
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      }
+    },
+    "light": {
+      "toolbar-search": {
+        "pair_sha256": "50591f3e3dd6dadfbc53ad2fb887de752c4fefa11a50f32e0e6af18ae71401c0",
+        "same_pixels_percent": 84.75,
+        "atspi": {
+          "release": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                1028,
+                52,
+                34,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                5,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                1038,
+                50,
+                34,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                8
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "toolbar-search-focused": {
+        "pair_sha256": "29ff7d75579d4480a9f6b49f94c0dac1fcf45d8b8e4702b4afbb96856638de54",
+        "same_pixels_percent": 84.59,
+        "atspi": {
+          "release": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                826,
+                52,
+                236,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                5,
+                0
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                836,
+                50,
+                236,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                8
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "toolbar-search-query": {
+        "pair_sha256": "e5aa85a3828b39c3d96aea439ff120158bf94e84ee642e19105a3e61064eeb4a",
+        "same_pixels_percent": 88.91,
+        "atspi": {
+          "release": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                826,
+                52,
+                210,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                4,
+                0
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "button",
+              "name": "Clear search",
+              "box": [
+                1036,
+                58,
+                20,
+                20
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                0,
+                4,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "entry",
+              "name": "Search Project Notes",
+              "box": [
+                836,
+                50,
+                210,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                7
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "button",
+              "name": "Clear search",
+              "box": [
+                1046,
+                56,
+                20,
+                20
+              ],
+              "path": [
+                0,
+                0,
+                8
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "file-table": {
+        "pair_sha256": "c2f444510e89d3cbe14ca6ffc2ef87aeff0c9f8c1ac0791d4558d06eef38a669",
+        "same_pixels_percent": 78.92,
+        "atspi": {
+          "release": [
+            {
+              "role": "table",
+              "name": "Project Notes contents",
+              "box": [
+                228,
+                96,
+                892,
+                776
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Name",
+              "box": [
+                244,
+                97,
+                396,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Date Modified",
+              "box": [
+                640,
+                97,
+                196,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Size",
+              "box": [
+                836,
+                97,
+                96,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                2
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Kind",
+              "box": [
+                932,
+                97,
+                172,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                0,
+                3
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "table row",
+              "name": "Field Budget.xlsx Today at 12:40 AM 1.9 KB Excel spreadsheet",
+              "box": [
+                236,
+                258,
+                876,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                6
+              ],
+              "focused": true,
+              "selected": true,
+              "expanded": null
+            },
+            {
+              "role": "table cell",
+              "name": "Field Budget.xlsx",
+              "box": [
+                244,
+                262,
+                396,
+                18
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                2,
+                1,
+                6,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "table",
+              "name": "Project Notes contents",
+              "box": [
+                228,
+                94,
+                892,
+                778
+              ],
+              "path": [
+                0,
+                0,
+                10
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Name",
+              "box": [
+                244,
+                96,
+                335,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Date Modified",
+              "box": [
+                579,
+                96,
+                250,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Size",
+              "box": [
+                829,
+                96,
+                73,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                2
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "column header",
+              "name": "Kind",
+              "box": [
+                902,
+                96,
+                202,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                0,
+                3
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            },
+            {
+              "role": "table row",
+              "name": "Field Budget.xlsx",
+              "box": [
+                236,
+                251,
+                876,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                6
+              ],
+              "focused": true,
+              "selected": true,
+              "expanded": null
+            },
+            {
+              "role": "table cell",
+              "name": "Field Budget.xlsx",
+              "box": [
+                244,
+                253,
+                132,
+                22
+              ],
+              "path": [
+                0,
+                0,
+                10,
+                6,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "custom-color": {
+        "pair_sha256": "f036c73ab213c87b278ff018fe3603049124d01d30ff3f7d5a8b51ec0e78dc21",
+        "same_pixels_percent": 23.03,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                937,
+                659,
+                94,
+                27
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                5,
+                1,
+                3,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                890,
+                585,
+                92,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                59
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "custom-color-open": {
+        "pair_sha256": "fab08299fcda297684b87e1a0ea278fea9bfe8d140ce4742f419f353f93fb2b9",
+        "same_pixels_percent": 22.1,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                937,
+                659,
+                94,
+                27
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                5,
+                1,
+                3,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Choose Connected Folder Color",
+              "box": [
+                890,
+                585,
+                92,
+                32
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                59
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      },
+      "older-chat": {
+        "pair_sha256": "695188602a17c556315b35160c7b4ea49a818c141bff91be581fb41f734531ff",
+        "same_pixels_percent": 87.53,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1143,
+                213,
+                168,
+                25
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1153,
+                218,
+                255,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            }
+          ]
+        }
+      },
+      "older-chat-steps": {
+        "pair_sha256": "400e2b432cd788cf3f56f427a33773ec280c6cd0e4f521f5b7953d82ec9cd338",
+        "same_pixels_percent": 87.33,
+        "atspi": {
+          "release": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1143,
+                213,
+                168,
+                25
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                0
+              ],
+              "focused": true,
+              "selected": false,
+              "expanded": true
+            },
+            {
+              "role": "button",
+              "name": "Thought Compare the plot notes side by side.",
+              "box": [
+                1167,
+                247,
+                251,
+                19
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                1,
+                0,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            },
+            {
+              "role": "button",
+              "name": "Field notes.txt",
+              "box": [
+                1202,
+                273,
+                81,
+                18
+              ],
+              "path": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                1,
+                4,
+                1,
+                0,
+                1,
+                1,
+                1,
+                0,
+                1,
+                0,
+                2
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ],
+          "rust": [
+            {
+              "role": "button",
+              "name": "Read Field notes.txt",
+              "box": [
+                1153,
+                218,
+                255,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                0
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": true
+            },
+            {
+              "role": "button",
+              "name": "Thought Compare the plot notes side by side.",
+              "box": [
+                1153,
+                248,
+                255,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                1
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": false
+            },
+            {
+              "role": "button",
+              "name": "Field notes.txt",
+              "box": [
+                1186,
+                277,
+                96,
+                26
+              ],
+              "path": [
+                0,
+                0,
+                18,
+                3
+              ],
+              "focused": false,
+              "selected": false,
+              "expanded": null
+            }
+          ]
+        }
+      }
+    }
+  }
+}

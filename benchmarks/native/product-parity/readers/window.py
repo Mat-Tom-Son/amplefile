@@ -80,7 +80,7 @@ def search_hit(filename):
         return None
     return next((
         n for n in at["tree"](results)
-        if n.name == filename and n.getRoleName() == "list item"
+        if n.name == filename and n.getRoleName() == "table row"
     ), None)
 
 
