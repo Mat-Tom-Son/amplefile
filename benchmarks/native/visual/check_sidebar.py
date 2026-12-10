@@ -39,12 +39,16 @@ def foreground_pixels(image, box):
                if max(abs(a - b) for a, b in zip(color, background)) >= 24)
 
 
-def check_chat_actions(path, box):
+def chat_actions_visible(image, box):
     x, y, w, h = box
     dots = (x + 5, y + h // 2 - 2, w - 10, 4)
+    return foreground_pixels(image.convert("RGB"), dots) >= 6
+
+
+def check_chat_actions(path, box):
     for shot, visible in (("sidebar.png", False), ("sidebar-hover.png", True)):
         with Image.open(path / shot) as image:
-            if (foreground_pixels(image.convert("RGB"), dots) >= 6) != visible:
+            if chat_actions_visible(image, box) != visible:
                 raise ValueError(f"{path.name} Chat Actions visibility differs in {shot}")
 
 
@@ -56,8 +60,6 @@ def ink_bottom(image, box):
 
 
 def heading_sample(name, released, native, release_image, rust_image, old_origin, origin):
-    if native.get("style") is None:
-        return []
     weight, *rgb = native["style"]
     expected_rgb = list(map(int, re.findall(r"\d+", released["color"])))
     if weight != int(released["fontWeight"]) or rgb != expected_rgb:
@@ -109,6 +111,15 @@ def check(root, scale):
         if "fm-chats-disclosure" in classes:
             output.append(measurement(name, "heading-chevron", released["glyph"],
                                       by_id['Name("Chats")']["heading-chevron"], origin))
+            chat = by_id['Name("Chats")']
+            before, after = released["box"].copy(), actual.copy()
+            before[0] += 4
+            after[0] += 4
+            before[2] = released["glyph"][0] - before[0] - 4
+            after[2] = chat["heading-chevron"][0] - after[0] - 4
+            output.extend(heading_sample(name, {**released, "box": before},
+                                         {**chat, "heading-title": after},
+                                         release_image, image, old_root["box"], origin))
         if "icon" not in released:
             continue
         y, bottom = actual[1], actual[1] + actual[3]
@@ -129,6 +140,9 @@ def check(root, scale):
     check_chat_actions(release, controls(load(release, "sidebar.json"), old_root)[first_action])
     check_chat_actions(rust, live[first_action])
     output.extend(surfaces(reference, load(rust, "sidebar.json"), origin))
+    if reference.get("info"):
+        output.extend(composer_controls(load(release, "sidebar.json"), load(rust, "sidebar.json"),
+                                        old_root["box"], origin))
     return output, old_root["box"], origin
 
 
@@ -148,19 +162,35 @@ def surfaces(reference, nodes, origin):
                     name = "Search"
                 else:
                     continue
-            native_names = (name, f"Search {next((item['name'] for item in reference['toolbar'] if item['classes'] == 'fm-title'), '')}") if name == "Search" else (name,)
+            native_names = (name,)
+            if name == "Search":
+                folder = next(item["name"] for item in reference["toolbar"] if item["classes"] == "fm-title")
+                native_names = (name, "Search " + folder)
             matches = [node["box"] for node in candidates if node["name"] in native_names
                        and (228 <= node["box"][0] < 1120 and 40 <= node["box"][1] < 96
                             if surface == "toolbar" else node["box"][0] >= 1120 and node["box"][1] >= 39)]
             if len(matches) != 1:
                 raise ValueError(f"{surface}: expected one control for {name}, got {matches}")
-            box = released["box"].copy()
-            if surface == "toolbar" and name in ("Icons", "List", "Action"):
-                box[0] += reference["browserSlot"]
             part = surface
             if "fm-suggest" in classes or "fm-send" in classes:
                 part = "Info composer"
-            rows.append(measurement(name, part, box, matches[0], origin))
+            rows.append(measurement(name, part, released["box"], matches[0], origin))
+            if surface == "toolbar" and name in ("Icons", "List", "Action"):
+                box = released["box"].copy()
+                box[0] += reference["browserSlot"]
+                rows.append(measurement(name, "toolbar projected", box, matches[0], origin))
+    return rows
+
+
+def composer_controls(release, native, old_origin, origin):
+    rows = []
+    for label in ("Message the Worker", "Change the model saved for "):
+        old, new = (next(row["box"] for row in nodes
+                         if row["mapped"] and row["showing"] and row["box"]
+                         and row["box"][0] >= 1120 and row["name"].startswith(label))
+                    for nodes in (release, native))
+        box = [old[0] - old_origin[0], old[1] - old_origin[1], *old[2:]]
+        rows.append(measurement(label.strip(), "Info composer", box, new, origin))
     return rows
 
 
@@ -183,9 +213,13 @@ def pair(path, release_box, rust_box, output, shot):
 
 
 def report(name, measurements):
-    violations = [row for row in measurements if any(abs(d) > 2 for d in row["delta"])]
-    print(f"{name}: {len(measurements) - len(violations)}/{len(measurements)} within 2 px")
+    raw = [row for row in measurements if row["part"] != "toolbar projected"]
+    projected = [row for row in measurements if row["part"] == "toolbar projected"]
+    violations = [row for row in raw if any(abs(d) > 2 for d in row["delta"])]
+    print(f"{name}: {len(raw) - len(violations)}/{len(raw)} within 2 px")
     for row in violations:
+        print(f"  {row['name']} {row['part']}: {row['delta']}")
+    for row in projected:
         print(f"  {row['name']} {row['part']}: {row['delta']}")
     return len(violations)
 

@@ -97,6 +97,7 @@ HAND_DRAWN = {
     "caret-right": ("FileManagerSidebar.tsx", "is-open"),
     "file-link": ("FileEntries.tsx", 'className="fm-link-badge"'),
     "suggest-chat": ("FileManagerPanel.tsx", 'strokeWidth="1.4" strokeLinejoin="round"'),
+    "update-hide": ("../panes/HarnessUpdate.tsx", 'width="10" height="10" viewBox='),
     "window-close": ("../chrome/DesktopTitleBar.tsx", "function WindowButtonIcon", 1),
     "window-minimize": ("../chrome/DesktopTitleBar.tsx", "function WindowButtonIcon"),
     "window-restore": ("../chrome/DesktopTitleBar.tsx", "function WindowButtonIcon", 2),
@@ -116,7 +117,7 @@ def release_artwork():
             )
         text = source[filename]
         start = text.index(marker)
-        if marker.startswith(("<path", "strokeWidth", "className=")):
+        if marker.startswith(("<path", "strokeWidth", "className=", "width=")):
             start = text.rindex("<svg", 0, start)
         svg = re.findall(r"<svg\b.*?</svg>", text[start:], re.S)[which[0] if which else 0]
         svg = re.sub(r"\{\.\.\.(?:common|lineGlyph)\}",
@@ -181,6 +182,13 @@ def main():
         else:
             path.write_text(svg + "\n")
     if args.check:
+        registry_path = ASSETS.parent.parent / "src" / "ui" / "icons.rs"
+        registry = dict(re.findall(
+            r'"([^"]+)" => include_bytes!\("\.\./\.\./assets/fluent/([^"]+)\.svg"\)',
+            registry_path.read_text(),
+        ))
+        if registry != {key: key for key in drawings}:
+            parser.error("ui/icons.rs does not register the complete drawing catalog")
         print(f"{len(drawings)} bundled glyphs match their release drawing.")
 
 

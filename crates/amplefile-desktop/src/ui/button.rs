@@ -185,6 +185,7 @@ pub enum IconButtonSize {
     Tool,
     SearchClear,
     Heading,
+    UpdateHide,
     ChatHeading,
     DialogClose,
     SettingsClose,
@@ -203,6 +204,7 @@ impl IconButtonSize {
                 RADIUS_CAPSULE,
             ),
             Self::Heading => (HEADING_ACTION, HEADING_ACTION, SMALL_ICON, RADIUS_SMALL),
+            Self::UpdateHide => (HEADING_ACTION, HEADING_ACTION, SPACE_10, RADIUS_SMALL),
             Self::ChatHeading => (
                 CHAT_HEADING_ACTION,
                 CHAT_HEADING_ACTION,

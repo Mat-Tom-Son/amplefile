@@ -118,7 +118,7 @@ class Journey:
         if state == "sidebar" and self.build == "release":
             geometry = subprocess.check_output(
                 [os.environ["VISUAL_NODE"], Path(__file__).with_name("sidebar-geometry.mjs"), self.profile],
-                text=True, timeout=10)
+                text=True, timeout=40)
             write_json(self.output / "sidebar-layout.json", json.loads(geometry))
         elif state == "sidebar" and "AMPLEFILE_VISUAL_SIDEBAR" in os.environ:
             columns = {}
@@ -204,15 +204,27 @@ class Journey:
         self.find(r".*Review the Field Notes and Prepare a Long Summary.*", x=(0, 228))
 
     def sidebar_actions(self):
+        from check_sidebar import chat_actions_visible
+
         sidebar = (0, 228)
         title = re.escape(self.fixture["title"])
         chat = self.find(title + r" — Research Atlas.*", "button", sidebar)
         action = self.find("Actions for " + title + " in Research Atlas", "button", sidebar)
         x, y, w, h = chat.box
-        self.xdo("mousemove", x + w // 2, y + h // 2)
-        time.sleep(0.3)
-        subprocess.run(["import", "-window", "root", self.output / "sidebar-hover.png"],
-                       check=True, timeout=10)
+        pointer_x, pointer_y = x + w // 2, y + h // 2
+        self.xdo("mousemove", pointer_x, pointer_y)
+        capture = self.output / "sidebar-hover.png"
+
+        def hover_painted():
+            subprocess.run(["import", "-window", "root", capture], check=True, timeout=10)
+            with Image.open(capture) as frame:
+                if chat_actions_visible(frame, action.box):
+                    return True
+            # A newly settled window can consume the first motion update.
+            self.xdo("mousemove", pointer_x + 1, pointer_y, "mousemove", pointer_x, pointer_y)
+            return False
+
+        wait("the hovered Chat Actions glyph to paint", hover_painted)
         left, top, width, height = action.box
         self.click_at(left + width // 2, top + height // 2)
         self.find(r"Rename.*", "menu item|button", seconds=5)

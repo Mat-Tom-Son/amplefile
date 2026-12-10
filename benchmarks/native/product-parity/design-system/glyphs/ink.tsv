@@ -1,0 +1,149 @@
+variant	control	release ink width	release ink height	release area	release center	Rust ink width	Rust ink height	Rust area	Rust center
+light-1	Recents	14	14	69.31	#0a64d6	14	14	75.88	#0d66d6
+light-1	Trash	12	13	78.75	#b7ceed	14	13	85.16	#9fbfea
+light-1	Add a Folder to the Sidebar	10	10	25.16	#8d8d92	10	10	27.04	#828287
+light-1	Desktop	14	13	67.92	#f2f2f5	14	13	72.16	#f2f2f5
+light-1	Documents	10	14	65.0	#f2f2f5	10	14	68.31	#f2f2f5
+light-1	Downloads	14	14	77.41	#4387de	14	14	85.25	#3b82dd
+light-1	Pictures	14	12	96.51	#d0ddf0	14	12	104.25	#b6cded
+light-1	home	14	13	69.14	#f2f2f5	14	14	73.66	#f2f2f5
+light-1	Project Notes	14	13	64.91	#f2f2f5	14	13	69.41	#f2f2f5
+light-1	Add a Connected Folder	10	10	25.16	#8d8d92	10	10	27.04	#828287
+light-1	Research Atlas	18	3	44.93	#6aa9ba	18	14	38.87	#4593a9
+light-1	Field Studies	18	3	45.25	#69a9e1	18	14	35.33	#4493d9
+light-1	File System	14	10	74.34	#4387de	14	10	78.73	#3b82dd
+light-1	Chats chevron	8	4	9.47	#d0d0d4	8	4	11.8	#bfbfc3
+light-1	New Chat	10	10	25.16	#8d8d92	10	10	27.04	#828287
+light-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	18	3	45.16	#6aa9ba	18	14	35.36	#4593a9
+light-1	Chat Actions on hover	8	2	7.37	#939398	9	7	12.58	#8e8e93
+light-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	18	3	45.16	#6aa9ba	18	14	35.36	#4593a9
+light-1	Compare the North and South Field Studies Before the Workshop — Field Studies	18	3	45.25	#69a9e1	18	14	35.33	#4493d9
+light-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	18	3	45.25	#69a9e1	18	14	35.33	#4493d9
+light-1	Update Pi	8	8	11.83	#0a64d6	8	8	13.36	#0a64d6
+light-1	Settings	14	14	82.06	#f2f2f5	14	14	89.0	#f2f2f5
+light-1	Connected Folder caret	5	5	13.18	#5d5d62	7	4	13.94	#5d5d62
+light-1	Back	6	10	17.9	#f1f1f1	6	10	20.08	#f2f2f2
+light-1	Forward	6	10	18.33	#f0f0f0	6	10	20.08	#f0f0f0
+light-1	Icons	14	14	68.47	#f1f1f1	14	14	83.02	#f2f2f2
+light-1	List	13	10	26.66	#ffffff	14	10	27.46	#dcdcdc
+light-1	Action	10	2	11.86	#848487	10	2	11.85	#7b7b7f
+light-1	Search	13	13	35.99	#f1f1f1	13	13	40.83	#f2f2f2
+light-1	Show or hide the panel	14	11	42.22	#ffffff	14	11	47.17	#dcdcdc
+light-1	Turn On Smart Search	16	16	111.5	#b2b2b5	16	16	105.3	#a3a3a6
+light-1	Customize	12	12	34.01	#ffffff	12	12	36.96	#ffffff
+light-1	Automations	8	4	9.55	#dadadd	8	4	11.59	#bfbfc2
+light-1	Compare the north and south plots	12	10	43.09	#ffffff	12	10	45.92	#ffffff
+light-1	Review the Atlas field notes	12	10	43.09	#ffffff	12	10	45.92	#ffffff
+light-1	Outline the next field visit	12	10	43.09	#ffffff	12	10	45.92	#ffffff
+light-1	Send	8	10	28.03	#7b7b7e	8	10	28.96	#79797d
+dark-1	Recents	14	14	68.87	#4c9bff	14	14	78.97	#4b99fd
+dark-1	Trash	12	13	78.69	#304460	14	13	88.77	#375884
+dark-1	Add a Folder to the Sidebar	10	10	24.97	#7f7f86	10	10	27.63	#8b8b91
+dark-1	Desktop	14	13	68.01	#27272b	14	13	74.83	#28282b
+dark-1	Documents	10	14	65.08	#27272b	10	14	70.36	#28282b
+dark-1	Downloads	14	14	76.98	#427dca	14	14	88.65	#4585d8
+dark-1	Pictures	14	12	96.51	#2b3748	14	12	107.85	#334b6b
+dark-1	home	14	13	69.19	#27272b	14	14	76.56	#28282b
+dark-1	Project Notes	14	13	64.71	#27272b	14	13	72.21	#28282b
+dark-1	Add a Connected Folder	10	10	24.97	#7f7f86	10	10	27.63	#8b8b91
+dark-1	Research Atlas	18	13	39.62	#6aa9ba	18	4	49.26	#4593a9
+dark-1	Field Studies	18	13	31.15	#69a9e1	18	14	35.97	#4493d9
+dark-1	File System	14	10	74.39	#427dca	14	10	81.35	#4585d8
+dark-1	Chats chevron	8	4	9.36	#444448	8	4	11.97	#57575c
+dark-1	New Chat	10	10	24.97	#7f7f86	10	10	27.63	#8b8b91
+dark-1	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	18	13	33.52	#6aa9ba	18	14	45.11	#4593a9
+dark-1	Chat Actions on hover	8	2	7.29	#7a7a7f	9	7	13.85	#828287
+dark-1	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	18	13	33.52	#6aa9ba	18	14	45.11	#4593a9
+dark-1	Compare the North and South Field Studies Before the Workshop — Field Studies	18	13	31.15	#69a9e1	18	14	35.97	#4493d9
+dark-1	Draft Follow-up Questions for the Field Research Interviews — Field Studies	18	13	31.15	#69a9e1	18	14	35.97	#4493d9
+dark-1	Update Pi	8	8	11.93	#0a64d6	8	8	13.31	#0a64d6
+dark-1	Settings	14	14	81.48	#27272b	14	14	92.45	#28282b
+dark-1	Connected Folder caret	5	5	13.09	#adadb4	7	4	14.11	#adadb4
+dark-1	Back	6	10	17.88	#2f2f32	6	10	20.02	#2b2b2e
+dark-1	Forward	6	10	17.45	#2f2f32	6	10	19.66	#2c2c2f
+dark-1	Icons	14	14	67.89	#2f2f32	14	14	86.3	#2b2b2e
+dark-1	List	13	10	26.37	#4a4a50	14	10	32.23	#49494c
+dark-1	Action	10	2	11.84	#8b8b91	10	2	11.86	#939399
+dark-1	Search	13	13	35.51	#2f2f32	13	13	41.49	#2b2b2e
+dark-1	Show or hide the panel	14	11	42.14	#4a4a50	14	11	55.46	#49494c
+dark-1	Turn On Smart Search	16	16	111.86	#65656b	16	16	104.71	#75757a
+dark-1	Customize	12	12	33.78	#28282c	12	12	37.25	#28282c
+dark-1	Automations	8	4	9.29	#313135	8	4	11.79	#505055
+dark-1	Compare the north and south plots	12	10	42.87	#3c3c41	12	10	48.7	#3c3c41
+dark-1	Review the Atlas field notes	12	10	42.87	#3c3c41	12	10	48.7	#3c3c41
+dark-1	Outline the next field visit	12	10	42.87	#3c3c41	12	10	48.7	#3c3c41
+dark-1	Send	8	10	27.77	#96969c	8	10	29.41	#98989f
+light-1.2	Recents	14	14	69.31	#0a64d6	14	14	75.88	#0d66d6
+light-1.2	Trash	12	13	78.75	#b7ceed	14	13	85.16	#9fbfea
+light-1.2	Add a Folder to the Sidebar	10	10	25.16	#8d8d92	10	10	27.04	#828287
+light-1.2	Desktop	14	13	67.92	#f2f2f5	14	13	72.16	#f2f2f5
+light-1.2	Documents	10	14	65.0	#f2f2f5	10	14	68.31	#f2f2f5
+light-1.2	Downloads	14	14	77.41	#4387de	14	14	85.25	#3b82dd
+light-1.2	Pictures	14	12	96.51	#d0ddf0	14	12	104.25	#b6cded
+light-1.2	home	14	13	69.14	#f2f2f5	14	14	73.66	#f2f2f5
+light-1.2	Project Notes	14	13	64.91	#f2f2f5	14	13	69.41	#f2f2f5
+light-1.2	Add a Connected Folder	10	10	25.16	#8d8d92	10	10	27.04	#828287
+light-1.2	Research Atlas	21	15	53.45	#6aa9ba	20	17	59.23	#4593a9
+light-1.2	Field Studies	21	16	73.49	#69a9e1	20	17	55.03	#4493d9
+light-1.2	File System	14	10	74.34	#4387de	14	10	78.73	#3b82dd
+light-1.2	Chats chevron	8	4	9.47	#d0d0d4	8	4	11.8	#bfbfc3
+light-1.2	New Chat	10	10	25.16	#8d8d92	10	10	27.04	#828287
+light-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	21	15	53.89	#6aa9ba	20	17	55.07	#4593a9
+light-1.2	Chat Actions on hover	8	2	7.37	#939398	11	7	12.6	#8e8e93
+light-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	21	15	53.89	#6aa9ba	20	17	55.07	#4593a9
+light-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	21	15	53.93	#69a9e1	20	17	55.03	#4493d9
+light-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	21	15	53.93	#69a9e1	20	17	55.03	#4493d9
+light-1.2	Update Pi	8	8	11.83	#0a64d6	8	8	13.36	#0a64d6
+light-1.2	Settings	14	14	82.06	#f2f2f5	14	14	89.0	#f2f2f5
+light-1.2	Connected Folder caret	5	5	13.18	#98989c	7	4	13.94	#5d5d62
+light-1.2	Back	6	10	17.9	#f1f1f1	6	10	20.08	#f2f2f2
+light-1.2	Forward	6	10	18.33	#f0f0f0	6	10	20.08	#f0f0f0
+light-1.2	Icons	14	14	68.47	#f1f1f1	14	14	83.02	#f2f2f2
+light-1.2	List	13	10	26.66	#ffffff	14	10	27.46	#dcdcdc
+light-1.2	Action	10	2	11.86	#848487	10	2	11.85	#7b7b7f
+light-1.2	Search	13	13	35.99	#f1f1f1	13	13	40.83	#f2f2f2
+light-1.2	Show or hide the panel	14	11	42.22	#ffffff	14	11	47.17	#dcdcdc
+light-1.2	Turn On Smart Search	16	16	111.5	#b2b2b5	16	16	105.3	#a3a3a6
+light-1.2	Customize	12	12	34.01	#ffffff	12	12	36.96	#ffffff
+light-1.2	Automations	8	4	9.55	#dadadd	8	4	11.59	#f5f5f7
+light-1.2	Compare the north and south plots	12	10	43.09	#ffffff	12	10	45.92	#ffffff
+light-1.2	Review the Atlas field notes	12	10	43.09	#ffffff	12	10	45.92	#ffffff
+light-1.2	Outline the next field visit	12	10	43.09	#ffffff	12	10	45.92	#ffffff
+light-1.2	Send	8	10	28.03	#7b7b7e	8	10	28.96	#79797d
+dark-1.2	Recents	14	14	68.87	#4c9bff	14	14	78.97	#4b99fd
+dark-1.2	Trash	12	13	78.69	#304460	14	13	88.77	#375884
+dark-1.2	Add a Folder to the Sidebar	10	10	24.97	#7f7f86	10	10	27.63	#8b8b91
+dark-1.2	Desktop	14	13	68.01	#27272b	14	13	74.83	#28282b
+dark-1.2	Documents	10	14	65.08	#27272b	10	14	70.36	#28282b
+dark-1.2	Downloads	14	14	76.98	#427dca	14	14	88.65	#4585d8
+dark-1.2	Pictures	14	12	96.51	#2b3748	14	12	107.85	#334b6b
+dark-1.2	home	14	13	69.19	#27272b	14	14	76.56	#28282b
+dark-1.2	Project Notes	14	13	64.71	#27272b	14	13	72.21	#28282b
+dark-1.2	Add a Connected Folder	10	10	24.97	#7f7f86	10	10	27.63	#8b8b91
+dark-1.2	Research Atlas	21	15	41.42	#6aa9ba	20	17	70.1	#4593a9
+dark-1.2	Field Studies	21	16	43.41	#69a9e1	20	17	55.8	#4493d9
+dark-1.2	File System	14	10	74.39	#427dca	14	10	81.35	#4585d8
+dark-1.2	Chats chevron	8	4	9.36	#444448	8	4	11.97	#57575c
+dark-1.2	New Chat	10	10	24.97	#7f7f86	10	10	27.63	#8b8b91
+dark-1.2	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas	21	15	35.4	#6aa9ba	20	17	66.65	#4593a9
+dark-1.2	Chat Actions on hover	8	2	7.29	#7a7a7f	11	7	13.76	#828287
+dark-1.2	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	21	15	35.4	#6aa9ba	20	17	66.65	#4593a9
+dark-1.2	Compare the North and South Field Studies Before the Workshop — Field Studies	21	15	31.71	#69a9e1	20	17	55.8	#4493d9
+dark-1.2	Draft Follow-up Questions for the Field Research Interviews — Field Studies	21	15	31.71	#69a9e1	20	17	55.8	#4493d9
+dark-1.2	Update Pi	8	8	11.93	#0a64d6	8	8	13.31	#0a64d6
+dark-1.2	Settings	14	14	81.48	#27272b	14	14	92.45	#28282b
+dark-1.2	Connected Folder caret	5	5	13.09	#7c7c81	7	4	14.11	#adadb4
+dark-1.2	Back	6	10	17.88	#2f2f32	6	10	20.02	#2b2b2e
+dark-1.2	Forward	6	10	17.45	#2f2f32	6	10	19.66	#2c2c2f
+dark-1.2	Icons	14	14	67.89	#2f2f32	14	14	86.3	#2b2b2e
+dark-1.2	List	13	10	26.37	#4a4a50	14	10	32.23	#49494c
+dark-1.2	Action	10	2	11.84	#8b8b91	10	2	11.86	#939399
+dark-1.2	Search	13	13	35.51	#2f2f32	13	13	41.49	#2b2b2e
+dark-1.2	Show or hide the panel	14	11	42.14	#4a4a50	14	11	55.46	#49494c
+dark-1.2	Turn On Smart Search	16	16	111.86	#65656b	16	16	104.71	#75757a
+dark-1.2	Customize	12	12	33.78	#28282c	12	12	37.25	#28282c
+dark-1.2	Automations	8	4	9.29	#313135	8	4	11.79	#19191c
+dark-1.2	Compare the north and south plots	12	10	42.87	#3c3c41	12	10	48.7	#3c3c41
+dark-1.2	Review the Atlas field notes	12	10	42.87	#3c3c41	12	10	48.7	#3c3c41
+dark-1.2	Outline the next field visit	12	10	42.87	#3c3c41	12	10	48.7	#3c3c41
+dark-1.2	Send	8	10	27.77	#96969c	8	10	29.41	#98989f

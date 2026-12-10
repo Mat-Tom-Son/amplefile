@@ -157,6 +157,7 @@ pub fn asset(path: &str) -> Option<&'static [u8]> {
         "sync-16" => include_bytes!("../../assets/fluent/sync-16.svg"),
         "terminal" => include_bytes!("../../assets/fluent/terminal.svg"),
         "trash" => include_bytes!("../../assets/fluent/trash.svg"),
+        "update-hide" => include_bytes!("../../assets/fluent/update-hide.svg"),
         "warning" => include_bytes!("../../assets/fluent/warning.svg"),
         "window-close" => include_bytes!("../../assets/fluent/window-close.svg"),
         "window-maximize" => include_bytes!("../../assets/fluent/window-maximize.svg"),
