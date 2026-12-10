@@ -152,6 +152,30 @@ impl TrashBar {
 pub struct ItemInfo;
 
 impl ItemInfo {
+    pub fn tab_trough(width: Pixels, fill: Rgba) -> Div {
+        row()
+            .relative()
+            .w(width)
+            .h(INFO_TABS_HEIGHT)
+            .bg(fill)
+            .rounded(SPACE_8)
+            .p(SPACE_2)
+    }
+
+    pub fn tab_thumb(ui: Ui, width: Pixels, position: f32) -> Div {
+        super::button::secondary_outline(
+            ui,
+            div()
+                .absolute()
+                .left(SPACE_2 + width * position)
+                .top(SPACE_2)
+                .bottom(SPACE_2)
+                .w(width)
+                .rounded(RADIUS_COMPACT)
+                .bg(ui.palette.control),
+        )
+    }
+
     pub fn scroll(id: impl Into<ElementId>, has_tabs: bool) -> Stateful<Div> {
         super::column()
             .id(id)

@@ -192,6 +192,11 @@ pub fn ui() -> amplefile_desktop::ui::Ui {
             card_border: rgb(Color::CardBorder),
             field: rgb(Color::Field),
             field_border: rgb(Color::FieldBorder),
+            secondary_outline: if is_light() {
+                gpui::rgba(theme::LIGHT_SECONDARY_OUTLINE)
+            } else {
+                gpui::rgba(0)
+            },
             switch_on: rgb(Color::SwitchOn),
             switch_thumb: gpui::rgb(theme::ON_ACCENT),
         },
@@ -429,6 +434,13 @@ fn resolve(role: theme::Color, p: Appearance, device: Device, colors: Colors) ->
                 theme::tint(light, 0.09, 0.14)
             } else {
                 text_mix(0.11)
+            };
+        }
+        Color::SegmentedTrough => {
+            return if original {
+                theme::tint(light, 0.055, 0.08)
+            } else {
+                text_mix(0.06)
             };
         }
         Color::ControlSelected => return theme::selected_control(light, original, fg),

@@ -33,7 +33,8 @@ fn heading(title: impl Into<SharedString>) -> Div {
 
 fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) -> Div {
     let ui = crate::appearance::ui();
-    let title = ItemInfo::title(ui, name.clone(), preview);
+    let title = ItemInfo::title(ui, name.clone(), preview)
+        .font_family(crate::appearance::interface_semibold_family());
     let summary = ItemInfo::summary(ui, detail.clone(), preview);
     let labels = column()
         .w_full()
@@ -817,23 +818,9 @@ impl FileManager {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let segment = (width - tokens::SPACE_4) * 0.5;
-        let tabs = row()
-            .relative()
-            .w(width)
-            .h(tokens::INFO_TABS_HEIGHT)
-            .bg(rgb(CONTROL))
-            .rounded(tokens::SPACE_7)
-            .p(tokens::SPACE_2)
-            .child(
-                div()
-                    .absolute()
-                    .left(tokens::SPACE_2 + segment * thumb)
-                    .top(tokens::SPACE_2)
-                    .bottom(tokens::SPACE_2)
-                    .w(segment)
-                    .rounded(tokens::SPACE_5)
-                    .bg(rgb(ACTIVE)),
-            );
+        let ui = crate::appearance::ui();
+        let tabs = ItemInfo::tab_trough(width, rgb(Color::SegmentedTrough))
+            .child(ItemInfo::tab_thumb(ui, segment, thumb));
         let tabs = [("Info", false), ("History", true)].into_iter().fold(
             tabs,
             |tabs, (label, history)| {

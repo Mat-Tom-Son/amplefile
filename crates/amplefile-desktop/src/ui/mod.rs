@@ -21,7 +21,7 @@ mod tour;
 
 pub use appearance::{AppearancePreview, PresetSwatch};
 pub use button::{
-    Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup,
+    Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup, secondary_outline,
 };
 pub use chrome::WindowBrand;
 pub use file_artwork::FileArtwork;
@@ -84,6 +84,7 @@ pub struct Palette {
     pub card_border: Rgba,
     pub field: Rgba,
     pub field_border: Rgba,
+    pub secondary_outline: Rgba,
     pub switch_on: Rgba,
     pub switch_thumb: Rgba,
 }

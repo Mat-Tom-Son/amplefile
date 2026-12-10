@@ -367,6 +367,7 @@ impl FileManager {
                                 .rounded(tokens::RADIUS_COMPACT)
                                 .justify_between()
                                 .control_feedback()
+                                .font_family(crate::appearance::interface_semibold_family())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("Automations")
                                 .child(crate::motion::disclosure_chevron(disclosure)),
