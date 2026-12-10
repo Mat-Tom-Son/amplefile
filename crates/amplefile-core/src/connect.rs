@@ -237,8 +237,10 @@ const REMOVAL_PENDING: &str =
 
 impl Registry {
     /// Explicitly register one ordinary directory. Reads never create identity.
-    pub fn connect(state: &Path, folder: &Path) -> crate::CoreResult<ConnectedFolder> {
-        Self::connect_with_identity(state, folder).map(|(folder, _)| folder)
+    pub fn connect(state: &Path, folder: &Path) -> io::Result<ConnectedFolder> {
+        Self::connect_with_identity(state, folder)
+            .map(|(folder, _)| folder)
+            .map_err(std::io::Error::from)
     }
     /// The file window can connect a child using its open registration as
     /// the trust root. It may not connect through another Worker's boundary.

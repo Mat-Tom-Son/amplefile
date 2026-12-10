@@ -62,11 +62,7 @@ impl Proof {
     }
 
     pub(super) fn matches(&self, dir: &OwnedFd, name: &CStr) -> crate::CoreResult<bool> {
-        Ok(
-            optional(Self::read(dir, name, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
-                .as_ref()
-                == Some(self),
-        )
+        Ok(optional(Self::read(dir, name, AtFlags::SYMLINK_NOFOLLOW))?.as_ref() == Some(self))
     }
 
     pub(super) fn remove_if_empty(&self, dir: &OwnedFd, name: &CStr) -> crate::CoreResult<()> {

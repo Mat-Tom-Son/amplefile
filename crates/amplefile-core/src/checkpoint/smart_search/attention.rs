@@ -20,12 +20,12 @@ pub fn smart_search_attention(
     state: &Path,
     folder: &ConnectedFolder,
     offset: usize,
-) -> crate::CoreResult<IndexAttention> {
+) -> io::Result<IndexAttention> {
     let scope = Scope::new(state, folder, false)?;
     let Some(db) = open_db(&scope, state, false)? else {
         return Ok(IndexAttention::default());
     };
-    attention(&db, offset).map_err(sql).map_err(Into::into)
+    attention(&db, offset).map_err(sql)
 }
 
 fn attention(db: &Connection, offset: usize) -> rusqlite::Result<IndexAttention> {

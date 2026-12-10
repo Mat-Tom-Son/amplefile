@@ -98,3 +98,27 @@ impl From<SearchQueryError> for CoreError {
         Self::InvalidData(Box::new(error))
     }
 }
+
+#[derive(Debug)]
+pub(crate) struct StagedItemError {
+    pub(crate) source: CoreError,
+    pub(crate) path: std::path::PathBuf,
+}
+
+impl fmt::Display for StagedItemError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}. Staged item: {}.", self.source, self.path.display())
+    }
+}
+
+impl std::error::Error for StagedItemError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+impl From<StagedItemError> for CoreError {
+    fn from(error: StagedItemError) -> Self {
+        Self::Failure(Box::new(error))
+    }
+}

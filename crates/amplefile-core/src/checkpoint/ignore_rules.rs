@@ -112,7 +112,6 @@ impl IgnoreRules {
             .map(Rule::compile)
             .collect::<crate::CoreResult<Vec<_>>>()
             .map(Self)
-            .map_err(Into::into)
     }
 
     pub(super) fn ignores(&self, path: &Path) -> bool {

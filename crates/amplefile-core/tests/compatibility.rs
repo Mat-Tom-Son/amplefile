@@ -344,7 +344,7 @@ fn connect_is_concurrent_replayable_preserves_identity_and_moves_legacy_history(
         handles
             .into_iter()
             .map(|h| h.join().unwrap())
-            .collect::<amplefile_core::CoreResult<Vec<_>>>()
+            .collect::<io::Result<Vec<_>>>()
     })?;
     assert!(connected.iter().all(|f| f.id == connected[0].id));
     assert_eq!(Registry::load(&state)?.folders().len(), 1);

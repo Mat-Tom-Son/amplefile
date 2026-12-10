@@ -2,7 +2,7 @@ use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};
 use std::{io, os::unix::net::UnixStream, path::Path};
 
 /// Try the listener's backlog once. The returned stream uses blocking I/O.
-pub fn try_connect(path: &Path) -> crate::PlatformResult<UnixStream> {
+pub fn try_connect(path: &Path) -> io::Result<UnixStream> {
     #[cfg(target_os = "linux")]
     let socket = net::socket_with(
         AddressFamily::UNIX,

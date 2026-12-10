@@ -25,7 +25,7 @@ fn directory_id(fd: &OwnedFd) -> crate::CoreResult<(u64, u64)> {
 }
 
 fn ordinary_file(dir: &OwnedFd, name: &str) -> crate::CoreResult<Option<fs::Stat>> {
-    let file = optional(fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?;
+    let file = optional(fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW))?;
     if file.as_ref().is_some_and(|s| {
         DiskType::from_raw_mode(s.st_mode) != DiskType::RegularFile || s.st_nlink != 1
     }) {

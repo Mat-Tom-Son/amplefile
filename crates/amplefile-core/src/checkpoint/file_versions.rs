@@ -69,12 +69,12 @@ pub fn list_file_versions(
     state: &Path,
     folder: &ConnectedFolder,
     path: &Path,
-) -> crate::CoreResult<Vec<FileVersion>> {
+) -> io::Result<Vec<FileVersion>> {
     let scope = Scope::new(state, folder, false)?;
     let path = relative(path)?;
     scope.check_read_path(Path::new(path))?;
     match scope.history(false)? {
-        Some(history) => versions(&history, path),
+        Some(history) => versions(&history, path).map_err(std::io::Error::from),
         None => Ok(Vec::new()),
     }
 }

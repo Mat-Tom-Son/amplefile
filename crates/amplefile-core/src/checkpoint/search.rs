@@ -411,6 +411,7 @@ pub fn search_files(
     options: &SearchOptions,
 ) -> crate::CoreResult<SearchPage> {
     search_connected_folder(state, folder, query, options, true, false)
+        .map_err(crate::CoreError::from)
 }
 pub fn search_connected_folder(
     state: &Path,
@@ -419,9 +420,9 @@ pub fn search_connected_folder(
     options: &SearchOptions,
     include_files: bool,
     include_chats: bool,
-) -> crate::CoreResult<SearchPage> {
+) -> io::Result<SearchPage> {
     if !include_files && !include_chats {
-        return Err(invalid("Choose files or Chats to search.").into());
+        return Err(invalid("Choose files or Chats to search."));
     }
     run_search(
         Scope::new(state, folder, false)?,
@@ -431,6 +432,7 @@ pub fn search_connected_folder(
         include_files,
         include_chats,
     )
+    .map_err(std::io::Error::from)
 }
 
 pub fn search_standard_folder(
@@ -438,7 +440,7 @@ pub fn search_standard_folder(
     root: &Path,
     query: &str,
     options: &SearchOptions,
-) -> crate::CoreResult<SearchPage> {
+) -> io::Result<SearchPage> {
     let lease = optional(root_dir(state))?;
     if let Some(dir) = &lease {
         fs::flock(dir, FlockOperation::LockShared)?
@@ -488,7 +490,7 @@ pub fn search_standard_folder(
         agent_chats: false,
         id: "standard-folder".into(),
     };
-    run_search(scope, query, options, Some(&owners), true, false)
+    run_search(scope, query, options, Some(&owners), true, false).map_err(std::io::Error::from)
 }
 fn validate_query<'a>(
     query: &'a str,

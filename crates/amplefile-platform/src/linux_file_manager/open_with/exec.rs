@@ -68,12 +68,8 @@ fn words(value: &str) -> crate::PlatformResult<Vec<ExecWord>> {
 
 pub(super) fn arguments(app: &Handler, file: &Path) -> crate::PlatformResult<Vec<OsString>> {
     let get = |key| setting(&app.text, ENTRY, key);
-    let raw = get("Exec").ok_or_else(|| {
-        io::Error::other(format!(
-            "{} can only be started by the desktop's launcher (gio).",
-            app.name
-        ))
-    })?;
+    let raw = get("Exec")
+        .ok_or_else(|| crate::error::LauncherProblem::RequiresLauncher(app.name.clone()))?;
     let mut args = Vec::new();
     let mut sent_file = false;
     for (word, saw_quote) in words(raw)? {

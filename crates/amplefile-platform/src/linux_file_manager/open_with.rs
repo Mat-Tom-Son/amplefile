@@ -524,14 +524,16 @@ pub fn launch_picked(path: &Path, file: &Path) -> crate::PlatformResult<()> {
         .to_string_lossy();
     check_file(file)?;
     if !path.is_absolute() || !executable(path) {
-        return Err(open_error(&label, None).into());
+        return Err(open_error(&label, None));
     }
     spawn_picked(launch_command(path).arg(file), &label)
 }
 
 fn spawn_picked(command: &mut Command, name: &str) -> crate::PlatformResult<()> {
-    let reaper = children::reaper().map_err(|e| open_error(name, Some(e.into())))?;
-    let child = command.spawn().map_err(|e| open_error(name, Some(e)))?;
+    let reaper = children::reaper().map_err(|e| open_error(name, Some(Box::new(e))))?;
+    let child = command
+        .spawn()
+        .map_err(|e| open_error(name, Some(Box::new(e))))?;
     if let Err(mut failed) = reaper.send(child) {
         let _ = failed.0.wait();
     }
@@ -540,20 +542,20 @@ fn spawn_picked(command: &mut Command, name: &str) -> crate::PlatformResult<()> 
 
 fn check_file(file: &Path) -> crate::PlatformResult<()> {
     if !file.is_absolute() || !file.is_file() {
-        return Err(crate::PlatformError::failure(
-            "Choose a file that is still available.",
-        ));
+        return Err(crate::error::LauncherProblem::UnavailableFile.into());
     }
     Ok(())
 }
 
-fn open_error(name: &str, error: Option<io::Error>) -> io::Error {
-    let mut message = format!("Couldn't open with {name}.");
-    if let Some(error) = error {
-        message.push(' ');
-        message.push_str(&error.to_string());
+fn open_error(
+    name: &str,
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
+) -> crate::PlatformError {
+    crate::error::LauncherProblem::Open {
+        name: name.to_owned(),
+        source,
     }
-    io::Error::other(message)
+    .into()
 }
 
 fn launch_entry(path: &Path, file: &Path) -> crate::PlatformResult<()> {
@@ -569,22 +571,21 @@ fn launch_entry(path: &Path, file: &Path) -> crate::PlatformResult<()> {
             .arg(&app.path)
             .arg(file)
             .status()
-            .map_err(|e| open_error(&app.name, Some(e)))?;
+            .map_err(|e| open_error(&app.name, Some(Box::new(e))))?;
         return if status.success() {
             Ok(())
         } else {
-            Err(open_error(&app.name, None).into())
+            Err(open_error(&app.name, None))
         };
     }
-    let args = exec::arguments(&app, file).map_err(|e| open_error(&app.name, Some(e.into())))?;
+    let args = exec::arguments(&app, file).map_err(|e| open_error(&app.name, Some(Box::new(e))))?;
     let Some((program, rest)) = args.split_first() else {
-        return Err(open_error(&app.name, None).into());
+        return Err(open_error(&app.name, None));
     };
     let mut command = if setting(&app.text, ENTRY, "Terminal") == Some("true") {
         let terminal = find_executable(Path::new("xdg-terminal-exec")).ok_or_else(|| {
-            open_error(&app.name, Some(io::Error::other(format!(
-                "{} runs in a terminal, and no terminal launcher (gio or xdg-terminal-exec) is available.", app.name
-            ))))
+            let problem = crate::error::LauncherProblem::MissingTerminal(app.name.clone());
+            open_error(&app.name, Some(Box::new(problem)))
         })?;
         let mut command = launch_command(&terminal);
         command.args(args);

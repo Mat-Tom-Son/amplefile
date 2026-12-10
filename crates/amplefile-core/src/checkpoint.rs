@@ -376,9 +376,9 @@ impl Scope {
             .as_ref()
             .map(|f| {
                 optional(if write {
-                    ensure_dir_at(f, "history").map_err(Into::into)
+                    ensure_dir_at(f, "history")
                 } else {
-                    child_dir(f, "history").map_err(Into::into)
+                    child_dir(f, "history")
                 })
             })
             .transpose()

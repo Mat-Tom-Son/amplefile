@@ -222,9 +222,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> crate::CoreResult<Option
         return Err(invalid("The index directory changed.").into());
     }
     for n in INDEX_FILES {
-        if let Some(st) =
-            optional(fs::statat(&dir, n, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
-        {
+        if let Some(st) = optional(fs::statat(&dir, n, AtFlags::SYMLINK_NOFOLLOW))? {
             if DiskType::from_raw_mode(st.st_mode) != DiskType::RegularFile || st.st_nlink != 1 {
                 return Err(invalid("The index must use private regular files.").into());
             }
@@ -301,15 +299,12 @@ fn refresh_in_progress(scope: &Scope) -> crate::CoreResult<bool> {
     let Some(directory) = &scope.folder_state else {
         return Ok(false);
     };
-    let Some(lock) = optional(
-        fs::openat(
-            directory,
-            REFRESH_LOCK,
-            fs::OFlags::RDONLY | fs::OFlags::CLOEXEC | fs::OFlags::NOFOLLOW | fs::OFlags::NONBLOCK,
-            fs::Mode::empty(),
-        )
-        .map_err(Into::into),
-    )?
+    let Some(lock) = optional(fs::openat(
+        directory,
+        REFRESH_LOCK,
+        fs::OFlags::RDONLY | fs::OFlags::CLOEXEC | fs::OFlags::NOFOLLOW | fs::OFlags::NONBLOCK,
+        fs::Mode::empty(),
+    ))?
     else {
         return Ok(false);
     };

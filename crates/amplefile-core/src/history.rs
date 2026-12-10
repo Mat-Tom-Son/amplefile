@@ -68,7 +68,7 @@ fn checkpoint_directory(state: &Path, root: &Path) -> crate::CoreResult<Option<O
         let folder = child_dir(&dir, &state_key(root))?;
         child_dir(&child_dir(&folder, "history")?, "checkpoints")
     };
-    optional(get().map_err(Into::into))
+    optional(get())
 }
 
 fn checkpoint_summary(dir: &OwnedFd, name: &str) -> Option<CheckpointSummary> {

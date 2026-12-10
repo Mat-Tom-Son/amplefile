@@ -134,7 +134,7 @@ fn states(lease: &OwnedFd) -> crate::CoreResult<OwnedFd> {
     ensure_dir_at(&ensure_dir_at(lease, "state")?, "connected-folders")
 }
 fn checked_at(dir: &OwnedFd, name: &str) -> crate::CoreResult<Option<Pin>> {
-    optional(child_dir(dir, name).map_err(Into::into))?
+    optional(child_dir(dir, name))?
         .map(|fd| pin(&fd))
         .transpose()
 }

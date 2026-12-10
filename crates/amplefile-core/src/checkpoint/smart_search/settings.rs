@@ -3,10 +3,10 @@
 use super::*;
 const OFF: &str = "search-index-off";
 pub(super) fn enabled_at(root: &OwnedFd) -> crate::CoreResult<bool> {
-    Ok(optional(fs::statat(root, OFF, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?.is_none())
+    Ok(optional(fs::statat(root, OFF, AtFlags::SYMLINK_NOFOLLOW))?.is_none())
 }
 pub fn smart_search_master_enabled(state: &Path) -> crate::CoreResult<bool> {
-    match optional(root_dir(state).map_err(Into::into))? {
+    match optional(root_dir(state))? {
         Some(root) => enabled_at(&root),
         None => Ok(true),
     }
@@ -63,9 +63,7 @@ fn erase(record: &OwnedFd) -> crate::CoreResult<()> {
     let fd = lock(record, REFRESH_LOCK)?;
     fs::flock(&fd, FlockOperation::LockExclusive)?;
     let _lease = RefreshLease(fd);
-    let Some(named) =
-        optional(fs::statat(record, "index", AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
-    else {
+    let Some(named) = optional(fs::statat(record, "index", AtFlags::SYMLINK_NOFOLLOW))? else {
         return Ok(());
     };
     if DiskType::from_raw_mode(named.st_mode) == DiskType::Symlink {

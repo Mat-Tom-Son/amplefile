@@ -231,7 +231,7 @@ fn check_dir(dir: &OwnedFd, expected: (u64, u64)) -> crate::CoreResult<()> {
     Ok(())
 }
 fn child_pin(dir: &OwnedFd, n: &CStr) -> crate::CoreResult<Option<Pin>> {
-    optional(Pin::get(dir, n).map_err(Into::into))
+    optional(Pin::get(dir, n))
 }
 fn quick_bytes(dir: &OwnedFd, n: &CStr, budget: &mut usize, depth: usize) -> Option<u64> {
     if *budget == 0 || depth > 128 {
@@ -737,8 +737,11 @@ impl Staged {
             check()?;
             None
         };
-        let stamp = fingerprint(&stage.dir, c"item")
-            .map_err(|e| io::Error::other(format!("{e}. Staged item: {}.", path.display())))?;
+        let stamp =
+            fingerprint(&stage.dir, c"item").map_err(|e| crate::error::StagedItemError {
+                source: e,
+                path: path.clone(),
+            })?;
         Ok(Self {
             unit,
             stage,

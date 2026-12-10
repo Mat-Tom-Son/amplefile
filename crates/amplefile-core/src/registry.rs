@@ -152,7 +152,7 @@ pub fn read_identity(root: &Path) -> crate::CoreResult<Option<FolderIdentity>> {
     let Some(dir) = optional(child_dir(&root_dir(root)?, ".amplefile"))? else {
         return Ok(None);
     };
-    optional(json_at::<Value>(&dir, MANIFEST, 1024 * 1024).map_err(Into::into))?
+    optional(json_at::<Value>(&dir, MANIFEST, 1024 * 1024))?
         .map(identity_from)
         .transpose()
 }

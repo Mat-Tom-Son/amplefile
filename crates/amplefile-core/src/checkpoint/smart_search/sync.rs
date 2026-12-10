@@ -1061,10 +1061,7 @@ fn watch_agent_cache(
         monitor(&path);
         dir = child;
     }
-    Ok(
-        optional(fs::statat(&dir, "index.sqlite", AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
-            .is_some(),
-    )
+    Ok(optional(fs::statat(&dir, "index.sqlite", AtFlags::SYMLINK_NOFOLLOW))?.is_some())
 }
 
 pub(super) fn refresh_agent_for_recall(state: &Path) -> crate::CoreResult<Option<Scope>> {
@@ -1126,7 +1123,7 @@ impl IndexDb {
         let dir = &self.lease.dir;
         // A refresh owns the scope's refresh lease. Reclaim any scratch file
         // left by an interrupted process before opening a fresh database.
-        optional(fs::unlinkat(dir, SCAN_DB, AtFlags::empty()).map_err(Into::into))?;
+        optional(fs::unlinkat(dir, SCAN_DB, AtFlags::empty()))?;
         fs::openat(
             dir,
             SCAN_DB,

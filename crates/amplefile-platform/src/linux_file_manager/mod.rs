@@ -107,20 +107,25 @@ impl LinuxFileManager {
         let Some(open_files) = &self.0.open_files else {
             return Ok(());
         };
-        let mut connection = self.0.file_manager_bus.lock().map_err(problem)?;
+        // Construction or the setting writer serializes this change. Keep
+        // the cache guard short while D-Bus takes or releases the service name.
         if show_files::enabled(&self.0.paths, &self.0.launcher) {
-            if connection.is_none() {
-                *connection = Some(bus::answer(open_files.clone()).map_err(problem)?);
+            if self.0.file_manager_bus.lock().map_err(problem)?.is_none() {
+                let connection = bus::answer(open_files.clone()).map_err(problem)?;
+                *self.0.file_manager_bus.lock().map_err(problem)? = Some(connection);
             }
-        } else if let Some(connection) = connection.take() {
-            connection
-                .release_name(show_files::FILE_MANAGER_BUS)
-                .map_err(problem)?;
+        } else {
+            let connection = self.0.file_manager_bus.lock().map_err(problem)?.take();
+            if let Some(connection) = connection {
+                connection
+                    .release_name(show_files::FILE_MANAGER_BUS)
+                    .map_err(problem)?;
+            }
         }
         Ok(())
     }
 
-    pub fn status(&self) -> crate::PlatformResult<Status> {
+    pub fn status(&self) -> io::Result<Status> {
         let handler = self.0.paths.handler()?;
         let open_folders = handler.as_deref() == Some(DESKTOP_ID);
         let folder_handler_name = handler
@@ -176,6 +181,6 @@ impl LinuxFileManager {
                 self.update_file_manager_bus()?;
             }
         }
-        self.status()
+        self.status().map_err(Into::into)
     }
 }

@@ -1,6 +1,7 @@
 //! One sleeping coordinator per interactive profile. It watches the directories
 //! an authorized index walk actually entered; excluded trees get no watches.
 use super::*;
+use crate::RecoverPoison;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
     cell::Cell,
@@ -138,7 +139,7 @@ fn services() -> &'static Mutex<BTreeMap<PathBuf, Weak<Signals>>> {
 pub(super) fn catching_up(state: &Path, id: &str) -> bool {
     let signals = services()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .recover_poison()
         .get(state)
         .and_then(Weak::upgrade);
     signals.is_some_and(|signals| {
@@ -157,9 +158,7 @@ pub(super) fn catching_up(state: &Path, id: &str) -> bool {
 
 impl Signals {
     fn pending(&self) -> std::sync::MutexGuard<'_, Pending> {
-        self.changes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.changes.lock().recover_poison()
     }
     fn control(&self) {
         let mut p = self.pending();
@@ -257,7 +256,7 @@ impl Signals {
                     p = self
                         .wake
                         .wait_timeout(p, Duration::from_millis(300) - elapsed)
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .recover_poison()
                         .0;
                     continue;
                 }
@@ -268,16 +267,13 @@ impl Signals {
                 let (next, status) = self
                     .wake
                     .wait_timeout(p, deadline.saturating_duration_since(Instant::now()))
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    .recover_poison();
                 p = next;
                 if status.timed_out() {
                     return Some(p.dispatch(Some(deadline) == rescan));
                 }
             } else {
-                p = self
-                    .wake
-                    .wait(p)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                p = self.wake.wait(p).recover_poison();
             }
         }
         None
@@ -674,7 +670,7 @@ impl SmartSearchService {
             .spawn(move || run(profile, owned, power))?;
         services()
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recover_poison()
             .insert(state.clone(), Arc::downgrade(&signals));
         Ok(Self {
             state,
@@ -737,7 +733,7 @@ impl SmartSearchService {
                 .signals
                 .wake
                 .wait_timeout(pending, remaining)
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recover_poison()
                 .0;
         }
     }
@@ -750,16 +746,10 @@ impl SmartSearchService {
         self.signals.stopping.store(true, Ordering::Release);
         self.signals.wake.notify_one();
         drop(pending);
-        if let Some(worker) = self
-            .worker
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-        {
+        let worker = self.worker.lock().recover_poison().take();
+        if let Some(worker) = worker {
             let _ = worker.join();
-            let mut services = services()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut services = services().lock().recover_poison();
             if services
                 .get(&self.state)
                 .is_some_and(|signals| signals.ptr_eq(&Arc::downgrade(&self.signals)))

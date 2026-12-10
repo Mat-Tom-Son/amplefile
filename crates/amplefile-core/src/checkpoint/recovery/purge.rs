@@ -143,7 +143,7 @@ pub fn delete_recently_deleted(state: &Path, id: &str) -> crate::CoreResult<Valu
         )),
         Err(error)
             if error.kind() == io::ErrorKind::NotFound
-                && optional(child_dir(&entries, id).map_err(Into::into))?.is_none() =>
+                && optional(child_dir(&entries, id))?.is_none() =>
         {
             Ok(json!({"removed":false}))
         }
