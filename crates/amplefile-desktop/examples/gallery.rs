@@ -3,9 +3,9 @@ use amplefile_desktop::ui::{
     BestMatch, Button, ButtonSize, ButtonVariant, Card, Chip, ColumnHeader, CompletionList,
     DialogFrame, Field, FieldKind, FileRow, FileTile, FolderTabs, IconButton, IconButtonSize,
     InfoRow, ItemInfo, ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow, NavRowKind, NoticeCard,
-    Palette, PathBar, PopoverSurface, PreviewFrame, SearchAsk, SearchScope, SectionHeader, Toggle,
-    ToolGroup, Tooltip, TourCard, TourCardKind, TrashBar, Ui, UpdateRow, chat_heading_label, icons,
-    tokens::*,
+    Palette, PathBar, PopoverSurface, PreviewFrame, SearchAsk, SearchMatch, SearchScope,
+    SectionHeader, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, TrashBar, Ui, UpdateRow,
+    chat_heading_label, icons, tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, Window, WindowBounds, WindowOptions, div,
@@ -539,6 +539,12 @@ impl Gallery {
                         )),
                 ),
             )
+            .child(SearchMatch::render(
+                ui,
+                "Bring the budget and the field notes.",
+                "field notes",
+                false,
+            ))
             .child(SearchAsk::render(
                 ui,
                 "gallery-search-ask",
@@ -598,7 +604,11 @@ impl Gallery {
                     )
                     .child(
                         PreviewFrame::body(self.paper).child(PreviewFrame::text_content(
-                            PreviewFrame::text_line(ui, "Bring the budget and the field notes."),
+                            PreviewFrame::text_line(
+                                ui,
+                                "Bring the budget and the field notes.",
+                                gpui::font("monospace"),
+                            ),
                         )),
                     ),
             )

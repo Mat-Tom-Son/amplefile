@@ -458,6 +458,7 @@ impl FileManager {
                 )
             }
             Body::Text(lines, truncated) => {
+                let font = gpui::font(crate::appearance::code_family());
                 body = body.child(PreviewFrame::text_content(
                     uniform_list(
                         "preview-lines",
@@ -472,10 +473,7 @@ impl FileManager {
                             };
                             range
                                 .filter_map(|i| lines.get(i))
-                                .map(|s| {
-                                    PreviewFrame::text_line(ui, s.clone())
-                                        .font_family(crate::appearance::code_family())
-                                })
+                                .map(|s| PreviewFrame::text_line(ui, s.clone(), font.clone()))
                                 .collect()
                         }),
                     )

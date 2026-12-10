@@ -18,3 +18,4 @@ pub(super) const IMAGE_ARTWORK: u32 = 0x7fb3e0;
 pub(super) const MEDIA_ARTWORK: u32 = 0xa98bd8;
 pub(super) const PACKAGE_ARTWORK: u32 = 0xd8c29a;
 pub(super) const PACKAGE_TAPE: u32 = 0xbd9d61;
+pub(super) const SEARCH_MATCH: u32 = 0xffc400;

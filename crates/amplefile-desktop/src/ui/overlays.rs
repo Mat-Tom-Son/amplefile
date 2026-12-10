@@ -343,7 +343,7 @@ impl CompletionList {
                     .max_w(relative(0.45)),
             )
             .child(
-                ui.ellipsized(path.into(), Text::Compact, true)
+                ui.ellipsized(path.into(), Text::Compact, true, None)
                     .flex_1()
                     .text_right()
                     .text_color(if selected {

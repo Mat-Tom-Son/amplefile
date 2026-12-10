@@ -1,5 +1,6 @@
 use super::{Ui, row, tokens::*};
-use gpui::{Div, ElementId, Hsla, Rgba, Stateful, div, prelude::*};
+use gpui::{Div, ElementId, Hsla, Rgba, SharedString, Stateful, div, prelude::*};
+use std::ops::Range;
 
 /// .fm-scope and .fm-pill, immediately above the search results.
 pub struct SearchScope;
@@ -35,6 +36,76 @@ pub struct BestMatch;
 
 /// .fm-ask-row and its icon, label, and Return hint.
 pub struct SearchAsk;
+
+/// .fm-col-match mark in an ordinary text result.
+pub struct SearchMatch;
+
+impl SearchMatch {
+    pub fn render(ui: Ui, excerpt: impl Into<SharedString>, query: &str, selected: bool) -> Div {
+        let excerpt = excerpt.into();
+        let mark = match_range(&excerpt, query).map(|range| super::ellipsis::Mark {
+            range,
+            color: if selected {
+                gpui::white().opacity(0.3)
+            } else {
+                Hsla::from(gpui::rgb(super::colors::SEARCH_MATCH)).opacity(0.42)
+            },
+        });
+        ui.ellipsized(excerpt, Text::Body, false, mark)
+    }
+}
+
+fn match_range(excerpt: &str, query: &str) -> Option<Range<usize>> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return None;
+    }
+    let start = excerpt.to_lowercase().find(&query)?;
+    let end = start + query.len();
+    // A lowercase expansion can occupy more bytes than the displayed character.
+    let mut folded_offset = 0;
+    let mut displayed = None;
+    for (offset, character) in excerpt.char_indices() {
+        folded_offset += character.to_lowercase().map(char::len_utf8).sum::<usize>();
+        if folded_offset > start {
+            let from = *displayed.get_or_insert(offset);
+            if folded_offset >= end {
+                return Some(from..offset + character.len_utf8());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::match_range;
+
+    #[test]
+    fn marks_the_original_spelling_after_utf8_and_case_expansions() {
+        for (excerpt, query, expected) in [
+            (
+                "…The plot has Twelve Samples.",
+                "twelve samples",
+                Some("Twelve Samples"),
+            ),
+            (
+                "İstanbul and field notes",
+                " FIELD NOTES ",
+                Some("field notes"),
+            ),
+            ("Notes from İPEK", "i", Some("İ")),
+            ("A literal [note]", "[note]", Some("[note]")),
+            ("No Match", "missing", None),
+            ("No Match", " ", None),
+        ] {
+            assert_eq!(
+                match_range(excerpt, query).map(|range| &excerpt[range]),
+                expected
+            );
+        }
+    }
+}
 
 impl SearchAsk {
     pub fn render(

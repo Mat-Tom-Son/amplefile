@@ -7,7 +7,8 @@ use crate::semantics::Description;
 use crate::views::{BLUE, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
 use amplefile_desktop::ui::{
-    BestMatch, ColumnHeader, FileRow, ResultColumns, SearchAsk, SearchScope, Ui, tokens,
+    BestMatch, ColumnHeader, FileRow, ResultColumns, SearchAsk, SearchMatch, SearchScope, Ui,
+    tokens,
 };
 use gpui::{Div, Pixels, div};
 use gpui_component::input::{Enter, Escape, MoveDown, MoveUp};
@@ -330,10 +331,13 @@ impl FileManager {
                 }
                 HitTarget::Chat { .. } => glyph(false, false, f32::from(tokens::FILE_ROW_ICON)),
             };
-            let match_text = if !recents && this.search.is_name_match(i) {
-                "Name".into()
+            let match_text = if recents {
+                ui.ellipsis(hit.detail.clone(), tokens::Text::Body)
+            } else if this.search.is_name_match(i) {
+                ui.ellipsis("Name", tokens::Text::Body)
             } else {
-                hit.detail.clone()
+                let query = this.search.input.read(cx).value();
+                SearchMatch::render(ui, hit.detail.clone(), &query, active)
             };
             FileRow::render(
                 ui,
@@ -353,7 +357,7 @@ impl FileManager {
                 FileRow::detail(ui, active && focused)
                     .w(detail)
                     .flex_shrink_0()
-                    .child(ui.ellipsis(match_text, tokens::Text::Body)),
+                    .child(match_text),
             )
             .when(location > Pixels::ZERO, |row| {
                 row.child(

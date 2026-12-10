@@ -26,7 +26,7 @@ pub use rows::{
     InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
     chat_heading_label,
 };
-pub use search::{BestMatch, SearchAsk, SearchScope};
+pub use search::{BestMatch, SearchAsk, SearchMatch, SearchScope};
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};
 pub use tabs::FolderTabs;
 pub use tour::{TourCard, TourCardKind, TourPlacement};
@@ -76,10 +76,16 @@ pub struct Ui {
 impl Ui {
     /// Single-line labels used by the release's text-overflow: ellipsis rules.
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
-        self.ellipsized(value.into(), style, false)
+        self.ellipsized(value.into(), style, false, None)
     }
 
-    fn ellipsized(self, value: SharedString, style: Text, trim_start: bool) -> Div {
+    fn ellipsized(
+        self,
+        value: SharedString,
+        style: Text,
+        trim_start: bool,
+        mark: Option<ellipsis::Mark>,
+    ) -> Div {
         self.metrics
             .text(
                 row()
@@ -91,6 +97,7 @@ impl Ui {
             .child(ellipsis::Ellipsis {
                 text: value,
                 trim_start,
+                mark,
             })
     }
 }

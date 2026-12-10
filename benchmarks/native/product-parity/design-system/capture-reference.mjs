@@ -118,6 +118,7 @@ try {
       ".fm-tab-title", ".fm-tab-close", ".fm-round-tool"],
     search: [".fm-scope", ".fm-pill", ".fm-search-note", ".fm-ask-row", ".fm-best", ".fm-best-h",
       ".fm-best-hit", ".fm-best-icon", ".fm-best-text", ".fm-best-meta", ".fm-best-excerpt", ...list, ...path],
+    searchText: [".fm-col-match mark"],
     recents: [...list, ...path, ".fm-empty"],
     info: [
       ".fm-toolbar", ".fm-capsule", ".fm-tool", ".fm-tool svg", ".fm-search", ".fm-sidebar",
@@ -183,7 +184,11 @@ try {
             label: (node.getAttribute("aria-label") ?? node.textContent).trim().replace(/\s+/g, " ").slice(0, 100),
             classes: node.getAttribute("class") ?? "",
             rect: [x, y, width, height].map(round),
-            style: Object.fromEntries(props.map(prop => [prop, css[prop]])),
+            style: Object.fromEntries([
+              ...props,
+              ...(selector === ".fm-col-match mark" ? ["backgroundColor"] : []),
+              ...(selector === ".fm-preview-text" ? ["fontFamily"] : []),
+            ].map(prop => [prop, css[prop]])),
           };
         })]];
       }));
@@ -309,6 +314,13 @@ try {
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
       await collect(sample, "search", ".fm-scope");
+      await evalJs(() => {
+        const input = document.querySelector(".fm-search input");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "drawer slides");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await wait(".fm-col-match mark");
+      await collect(sample, "searchText", ".fm-col-match mark");
       await click('button[aria-label="Clear search"]');
       await escape();
       await click(".fm-row-name", "weekend checklist.md");

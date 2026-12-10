@@ -61,15 +61,24 @@ impl PreviewFrame {
             .child(content)
     }
 
-    pub fn text_line(ui: Ui, text: impl Into<gpui::SharedString>) -> Div {
+    pub fn text_line(ui: Ui, text: impl Into<gpui::SharedString>, font: gpui::Font) -> Div {
         let font_size = ui.metrics.font(Text::Compact);
         let leading = font_size * 1.5;
+        let text = text.into();
+        let len = text.len();
         div()
             .h(leading)
             .px(SPACE_18)
             .text_size(font_size)
             .line_height(leading)
-            .child(text.into())
+            .child(gpui::StyledText::new(text).with_runs(vec![gpui::TextRun {
+                len,
+                font,
+                color: ui.palette.text.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            }]))
     }
 }
 
