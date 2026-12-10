@@ -63,7 +63,7 @@ matches across 91 files. The toolbar has no allowlist entry.
 ```sh
 benchmarks/native/product-parity/design-system/capture-reference.sh \
   /path/to/extracted/0.4.1/amplefile-desktop target/design-reference
-cargo build --release --locked --offline -j 2 \
+cargo build --release --locked --offline -j 1 \
   -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example gallery
 benchmarks/native/product-parity/design-system/capture-native.sh \
   target/release/examples/gallery target/design-gallery gallery
@@ -191,6 +191,32 @@ changes from −8.348 to +16.445 ms.
 
 [Integrated raw pairs and hashes](measured/performance-integrated.json)
 
+The final comparison used the same baseline and the optimized product at
+`dc9e8b3e`. It completed five interleaved pairs with four lavapipe threads.
+
+```sh
+export PATH="$PWD/target/design-tools/bin:$PATH" GVFS_DISABLE_FUSE=1
+export LP_NUM_THREADS=4 OMP_THREAD_LIMIT=1 MALLOC_ARENA_MAX=2
+/usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  target/design-baseline/amplefile-desktop target/design-latest-window/amplefile-desktop \
+  target/design-perf-latest --pairs 5 --seconds 30 --mode list --mode icons
+```
+
+| Workload | Before median | Final pilot median | Median paired change | Range of paired changes |
+| --- | ---: | ---: | ---: | ---: |
+| List wheel to changed filename pixels | 25.206 ms | 25.679 ms | +0.474 ms | −0.125 to +10.773 ms |
+| Icons wheel to changed filename pixels | 25.062 ms | 26.023 ms | +1.024 ms | −11.210 to +16.719 ms |
+| Idle desktop CPU | 0.333% | 0.367% | +0.067 percentage points | −0.067 to +0.200 points |
+| Idle Engine CPU | 0.033% | 0.033% | 0.000 percentage points | −0.033 to +0.033 points |
+
+The wheel medians shifted by less than the 8 ms polling interval. Host load
+rose during the run, and the final two pairs had larger shifts. The desktop
+idle paired median rose by two CPU ticks per 30-second sample. These results
+leave small performance changes in the final merge unresolved. All 20 trials
+completed on their first attempt. The outer shell exited 143 after the
+driver wrote and printed the complete result.
+[Final raw pairs and binary hashes](measured/performance-latest.json)
+
 ## Workspace verification
 
 The final workspace checks ran after the restart in a disposable profile
@@ -208,18 +234,26 @@ cargo build --locked --offline -j 1 \
   -p amplefile-desktop -p amplefile-host -p amplefile-cli \
   --bins --example window-smoke --example accessibility_smoke
 cargo test --workspace --locked --offline -j 1 --no-fail-fast
+cargo build --release --locked --offline -j 1 \
+  -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example gallery
+cargo build --manifest-path benchmarks/native/window/Cargo.toml \
+  --target-dir target/window-pilot --locked --offline -j 1 --bins
 python3 scripts/check-ui-geometry.py
+python3 scripts/check-gpui-vendor.py
+python3 scripts/check-accesskit-vendor.py
+git diff --check
 ```
 
-The optimized application and gallery also built before the restart and
-passed the four capture modes. The native display checks run after Cargo
-exits using a frozen copy of the optimized application and rebuilt
-window drivers.
+The optimized application and gallery passed the four capture modes. The
+native display checks ran after Cargo exited, using a frozen optimized
+application and rebuilt window drivers.
 
-The runtime sweep covered all 27 AT-SPI walks and 46 window cases on the
-window-motion integration. Dialogs, Listing Details, Rich Links, and Eject
-passed on isolated reruns after the drivers were corrected. The standalone
-accessibility smoke test passed. [Qualification receipt](measured/qualification.json)
+All 27 AT-SPI walks and 46 window cases passed on the final integration of
+`codex/rust-rebuild` at `82172edb`. Four AT-SPI walks and seven window cases
+passed on focused reruns after the drivers were updated for the merged
+accessible names, layout, and clipboard behavior. The standalone
+accessibility smoke test passed.
+[Final qualification receipt](measured/qualification-latest.json)
 
 ```sh
 benchmarks/native/accessibility/run-parity.sh "$BUILD/amplefile-desktop" all
@@ -230,3 +264,11 @@ benchmarks/native/run-all-journeys.sh accessibility-smoke
 The sweep uses `AMPLEFILE_JOURNEY_BUILD` for the frozen build,
 `AMPLEFILE_JOURNEY_RELEASE_DESKTOP` for the extracted 0.4.1 executable,
 and `AMPLEFILE_WINDOW_CPU_SAMPLER` for the `profile_journey` binary.
+
+`node scripts/check-repository.mjs` ran the geometry lint successfully and
+exited 1 on seven pre-existing links. Two links point to removed packaging
+files, one points to a missing Motion anchor, and four point to files omitted
+from the rav1d vendor snapshot.
+[CLI parity notes](../cli3.md),
+[Settings parity notes](../settings/README.md),
+[rav1d README](../../../../vendor/rav1d/README.md)
