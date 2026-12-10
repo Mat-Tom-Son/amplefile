@@ -77,36 +77,6 @@ fn match_range(excerpt: &str, query: &str) -> Option<Range<usize>> {
     None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::match_range;
-
-    #[test]
-    fn marks_the_original_spelling_after_utf8_and_case_expansions() {
-        for (excerpt, query, expected) in [
-            (
-                "…The plot has Twelve Samples.",
-                "twelve samples",
-                Some("Twelve Samples"),
-            ),
-            (
-                "İstanbul and field notes",
-                " FIELD NOTES ",
-                Some("field notes"),
-            ),
-            ("Notes from İPEK", "i", Some("İ")),
-            ("A literal [note]", "[note]", Some("[note]")),
-            ("No Match", "missing", None),
-            ("No Match", " ", None),
-        ] {
-            assert_eq!(
-                match_range(excerpt, query).map(|range| &excerpt[range]),
-                expected
-            );
-        }
-    }
-}
-
 impl SearchAsk {
     pub fn render(
         ui: Ui,
@@ -216,5 +186,35 @@ impl BestMatch {
                     meta.child(div().italic().child("Possibly related"))
                 })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::match_range;
+
+    #[test]
+    fn marks_the_original_spelling_after_utf8_and_case_expansions() {
+        for (excerpt, query, expected) in [
+            (
+                "…The plot has Twelve Samples.",
+                "twelve samples",
+                Some("Twelve Samples"),
+            ),
+            (
+                "İstanbul and field notes",
+                " FIELD NOTES ",
+                Some("field notes"),
+            ),
+            ("Notes from İPEK", "i", Some("İ")),
+            ("A literal [note]", "[note]", Some("[note]")),
+            ("No Match", "missing", None),
+            ("No Match", " ", None),
+        ] {
+            assert_eq!(
+                match_range(excerpt, query).map(|range| &excerpt[range]),
+                expected
+            );
+        }
     }
 }
