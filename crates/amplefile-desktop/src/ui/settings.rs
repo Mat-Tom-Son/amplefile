@@ -204,8 +204,8 @@ impl CustomizePane {
             .gap(SPACE_16)
             .flex_shrink_0()
             .px(SPACE_24)
-            .pt(SPACE_10)
-            .pb(SPACE_18)
+            .pt(SPACE_9)
+            .pb(SPACE_16)
             .border_b(BORDER)
             .border_color(ui.palette.card_border)
     }
@@ -223,7 +223,7 @@ impl CustomizePane {
             .flex_1()
             .gap(CUSTOMIZE_SECTION_GAP)
             .pl(SPACE_24)
-            .pr(SPACE_24 + SPACE_10)
+            .pr(SPACE_24 + SCROLLBAR_WIDTH)
             .pt(SPACE_18)
             .pb(SPACE_28)
     }
@@ -232,7 +232,7 @@ impl CustomizePane {
     pub fn icon_grid(viewport: Pixels) -> Div {
         let width = (viewport - DIALOG_VIEWPORT_INSET).min(CUSTOMIZE_WIDTH)
             - SPACE_24 * 2.
-            - SPACE_10
+            - SCROLLBAR_WIDTH
             - (SPACE_14 + BORDER) * 2.;
         let columns = ((width + SPACE_4) / (CUSTOMIZE_ICON_CELL + SPACE_4))
             .floor()
@@ -250,6 +250,30 @@ impl CustomizePane {
 
     pub fn color_grid() -> Div {
         div().grid().grid_cols(6).gap(SPACE_2).p(SPACE_8)
+    }
+
+    pub fn custom_color_pill<S: Styled + FluentBuilder>(ui: Ui, control: S) -> S {
+        super::button::secondary_outline(
+            ui,
+            ui.metrics
+                .text(control, Text::Compact)
+                .h(CUSTOM_COLOR_HEIGHT)
+                .gap(SPACE_8)
+                .pl(SPACE_4)
+                .pr(SPACE_10)
+                .rounded(RADIUS_CONTROL)
+                .bg(ui.palette.control)
+                .text_color(ui.palette.text)
+                .font_weight(FontWeight::MEDIUM),
+        )
+    }
+
+    pub fn custom_color_dot<S: Styled>(ui: Ui, dot: S, color: Rgba) -> S {
+        dot.rounded_full()
+            .border(HAIRLINE)
+            .border_color(ui.palette.field_border)
+            .bg(ui.palette.card)
+            .text_color(color)
     }
 
     pub fn color_control<S: Styled>(ui: Ui, button: S, selected: bool) -> S {
