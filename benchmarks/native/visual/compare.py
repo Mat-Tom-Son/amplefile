@@ -283,20 +283,22 @@ def inspector_fields(work, theme, build):
     return [(x, y, right - x, bottom - y)]
 
 
-def compile_report(work, themes, only, tolerance_path, publish, settings, driver_failed):
+def compile_report(work, themes, only, tolerance_path, publish, settings, driver_failed, evidence_dir=None):
     from journey import STATES
 
     tolerance = json.loads(tolerance_path.read_text())
     if not tolerance["elements"] or any(tolerance[k] < 0 for k in ("position_px", "size_px", "font_size_pt")):
         raise ValueError("Specify at least one selector and non-negative tolerances")
-    evidence = work / "published-evidence" if publish else None
+    evidence = work / "published-evidence" if publish else evidence_dir
     output = work / "comparisons"
     provenance_path = work / "provenance.json"
     meta = json.loads(provenance_path.read_text()) if provenance_path.is_file() else provenance(work, settings)
+    scale_path = work / "text-scale.json"
+    text_scale = json.loads(scale_path.read_text())["text_scale"] if scale_path.is_file() else 1.0
     lines = [
         "# Linux visual comparison", "",
         "0.4.1 is on the left. Rust is on the right. Both main windows use 1440 × 900 root pixels "
-        "at 96 DPI and 100% scale. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
+        f"at 96 DPI and {text_scale:g}× Text Size. The overlay marks pixel changes in pink over a muted 0.4.1 image.", "",
         f"Release source `{meta['reference_source'][:12]}`. Rust worktree `{meta['rust_worktree'][:12]}`.", "",
         "Match score = named on-screen AT-SPI pairs within tolerance divided by all named matched or "
         "one-sided rows. Pairing keeps controls within shared Sidebar and Path landmarks. A label without a name "
@@ -375,7 +377,7 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
                                  for row in outliers[:3]) or "—"
             details.extend((theme, state, row) for row in rows
                            if "delta" in row and (row["role"], row["name"]) in tracked.get(state, ()))
-            link = f"{'evidence' if evidence else 'comparisons'}/{theme}/{state}"
+            link = f"{'evidence' if publish else 'comparisons'}/{theme}/{state}"
             lines.append(f"| {theme} | {state} | {score} | {' / '.join(map(str, counts))} | "
                          f"{same:.1f}% | {largest} | [Pair]({link}-pair.png) · [Overlay]({link}-overlay.png) · "
                          f"[Geometry]({link}.tsv) |")

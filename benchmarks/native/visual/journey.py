@@ -21,7 +21,7 @@ STATES = (
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
-    "action-menu", "search", "agent-popover", "trash", "recents", "tour",
+    "action-menu", "search", "agent-popover", "trash", "recents", "preview", "tour",
 )
 
 
@@ -378,6 +378,16 @@ class Journey:
             if get(self.rows(), r".*\bavailable|\d+ of \d+ selected", "status bar"):
                 raise RuntimeError("The ordinary folder path bar still displayed a count or disk space")
         self.stage("info-standard", standard_info, "Connect This Folder", "Calculate Size")
+        def preview():
+            self.standard()
+            self.view("List")
+            self.select(r"Meeting Notes\.txt")
+            self.key("space")
+            self.find("Close Preview", "button")
+
+        self.stage("preview", preview, "Close Preview")
+        if (self.output / "preview.json").exists():
+            self.key("Escape")
         self.stage("sidebar", self.sidebar)
 
         def connected_info():
