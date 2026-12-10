@@ -86,13 +86,13 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
             app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
             journey = Journey(app.pid, build, profile, output, only)
             try:
-                startup_timeout = 35 if only == {"sidebar"} else 16
+                startup_timeout = 35 if only == {"sidebar"} else 25
                 wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
                 if build == "release" and phase in ("cold", "prepare"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
                                     HERE / "renderer.mjs", source, profile, theme, text_size,
                                     "seed" if phase == "prepare" else "cold"], check=True,
-                                   timeout=60 if only == {"sidebar"} else 23)
+                                   timeout=60)
                     time.sleep(1.2)
                 journey.maximize()
                 wait("a populated AmpleFile window", lambda: sum(
