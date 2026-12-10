@@ -2,7 +2,7 @@ use super::Tooltip;
 use super::{Ui, icons, row, tokens::*};
 use gpui::{
     Div, ElementId, FontWeight, IntoElement, Pixels, PressTransition, Rgba, SharedString, Stateful,
-    StyleTransition, prelude::*,
+    StyleTransition, Styled, prelude::*,
 };
 use std::time::Duration;
 
@@ -28,6 +28,23 @@ pub enum ButtonSize {
 }
 
 impl ButtonSize {
+    /// Typography and sizing shared with toolkit-backed commands.
+    pub fn style<S: Styled + FluentBuilder>(self, ui: Ui, control: S) -> S {
+        let (height, padding, gap, radius, text) = self.geometry(ui.metrics);
+        ui.metrics
+            .text(control, text)
+            .min_w_0()
+            .h(height)
+            .when(matches!(self, Self::Dialog), |button| {
+                button.min_w(DIALOG_BUTTON_WIDTH)
+            })
+            .flex_shrink_0()
+            .px(padding)
+            .gap(gap)
+            .rounded(radius)
+            .font_weight(FontWeight::MEDIUM)
+    }
+
     fn geometry(self, m: Metrics) -> (Pixels, Pixels, Pixels, Pixels, Text) {
         match self {
             Self::Compact => (
@@ -145,8 +162,8 @@ impl Button {
     /// Build the command with the selected size and the UI's text metrics.
     pub fn build(self) -> impl IntoElement<Element = Stateful<Div>> {
         let ui = self.ui;
-        let p = ui.palette;
-        let (height, padding, gap, radius, text) = self.size.geometry(self.ui.metrics);
+        let p = self.ui.palette;
+        let (height, _, _, _, text) = self.size.geometry(self.ui.metrics);
         let tile = matches!(self.size, ButtonSize::Tile);
         let (foreground, fill) = match self.variant {
             ButtonVariant::Primary => (p.on_accent, Some(p.accent)),
@@ -157,24 +174,18 @@ impl Button {
             ButtonVariant::Secondary if tile => (p.text, Some(p.card)),
             ButtonVariant::Secondary => (p.text, Some(p.control)),
         };
-        let button = row()
-            .id(self.id)
-            .min_w_0()
+        let button = self
+            .size
+            .style(self.ui, row().id(self.id))
+            .h_auto()
             .min_h(height)
-            .when(matches!(self.size, ButtonSize::Dialog), |button| {
-                button.min_w(DIALOG_BUTTON_WIDTH)
-            })
-            .flex_shrink_0()
             .when(self.fill_row, |button| button.flex_1())
             .justify_center()
-            .px(padding)
-            .gap(gap)
-            .rounded(radius)
             .text_color(foreground)
-            .font_weight(if tile {
-                FontWeight::NORMAL
-            } else if matches!(self.variant, ButtonVariant::Link) {
+            .font_weight(if matches!(self.variant, ButtonVariant::Link) {
                 FontWeight::SEMIBOLD
+            } else if tile {
+                FontWeight::NORMAL
             } else {
                 FontWeight::MEDIUM
             })
@@ -198,6 +209,8 @@ pub enum IconButtonSize {
     UpdateHide,
     ChatHeading,
     DialogClose,
+    SettingsClose,
+    PathClear,
     NoticeClose,
     Send,
 }
@@ -227,6 +240,8 @@ impl IconButtonSize {
                 SPACE_12,
                 RADIUS_CAPSULE,
             ),
+            Self::SettingsClose => (TOOL_WIDTH, TOOL_HEIGHT, SMALL_ICON, RADIUS_CONTROL),
+            Self::PathClear => (HEADING_ACTION, HEADING_ACTION, SPACE_10, RADIUS_CAPSULE),
             Self::NoticeClose => (NOTICE_CLOSE, NOTICE_CLOSE, SMALL_ICON, RADIUS_CAPSULE),
         }
     }
@@ -284,11 +299,14 @@ impl IconButton {
             IconButtonSize::Send if self.selected => p.on_accent,
             _ if self.selected => p.text,
             IconButtonSize::Heading | IconButtonSize::ChatHeading => p.subtle,
+            IconButtonSize::PathClear => p.card,
             IconButtonSize::NoticeClose => p.subtle,
             _ => p.muted,
         };
         let fill = if matches!(self.size, IconButtonSize::Send) {
             Some(if self.selected { p.accent } else { p.selected })
+        } else if matches!(self.size, IconButtonSize::PathClear) {
+            Some(p.subtle)
         } else if self.selected || matches!(self.size, IconButtonSize::SearchClear) {
             Some(p.selected)
         } else if matches!(self.size, IconButtonSize::DialogClose) {

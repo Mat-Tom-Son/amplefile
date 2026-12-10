@@ -1,5 +1,6 @@
 use super::*;
 use crate::appearance::theme::Color;
+use amplefile_desktop::ui::{DialogFrame, Field, FieldKind};
 use amplefile_host::{HostClient, WindowAction};
 use gpui::{EntityId, div};
 
@@ -79,21 +80,25 @@ struct NameForm {
 }
 
 impl Render for NameForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = gpui_component::v_flex()
-            .gap(px(6.))
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = crate::appearance::ui();
+        let input = Field::input(
+            ui,
+            FieldKind::Dialog,
+            Input::new(&self.input).disabled(self.working.get()),
+        )
+        .when(
+            self.input.read(cx).focus_handle(cx).is_focused(w),
+            |input| Field::focused(ui, input),
+        );
+        let mut body = DialogFrame::fields()
             .when_some(self.description.clone(), |body, description| {
-                body.child(description)
+                body.child(DialogFrame::paragraph(ui, description))
             })
-            .child(self.label)
-            .child(crate::semantics::input(
-                "item-name",
+            .child(DialogFrame::labeled_field(
+                ui,
                 self.label,
-                &self.input,
-                cx,
-                Input::new(&self.input)
-                    .bg(crate::appearance::rgb(Color::Field))
-                    .disabled(self.working.get()),
+                crate::semantics::input("item-name", self.label, &self.input, cx, input),
             ));
         if let Some(error) = &self.error {
             body = body.child(

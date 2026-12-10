@@ -1,9 +1,12 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::path_entry::{self, Completion};
 use crate::semantics::{self, Click, Description};
 use accesskit::{Live, NodeId, Role};
-use amplefile_desktop::ui::{CompletionList, tokens::Text};
-use gpui::{Div, KeyBinding, ScrollHandle, WeakEntity};
+use amplefile_desktop::ui::{
+    Field, FieldKind, IconButton, IconButtonSize, PathSheetFrame, tokens::*,
+};
+use gpui::{KeyBinding, ScrollHandle, WeakEntity};
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::rc::Rc;
 use std::time::Duration;
@@ -86,10 +89,7 @@ impl FileManager {
         let closing = sheet.downgrade();
         let input = sheet.read(cx).input.clone();
         crate::dialog::FileDialog::new("Go to Folder", move || sheet.clone())
-            .anchored_sheet(
-                CompletionList::SHEET_WIDTH.into(),
-                CompletionList::SHEET_TOP.into(),
-            )
+            .anchored_sheet(PATH_SHEET_WIDTH, PATH_SHEET_TOP)
             .select_input(input)
             .on_close(move |cx| {
                 let _ = closing.update(cx, |v, _| {
@@ -223,15 +223,27 @@ fn completion_id(path: &std::path::Path) -> NodeId {
 }
 
 impl Render for PathSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = crate::appearance::ui();
-        let mut list = CompletionList::layout(ui, "path-completions").track_scroll(&self.scroll);
+        let mut list = PathSheetFrame::list(
+            "path-completions",
+            &self.scroll,
+            crate::appearance::rgb(Color::Panel),
+        );
         for (i, item) in self.rows.iter().enumerate() {
             let path = item.path.to_string_lossy().into_owned();
             let candidate = item.path.clone();
             let label = places::folder_name(&candidate);
             let selected = self.active == Some(i);
             let key = completion_id(&candidate);
+            let icon = PathSheetFrame::icon_size(ui, item.folder);
+            let glyph = if item.folder {
+                crate::views::glyph(true, false, f32::from(icon.width)).into_any_element()
+            } else {
+                crate::file_icons::file(&item.path, f32::from(icon.height))
+                    .w(icon.width)
+                    .into_any_element()
+            };
             let click: Click = Rc::new(cx.listener(move |v, _, w, cx| {
                 if v.rows.iter().any(|row| row.path == candidate) {
                     v.open(candidate.to_string_lossy().into_owned(), w, cx);
@@ -240,18 +252,15 @@ impl Render for PathSheet {
             list = list.child(
                 Description::new(("complete-path", key.0), Role::ListBoxOption, label.clone())
                     .identified_by(key)
-                    .properties(|node| {
-                        node.set_selected(selected);
-                        node.set_description(path.clone());
-                    })
+                    .properties(|node| node.set_selected(selected))
                     .click(click.clone())
                     .wrap(
-                        CompletionList::option(
+                        PathSheetFrame::option(
                             ui,
                             ("complete-path-row", key.0),
                             label,
                             path,
-                            item.folder,
+                            glyph,
                             selected,
                         )
                         .on_click(move |event, w, cx| click(event, w, cx)),
@@ -259,7 +268,7 @@ impl Render for PathSheet {
             );
         }
         let completions = crate::accessibility::id("go-to-folder-completions");
-        let body: Div = CompletionList::frame(ui)
+        PathSheetFrame::layout(ui, w.viewport_size().height)
             .key_context("PathSheet")
             .on_action(cx.listener(|s, _: &CompletePath, w, cx| s.complete(w, cx)))
             .on_action(cx.listener(|s, _: &ChoosePath, w, cx| s.choose(w, cx)))
@@ -267,46 +276,50 @@ impl Render for PathSheet {
             .on_action(cx.listener(|s, _: &PreviousPath, _, cx| s.step(false, cx)))
             .on_action(cx.listener(|s, _: &DismissPath, w, cx| s.dismiss(w, cx)))
             .child(
-                CompletionList::field(ui)
+                Field::layout(ui, FieldKind::Path)
                     .child(
-                        semantics::input(
-                            "path-entry",
-                            "Folder or file path",
-                            &self.input,
-                            cx,
-                            Input::new(&self.input)
-                                .flex_1()
-                                .min_w_0()
-                                .h_full()
-                                .px_0()
-                                .appearance(false)
-                                .text_size(ui.metrics.font(Text::Heading)),
-                        )
-                        .properties(|node| {
-                            node.set_role(Role::EditableComboBox);
-                            node.set_auto_complete(accesskit::AutoComplete::List);
-                            node.set_expanded(!self.rows.is_empty());
-                            if !self.rows.is_empty() {
-                                node.set_controls(vec![completions]);
-                                if let Some(active) =
-                                    self.active.and_then(|index| self.rows.get(index))
-                                {
-                                    node.set_active_descendant(completion_id(&active.path));
+                        gpui::div().flex_1().min_w_0().child(
+                            semantics::input(
+                                "path-entry",
+                                "Folder or file path",
+                                &self.input,
+                                cx,
+                                Field::input(
+                                    ui,
+                                    FieldKind::Path,
+                                    Input::new(&self.input).appearance(false),
+                                ),
+                            )
+                            .properties(|node| {
+                                node.set_role(Role::EditableComboBox);
+                                node.set_auto_complete(accesskit::AutoComplete::List);
+                                node.set_expanded(!self.rows.is_empty());
+                                if !self.rows.is_empty() {
+                                    node.set_controls(vec![completions]);
+                                    if let Some(active) =
+                                        self.active.and_then(|index| self.rows.get(index))
+                                    {
+                                        node.set_active_descendant(completion_id(&active.path));
+                                    }
                                 }
-                            }
-                        }),
+                            }),
+                        ),
                     )
                     .when(!self.input.read(cx).value().is_empty(), |field| {
-                        field.child(Description::new("clear", Role::Button, "Clear").press(
-                            CompletionList::clear(ui, "clear-path"),
-                            cx.listener(|s, _, w, cx| {
-                                s.input.update(cx, |input, cx| {
-                                    input.set_value("", w, cx);
-                                    input.focus(w, cx);
-                                });
-                                s.refresh(cx);
-                            }),
-                        ))
+                        field.child(
+                            Description::new("clear", Role::Button, "Clear").press(
+                                IconButton::new(ui, "clear-path", "Clear", "close-12")
+                                    .size(IconButtonSize::PathClear)
+                                    .build(),
+                                cx.listener(|s, _, w, cx| {
+                                    s.input.update(cx, |input, cx| {
+                                        input.set_value("", w, cx);
+                                        input.focus(w, cx);
+                                    });
+                                    s.refresh(cx);
+                                }),
+                            ),
+                        )
                     }),
             )
             .child(
@@ -328,10 +341,9 @@ impl Render for PathSheet {
                     d.child(
                         Description::new("path-status", Role::Status, msg.clone())
                             .properties(|node| node.set_live(Live::Polite))
-                            .wrap(CompletionList::message(ui, msg)),
+                            .wrap(PathSheetFrame::message(ui, msg)),
                     )
                 },
-            );
-        body
+            )
     }
 }

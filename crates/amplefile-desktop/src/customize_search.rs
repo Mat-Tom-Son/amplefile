@@ -173,7 +173,7 @@ impl Customize {
     }
 
     pub(super) fn search_section(&self, cx: &Context<Self>) -> gpui::Div {
-        let mut section = div().flex().flex_col().gap(px(7.));
+        let mut section = div().flex().flex_col().gap(SPACE_7);
         if let Some(status) = self.search.as_ref().filter(|s| s.master_enabled) {
             let enabled = status.enabled;
             let pictures = status.pictures;
@@ -205,6 +205,7 @@ impl Customize {
         if let Some(error) = &self.search_error {
             section = section.child(error.clone()).child(
                 Button::new("retry-folder-index")
+                    .design(ButtonSize::Compact)
                     .compact()
                     .label("Try Again")
                     .accessible()
@@ -233,13 +234,14 @@ impl Customize {
             | Phase::Pending => Some(("Pause", SmartSearchMode::Paused)),
             _ => None,
         };
-        let mut body = v_flex().gap(px(6.)).child(
+        let mut body = v_flex().gap(SPACE_6).child(
             h_flex()
-                .gap(px(6.))
+                .gap(SPACE_6)
                 .child(phase.mark("customize-search-ring"))
                 .child(div().flex_1().child(phase.label()))
                 .children(action.map(|(label, mode)| {
                     Button::new("search-phase-action")
+                        .design(ButtonSize::Compact)
                         .label(label)
                         .accessible()
                         .compact()
@@ -270,6 +272,7 @@ impl Customize {
         let details = self.search_details;
         body = body.child(
             Button::new("search-details")
+                .design(ButtonSize::Compact)
                 .compact()
                 .label(if details { "Hide Details" } else { "Details" })
                 .accessible()
@@ -292,6 +295,7 @@ impl Customize {
                 .child(self.search_issues(cx))
                 .child(
                     Button::new("search-technical-details")
+                        .design(ButtonSize::Compact)
                         .compact()
                         .label("Technical Details")
                         .accessible()
@@ -323,7 +327,7 @@ impl Customize {
             views::{caption, column, row},
         };
         let attention = &self.search_attention;
-        let mut body = column().gap(px(5.));
+        let mut body = column().gap(SPACE_5);
         if attention.loading {
             return body.child(caption("Loading File Issues…"));
         }
@@ -338,6 +342,7 @@ impl Customize {
                     .child(caption(format!("Couldn’t read the file list. {error}")))
                     .child(
                         Button::new("retry-search-files")
+                            .design(ButtonSize::Compact)
                             .compact()
                             .label("Try Again")
                             .accessible()
@@ -365,6 +370,7 @@ impl Customize {
             )
             .child(
                 Button::new("search-file-issues")
+                    .design(ButtonSize::Compact)
                     .compact()
                     .label(if shown { "Hide Files" } else { "Show Files" })
                     .accessible()
@@ -389,7 +395,7 @@ impl Customize {
             Some(
                 row()
                     .justify_between()
-                    .gap(px(6.))
+                    .gap(SPACE_6)
                     .child(
                         Button::new(("search-issue", index))
                             .compact()
@@ -417,6 +423,7 @@ impl Customize {
             if let Some(offset) = offset {
                 body = body.child(
                     Button::new(label)
+                        .design(ButtonSize::Compact)
                         .compact()
                         .label(label)
                         .accessible()

@@ -15,9 +15,10 @@ WORK = Path(sys.argv[1])
 STATE = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
 REPO = Path(sys.argv[3])
 PAGES = (
-    "appearance", "providers", "models", "computer-control", "search",
-    "automations", "command-line", "file-manager", "recently-deleted",
-    "shortcut-keys", "about",
+    ("appearance", "Appearance"), ("providers", "AI Providers"), ("models", "AI Models"),
+    ("computer-control", "Computer Control"), ("search", "Search"), ("automations", "Automations"),
+    ("command-line", "Command Line"), ("file-manager", "File Manager"),
+    ("recently-deleted", "Recently Deleted"), ("shortcut-keys", "Shortcut Keys"), ("about", "About"),
 )
 
 
@@ -37,8 +38,12 @@ def center_pixels():
 
 
 def pages(window, prefix):
-    for index, page in enumerate(PAGES):
-        click(284, 132 + 29 * index)
+    for index, (page, label) in enumerate(PAGES):
+        if prefix == "native":
+            accessible_control("--activate", "page tab", label)
+            accessible_control("--selected", "page tab", label)
+        else:
+            click(284, 132 + 29 * index)
         time.sleep(0.6)
         capture(window, f"{prefix}-{page}")
 
@@ -68,7 +73,8 @@ def terminate(app, window=None):
 def observe_release():
     with (WORK / "release.log").open("w") as log:
         app = subprocess.Popen(
-            ["/opt/AmpleFile/amplefile-desktop", "--disable-gpu"],
+            [os.environ.get("AMPLEFILE_RELEASE_DESKTOP", "/opt/AmpleFile/amplefile-desktop"),
+             "--disable-gpu"],
             start_new_session=True, stdout=log, stderr=subprocess.STDOUT,
         )
         try:
@@ -100,9 +106,9 @@ def command(*args):
     return json.loads(result.stdout)
 
 
-def accessible_control(operation, role, name):
+def accessible_control(operation, role, name, *args):
     return subprocess.run(
-        [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name],
+        [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name, *args],
         check=True, stdout=subprocess.PIPE, text=True,
     ).stdout
 
@@ -183,8 +189,7 @@ def enter_path(name):
     field = "Folder or file path"
     keys("Control_L+Shift_L+g")
     accessible_control("--focused", "combo box", field)
-    keys("Control_L+a")
-    subprocess.run(["xdotool", "type", "--clearmodifiers", name], check=True)
+    accessible_control("--set-text", "combo box", field, name)
     settle(lambda: accessible_control("--text", "combo box", field) == name,
            f"Could not enter {name}")
 
@@ -206,27 +211,22 @@ def transfer_journey(win, scratch):
         return len(entries) == count and all(path.is_file() for path in entries)
 
     def go(location):
-        field = "Folder or file path"
-        keys("Control_L+Shift_L+g")
-        accessible_control("--focused", "combo box", field)
-        keys("Control_L+a")
-        subprocess.run(["xdotool", "type", "--clearmodifiers", str(location)], check=True)
-        settle(lambda: accessible_control("--text", "combo box", field) == str(location),
-               f"Could not enter {location.name}")
+        enter_path(str(location))
         keys("Return")
         settle(lambda: showing(location), f"Could not navigate to {location.name}")
-        accessible_control("--wait", "list box", f"{location.name} contents")
+        accessible_control("--wait", "table", f"{location.name} contents")
         accessible_control("--wait", "table row", "0.txt")
 
     incoming = scratch / "z-incoming"
     go(incoming)
     # Confirm the incoming listing owns the shortcuts. A retained clipboard
     # payload from an earlier journey can otherwise paste unrelated files.
-    click(310, 135)
+    x, y, width, height = map(int, accessible_control("--bounds", "table row", "0.txt").split())
+    click(x + width // 2, y + height // 2)
     accessible_control("--focused", "table row", "0.txt")
     keys("Control_L+a", "Control_L+c")
     go(destination)
-    accessible_control("--focus", "list box", "z-destination contents")
+    accessible_control("--focus", "table", "z-destination contents")
     file_view = center_pixels()
     keys("Control_L+v")
     time.sleep(0.7)
@@ -246,7 +246,7 @@ def transfer_journey(win, scratch):
         "copy 0", "copy 1", "copy 2", "existing 0", "existing 1", "existing 2",
     ]
     # Return focus to the file list after the completed transfer's notice.
-    accessible_control("--focus", "list box", "z-destination contents")
+    accessible_control("--focus", "table", "z-destination contents")
     keys("Control_L+v")
     checkbox = "Apply to all 3 items with the same name"
     try:
@@ -466,21 +466,22 @@ def exercise_native():
             "The tab shortcut changed the file window behind Settings"
         )
         pages(win, "native")
-        click(465, 453)
+        accessible_control("--activate", "push button", "Icon Credits")
         time.sleep(.35)
         capture(win, "native-icon-credits")
-        click(286, 278)
+        accessible_control("--activate", "page tab", "Automations")
 
         def select_automation(title):
             bounds = accessible_control("--bounds", "list item", title)
             x, y, width, height = map(int, bounds.split())
             click(x + width // 2, y + height // 2)
             accessible_control("--selected", "list item", title)
+            return x + width, y
 
-        select_automation("Scheduled Review")
+        rail_right, _ = select_automation("Scheduled Review")
         time.sleep(0.6)
         capture(win, "native-automation-pointer")
-        select_automation("Review New Notes")
+        _, inspector_top = select_automation("Review New Notes")
         keys("Down")
         accessible_control("--selected", "list item", "Scheduled Review")
         time.sleep(0.6)
@@ -489,9 +490,11 @@ def exercise_native():
         accessible_control("--selected", "list item", "Review New Notes")
         time.sleep(0.6)
         capture(win, "native-watching")
+
         def inspector_pixels(name):
             return subprocess.check_output([
-                "magick", WORK / f"{name}.png", "-crop", "320x100+615+140", "+repage", "rgb:-"
+                "magick", WORK / f"{name}.png", "-crop",
+                f"320x100+{rail_right + 12}+{inspector_top}", "+repage", "rgb:-",
             ])
         scheduled = inspector_pixels("native-automation-pointer")
         assert scheduled == inspector_pixels("native-automation-next"), "Down did not reach the same Automation as pointer selection"
@@ -508,10 +511,11 @@ def exercise_native():
         time.sleep(0.5)
         capture(win, "native-go-to-folder")
         keys("Escape")
+        accessible_control("--wait", "push button", "Go to Folder")
         enter_path("Inbox/")
         time.sleep(0.5)
         capture(win, "native-go-to-folder-resolved")
-        click(897, 98)
+        accessible_control("--activate", "push button", "Clear")
         keys("Return")
         assert showing(scratch), "Clear opened a destination"
         capture(win, "native-go-to-folder-cleared")
@@ -611,7 +615,7 @@ for line in sys.stdin:
     app, win = launch(folder)
     try:
         keys("Control_L+comma")
-        click(284, 132 + 29 * PAGES.index("search"))
+        accessible_control("--activate", "page tab", "Search")
         settle(lambda: work("readingFiles", lambda s: 0 < s["done"] < s["total"] == 12),
                "The file reader did not report intermediate progress")
         accessible_control("--wait", "progress bar", "Reading Files")
@@ -663,6 +667,7 @@ def exercise_device():
         ])
 
     try:
+        move(500, 19)
         # Close has a diagonal cross at the start of the rail. Minimize has
         # a single horizontal lower stroke in the next 24×24 control.
         try:
@@ -775,19 +780,18 @@ def exercise_connect():
         keys("Control_L+j")
         agent = wait_window("AmpleFile Agent")
         front(agent)
-        frame = attributes(agent)
-        click(frame.x + 62, frame.y + frame.height - 17)
+        accessible_control("--activate", "push button", "Choose Model")
+        accessible_control("--wait", "heading", "Connect Your AI")
         settle(lambda: focused_window() == win, "The setup dialog did not come forward")
         from x11 import unfocus
         time.sleep(.55)
-        shutil.copy(fixture, programs / "pi")
-        (programs / "pi").chmod(0o700)
+        subprocess.run(["install", "-m", "0700", fixture, programs / "pi"], check=True)
         unfocus()
         time.sleep(.25)
         front(win)
         time.sleep(1)
         capture(win, "native-ready-ai")
-        click(490, 532)
+        accessible_control("--activate", "push button", "Use Pi")
         saved = STATE / "engine/harness-choices.json"
         settle(saved.exists, "Connect Your AI did not save a Worker Model")
         assert json.loads(saved.read_text())["default"] == {"id": "pi", "model": "fixture/chat-fixture"}

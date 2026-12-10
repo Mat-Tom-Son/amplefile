@@ -29,7 +29,7 @@ ROLES = {
 }
 
 
-def control(operation, role, label):
+def control(operation, role, label, *args):
     expected_role = ROLES[role]
     session = Gio.bus_get_sync(Gio.BusType.SESSION)
     session.call_sync(
@@ -67,6 +67,10 @@ def control(operation, role, label):
                         text = node.get_text_iface()
                         if text is not None:
                             sys.stdout.write(Atspi.Text.get_text(text, 0, Atspi.Text.get_character_count(text)))
+                            return
+                    if operation == "--set-text":
+                        editable = node.get_editable_text_iface()
+                        if editable is not None and Atspi.EditableText.set_text_contents(editable, args[0]):
                             return
                     if operation == "--bounds":
                         bounds = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)

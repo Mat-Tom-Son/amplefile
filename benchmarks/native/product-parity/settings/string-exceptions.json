@@ -224,14 +224,6 @@
       ]
     }
   ],
-  "fileManager": [
-    {
-      "reason": "The preview has its own folder-handler action and observes the released AmpleFile's Show Files status. Its combined loading and introduction copy describe those controls.",
-      "strings": [
-        "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here."
-      ]
-    }
-  ],
   "recentlyDeleted": [
     {
       "reason": "Copy is composed with item data, requires a preview-only action, or is a remaining read/receipt feedback difference.",

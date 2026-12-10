@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import signal
 import subprocess
@@ -10,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from fixture import HERE, STANDARD, prepare, seed_release, write_json
+from fixture import HERE, STANDARD, prepare, seed_file_manager, seed_release, write_json
 
 ROOT = HERE.parents[2]
 TARGET = ROOT / "target" / "visual"
@@ -99,7 +100,7 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
                     row.showing and on_screen(row.box) for row in journey.rows()) >= 3,
                     seconds=max(18, startup_timeout))
                 if phase == "cold":
-                    journey.capture("first-launch", "Start Tour", focus=False)
+                    journey.run_cold()
                 elif phase == "states":
                     journey.run()
             except RuntimeError as error:
@@ -125,9 +126,10 @@ def session(profile, source, theme, text_size, build, phase, output, settings, o
     with tempfile.TemporaryDirectory(prefix="afvis.", dir="/tmp") as tmp:
         env = environment(profile, tmp, settings)
         if only == {"sidebar"} and build == "rust":
-            env["AMPLEFILE_VISUAL_SIDEBAR"] = "1"
+            env.update(AMPLEFILE_VISUAL_SIDEBAR="1", LP_NUM_THREADS="2")
+        display = str(1000 + secrets.randbelow(30000))
         command = ["/usr/bin/python3", HERE.parent / "journey-process.py", "dbus-run-session",
-                   f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-s", SCREEN,
+                   f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-n", display, "-s", SCREEN,
                    "/usr/bin/python3", __file__, "--inner", theme, text_size, build, phase, profile, source, output,
                    ",".join(only)]
         output.mkdir(parents=True, exist_ok=True)
@@ -193,6 +195,8 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="run-", dir=TARGET))
     print(f"Visual evidence: {work}", flush=True)
     provenance(work, settings)
+    scale = "1.2" if args.text_size == "large" else "1.0"
+    write_json(work / "text-scale.json", {"scale": scale, "textSize": args.text_size})
     source, profile = work / "release-source", work / "profile"
     export_reference(source)
     failures = []
@@ -200,16 +204,20 @@ def main():
     try:
         for theme in themes:
             capture_root = work / "raw" / theme
-            if not only or "first-launch" in only:
+            cold = {"first-launch", "connect-ai"}
+            if not only or only & cold:
                 for build in ("release", "rust"):
                     prepare(profile, theme, seeded=False, text_size=args.text_size)
                     failures.append(session(profile, source, theme, args.text_size, build, "cold",
                                             capture_root / build, settings, only))
                     shutil.rmtree(profile)
-            if only == {"first-launch"}:
+            if only and only <= cold:
                 continue
             prepare(profile, theme, seeded=True, text_size=args.text_size)
-            seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
+            if not only or "settings-file-manager" in only:
+                seed_file_manager(profile)
+            seed_release(profile, source, settings["VISUAL_NODE"],
+                         environment(profile, "/tmp", settings), only)
             failures.append(session(profile, source, theme, args.text_size, "release", "prepare",
                                     capture_root / "release", settings, only))
             snapshot = work / "seed"

@@ -22,7 +22,8 @@ STATES = (
     "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs",
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
-    *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
+    *SETTINGS_STATES, "rename", "new-folder", "new-connected-folder", "delete", "go-to-folder",
+    "copy-conflict", "move-conflict", "connect-ai", "recently-deleted-confirmation", "context-menu",
     "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice", "tooltip",
     "search", "agent-popover", "agent-model-picker", "trash", "recents", "tour", "tour-intro", "tour-model",
     *FEATURE_STATES,
@@ -104,9 +105,13 @@ class Journey:
         if focus:
             self.xdo("mousemove", 0, HEIGHT - 1)
         time.sleep(0.35)
-        rows = self.rows(detailed=True)
-        if sum(row.showing and row.mapped and on_screen(row.box) for row in rows) < 3:
-            raise RuntimeError("The capture has no populated on-screen AT-SPI tree")
+        def settled_tree():
+            rows = self.rows(detailed=True)
+            if (sum(row.showing and row.mapped and on_screen(row.box) for row in rows) >= 3
+                    and all(get(rows, pattern) for pattern in expected)):
+                return rows
+
+        rows = wait(f"the populated {state} accessibility tree", settled_tree)
         path = self.output / f"{state}.png"
         subprocess.run(["import", "-window", "root", path], check=True, timeout=10)
         with Image.open(path) as img:
@@ -161,12 +166,24 @@ class Journey:
 
     def standard(self):
         self.place("Project Notes")
-        self.find(r"Field Brief\.pdf", x=(220, 1120), seconds=18)
+        try:
+            self.find(r"Field Brief\.pdf", x=(228, 1120), seconds=3)
+        except RuntimeError:
+            self.place("Project Notes")
+            self.find(r"Field Brief\.pdf", x=(228, 1120))
 
     def connected(self):
-        if not get(self.rows(), r"Field notes\.txt", x=(220, 1120)):
+        listing = r"Field notes\.txt|Archives|Field Studies"
+        content = (228, 1120)
+        if get(self.rows(), listing, x=content):
+            return
+        self.place("Research Atlas(?: Working)?")
+        try:
+            self.find(listing, x=content, seconds=2)
+        except RuntimeError:
+            # The first click can activate the file window after a popover closes.
             self.place("Research Atlas(?: Working)?")
-        self.find(r"Field notes\.txt", x=(220, 1120), seconds=18)
+            self.find(listing, x=content)
 
     def view(self, label):
         self.click(label, "button|toggle button", (220, 1400))
@@ -179,6 +196,19 @@ class Journey:
     def enter_info(self):
         self.key("ctrl+i")
         self.find("Hide Panel|Show or hide the panel", "button|toggle button")
+
+    def go_to_folder(self):
+        self.connected()
+        self.key("ctrl+shift+g")
+        field = self.find("Folder or file path", "combo box")
+        value = str(self.profile / PARENT) + "/"
+        if self.build == "rust":
+            node = accessible(field)
+            if not node.queryComponent().grabFocus() or not node.queryEditableText().setTextContents(value):
+                raise RuntimeError("The Go to Folder field did not accept the fixture path")
+        else:
+            self.key("ctrl+a")
+            self.type(value)
 
     def info_item(self, label):
         self.standard()
@@ -289,6 +319,19 @@ class Journey:
         self.click_at(500, 650, button=3)
         self.click(r"New Folder.*", "menu item|button")
 
+    def new_connected_folder(self):
+        self.standard()
+        self.key("ctrl+alt+n")
+
+    def transfer_conflict(self, move):
+        self.standard()
+        self.view("List")
+        self.select(r"Meeting Notes\.txt")
+        self.key("ctrl+c")
+        self.click("Drafts", r"table cell|table row|list item|button|static", (228, 1100), repeat=2)
+        self.find(r"Meeting Notes\.txt", x=(228, 1100))
+        self.key("ctrl+alt+v" if move else "ctrl+v")
+
     def delete(self):
         self.connected()
         self.view("List")
@@ -357,8 +400,14 @@ class Journey:
         write_json(self.output / "step-retention.json", {"retention_days": 31})
 
     def customize(self):
-        self.open_action()
-        self.click(r"Customize Connected Folder.*", "menu item|button")
+        self.connected()
+        panel_action = r"Customize(?: Connected Folder)?"
+        panel = (1000, 1440)
+        if get(self.rows(), panel_action, "button", panel):
+            self.click(panel_action, "button", panel)
+        else:
+            self.open_action()
+            self.click(r"Customize Connected Folder.*", "menu item|button")
 
     def suggestions(self):
         self.connected()
@@ -524,8 +573,6 @@ class Journey:
         self.stage("info-standard", standard_info, "Connect This Folder", "Calculate Size")
         self.stage("sidebar", self.sidebar)
 
-        self.stage("context-menu", self.context_menu, "Rename.*")
-        self.key("Escape")
         self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
         self.key("Escape")
 
@@ -553,11 +600,23 @@ class Journey:
         self.key("Escape")
         self.stage("new-folder", self.new_folder, "New Folder")
         self.key("Escape")
-        self.stage("delete", self.delete, r".*Delete.*Archives.*")
+        self.stage("new-connected-folder", self.new_connected_folder, "Create Folder")
         self.key("Escape")
-        self.stage("go-to-folder", lambda: self.key("ctrl+shift+g"), "Go to Folder")
+        self.stage("delete", self.delete, r".*Delete.*Archives.*")
+        if "delete" in self.only or not self.only:
+            confirmation = r".*Delete.*Archives.*"
+            if get(self.rows(), confirmation, "dialog"):
+                self.click("Cancel", "button")
+                wait("Delete confirmation closed", lambda: not get(self.rows(), confirmation, "dialog"))
+        self.stage("go-to-folder", self.go_to_folder, "Go to Folder",
+                   "Tab completes a name · Return opens it")
         self.key("Escape")
         self.stage("path-completions", self.path_completions, "Go to Folder")
+        self.key("Escape")
+        for state, move in (("copy-conflict", False), ("move-conflict", True)):
+            self.stage(state, lambda: self.transfer_conflict(move), "Keep Both", "Replace", "Stop")
+            self.key("Escape")
+        self.stage("context-menu", self.context_menu, "Rename.*")
         self.key("Escape")
         self.stage("tooltip", self.action_tooltip, "Action", focus=False)
         self.stage("folder-menu", lambda: (self.standard(), self.click(
@@ -610,14 +669,20 @@ class Journey:
         self.key("Escape")
 
         settings_requested = not self.only or self.only.intersection(
-            (*SETTINGS_STATES, "tour", "tour-intro", "tour-model"))
+            (*SETTINGS_STATES, "tour", "tour-intro", "tour-model", "recently-deleted-confirmation"))
         if settings_requested:
             self.standard()
             self.click("Settings", "button|list item", (0, 228))
             def pane(label):
-                self.click(label, "page tab")
-                wait(f"{label} Settings to be selected", lambda: any(
-                    row.selected for row in get(self.rows(), label, "page tab")))
+                def selected():
+                    return any(row.selected for row in get(self.rows(), label, "page tab"))
+                if not self.find(label, "page tab").selected:
+                    self.click(label, "page tab")
+                    try:
+                        wait(f"{label} Settings to be selected", selected, seconds=2)
+                    except RuntimeError:
+                        self.click(label, "page tab")
+                        wait(f"{label} Settings to be selected", selected)
                 if label == "AI Providers":
                     self.find("Update Pi|Update", "button", seconds=25)
                     if get(self.rows(), "Check Again|Copy|Show Command", "button"):
@@ -629,6 +694,14 @@ class Journey:
                         self.step_retention()
                     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                         self.failure("step-retention", error)
+                if state == "settings-recently-deleted" and (
+                        not self.only or "recently-deleted-confirmation" in self.only):
+                    def review_deletion():
+                        pane(label)
+                        self.click("Delete (?:Retired Note.txt )?Now", "button")
+                    self.stage("recently-deleted-confirmation", review_deletion,
+                               r"Delete “Retired Note\.txt” for Good\?", "Cancel")
+                    self.key("Escape")
             def tour():
                 self.click("About", "page tab|button|list item|radio button|toggle button")
                 self.click("Take the Tour", "button")
@@ -647,3 +720,15 @@ class Journey:
             self.stage("tour-model", tour_model, "AI Agent Apps")
             self.key("Escape")
         self.stage("notice", self.copied_path_notice, "Path copied")
+
+    def run_cold(self):
+        self.capture("first-launch", "Start Tour", focus=False)
+
+        def connect_ai():
+            activate(self.find("Skip", "button"))
+            wait("the welcome tour to close", lambda: not get(self.rows(), "Start Tour", "button"))
+            self.enter_info()
+            self.click("Set Up AI.*", "button")
+            self.find("Claude Code.*", seconds=25)
+
+        self.stage("connect-ai", connect_ai, "Connect Your AI")

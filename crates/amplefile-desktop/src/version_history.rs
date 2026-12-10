@@ -85,7 +85,7 @@ impl FileManager {
         FileDialog::new("Version History", move || content.clone())
             .review()
             .owned_by(dialog.entity_id())
-            .width(680.)
+            .width(amplefile_desktop::ui::tokens::REVIEW_DIALOG_WIDTH)
             .on_back(move |_, cx| back.update(cx, |view, cx| view.back_to_versions(cx)))
             .on_dismiss(move |_, cx| !dialog.read(cx).busy)
             .show(w, cx);
