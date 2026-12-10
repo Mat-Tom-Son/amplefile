@@ -161,6 +161,9 @@ class Journey:
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             self.failure(state, error)
 
+    def captured(self, state):
+        return (not self.only or state in self.only) and (self.output / f"{state}.json").is_file()
+
     def place(self, name):
         self.click(name, "button|list item|tree item|toggle button", (0, 228))
 
@@ -489,7 +492,7 @@ class Journey:
             self.find("Close Preview", "button")
 
         self.stage("preview", preview, "Close Preview")
-        if (self.output / "preview.json").exists():
+        if self.captured("preview"):
             self.key("Escape")
         self.stage("sidebar", self.sidebar)
 
@@ -534,14 +537,14 @@ class Journey:
         self.stage("context-control", context, "Context")
         self.key("Escape")
         self.stage("worker-chat", self.worker, "North Plot North Plot", "South Plot South Plot")
-        if (self.output / "worker-chat.json").exists():
+        if self.captured("worker-chat"):
             try:
                 self.find(r"Field notes\.txt", "button", (1000, 1440))
                 self.answer_worker_question()
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                 self.failure("worker-question", error)
         self.stage("search", self.search, r".*Field Budget\.xlsx.*")
-        if (self.output / "search.json").exists():
+        if self.captured("search"):
             try:
                 self.clear_search()
                 write_json(self.output / "clear-search.json", {"clear_kept_focus": True})
@@ -552,7 +555,7 @@ class Journey:
         self.stage("recents", lambda: self.place("Recents"), r".*Field notes\.txt.*")
         self.stage("connected-folder-kind", self.connected_folder_kind)
         self.stage("best-matches", self.best_matches, "Best Matches")
-        if (self.output / "best-matches.json").exists():
+        if self.captured("best-matches"):
             self.key("Escape")
         self.stage("folder-tabs", self.tabs)
         def agent():
