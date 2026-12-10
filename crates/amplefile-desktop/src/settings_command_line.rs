@@ -16,6 +16,7 @@ impl Settings {
                 "Command Line setup is unavailable."
             });
         }
+        let ui = crate::appearance::ui();
         let installed = self.data["installed"] == true;
         let command = self.data["command"]
             .as_str()
@@ -23,7 +24,8 @@ impl Settings {
         let path = self.data["commandPath"].as_str().unwrap_or(command);
         let packaged = self.data["packagedCommand"].as_str();
         let skill_text = self.data["skillText"].as_str().unwrap_or_default();
-        let mut terminal = row().child(div().flex_1().child(command.to_owned()));
+        let mut terminal =
+            SettingsRow::layout(ui, false).child(div().flex_1().child(command.to_owned()));
         if installed || self.data["legacyLink"].is_string() {
             terminal = terminal
                 .child(note(if installed {
@@ -50,7 +52,6 @@ impl Settings {
         }
         let mut panel = col().child(settings_heading("Terminal")).child(
             settings_card()
-                .p_3()
                 .child(terminal)
                 .child(note(if packaged.is_some() {
                     format!("Linux packages add {command} to Terminal automatically. AppImage users can use the bundled command; Worker shells already have it on PATH.")
@@ -58,7 +59,7 @@ impl Settings {
                     "Open a new Terminal window to use it.".into()
                 } else {
                     path.to_owned()
-                })),
+                }).px(SPACE_14).pb(SPACE_8)),
         );
         if installed && self.data["onPath"] == false {
             panel = panel.child(note(format!(
@@ -71,14 +72,14 @@ impl Settings {
             }
         }
         panel = panel.child(settings_heading("AI Agents"));
-        let mut agents = settings_card().p_3().gap_2();
+        let mut agents = settings_card();
         for (i, (id, label)) in [("claude", "Claude Code"), ("codex", "Codex")]
             .into_iter()
             .enumerate()
         {
             let skill = &self.data["skills"][id];
             let status = skill["installed"].as_str().unwrap_or("none");
-            let mut line = row().child(div().flex_1().child(label));
+            let mut line = SettingsRow::detail(ui, i > 0).child(div().flex_1().child(label));
             if matches!(status, "current" | "outdated") {
                 line = line.child(
                     settings_action(("remove-skill", i), "Remove")
@@ -135,7 +136,7 @@ impl Settings {
         }
         agents = agents
             .child(
-                row()
+                SettingsRow::layout(ui, true)
                     .child(div().flex_1().child("Any Other Agent"))
                     .child(
                         settings_action(
@@ -158,9 +159,11 @@ impl Settings {
                             .on_click(cx.listener(|s, _, _, cx| s.copy_skill(cx))),
                     ),
             )
-            .child(note(
-                "Copy the skill into the agent’s skills folder or instructions.",
-            ));
+            .child(
+                note("Copy the skill into the agent’s skills folder or instructions.")
+                    .px(SPACE_14)
+                    .pb(SPACE_8),
+            );
         panel = panel.child(agents);
         if self.show_outside_skill {
             panel = panel.child(

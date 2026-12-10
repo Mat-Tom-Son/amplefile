@@ -50,7 +50,9 @@ pub(crate) fn open(owner: &FileManager, w: &mut Window, cx: &mut Context<FileMan
         s.refresh_providers(cx);
         s.read_setup_states(cx);
     });
-    FileDialog::new("Connect Your AI", move || view.clone()).show(w, cx);
+    FileDialog::new("Connect Your AI", move || view.clone())
+        .width(amplefile_desktop::ui::tokens::CONNECT_AI_WIDTH)
+        .show(w, cx);
 }
 
 impl ProviderSurface for ConnectAi {
@@ -168,7 +170,7 @@ impl Render for ConnectAi {
                                 .child(
                                     gpui::svg()
                                         .path("check")
-                                        .size(px(18.))
+                                        .size(ICON_GUTTER)
                                         .text_color(rgb(Color::SuccessText)),
                                 )
                                 .child(result.clone()),
@@ -179,7 +181,7 @@ impl Render for ConnectAi {
                         div()
                             .id("finish-ai-focus")
                             .track_focus(&self.done_focus)
-                            .rounded(theme::CONTROL_RADIUS)
+                            .map(|target| Select::focus_target(crate::appearance::ui(), target))
                             .focus(|style| style.border_1().border_color(rgb(Color::AccentText)))
                             .on_key_down(|event: &gpui::KeyDownEvent, w, cx| {
                                 if matches!(event.keystroke.key.as_ref(), "enter" | "space") {
@@ -189,6 +191,7 @@ impl Render for ConnectAi {
                             })
                             .child(
                                 Button::new("finish-ai-setup")
+                                    .design(ButtonSize::Dialog)
                                     .label("Done")
                                     .accessible()
                                     .accessible_focus(self.done_focus.clone())
@@ -203,7 +206,7 @@ impl Render for ConnectAi {
             None if self.loading => {
                 body = body.child(
                     row()
-                        .gap(px(6.))
+                        .gap(SPACE_6)
                         .child(crate::controls::spinner("connect-ai-list-busy", 16.))
                         .child(note("Loading AI Agent Apps…")),
                 )
@@ -247,7 +250,8 @@ impl Render for ConnectAi {
                     list = list.child(
                         Button::new(("connect-ai-app", harness as usize))
                             .ghost()
-                            .h(px(54.))
+                            .design(ButtonSize::Settings)
+                            .h(CONNECT_AI_MODEL_HEIGHT)
                             .justify_start()
                             .w_full()
                             .accessible_as(Role::Button, title.clone())
@@ -275,7 +279,7 @@ impl Render for ConnectAi {
                                                         line.child(
                                                             gpui::svg()
                                                                 .path("check")
-                                                                .size(px(14.))
+                                                                .size(SMALL_ICON)
                                                                 .text_color(rgb(
                                                                     Color::SuccessText,
                                                                 )),
@@ -319,6 +323,7 @@ impl Render for ConnectAi {
             if self.catalog.is_none() {
                 body = body.child(
                     Button::new("retry-ai-setup")
+                        .design(ButtonSize::Settings)
                         .label("Try Again")
                         .accessible()
                         .disabled(self.loading)

@@ -2,6 +2,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::appearance::{self as app, Appearance, Palette, Preset};
 use crate::menus::PopupMenuItem;
+use amplefile_desktop::ui::{AppearancePreview, PresetSwatch};
 use gpui::PathPromptOptions;
 use std::{collections::VecDeque, io};
 pub(super) struct Controls {
@@ -36,26 +37,10 @@ fn appearance_selector(
     id: impl Into<gpui::ElementId>,
     caption: impl Into<gpui::SharedString>,
 ) -> Button {
-    Button::new(id)
-        .small()
-        .w(px(206.))
-        .h(px(28.))
-        .rounded(theme::CONTROL_RADIUS)
-        .border_1()
-        .border_color(crate::appearance::rgb(Color::Border))
-        .max_w_full()
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .gap(px(5.))
-                .child(div().min_w_0().truncate().child(caption.into()))
-                .child(
-                    gpui_component::Icon::new(gpui_component::IconName::ChevronsUpDown)
-                        .size(px(12.))
-                        .text_color(crate::appearance::rgb(Color::TextMuted)),
-                ),
-        )
+    let ui = crate::appearance::ui();
+    Select::style(ui, Button::new(id))
+        .w(SETTINGS_SELECT_WIDTH)
+        .child(Select::label(ui, caption))
 }
 
 impl Settings {
@@ -187,13 +172,14 @@ impl Settings {
     }
     pub(super) fn appearance(&self, cx: &Context<Self>) -> Div {
         let p = app::settings();
+        let ui = app::ui();
 
         let preview_heading = row()
             .child(div().flex_1().child(settings_heading("Preview")))
             .child(
                 Button::new("appearance-undo")
                     .small()
-                    .h(px(34.))
+                    .h(ui.metrics.settings_field())
                     .label("Undo")
                     .accessible_as(Role::Button, "Undo Appearance")
                     .disabled(!self.can_undo_appearance())
@@ -202,7 +188,7 @@ impl Settings {
             .child(
                 Button::new("appearance-reset")
                     .small()
-                    .h(px(34.))
+                    .h(ui.metrics.settings_field())
                     .label("Reset")
                     .accessible_as(Role::Button, "Reset Appearance")
                     .disabled(p == Appearance::default())
@@ -210,7 +196,7 @@ impl Settings {
                         cx.listener(|s, _, _, cx| s.save_appearance(Appearance::default(), cx)),
                     ),
             );
-        let mut presets = row().gap_2().w_full();
+        let mut presets = row().gap(SPACE_12).w_full();
         for (i, (v, label)) in app::PRESETS.into_iter().enumerate() {
             let (canvas, surface, ink) = v.swatch(app::is_light());
             let selected = p.preset(v) == p;
@@ -218,87 +204,32 @@ impl Settings {
                 app::Accent::Hex(color) => color,
                 app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
             };
-            let sample = div()
-                .w_full()
-                .h(px(53.))
-                .p_2()
-                .flex()
-                .flex_col()
-                .gap(px(5.))
-                .bg(gpui::rgb(surface))
-                .rounded(px(4.))
-                .child(
-                    div()
-                        .w(px(30.))
-                        .h(px(4.))
-                        .bg(gpui::rgb(accent))
-                        .rounded_md(),
-                )
-                .child(
-                    div()
-                        .w(px(44.))
-                        .max_w_full()
-                        .h(px(4.))
-                        .bg(gpui::rgb(ink))
-                        .rounded_md(),
-                )
-                .child(
-                    div()
-                        .w(px(36.))
-                        .max_w_full()
-                        .h(px(4.))
-                        .bg(gpui::rgb(ink))
-                        .rounded_md(),
-                );
-            let button = Button::new(("appearance-preset", i))
-                .feedback_timing(150, crate::motion::ease)
-                .without_press_scale()
-                .w_full()
-                .h(px(75.))
-                .p_2()
-                .border_0()
-                .shadow_none()
-                .bg(gpui::rgb(canvas))
-                .child(sample)
-                .accessible_as(Role::RadioButton, label)
-                .accessible_properties(move |node| node.set_toggled(selected.into()))
-                .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)));
-            presets = presets.child(
-                col()
-                    .min_w_0()
-                    .flex_1()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .relative()
-                            .w_full()
-                            .child(button)
-                            .when(selected, |preview| {
-                                preview.child(
-                                    div()
-                                        .absolute()
-                                        .top(px(-5.))
-                                        .right(px(-5.))
-                                        .bottom(px(-5.))
-                                        .left(px(-5.))
-                                        .rounded(px(11.))
-                                        .border_2()
-                                        .border_color(crate::appearance::rgb(Color::AccentText)),
-                                )
-                            }),
-                    )
-                    .child(note(label).text_size(px(11.))),
-            );
+            let button = PresetSwatch::control(
+                ui,
+                Button::new(("appearance-preset", i)),
+                gpui::rgb(canvas),
+                selected,
+            )
+            .feedback_timing(150, crate::motion::ease)
+            .without_press_scale()
+            .child(PresetSwatch::artwork(
+                gpui::rgb(surface),
+                gpui::rgb(accent),
+                gpui::rgb(ink),
+            ))
+            .accessible_as(Role::RadioButton, label)
+            .accessible_properties(move |node| node.set_toggled(selected.into()))
+            .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)));
+            presets = presets.child(PresetSwatch::layout(ui, label, selected, button));
         }
-        let mut body = col().gap_3().child(
+        let mut body = col().gap(SPACE_18).child(
             settings_card()
-                .px(px(14.))
-                .py(px(15.))
-                .gap(px(10.))
-                .child(preview_heading)
+                .px(SPACE_14)
+                .pt(SPACE_12)
+                .pb(SPACE_14)
+                .child(preview_heading.mb(SPACE_10))
                 .child(preview())
-                .child(settings_heading("Presets"))
+                .child(settings_heading("Presets").mt(SPACE_16).mb(SPACE_8))
                 .child(presets),
         );
         if let Some(error) = app::issue() {
@@ -314,9 +245,8 @@ impl Settings {
             let first = last != choice.section;
             if first {
                 if !last.is_empty() {
-                    body = body.child(section);
+                    body = body.child(SettingsRow::section(ui, last, section));
                 }
-                body = body.child(settings_heading(choice.section));
                 section = settings_card();
                 last = choice.section;
             }
@@ -349,18 +279,7 @@ impl Settings {
                 }
                 menu
             });
-            section = section.child(
-                row()
-                    .px(px(14.))
-                    .py(px(6.))
-                    .when(!first, |row| {
-                        row.border_t_1()
-                            .border_color(crate::appearance::rgb(Color::Border))
-                    })
-                    .justify_between()
-                    .child(choice.label)
-                    .child(control),
-            );
+            section = section.child(SettingsRow::render(ui, choice.label, None, control, !first));
             if choice.key == "palette" {
                 let view = cx.weak_entity();
                 let custom = matches!(p.accent, app::Accent::Hex(_));
@@ -399,47 +318,46 @@ impl Settings {
                         ),
                     )
                 });
-                section = section.child(
-                    row()
-                        .px(px(14.))
-                        .py(px(6.))
-                        .border_t_1()
-                        .border_color(crate::appearance::rgb(Color::Border))
-                        .justify_between()
-                        .child("Accent")
-                        .child(source),
-                );
+                section = section.child(SettingsRow::render(ui, "Accent", None, source, true));
                 if let app::Accent::Hex(value) = p.accent {
-                    section = section.child(
-                        row()
-                            .px_3()
-                            .py_1()
-                            .justify_end()
-                            .flex_wrap()
-                            .child(div().size(px(18.)).rounded_sm().bg(gpui::rgb(value)))
-                            .child(div().relative().w(px(102.)).child(semantics::input(
-                                "accent-input",
-                                "Accent Hex Color",
-                                &self.style.accent,
-                                cx,
-                                Input::new(&self.style.accent),
-                            )))
-                            .child(
-                                Button::new("apply-accent")
-                                    .small()
-                                    .label("Apply Color")
-                                    .accessible()
-                                    .on_click(cx.listener(|s, _, _, cx| {
-                                        let color = s.style.accent.read(cx).value().to_string();
-                                        s.choose_appearance("accent", &color, cx)
-                                    })),
-                            ),
-                    );
+                    section =
+                        section.child(
+                            row()
+                                .px_3()
+                                .py_1()
+                                .justify_end()
+                                .flex_wrap()
+                                .child(div().size(ICON_GUTTER).rounded_sm().bg(gpui::rgb(value)))
+                                .child(div().relative().w(COLOR_VALUE_WIDTH).child(
+                                    semantics::input(
+                                        "accent-input",
+                                        "Accent Hex Color",
+                                        &self.style.accent,
+                                        cx,
+                                        Field::input(
+                                            ui,
+                                            FieldKind::Settings,
+                                            Input::new(&self.style.accent),
+                                        ),
+                                    ),
+                                ))
+                                .child(
+                                    Button::new("apply-accent")
+                                        .design(ButtonSize::Compact)
+                                        .small()
+                                        .label("Apply Color")
+                                        .accessible()
+                                        .on_click(cx.listener(|s, _, _, cx| {
+                                            let color = s.style.accent.read(cx).value().to_string();
+                                            s.choose_appearance("accent", &color, cx)
+                                        })),
+                                ),
+                        );
                 }
             }
         }
         body = body
-            .child(section)
+            .child(SettingsRow::section(ui, last, section))
             .child(settings_heading("Saved Presets"))
             .when_some(self.style.presets_error.as_ref(), |body, error| {
                 body.child(
@@ -451,15 +369,22 @@ impl Settings {
             .child(
                 row()
                     .flex_wrap()
-                    .child(div().relative().w(px(160.)).child(semantics::input(
-                        "preset-name",
-                        "Preset Name",
-                        &self.style.name,
-                        cx,
-                        Input::new(&self.style.name),
-                    )))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w(PRESET_FIELD_MIN_WIDTH)
+                            .child(semantics::input(
+                                "preset-name",
+                                "Preset Name",
+                                &self.style.name,
+                                cx,
+                                Field::input(ui, FieldKind::Settings, Input::new(&self.style.name)),
+                            )),
+                    )
                     .child(
                         Button::new("save-preset")
+                            .design(ButtonSize::Compact)
                             .compact()
                             .label("Save Preset")
                             .accessible()
@@ -467,6 +392,7 @@ impl Settings {
                     )
                     .child(
                         Button::new("import-preset")
+                            .design(ButtonSize::Compact)
                             .compact()
                             .label("Import")
                             .accessible()
@@ -483,6 +409,7 @@ impl Settings {
                     .child(p.name.clone())
                     .child(
                         Button::new(("apply-preset", i))
+                            .design(ButtonSize::Compact)
                             .compact()
                             .label("Apply")
                             .accessible_as(Role::Button, format!("Apply {name}"))
@@ -492,6 +419,7 @@ impl Settings {
                     )
                     .child(
                         Button::new(("export-preset", i))
+                            .design(ButtonSize::Compact)
                             .compact()
                             .label("Export")
                             .accessible_as(Role::Button, format!("Export {name}"))
@@ -501,6 +429,7 @@ impl Settings {
                     )
                     .child(
                         Button::new(("remove-preset", i))
+                            .design(ButtonSize::Compact)
                             .compact()
                             .label("Remove")
                             .accessible_as(Role::Button, format!("Remove {name}"))
@@ -511,6 +440,7 @@ impl Settings {
         if let Some(folder) = self.folder.clone() {
             body = body.child(
                 Button::new("customize-this-folder")
+                    .design(ButtonSize::Settings)
                     .label("Customize This Connected Folder")
                     .accessible()
                     .on_click(cx.listener(move |s, _, _, cx| {
@@ -536,30 +466,38 @@ fn choice_text(key: &str, value: &str, label: &str) -> String {
     label.to_owned()
 }
 fn preview() -> Div {
-    let size = (app::text_size() - 3.).clamp(10., 15.);
+    let ui = app::ui();
     let file_line = |name: &'static str, date: &'static str, icon: &'static str, selected: bool| {
         row()
             .gap_1()
             .px_1()
-            .h(px(size + 10.))
+            .h(AppearancePreview::file_height(ui))
             .rounded_sm()
             .when(selected, |r| {
                 r.bg(crate::appearance::rgb(Color::ActiveSelection))
                     .text_color(gpui::rgb(app::selection_text()))
             })
-            .child(gpui::svg().path(icon).size(px(size + 2.)).text_color(rgb(
-                if icon == "folder" {
-                    Color::AccentText
-                } else {
-                    Color::Text
-                },
-            )))
+            .child(
+                gpui::svg()
+                    .path(icon)
+                    .size(AppearancePreview::file_glyph(ui))
+                    .text_color(rgb(if icon == "folder" {
+                        Color::AccentText
+                    } else {
+                        Color::Text
+                    })),
+            )
             .child(div().min_w_0().flex_1().truncate().child(name))
-            .child(div().w(px(85.)).truncate().child(date))
+            .child(
+                div()
+                    .w(AppearancePreview::DATE_COLUMN)
+                    .truncate()
+                    .child(date),
+            )
     };
     let sidebar = col()
         .gap_1()
-        .w(px(108.))
+        .w(AppearancePreview::SIDEBAR)
         .p_2()
         .flex_shrink_0()
         .rounded_md()
@@ -571,7 +509,7 @@ fn preview() -> Div {
                 .child(
                     gpui::svg()
                         .path("folder")
-                        .size(px(13.))
+                        .size(ui.metrics.font(Text::Body))
                         .text_color(rgb(Color::PreviewWorkshop)),
                 )
                 .child("Workshop"),
@@ -582,7 +520,7 @@ fn preview() -> Div {
                 .child(
                     gpui::svg()
                         .path("folder")
-                        .size(px(13.))
+                        .size(ui.metrics.font(Text::Body))
                         .text_color(rgb(Color::PreviewGarden)),
                 )
                 .child("Garden"),
@@ -593,9 +531,11 @@ fn preview() -> Div {
         .gap_1()
         .p_1()
         .child(
-            row()
-                .child(div().flex_1().child(note("Name")))
-                .child(div().w(px(85.)).child(note("Date Modified"))),
+            row().child(div().flex_1().child(note("Name"))).child(
+                div()
+                    .w(AppearancePreview::DATE_COLUMN)
+                    .child(note("Date Modified")),
+            ),
         )
         .child(file_line(
             "Notes.md",
@@ -609,12 +549,12 @@ fn preview() -> Div {
         col()
             .min_w_0()
             .flex_1()
-            .max_w(px(150.))
+            .max_w(AppearancePreview::REPLY_COLUMN)
             .gap_1()
             .p_2()
             .bg(crate::appearance::rgb(Color::Panel))
             .font_family(app::reading_family())
-            .text_size(px((app::reading_size() - 3.).clamp(10., 16.)))
+            .map(|label| AppearancePreview::reading_text(label, app::reading_size()))
             .child(
                 div()
                     .w_full()
@@ -636,21 +576,8 @@ fn preview() -> Div {
                     .px_2()
                     .child(note("Reply")),
             );
-    div()
-        .flex()
-        .w_full()
-        .h(px(166.))
-        .min_w_0()
-        .gap_1()
-        .p_1()
-        .rounded_md()
-        .overflow_hidden()
-        .border_1()
-        .border_color(crate::appearance::rgb(Color::Border))
-        .bg(crate::appearance::rgb(Color::Window))
+    AppearancePreview::layout(ui, rgb(Color::Window))
         .font_family(app::interface_family())
-        .text_size(px(size))
-        .text_color(crate::appearance::rgb(Color::Text))
         .child(sidebar)
         .child(table)
         .child(chat)

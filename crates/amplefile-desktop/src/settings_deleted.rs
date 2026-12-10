@@ -1,6 +1,7 @@
 use super::*;
 use crate::semantics::{self, Description};
 use accesskit::{Action, Role};
+use amplefile_desktop::ui::NumberField;
 use chrono::{DateTime, Local};
 fn date(value: &Value, pattern: &str) -> String {
     value
@@ -127,41 +128,49 @@ impl Settings {
             self.retention_loaded = Some(days);
         }
         let changed = self.retention_field.read(cx).value().trim() != days.to_string();
-        let mut body = settings_card().p(px(14.)).gap(px(9.)).child(
-            row()
+        let ui = crate::appearance::ui();
+        let input = semantics::input(
+            "deleted-retention",
+            "Keep Deleted Items",
+            &self.retention_field,
+            cx,
+            NumberField::input(ui, Input::new(&self.retention_field).disabled(self.busy)),
+        )
+        .properties(|node| {
+            node.set_role(Role::SpinButton);
+            node.set_min_numeric_value(1.);
+            node.set_max_numeric_value(365.);
+            node.set_numeric_value_step(1.);
+            if let Ok(value) = self.retention_field.read(cx).value().parse::<u32>() {
+                node.set_numeric_value(f64::from(value));
+            }
+            if self.busy {
+                node.set_disabled();
+                node.set_read_only();
+                node.remove_action(Action::SetValue);
+            }
+        });
+        let field = NumberField::render(
+            ui,
+            input,
+            self.busy,
+            cx.listener(|settings, step, w, cx| settings.step_retention(*step, w, cx)),
+        );
+        let mut body = settings_card().p(SPACE_14).gap(SPACE_14).child(
+            ui.metrics
+                .text(row(), Text::Compact)
+                .gap(SPACE_8)
                 .flex_wrap()
-                .child("Keep Deleted Items")
                 .child(
-                    div().w(px(112.)).child(
-                        semantics::input(
-                            "deleted-retention",
-                            "Keep Deleted Items",
-                            &self.retention_field,
-                            cx,
-                            gpui_component::input::NumberInput::new(&self.retention_field)
-                                .disabled(self.busy),
-                        )
-                        .properties(|node| {
-                            node.set_role(Role::SpinButton);
-                            node.set_min_numeric_value(1.);
-                            node.set_max_numeric_value(365.);
-                            node.set_numeric_value_step(1.);
-                            if let Ok(value) = self.retention_field.read(cx).value().parse::<u32>()
-                            {
-                                node.set_numeric_value(f64::from(value));
-                            }
-                            if self.busy {
-                                node.set_disabled();
-                                node.set_read_only();
-                                node.remove_action(Action::SetValue);
-                            }
-                        }),
-                    ),
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Keep Deleted Items"),
                 )
-                .child("days")
+                .child(field)
+                .child(note("days"))
                 .child(
                     settings_action("save-retention", "Save")
-                        .min_w(px(44.))
+                        .min_w(RETENTION_SAVE_MIN_WIDTH)
                         .disabled(self.busy || !changed)
                         .on_click(cx.listener(|s, _, _, cx| s.save_retention(cx))),
                 ),
@@ -191,6 +200,7 @@ impl Settings {
                 let key = id.clone();
                 actions = actions.child(
                     Button::new(("retry-transfer", i))
+                        .design(ButtonSize::Compact)
                         .compact()
                         .label("Try Again")
                         .accessible_as(Role::Button, format!("Try Again · {name}"))
@@ -203,6 +213,7 @@ impl Settings {
                 let key = id.clone();
                 actions = actions.child(
                     Button::new(("restore", i))
+                        .design(ButtonSize::Compact)
                         .compact()
                         .label("Restore")
                         .accessible_as(Role::Button, format!("Restore {name}"))
@@ -217,6 +228,7 @@ impl Settings {
             }
             actions = actions.child(
                 Button::new(("delete-now", i))
+                    .design(ButtonSize::Compact)
                     .compact()
                     .label("Delete Now")
                     .accessible_as(Role::Button, format!("Delete {name} Now"))
@@ -241,6 +253,26 @@ impl Settings {
         }
         body
     }
+    fn step_retention(&mut self, step: i64, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.page != Page::RecentlyDeleted {
+            return;
+        }
+        let current = self
+            .retention_field
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .or_else(|| self.data["retentionDays"].as_i64())
+            .unwrap_or(30);
+        let next = current.saturating_add(step).clamp(1, 365);
+        self.retention_field.update(cx, |field, cx| {
+            field.focus(w, cx);
+            field.set_value(next.to_string(), w, cx);
+        });
+    }
+
     pub(super) fn save_retention(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -273,9 +305,9 @@ impl Settings {
         };
         let name = item["name"].as_str().unwrap_or(id.as_str());
         let view = cx.weak_entity();
-        crate::dialog::FileDialog::new(
+        crate::dialog::FileDialog::message(
             format!("Delete “{name}” for Good?"),
-            || "This permanently removes the item from Recently Deleted. This cannot be undone.",
+            "This permanently removes the item from Recently Deleted. This cannot be undone.",
         )
         .confirm(
             "Delete Now",

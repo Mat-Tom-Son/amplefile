@@ -25,6 +25,10 @@ pub(super) mod search_page;
 mod shell;
 use super::*;
 use crate::appearance::{rgb, theme};
+use amplefile_desktop::ui::{
+    ButtonSize, Card, Field, FieldKind, IconButton, IconButtonSize, ListBox, ModelColumns,
+    SegmentedControl, Select, SettingsPane, SettingsRow, tokens::*,
+};
 use amplefile_engine::{HarnessModels, HarnessReadiness, ModelChoice};
 use amplefile_host::{ComputerControlAction, HostClient, ManagementAct, Surface};
 #[path = "settings_connect_ai.rs"]
@@ -138,19 +142,13 @@ fn page_panel_id() -> accesskit::NodeId {
 }
 
 fn col() -> Div {
-    div().flex().flex_col().gap(px(9.))
+    div().flex().flex_col().gap(SPACE_9)
 }
 fn row() -> Div {
-    div().flex().items_center().gap(px(7.))
+    div().flex().items_center().gap(SPACE_7)
 }
 pub(super) fn settings_card() -> Div {
-    col()
-        .gap_0()
-        .w_full()
-        .rounded(px(9.))
-        .border_1()
-        .border_color(rgb(Color::CardBorder))
-        .bg(rgb(Color::Card))
+    Card::render(crate::appearance::ui(), std::iter::empty::<Div>()).w_full()
 }
 pub(super) fn settings_action(
     id: impl Into<gpui::ElementId>,
@@ -158,20 +156,9 @@ pub(super) fn settings_action(
 ) -> Button {
     let label = label.into();
     Button::new(id)
-        .accessible_as(accesskit::Role::Button, label.clone())
-        .xsmall()
-        .min_w(px(96.))
-        .h(px(27.))
-        .rounded(theme::CONTROL_RADIUS)
-        .bg(rgb(Color::Button))
-        .border_1()
-        .border_color(rgb(Color::Border))
-        .child(
-            div()
-                .line_height(px(16.))
-                .text_size(px(crate::appearance::text_size()))
-                .child(label),
-        )
+        .design(ButtonSize::Settings)
+        .accessible()
+        .label(label)
 }
 enum AutomationChange {
     EnableProposal(String),
@@ -221,13 +208,10 @@ impl AutomationChange {
 }
 
 pub(super) fn settings_heading(label: impl Into<gpui::SharedString>) -> Div {
-    div()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(crate::appearance::text_size()))
-        .child(label.into())
+    SettingsRow::heading(crate::appearance::ui(), label)
 }
 pub(super) fn note(s: impl Into<gpui::SharedString>) -> Div {
-    div().text_color(rgb(Color::TextMuted)).child(s.into())
+    SettingsRow::description(crate::appearance::ui(), s)
 }
 fn harness_status(readiness: HarnessReadiness) -> &'static str {
     match readiness {
@@ -531,7 +515,7 @@ impl Settings {
         );
     }
     fn providers(&self, cx: &Context<Self>) -> Div {
-        let mut section = col().gap(px(8.)).child(
+        let mut section = col().gap(SPACE_8).child(
             Description::new("agent-apps-heading", Role::Heading, "AI Agent Apps")
                 .wrap(settings_heading("AI Agent Apps")),
         );
@@ -563,7 +547,7 @@ impl Settings {
             section = section.child(list);
         }
         col()
-            .gap(px(20.))
+            .gap(SPACE_20)
             .child(section)
             .child(self.image_providers(cx))
     }
@@ -575,21 +559,22 @@ impl Render for Settings {
         {
             self.reload_presets();
         }
-        let width = (f32::from(w.viewport_size().width) - 48.).min(theme::SETTINGS_WIDTH);
-        let narrow = width < 700.;
+        let width = w.viewport_size().width;
+        let narrow = SettingsPane::is_narrow(width);
+        let content_width = SettingsPane::content_width(width);
         self.update_navigation_layout(w, cx);
         let nav = self.navigation(narrow, cx);
         let inner = if self.read_failed && self.data.is_null() && !self.page.inline_read_error() {
             div()
         } else {
             match self.page {
-                Page::Models => self.model(width - if narrow { 48. } else { 244. }, cx),
+                Page::Models => self.model(f32::from(content_width), cx),
                 Page::Providers => self.providers(cx),
                 Page::ComputerControl => self.computer(cx),
                 Page::Appearance => self.appearance(cx),
                 Page::Search => search_page::render(self, cx),
                 Page::CommandLine => self.command_line(cx),
-                Page::Automations => self.automations(width - if narrow { 48. } else { 244. }, cx),
+                Page::Automations => self.automations(content_width, cx),
                 #[cfg(target_os = "linux")]
                 Page::FileManager => crate::linux_integration::render(self, cx),
                 Page::RecentlyDeleted => self.recently_deleted(w, cx),
@@ -605,14 +590,7 @@ impl Render for Settings {
             })
             .into_any_element();
         let content = self.content(narrow, inner, cx);
-        div()
-            .size_full()
-            .flex()
-            .when(narrow, |d| d.flex_col())
-            .bg(rgb(Color::Panel))
-            .rounded(theme::DIALOG_RADIUS)
-            .text_color(rgb(Color::Text))
-            .text_size(px(crate::appearance::text_size()))
+        SettingsPane::frame(crate::appearance::ui(), narrow, rgb(Color::Panel))
             .font_family(crate::appearance::interface_family())
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, w, cx| {
@@ -752,31 +730,6 @@ fn open_in(
             }
         })
         .detach();
-        cx.subscribe_in(
-            &retention_field,
-            w,
-            |settings: &mut Settings, field, event, w, cx| {
-                use gpui_component::input::{NumberInputEvent, StepAction};
-                if settings.busy || settings.page != Page::RecentlyDeleted {
-                    return;
-                }
-                let current = field
-                    .read(cx)
-                    .value()
-                    .trim()
-                    .parse::<i64>()
-                    .ok()
-                    .or_else(|| settings.data["retentionDays"].as_i64())
-                    .unwrap_or(30);
-                let next = match event {
-                    NumberInputEvent::Step(StepAction::Increment) => current.saturating_add(1),
-                    NumberInputEvent::Step(StepAction::Decrement) => current.saturating_sub(1),
-                }
-                .clamp(1, 365);
-                field.update(cx, |state, cx| state.set_value(next.to_string(), w, cx));
-            },
-        )
-        .detach();
         let focus = cx.focus_handle();
         let view = Settings {
             navigation: shell::Navigation::new(cx),
@@ -847,7 +800,7 @@ fn open_in(
         let view = view.clone();
         move || view.clone()
     })
-    .surface(theme::SETTINGS_WIDTH, theme::SETTINGS_HEIGHT)
+    .surface(SETTINGS_WIDTH, SETTINGS_HEIGHT)
     .settings(view.clone())
     .show(w, cx);
     w.defer(cx, move |w, cx| {

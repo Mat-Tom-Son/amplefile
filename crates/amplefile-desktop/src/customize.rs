@@ -5,7 +5,11 @@ use crate::controls::Button;
 use amplefile_core::{
     IndexActivity, RoleFields, SmartSearchMode, SmartSearchStatus, read_appearance,
 };
-use amplefile_desktop::ui::{icons::glyph as control_glyph, tokens};
+use amplefile_desktop::ui::tokens::*;
+use amplefile_desktop::ui::{
+    ButtonSize, Card, CustomizePane, Field, FieldKind, IconButton, IconButtonSize, Select,
+    SettingsPane, SettingsRow, tokens,
+};
 use amplefile_host::{AppearanceAct, FolderAct, HostClient, Surface, WindowAction};
 use gpui::{FontWeight, div};
 use gpui_component::Disableable as _;
@@ -493,7 +497,20 @@ impl Customize {
 }
 impl Render for Customize {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let frame = div()
+        let ui = crate::appearance::ui();
+        let close_label = "Close Customize Connected Folder";
+        let close = crate::semantics::Description::new(
+            "close-customize",
+            accesskit::Role::Button,
+            close_label,
+        )
+        .press(
+            IconButton::new(ui, "close-customize", close_label, "close")
+                .size(IconButtonSize::SettingsClose)
+                .build(),
+            cx.listener(|view, _, w, cx| view.close(w, cx)),
+        );
+        let frame = SettingsPane::frame(ui, true, rgb(Color::Panel))
             .id("customize")
             .key_context("FileDialog")
             .track_focus(&self.focus)
@@ -501,36 +518,11 @@ impl Render for Customize {
                 cx.stop_propagation();
                 view.escape(w, cx);
             }))
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(px(7.))
-            .p(px(18.))
-            .bg(rgb(Color::Window))
-            .text_color(rgb(Color::Text))
-            .text_size(px(13.))
-            .child(
-                div()
-                    .relative()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(17.))
-                    .child("Customize Connected Folder")
-                    .child(
-                        Button::new("close-customize")
-                            .absolute()
-                            .right_0()
-                            .top_0()
-                            .size(px(22.))
-                            .ghost()
-                            .tooltip("Close Customize Connected Folder")
-                            .child(control_glyph("close", tokens::SMALL_ICON))
-                            .accessible_as(
-                                accesskit::Role::Button,
-                                "Close Customize Connected Folder",
-                            )
-                            .on_click(cx.listener(|view, _, w, cx| view.close(w, cx))),
-                    ),
-            )
+            .child(SettingsPane::page_header(
+                ui,
+                "Customize Connected Folder",
+                Some(close),
+            ))
             .child(self.identity(cx));
         let frame = frame.when(self.contrast_warning, |frame| {
             let warning = "Choose a higher-contrast accent.";
@@ -546,16 +538,8 @@ impl Render for Customize {
         if !self.loaded {
             return frame.child(self.notice.clone().unwrap_or_else(|| "Loading…".into()));
         }
-        let mut body = div()
-            .id("customize-sections")
-            .track_scroll(&self.scroll)
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .gap(px(14.))
-            .child(self.icon_picker.render(self, cx))
+        let mut body = CustomizePane::sections(&self.scroll)
+            .child(self.icon_picker.render(self, w.viewport_size().width, cx))
             .child(self.color_section(cx));
         if self.search_first && (self.search.is_some() || self.search_error.is_some()) {
             self.search_first = false;
@@ -710,7 +694,7 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
     let closing = view.downgrade();
     let weak = closing.clone();
     let dialog = crate::dialog::FileDialog::new("Customize Connected Folder", move || view.clone())
-        .surface(560., 680.)
+        .surface(tokens::CUSTOMIZE_WIDTH, tokens::CUSTOMIZE_HEIGHT)
         .owned_by(owner)
         .initial_focus(focus)
         .close_with_tab_shortcut()

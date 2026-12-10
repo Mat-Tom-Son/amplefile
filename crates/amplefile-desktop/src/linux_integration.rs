@@ -1,5 +1,6 @@
 use super::*;
 use crate::appearance::theme::Color;
+use amplefile_desktop::ui::tokens::SETTINGS_COMMAND_WIDTH;
 use amplefile_platform::linux_file_manager::{
     LinuxFileManager, Setting, ShowFiles, ShowFilesState,
 };
@@ -241,7 +242,7 @@ fn show_files_row(
                         "toggle-show-files",
                         if enabled { "Turn On" } else { "Turn Off" },
                     )
-                    .w(px(120.0))
+                    .w(SETTINGS_COMMAND_WIDTH)
                     .flex_shrink_0()
                     .disabled(busy)
                     .on_click(
@@ -432,7 +433,7 @@ pub fn render(
                                     ("desktop-setting", index),
                                     if enabled { "Turn Off" } else { "Turn On" },
                                 )
-                                .w(px(120.))
+                                .w(SETTINGS_COMMAND_WIDTH)
                                 .flex_shrink_0()
                                 .disabled(settings.busy || row.disabled(&settings.data))
                                 .accessible_as(accesskit::Role::Switch, label)

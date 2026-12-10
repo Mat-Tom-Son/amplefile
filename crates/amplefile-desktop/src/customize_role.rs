@@ -97,9 +97,10 @@ impl Customize {
     }
 
     pub(super) fn role_section(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let mut content = column().gap(px(8.)).child(
+        let ui = crate::appearance::ui();
+        let mut content = column().gap(SPACE_8).child(
             row()
-                .gap(px(5.))
+                .gap(SPACE_5)
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("Role"))
                 .child(info_note("role-note", "About Role", ROLE_NOTE)),
         );
@@ -112,6 +113,7 @@ impl Customize {
                 )
                 .child(
                     Button::new("retry-role")
+                        .design(ButtonSize::Settings)
                         .label("Try Again")
                         .accessible()
                         .on_click(cx.listener(|view, _, w, cx| view.retry_role(w, cx))),
@@ -131,7 +133,11 @@ impl Customize {
                     "Purpose",
                     purpose,
                     cx,
-                    Input::new(purpose).w_full().disabled(self.busy),
+                    Field::input(
+                        ui,
+                        FieldKind::Multiline,
+                        Input::new(purpose).disabled(self.busy),
+                    ),
                 ));
             for (index, label) in LISTS.into_iter().enumerate() {
                 let entries = &draft.entries[index];
@@ -139,16 +145,21 @@ impl Customize {
                 for (i, input) in entries.iter().enumerate() {
                     content = content.child(
                         row()
-                            .gap(px(5.))
+                            .gap(SPACE_5)
                             .child(div().flex_1().min_w_0().child(semantics::input(
                                 ("role-entry", index * LIST_LIMIT + i),
                                 format!("{label}, entry {}", i + 1),
                                 input,
                                 cx,
-                                Input::new(input).w_full().disabled(self.busy),
+                                Field::input(
+                                    ui,
+                                    FieldKind::Customize,
+                                    Input::new(input).disabled(self.busy),
+                                ),
                             )))
                             .child(
                                 Button::new(("remove-role-entry", index * LIST_LIMIT + i))
+                                    .design(ButtonSize::Compact)
                                     .compact()
                                     .ghost()
                                     .label("Remove")
@@ -171,6 +182,7 @@ impl Customize {
                 }
                 content = content.child(
                     Button::new(("add-role-entry", index))
+                        .design(ButtonSize::Compact)
                         .compact()
                         .ghost()
                         .label("Add Entry")
@@ -191,9 +203,10 @@ impl Customize {
             }
             content = content.child(
                 row()
-                    .gap(px(5.))
+                    .gap(SPACE_5)
                     .child(
                         Button::new("cancel-role")
+                            .design(ButtonSize::Compact)
                             .label("Cancel")
                             .compact()
                             .accessible()
@@ -202,6 +215,7 @@ impl Customize {
                     )
                     .child(
                         Button::new("save-role")
+                            .design(ButtonSize::Compact)
                             .label(if self.role_saving {
                                 "Saving…"
                             } else {
@@ -224,7 +238,7 @@ impl Customize {
                     .any(|list| list.as_ref().is_some_and(|list| !list.is_empty()));
             content = content.child(
                 row()
-                    .gap(px(8.))
+                    .gap(SPACE_8)
                     .justify_between()
                     .child(caption(
                         purpose
@@ -237,6 +251,7 @@ impl Customize {
                     ))
                     .child(
                         Button::new("edit-role")
+                            .design(ButtonSize::Compact)
                             .label(if exists { "Edit" } else { "Add Role" })
                             .compact()
                             .accessible_as(

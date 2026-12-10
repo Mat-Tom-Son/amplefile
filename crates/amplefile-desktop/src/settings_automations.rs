@@ -7,7 +7,7 @@ pub(super) mod detail;
 #[path = "automation_progress.rs"]
 pub(super) mod progress;
 impl Settings {
-    pub(super) fn automations(&self, width: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn automations(&self, width: gpui::Pixels, cx: &Context<Self>) -> Div {
         let mut body = col();
         if self.busy && !self.data.is_object() {
             return body.child("Loading Automations…");
@@ -31,6 +31,7 @@ impl Settings {
                         .child(
                             row().child(
                                 Button::new("retry-automation-read")
+                                    .design(ButtonSize::Compact)
                                     .small()
                                     .label("Try Again")
                                     .accessible()
@@ -95,6 +96,7 @@ impl Settings {
                     card = card.child(
                         row().child(div().min_w_0().flex_1().child(name)).child(
                             Button::new(("enable-proposal", i))
+                                .design(ButtonSize::Compact)
                                 .small()
                                 .label(action)
                                 .accessible()
@@ -142,28 +144,31 @@ impl Settings {
         let selected = details["automationId"].as_str();
         let filters = self.automation_filters();
         if !filters.is_empty() {
-            let mut chips = row().flex_wrap();
+            let ui = crate::appearance::ui();
+            let mut chips = SegmentedControl::layout(ui).flex_wrap();
             for (i, (id, name)) in filters.into_iter().enumerate() {
                 chips = chips.child(
-                    Button::new(("automation-filter", i))
-                        .small()
-                        .accessible_as(Role::Button, name.clone())
-                        .accessible_properties({
-                            let selected = self.automation_folder == id;
-                            move |node| node.set_toggled(selected.into())
-                        })
-                        .label(name)
-                        .selected(self.automation_folder == id)
-                        .on_click(
-                            cx.listener(move |s, _, _, cx| s.filter_automations(id.clone(), cx)),
-                        ),
+                    SegmentedControl::segment(
+                        ui,
+                        Button::new(("automation-filter", i)).ghost(),
+                        self.automation_folder == id,
+                    )
+                    .accessible_as(Role::Button, name.clone())
+                    .accessible_properties({
+                        let selected = self.automation_folder == id;
+                        move |node| node.set_toggled(selected.into())
+                    })
+                    .label(name)
+                    .selected(self.automation_folder == id)
+                    .on_click(cx.listener(move |s, _, _, cx| s.filter_automations(id.clone(), cx))),
                 );
             }
             body = body.child(settings_heading("Connected Folders")).child(
                 Description::new("automation-filters", Role::Group, "Connected Folder").wrap(chips),
             );
         }
-        let list_width = px(if width >= 490. { 172. } else { width });
+        let ui = crate::appearance::ui();
+        let list_width = SettingsPane::automation_rail_width(width);
         let mut choices = col()
             .w(list_width)
             .gap_1()
@@ -221,13 +226,13 @@ impl Settings {
                         .ghost()
                         .justify_start()
                         .w_full()
-                        .h(px(crate::appearance::text_size() * 4.5 + 8.))
+                        .h(ui.metrics.automation_tile())
                         .selected(selected == Some(id.as_str()))
                         .accessible_as(Role::ListBoxOption, title.clone())
                         .accessible_properties(move |node| node.set_description(description))
                         .child(
                             col()
-                                .w(list_width - px(24.))
+                                .w(list_width - SPACE_24)
                                 .min_w_0()
                                 .gap_0()
                                 .child(
@@ -302,6 +307,7 @@ impl Settings {
             }
             let mut actions = row().flex_wrap().child(
                 Button::new("edit-with-agent")
+                    .design(ButtonSize::Settings)
                     .label("Edit with AmpleFile Agent")
                     .accessible()
                     .on_click(cx.listener(|s, _, _, cx| s.edit_automation(cx))),
@@ -354,6 +360,7 @@ impl Settings {
                     .unwrap_or(if enabled { "Turn Off" } else { "Turn On" });
                 actions = actions.child(
                     Button::new("enable-automation")
+                        .design(ButtonSize::Settings)
                         .label(action)
                         .accessible()
                         .disabled(self.busy)
@@ -377,6 +384,7 @@ impl Settings {
                     .unwrap_or("Delete");
                 actions = actions.child(
                     Button::new("delete-automation")
+                        .design(ButtonSize::Settings)
                         .label(action)
                         .accessible()
                         .disabled(self.busy)
@@ -445,8 +453,8 @@ impl Settings {
         }
         let workbench = row()
             .items_start()
-            .gap(px(14.))
-            .when(width < 490., |view| view.flex_col())
+            .gap(SPACE_14)
+            .when(width < SETTINGS_AUTOMATION_SPLIT, |view| view.flex_col())
             .child(
                 Description::new("automation-list", Role::ListBox, "Automations")
                     .focused_with(self.automation_list_focus.clone())

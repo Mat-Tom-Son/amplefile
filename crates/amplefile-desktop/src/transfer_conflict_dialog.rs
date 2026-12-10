@@ -1,14 +1,14 @@
 use super::{Placement, *};
-use crate::appearance::theme::Color;
 use crate::menus::{PopupMenu, PopupMenuItem};
 use crate::semantics;
 use crate::{controls::Button, dialog::FileDialog};
 use accesskit::Role;
 use amplefile_core::{ConflictChoice, ConflictPolicy, InsideChoice};
-use amplefile_desktop::ui::{icons, tokens};
+use amplefile_desktop::ui::tokens::*;
+use amplefile_desktop::ui::{ButtonSize, DialogFrame, Select, icons, tokens};
 use chrono::{DateTime, Local};
 use gpui::{KeyBinding, actions};
-use gpui_component::{ActiveTheme, Selectable, StyledExt, h_flex, v_flex};
+use gpui_component::{Selectable, h_flex, v_flex};
 use serde::Deserialize;
 
 actions!(transfer_conflicts, [KeepBoth]);
@@ -244,13 +244,8 @@ impl Render for Conflicts {
             Placement::Extract(_) => "From Archive",
         };
         let now = Local::now();
-        let item = |title, file| {
-            h_flex()
-                .gap_2()
-                .justify_between()
-                .child(title)
-                .child(item_line(file, now))
-        };
+        let ui = crate::appearance::ui();
+        let item = |title, file| DialogFrame::conflict_item(ui, title, item_line(file, now));
         let remaining = self.review.conflicts.len() - self.decisions.cursor;
         let heading = format!(
             "“{}” already exists in {}",
@@ -261,28 +256,19 @@ impl Render for Conflicts {
         } else {
             "Keep Both gives the incoming item a new name."
         };
-        let mut body = v_flex()
-            .gap(px(12.))
-            .px(px(20.))
-            .pt(px(18.))
-            .pb(px(20.))
-            .text_size(px(crate::appearance::text_size()))
-            .bg(crate::appearance::rgb(Color::Card))
-            .rounded(crate::appearance::theme::DIALOG_RADIUS)
-            .text_color(crate::appearance::rgb(Color::Text))
-            .child(semantics::text(
-                "conflict-item",
-                heading.clone(),
-                div().font_semibold().child(heading.clone()),
+        let mut body = DialogFrame::chrome(ui, v_flex())
+            .child(DialogFrame::header(
+                ui,
+                semantics::Description::new("conflict-item", Role::Heading, heading.clone())
+                    .wrap(div().child(heading.clone())),
+                None::<gpui::Div>,
+                true,
             ))
-            .child(
-                div()
-                    .text_color(crate::appearance::rgb(Color::TextMuted))
-                    .child(detail),
-            )
+            .child(DialogFrame::paragraph(ui, detail))
             .child(
                 v_flex()
-                    .gap_1()
+                    .gap(SPACE_8)
+                    .mb(SPACE_12)
                     .child(item("Existing Item", &conflict.existing))
                     .child(item(verb, &conflict.source)),
             );
@@ -299,10 +285,8 @@ impl Render for Conflicts {
                     .justify_between()
                     .child(caption.clone())
                     .child(
-                        Button::new("inside-conflicts")
-                            .compact()
-                            .label(selected)
-                            .child(icons::glyph("chevron-down", tokens::SPACE_12))
+                        Select::style(ui, Button::new("inside-conflicts"))
+                            .child(Select::label(ui, selected))
                             .dropdown_menu(caption, move |mut menu: PopupMenu, _, _| {
                                 for (choice, label) in INSIDE {
                                     let view = view.clone();
@@ -350,10 +334,11 @@ impl Render for Conflicts {
             );
         }
 
-        let mut footer = h_flex()
-            .gap_2()
+        let mut footer = DialogFrame::footer()
+            .flex_wrap()
             .child(
                 Button::new("stop-transfer")
+                    .design(ButtonSize::Dialog)
                     .accessible()
                     .compact()
                     .label("Stop")
@@ -366,6 +351,7 @@ impl Render for Conflicts {
             }
             let primary = choice == ConflictChoice::KeepBoth;
             let button = Button::new(label)
+                .design(ButtonSize::Dialog)
                 .accessible()
                 .compact()
                 .label(label)
@@ -378,14 +364,16 @@ impl Render for Conflicts {
                 div()
                     .id(label)
                     .when(primary, |d| {
-                        d.key_context("TransferConflict")
-                            .track_focus(&self.focus)
-                            .rounded(px(6.))
-                            .focus(|style| style.border_1().border_color(cx.theme().ring))
-                            .on_action(cx.listener(|s, _: &KeepBoth, w, cx| {
+                        DialogFrame::conflict_focus(
+                            ui,
+                            d.key_context("TransferConflict").track_focus(&self.focus),
+                        )
+                        .on_action(cx.listener(
+                            |s, _: &KeepBoth, w, cx| {
                                 s.answer(ConflictChoice::KeepBoth, w, cx);
                                 cx.stop_propagation();
-                            }))
+                            },
+                        ))
                     })
                     .child(button),
             );
@@ -419,7 +407,7 @@ pub(super) fn open(
         let view = view.clone();
         move || view.clone()
     })
-    .custom_sheet(520.)
+    .custom_sheet(amplefile_desktop::ui::tokens::CONFLICT_DIALOG_WIDTH)
     .show(w, cx);
     w.defer(cx, move |w, cx| view.read(cx).focus.focus(w));
     Ok(())

@@ -224,7 +224,7 @@ impl Settings {
                     .wrap(settings_heading(self.computer_title())),
             )
             .child(actions);
-        let mut body = col().gap(px(10.)).child(heading);
+        let mut body = settings_card().p(SPACE_14).gap(SPACE_10).child(heading);
         if let Some(detail) = self.data["detail"].as_str() {
             body = body.child(semantics::text(
                 "computer-detail",

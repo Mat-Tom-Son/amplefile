@@ -319,9 +319,9 @@ pub(crate) trait ProviderSurface: Sized + 'static {
     ) -> Button {
         let b = settings_action(id, label);
         if self.compact_providers() {
-            b.min_w(px(76.)).h(px(27.))
+            b.min_w(PROVIDER_ACTION_MIN_WIDTH)
         } else {
-            b
+            b.min_w(PROVIDER_DETAIL_ACTION_MIN_WIDTH)
         }
     }
     fn setup_controls(&self, models: &HarnessModels, cx: &Context<Self>) -> gpui::Stateful<Div> {
@@ -331,7 +331,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
         let disabled = self.provider_controls().submitting.contains(&h);
         let update = self.provider_controls().updates.get(&h);
         let installed = update.and_then(|u| u.installed_version.as_deref());
-        let mut actions = row().gap(px(5.)).flex_shrink_0();
+        let mut actions = row().gap(SPACE_5).flex_shrink_0();
         if let Some(op) = active {
             let id = op.id;
             actions = actions.child(
@@ -426,6 +426,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                             )
                             .child(
                                 Button::new(("copy-terminal-command", h as usize))
+                                    .design(ButtonSize::Compact)
                                     .compact()
                                     .label("Copy")
                                     .accessible_as(
@@ -448,7 +449,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             let id = op.id;
             result = result.child(
                 col()
-                    .gap(px(4.))
+                    .gap(SPACE_4)
                     .child(note("Code or full URL from the Antigravity sign-in page"))
                     .child(
                         row()
@@ -459,7 +460,11 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                                         format!("Sign-in code for {}", h.label()),
                                         code,
                                         cx,
-                                        Input::new(code),
+                                        Field::input(
+                                            crate::appearance::ui(),
+                                            FieldKind::Settings,
+                                            Input::new(code),
+                                        ),
                                     )
                                     .properties(|node| {
                                         node.set_role(accesskit::Role::PasswordInput);
@@ -622,6 +627,7 @@ fn provider_row_layout(
     actions: Div,
     compact: bool,
 ) -> Div {
+    let ui = crate::appearance::ui();
     let name = name.into();
     let status_id = SharedString::from(format!("provider-status-{name}"));
     let summary = format!("{name}, {status}");
@@ -639,31 +645,26 @@ fn provider_row_layout(
             .border_b_1()
             .border_color(crate::appearance::rgb(Color::Border))
             .child(
-                row()
-                    .gap(px(7.))
-                    .px(px(8.))
-                    .min_h(px(37.))
+                SettingsRow::layout(ui, false)
+                    .gap(SPACE_7)
+                    .px(SPACE_8)
                     .child(
-                        div()
-                            .text_size(px(13.))
+                        ui.metrics
+                            .text(div(), Text::Settings)
                             .font_weight(FontWeight::MEDIUM)
                             .child(name),
                     )
                     .child(
-                        div()
+                        ui.ellipsis(short.to_owned(), Text::Description)
                             .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(crate::appearance::rgb(Color::TextMuted))
-                            .text_size(px(12.))
-                            .child(short.to_owned()),
+                            .text_color(ui.palette.muted),
                     )
                     .child(crate::semantics::text(
                         status_id,
                         summary,
-                        div()
+                        ui.metrics
+                            .text(div(), Text::Description)
                             .flex_shrink_0()
-                            .text_size(px(12.))
                             .text_color(rgb(if ready {
                                 Color::SuccessText
                             } else {
@@ -671,43 +672,43 @@ fn provider_row_layout(
                             }))
                             .child(status),
                     ))
-                    .child(actions.min_w(px(76.)).justify_end()),
+                    .child(actions.min_w(PROVIDER_ACTION_MIN_WIDTH).justify_end()),
             );
     }
     col()
-        .gap(px(6.))
-        .px(px(14.))
-        .py(px(9.))
-        .line_height(px(crate::appearance::text_size() + 4.))
+        .gap(SPACE_6)
+        .px(SPACE_14)
+        .py(SPACE_9)
+        .line_height(ui.metrics.line(Text::Settings))
         .border_b_1()
         .border_color(crate::appearance::rgb(Color::Border))
         .child(
             row()
-                .gap(px(12.))
+                .gap(SPACE_12)
                 .child(
                     col()
-                        .gap(px(1.))
+                        .gap(SPACE_1)
                         .min_w_0()
                         .flex_1()
                         .child(
-                            div()
-                                .text_size(px(crate::appearance::text_size()))
+                            ui.metrics
+                                .text(div(), Text::Settings)
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(name),
                         )
-                        .child(
-                            note(detail.to_owned())
-                                .text_size(px(crate::appearance::text_size() - 1.)),
-                        ),
+                        .child(note(detail.to_owned())),
                 )
                 .child(crate::semantics::text(
                     status_id,
                     summary,
                     note(status)
                         .flex_shrink_0()
-                        .text_size(px(crate::appearance::text_size() - 1.))
                         .when(ready, |v| v.text_color(rgb(Color::SuccessText))),
                 ))
-                .child(actions.min_w(px(96.)).justify_end()),
+                .child(
+                    actions
+                        .min_w(PROVIDER_DETAIL_ACTION_MIN_WIDTH)
+                        .justify_end(),
+                ),
         )
 }

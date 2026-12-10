@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_component::{
     ActiveTheme, Disableable, Selectable, Sizable, Size,
-    button::{Button as KitButton, ButtonRounded, ButtonVariant, ButtonVariants},
+    button::{Button as KitButton, ButtonVariant, ButtonVariants},
 };
 use std::rc::Rc;
 
@@ -57,6 +57,11 @@ impl Button {
             press_scale: Some(super::FILE_MANAGER_PRESS_SCALE),
             ..Self::new(id)
         }
+    }
+    /// Apply design-system geometry while keeping toolkit keyboard activation
+    /// and the focus handle shared with menus and accessibility.
+    pub fn design(self, size: amplefile_desktop::ui::ButtonSize) -> Self {
+        size.style(crate::appearance::ui(), self)
     }
     pub fn without_press_scale(mut self) -> Self {
         self.press_scale = None;
@@ -108,10 +113,6 @@ impl Button {
     pub fn command_variant(mut self, variant: ButtonVariant) -> Self {
         self.kit = self.kit.with_variant(variant);
         self.variant = variant;
-        self
-    }
-    pub fn rounded(mut self, value: impl Into<ButtonRounded>) -> Self {
-        self.kit = self.kit.rounded(value);
         self
     }
     pub fn tooltip(mut self, value: impl Into<SharedString>) -> Self {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::appearance::theme::Color;
-use crate::controls::ControlFeedback;
+use amplefile_desktop::ui::ShortcutRow;
 use gpui::ScrollHandle;
 
 pub(super) struct Navigation {
@@ -38,27 +38,14 @@ impl Page {
     }
 }
 fn close() -> impl IntoElement {
-    let button = row()
-        .id("close-settings")
-        .size(px(28.))
-        .justify_center()
-        .rounded_full()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .bg(rgb(Color::Button))
-        .text_color(rgb(Color::TextMuted))
-        .cursor_default()
-        .hover(|s| s.bg(rgb(Color::ButtonHover)).text_color(rgb(Color::Text)))
-        .in_focus(|mut style| {
-            style.box_shadow = Some(vec![crate::controls::focus_ring(
-                rgb(Color::AccentText),
-                2.,
-            )]);
-            style
-        })
-        .transition_feedback(110, Some(crate::controls::CONTROL_PRESS_SCALE))
-        .child(gpui::svg().path("close").size(px(14.)))
-        .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close Settings").build(w, cx));
+    let button = IconButton::new(
+        crate::appearance::ui(),
+        "close-settings",
+        "Close Settings",
+        "close",
+    )
+    .size(IconButtonSize::SettingsClose)
+    .build();
     Description::new("close-settings", Role::Button, "Close Settings")
         .press(button, |_, w, cx| crate::dialog::close(w, cx))
 }
@@ -90,24 +77,9 @@ impl Settings {
         });
     }
     pub(super) fn navigation(&self, narrow: bool, cx: &Context<Self>) -> Div {
-        let font = crate::appearance::text_size();
-        let radius = crate::appearance::theme::DIALOG_RADIUS;
-        let rail = div()
-            .flex()
-            .id("settings-nav-pages")
-            .track_scroll(&self.navigation.scroll)
-            .map(|d| {
-                if narrow {
-                    d.flex_row()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_x_scroll()
-                        .items_center()
-                } else {
-                    d.flex_col().h_full().overflow_y_scroll()
-                }
-            })
-            .on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
+        let ui = crate::appearance::ui();
+        let rail = SettingsPane::tabs(&self.navigation.scroll, narrow).on_key_down(cx.listener(
+            |s, e: &gpui::KeyDownEvent, w, cx| {
                 let Some(i) = s.navigation.tabs.iter().position(|tab| tab.is_focused(w)) else {
                     return;
                 };
@@ -122,46 +94,27 @@ impl Settings {
                 };
                 s.select_page(Page::ALL[next], w, cx);
                 cx.stop_propagation();
-            }));
-        let mut rail = rail.gap(px(1.));
+            },
+        ));
+        let mut rail = rail;
         for (i, page) in Page::ALL.iter().copied().enumerate() {
             let selected = page == self.page;
             let focus = &self.navigation.tabs[i];
             let click =
                 std::rc::Rc::new(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx)));
-            let tab = row()
-                .id(("settings-page", i))
-                .flex_shrink_0()
-                .track_focus(&focus.clone().tab_stop(selected))
-                .when(!narrow, |d| d.w_full())
-                .h(px(crate::appearance::row_height() + 2.))
-                .px(px(8.))
-                .gap(px(8.))
-                .rounded(px(7.))
-                .text_size(px(font))
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .text_color(crate::appearance::rgb(Color::Text))
-                .cursor_default()
-                .when(selected, |d| {
-                    d.bg(crate::appearance::rgb(Color::ControlSelected))
-                })
-                .when(!selected, |d| {
-                    d.hover(|s| s.bg(crate::appearance::rgb(Color::ButtonHover)))
-                })
-                .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
-                .transition_feedback(140, None)
-                .child(
-                    gpui::svg()
-                        .path(page.symbol())
-                        .size(px(16.))
-                        .text_color(crate::appearance::rgb(Color::AccentText)),
-                )
-                .child(div().whitespace_nowrap().child(page.label()))
-                .on_click({
-                    let click = click.clone();
-                    move |e, w, cx| click(e, w, cx)
-                });
+            let tab = SettingsPane::tab(
+                ui,
+                ("settings-page", i),
+                page.label(),
+                page.symbol(),
+                selected,
+                narrow,
+            )
+            .track_focus(&focus.clone().tab_stop(selected))
+            .on_click({
+                let click = click.clone();
+                move |e, w, cx| click(e, w, cx)
+            });
             rail = rail.child(
                 Description::new(("settings-tab", i), Role::Tab, page.label())
                     .properties(|node| node.set_selected(selected))
@@ -171,52 +124,10 @@ impl Settings {
             );
         }
         let rail = Description::new("settings-pages", Role::TabList, "Settings Pages").wrap(rail);
-        if narrow {
-            row()
-                .h(px(52.))
-                .px(px(10.))
-                .flex_shrink_0()
-                .border_b_1()
-                .border_color(crate::appearance::rgb(Color::Border))
-                .bg(crate::appearance::rgb(Color::Sidebar))
-                .rounded_tl(radius)
-                .rounded_tr(radius)
-                .child(rail)
-                .child(close())
-        } else {
-            col()
-                .gap_0()
-                .w(px(196.))
-                .h_full()
-                .p(px(10.))
-                .flex_shrink_0()
-                .border_r_1()
-                .border_color(crate::appearance::rgb(Color::Border))
-                .bg(crate::appearance::rgb(Color::Sidebar))
-                .rounded_tl(radius)
-                .rounded_bl(radius)
-                .child(
-                    note("Settings")
-                        .px(px(8.))
-                        .py(px(6.))
-                        .text_size(px(11. * font / 13.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(rail)
-        }
+        SettingsPane::rail(ui, narrow, rgb(Color::Sidebar), rail, close())
     }
     pub(super) fn content(&self, narrow: bool, inner: gpui::AnyElement, cx: &Context<Self>) -> Div {
-        let mut body = col()
-            .id("settings-content")
-            .gap(px(18.))
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.navigation.body)
-            .pl(px(24.))
-            .pr(px(34.))
-            .pt(px(6.))
-            .pb(px(28.));
+        let mut body = SettingsPane::body(&self.navigation.body);
         if self.read_failed
             && !self.page.inline_read_error()
             && let Some(error) = &self.error
@@ -268,42 +179,20 @@ impl Settings {
         let body = Description::new("settings-page-content", Role::TabPanel, self.page.label())
             .identified_by(page_panel_id())
             .wrap(body);
-        col()
-            .gap_0()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .child(
-                row()
-                    .h(px(52.))
-                    .flex_shrink_0()
-                    .pl(px(24.))
-                    .pr(px(14.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(crate::appearance::text_size() * 15. / 13.))
-                            .child(self.page.label()),
-                    )
-                    .when(!narrow, |r| r.child(close())),
-            )
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(body)
-                    .child(crate::controls::scrollbar(
-                        "settings-scrollbar",
-                        &self.navigation.body,
-                        self.focus.clone(),
-                    )),
-            )
+        SettingsPane::content(
+            crate::appearance::ui(),
+            self.page.label(),
+            (!narrow).then(close),
+            body,
+            crate::controls::scrollbar(
+                "settings-scrollbar",
+                &self.navigation.body,
+                self.focus.clone(),
+            ),
+        )
     }
     pub(super) fn shortcuts(&self, cx: &App) -> Div {
+        let ui = crate::appearance::ui();
         let mut groups = Vec::<(&str, Vec<(&'static str, String)>)>::new();
         for (group, label, keys) in crate::shortcuts::bindings(cx) {
             if groups.last().is_none_or(|g| g.0 != group) {
@@ -316,7 +205,7 @@ impl Settings {
         let render_group = |(name, bindings): (&str, Vec<(&'static str, String)>)| {
             let mut card = settings_card();
             for (i, (label, keys)) in bindings.into_iter().enumerate() {
-                let mut caps = row().gap(px(3.)).justify_end();
+                let mut caps = row().gap(SPACE_3).justify_end();
                 for (n, set) in keys.split("  /  ").enumerate() {
                     if n > 0 {
                         caps = caps.child(note("/"));
@@ -363,33 +252,17 @@ impl Settings {
                                 })
                             }
                         };
-                        caps = caps.child(
-                            div()
-                                .rounded(px(4.))
-                                .bg(crate::appearance::rgb(Color::Button))
-                                .px(px(4.))
-                                .text_size(px(11.))
-                                .child(text),
-                        );
+                        caps = caps.child(ShortcutRow::key(ui, text));
                     }
                 }
                 card = card.child(semantics::text(
                     ("shortcut", i),
                     format!("{label}, {keys}"),
-                    row()
-                        .min_h(px(31.))
-                        .px(px(9.))
-                        .gap(px(5.))
-                        .when(i > 0, |r| {
-                            r.border_t_1()
-                                .border_color(crate::appearance::rgb(Color::Border))
-                        })
-                        .child(div().flex_1().min_w_0().child(label))
-                        .child(caps),
+                    ShortcutRow::render(ui, label, caps, i > 0),
                 ));
             }
             col()
-                .gap(px(6.))
+                .gap(SPACE_6)
                 .child(
                     Description::new(
                         SharedString::from(format!("shortcut-heading-{name}")),
@@ -407,7 +280,7 @@ impl Settings {
                     .wrap(card),
                 )
         };
-        let mut page = col().gap(px(18.));
+        let mut page = col().gap(SPACE_18);
         for group in groups {
             page = page.child(render_group(group));
         }
@@ -418,31 +291,34 @@ impl Settings {
         cx.defer(crate::window_book::replay_tour);
     }
     pub(super) fn about(&self, cx: &Context<Self>) -> Div {
+        let ui = crate::appearance::ui();
         let details = |label: &'static str, value: &'static str| {
-            row()
-                .justify_between()
-                .px(px(14.))
-                .min_h(px(36.))
+            SettingsRow::detail(ui, false)
                 .child(label)
-                .child(semantics::text(label, value, note(value)))
+                .child(semantics::text(
+                    label,
+                    value,
+                    ui.ellipsis(value, Text::Settings)
+                        .text_color(ui.palette.muted),
+                ))
         };
         let version = format!("Version {}", amplefile_core::identity::VERSION);
         col()
-            .gap(px(18.))
+            .gap(SPACE_16)
+            .pt(SPACE_4)
             .child(
                 col()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(SPACE_2)
                     .child(
                         gpui::img(gpui::ImageSource::Resource(gpui::Resource::Embedded(
                             "about-app.png".into(),
                         )))
-                        .size(px(96.)),
+                        .size(ABOUT_ICON_SIZE).mb(SPACE_6),
                     )
                     .child(
-                        div()
+                        ui.metrics.text(div(), Text::Display)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(20.))
                             .child("AmpleFile"),
                     )
                     .child(semantics::text("about-version", version.clone(), note(version))),
@@ -468,7 +344,7 @@ impl Settings {
                         };
                         if let Some(message) = message {
                             let restarting = *status == Status::Restarting;
-                            row().justify_between().px(px(14.)).min_h(px(42.))
+                            SettingsRow::layout(ui, false)
                                 .child(col().child("Updates").child(semantics::text(
                                     "installed-update-status", message.clone(), note(message),
                                 )))
@@ -489,10 +365,10 @@ impl Settings {
             .child(
                 col()
                     .items_start()
-                    .gap(px(12.))
+                    .gap(SPACE_12)
                     .child(
                         row().w_full().justify_center().child(
-                            settings_action("take-tour", "Take the Tour")
+                            settings_action("take-tour", "Take the Tour").min_w(ABOUT_TOUR_WIDTH)
                                 .on_click(cx.listener(|s, _, w, cx| s.take_tour(w, cx))),
                         ),
                     )

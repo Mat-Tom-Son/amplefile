@@ -1,7 +1,7 @@
 use super::*;
 use crate::{models, views::caption};
 use amplefile_engine::{HarnessModels, ModelChoice};
-use gpui_component::{h_flex, v_flex};
+use gpui_component::v_flex;
 
 pub(super) struct Models {
     filter: Entity<InputState>,
@@ -144,6 +144,7 @@ impl Customize {
     }
 
     pub(super) fn worker_section(&self, w: &Window, cx: &Context<Self>) -> gpui::Div {
+        let ui = crate::appearance::ui();
         let picker = &self.models;
         let label = if picker.loading {
             "Loading Models…".into()
@@ -156,36 +157,38 @@ impl Customize {
             )
         };
         let mut section = v_flex()
-            .gap(px(8.))
+            .gap(SPACE_8)
             .child(div().font_weight(FontWeight::SEMIBOLD).child("Worker"))
-            .child(
-                h_flex()
-                    .justify_between()
-                    .gap(px(5.))
-                    .child(
-                        v_flex()
-                            .child("Model")
-                            .child(caption("Applies to the Worker’s next message")),
-                    )
-                    .child(
-                        Button::new("worker-model")
-                            .label(label)
-                            .accessible()
-                            .child(crate::controls::Chevron::catalog(
+            .child(Card::render(
+                ui,
+                [SettingsRow::render(
+                    ui,
+                    "Model",
+                    Some("Applies to the Worker’s next message".into()),
+                    Select::style(ui, Button::new("worker-model"))
+                        .w(CUSTOMIZE_MODEL_WIDTH)
+                        .max_w(gpui::relative(0.66))
+                        .accessible_as(accesskit::Role::Button, label.clone())
+                        .child(Select::label_with_indicator(
+                            ui,
+                            label,
+                            crate::controls::Chevron::catalog(
                                 "customize-model-chevron",
                                 picker.open,
-                            ))
-                            .compact()
-                            .disabled(picker.loading || picker.saving)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.models.open = !view.models.open;
-                                cx.notify();
-                            })),
-                    ),
-            )
+                            ),
+                        ))
+                        .disabled(picker.loading || picker.saving)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.models.open = !view.models.open;
+                            cx.notify();
+                        })),
+                    false,
+                )],
+            ))
             .children(picker.error.as_ref().map(|error| {
                 v_flex().child(caption(error.clone())).child(
                     Button::new("retry-worker-models")
+                        .design(ButtonSize::Settings)
                         .label("Try Again")
                         .accessible()
                         .on_click(cx.listener(|view, _, _, cx| view.read_models(cx))),
@@ -194,13 +197,13 @@ impl Customize {
         let contents = picker.open.then(|| {
             let window = w.window_handle();
             v_flex()
-                .gap(px(5.))
+                .gap(SPACE_5)
                 .child(crate::semantics::input(
                     "search-worker-models",
                     "Search Models",
                     &picker.filter,
                     cx,
-                    Input::new(&picker.filter),
+                    Field::input(ui, FieldKind::Customize, Input::new(&picker.filter)),
                 ))
                 .child(models::options(
                     &picker.catalog,
@@ -212,6 +215,7 @@ impl Customize {
                 .when(picker.overridden, |section| {
                     section.child(
                         Button::new("use-worker-default")
+                            .design(ButtonSize::Compact)
                             .label("Use Default")
                             .accessible()
                             .compact()
@@ -227,7 +231,7 @@ impl Customize {
         ));
         section
             .child(
-                crate::views::row().gap(px(5.))
+                crate::views::row().gap(SPACE_5)
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Instructions"))
                     .child(super::role::info_note(
                         "instructions-note", "About Instructions",
@@ -249,14 +253,14 @@ impl Customize {
                     ))
                     .child(
                         crate::semantics::input("worker-instructions", "Instructions", &self.instructions_input, cx,
-                            Input::new(&self.instructions_input)
-                            .disabled(self.instructions_save == FieldSave::Saving)
-                            .w_full()),
+                            Field::input(ui, FieldKind::Multiline, Input::new(&self.instructions_input)
+                            .disabled(self.instructions_save == FieldSave::Saving))),
                     ),
             )
             .children(self.instructions_error.as_ref().map(|error| {
                 v_flex().child(caption(error.clone())).child(
                     Button::new("retry-instructions")
+                        .design(ButtonSize::Compact)
                         .accessible()
                         .compact()
                         .label("Try Again")
