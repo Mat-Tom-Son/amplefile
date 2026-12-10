@@ -503,7 +503,6 @@ impl FileManager {
                     title,
                 )
                 .focused_with(p.focus.clone())
-                .modal()
                 .wrap(panel.child(body)),
             ),
         )

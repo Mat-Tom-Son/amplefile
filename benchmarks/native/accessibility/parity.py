@@ -2065,7 +2065,9 @@ def dialogs(exe, folder, scratch):
             activate(named(folder.name, "button", named("Sidebar", "landmark", window)))
             activate(named("Name", "column header", window))
 
-            activate(named("Go to Folder", "button", named("Path", "landmark")))
+            path_landmark = named("Path", "landmark", window)
+            assert all(node.name != "Go to Folder" for node in tree(path_landmark))
+            activate(named("Go to Folder", "button", window))
             path_dialog = named("Go to Folder", "dialog")
             path_field = named("Folder or file path", "combo box", path_dialog)
             assert path_field.queryComponent().grabFocus()
@@ -2207,6 +2209,8 @@ def dialogs(exe, folder, scratch):
             eventually("file row regained focus after Version History", lambda: focused(note))
             key("space")
             preview = named("Preview of Parity note.txt", "dialog")
+            named("Path", "landmark", window)
+            named("Parity note.txt", "table row", window)
             activate(named("Close Preview", "button", preview))
             eventually("Preview closed", lambda: not any(n.name == "Preview of Parity note.txt" for n in tree()))
 

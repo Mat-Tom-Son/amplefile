@@ -44,7 +44,12 @@ impl PreviewFrame {
     }
 
     pub fn body(background: Rgba) -> Div {
-        super::column().flex_1().min_h_0().bg(background)
+        super::column()
+            .flex_1()
+            .min_h_0()
+            .rounded_bl(RADIUS_SHEET - BORDER)
+            .rounded_br(RADIUS_SHEET - BORDER)
+            .bg(background)
     }
 
     pub fn text_content(content: impl gpui::IntoElement) -> Div {

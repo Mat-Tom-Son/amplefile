@@ -233,7 +233,7 @@ impl FileManager {
         let status = self.search.has_query.then(|| self.search.status());
         let bar = PathBar::layout(ui, rgb(Color::Border))
             .child(start)
-            .child(trail)
+            .child(Description::new("path-bar", Role::Navigation, "Path").wrap(trail))
             .when_some(
                 status.filter(|_| !self.loading && self.error.is_none()),
                 |d, status| {
@@ -254,7 +254,7 @@ impl FileManager {
             .flex_col()
             .flex_shrink_0()
             .children(self.edits.jobs.clone())
-            .child(Description::new("path-bar", Role::Navigation, "Path").wrap(bar))
+            .child(bar)
     }
 }
 
