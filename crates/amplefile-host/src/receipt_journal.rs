@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
@@ -160,10 +160,11 @@ impl Journal {
         {
             return Ok(false);
         }
-        fs::rename(&self.path, &self.older)?;
-        if let Some(directory) = self.path.parent() {
-            File::open(directory)?.sync_all()?;
-        }
+        amplefile_core::rotate_journal(
+            &self.path,
+            &self.older,
+            amplefile_core::JournalRotation::Move,
+        )?;
         Ok(true)
     }
 }

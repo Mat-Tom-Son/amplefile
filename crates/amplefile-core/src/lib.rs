@@ -1,13 +1,15 @@
 //! Files, registrations and portable data shared by AmpleFile's window and CLI.
+mod backend_error;
 mod chats;
 mod checkpoint;
 mod connect;
 mod error;
-mod backend_error;
 pub use error::{CoreError, CoreResult};
 mod folder;
 pub use error::FolderSelectionError;
 mod history;
+mod journal_rotation;
+pub use journal_rotation::{JournalRotation, rotate_journal};
 mod portable;
 pub use portable::{write_atomic, write_atomic_with};
 mod registry;

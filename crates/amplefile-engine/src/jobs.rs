@@ -212,10 +212,11 @@ impl Jobs {
         let size = replacement.as_file().metadata()?.len();
         let path = self.dir.join(JOURNAL);
         // Keep the live name available across both publication steps.
-        let staging = tempfile::tempdir_in(&self.dir)?;
-        let previous = staging.path().join(PREVIOUS_JOURNAL);
-        fs::hard_link(&path, &previous)?;
-        fs::rename(previous, self.dir.join(PREVIOUS_JOURNAL))?;
+        amplefile_core::rotate_journal(
+            &path,
+            &self.dir.join(PREVIOUS_JOURNAL),
+            amplefile_core::JournalRotation::RetainLive,
+        )?;
         replacement.persist(&path)?;
         File::open(&self.dir)?.sync_all()?;
         Ok(size)

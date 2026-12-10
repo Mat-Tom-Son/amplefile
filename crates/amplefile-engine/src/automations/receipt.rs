@@ -4,7 +4,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
-    fs::{self, File, Metadata, OpenOptions},
+    fs::{File, Metadata, OpenOptions},
     io::{self, BufRead, BufReader},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::Path,
@@ -121,11 +121,12 @@ impl Journal {
         {
             return Ok(file);
         }
-        fs::rename(live, live.with_file_name("receipts.1.jsonl"))?;
         self.segment = None;
-        if let Some(parent) = live.parent() {
-            File::open(parent)?.sync_all()?;
-        }
+        amplefile_core::rotate_journal(
+            live,
+            &live.with_file_name("receipts.1.jsonl"),
+            amplefile_core::JournalRotation::Move,
+        )?;
         let new = open()?;
         self.segment = Some(Segment::read(&new, Fingerprint::from(new.metadata()?))?);
         Ok(new)
@@ -311,7 +312,7 @@ mod tests {
         service.append(row("accepted"))?;
         let live = temp.path().join("automations/receipts.jsonl");
         let rotated = live.with_file_name("receipts.1.jsonl");
-        let mut file = fs::OpenOptions::new().append(true).open(&live)?;
+        let mut file = OpenOptions::new().append(true).open(&live)?;
         let mut padding = [b' '; 64 * 1024];
         padding[padding.len() - 1] = b'\n';
         for _ in 0..(MAX_JOURNAL_BYTES as usize / padding.len()) {
