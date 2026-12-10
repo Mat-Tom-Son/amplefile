@@ -1,4 +1,5 @@
 use super::*;
+use amplefile_desktop::ui::tokens::*;
 use gpui::{Pixels, Point, Task, WindowKind, point};
 use std::time::Duration;
 
@@ -76,8 +77,11 @@ impl Invocation {
             popup: gpui::AnchoredPopup {
                 parent: window.window_handle(),
                 anchor: Bounds::new(
-                    point((inner.width - px(13.)).max(px(0.)), px(0.)),
-                    size(px(1.), inner.height.min(px(46.))),
+                    point(
+                        (inner.width - AGENT_ANCHOR_INSET).max(gpui::Pixels::ZERO),
+                        gpui::Pixels::ZERO,
+                    ),
+                    size(BORDER, inner.height.min(AGENT_WINDOW_OFFSET)),
                 ),
             },
         }
@@ -93,7 +97,10 @@ pub(super) fn options(
     let x11 = x11_desktop(anchor == Some((0, 0)));
     let cursor = anchor.and_then(|(x, y)| {
         if (x, y) != (0, 0) {
-            return Some(point(px(x as f32), px(y as f32)));
+            return Some(point(
+                gpui::Pixels::from(x as f32),
+                gpui::Pixels::from(y as f32),
+            ));
         }
         #[cfg(target_os = "linux")]
         return x11.and_then(|desktop| desktop.pointer);
@@ -104,11 +111,13 @@ pub(super) fn options(
         if anchor.is_some() {
             return None;
         }
-        cx.active_window().and_then(|handle| {
-            handle
-                .update(cx, |_, window, _| window.window_bounds().get_bounds())
-                .ok()
-        })
+        cx.active_window()
+            .or_else(|| crate::window_book::front_window(cx))
+            .and_then(|handle| {
+                handle
+                    .update(cx, |_, window, _| window.window_bounds().get_bounds())
+                    .ok()
+            })
     });
     let nearest = cursor.or_else(|| invoking.map(|bounds| bounds.center()));
     let display = nearest
@@ -118,7 +127,7 @@ pub(super) fn options(
                 .find(|display| display.bounds().contains(&near))
         })
         .or_else(|| cx.primary_display());
-    let desired = size(px(400.), px(560.));
+    let desired = size(AGENT_WIDTH, AGENT_HEIGHT);
     let mut bounds = Bounds::centered(None, desired, cx);
     if let Some(display) = &display {
         let screen = display.bounds();
@@ -177,7 +186,7 @@ fn panel_edge(screen: Bounds<Pixels>, area: Bounds<Pixels>) -> Option<PanelEdge>
     ]
     .into_iter()
     .fold(None, |best, (edge, reserved)| {
-        if reserved > best.map_or(px(0.), |(_, size)| size) {
+        if reserved > best.map_or(gpui::Pixels::ZERO, |(_, size)| size) {
             Some((edge, reserved))
         } else {
             best
@@ -192,16 +201,16 @@ fn place(
     invoking: Option<Bounds<Pixels>>,
     cursor: Option<Point<Pixels>>,
 ) -> Bounds<Pixels> {
-    let gap = px(6.);
+    let gap = SPACE_6;
     let size = size(
-        px(400.).min((area.size.width - gap * 2.).max(px(1.))),
-        px(560.).min((area.size.height - gap * 2.).max(px(1.))),
+        AGENT_WIDTH.min((area.size.width - gap * 2.).max(BORDER)),
+        AGENT_HEIGHT.min((area.size.height - gap * 2.).max(BORDER)),
     );
     let edge = panel_edge(screen, area);
     let origin = if let Some(window) = invoking {
         point(
-            window.right() - size.width - px(12.),
-            window.origin.y + px(46.),
+            window.right() - size.width - SPACE_12,
+            window.origin.y + AGENT_WINDOW_OFFSET,
         )
     } else if let Some(cursor) = cursor {
         match edge {
@@ -228,8 +237,8 @@ fn place(
             _ => point(right, area.origin.y),
         }
     };
-    let x = area.origin.x + gap.min((area.size.width - size.width).max(px(0.)) / 2.);
-    let y = area.origin.y + gap.min((area.size.height - size.height).max(px(0.)) / 2.);
+    let x = area.origin.x + gap.min((area.size.width - size.width).max(gpui::Pixels::ZERO) / 2.);
+    let y = area.origin.y + gap.min((area.size.height - size.height).max(gpui::Pixels::ZERO) / 2.);
     Bounds {
         origin: point(
             origin.x.clamp(x, (area.right() - size.width - gap).max(x)),
@@ -268,8 +277,8 @@ fn x11_desktop(read_pointer: bool) -> Option<X11Desktop> {
         .then(|| {
             let position = connection.query_pointer(root).ok()?.reply().ok()?;
             Some(point(
-                px(f32::from(position.root_x) / scale),
-                px(f32::from(position.root_y) / scale),
+                gpui::Pixels::from(f32::from(position.root_x) / scale),
+                gpui::Pixels::from(f32::from(position.root_y) / scale),
             ))
         })
         .flatten();
@@ -310,12 +319,12 @@ fn x11_desktop(read_pointer: bool) -> Option<X11Desktop> {
             .ok()?;
         let mut area = area.value32()?;
         let origin = point(
-            px(area.next()? as i32 as f32 / scale),
-            px(area.next()? as i32 as f32 / scale),
+            gpui::Pixels::from(area.next()? as i32 as f32 / scale),
+            gpui::Pixels::from(area.next()? as i32 as f32 / scale),
         );
         let size = size(
-            px(area.next()? as f32 / scale),
-            px(area.next()? as f32 / scale),
+            gpui::Pixels::from(area.next()? as f32 / scale),
+            gpui::Pixels::from(area.next()? as f32 / scale),
         );
         Some(Bounds { origin, size })
     })();
@@ -452,8 +461,12 @@ mod tests {
 
     #[test]
     fn reference_anchors_to_the_reserved_panel_edge_with_and_without_a_pointer() {
-        let rect =
-            |x, y, width, height| Bounds::new(point(px(x), px(y)), size(px(width), px(height)));
+        let rect = |x, y, width, height| {
+            Bounds::new(
+                point(gpui::Pixels::from(x), gpui::Pixels::from(y)),
+                size(gpui::Pixels::from(width), gpui::Pixels::from(height)),
+            )
+        };
         let screen = rect(0., 0., 1280., 900.);
         for (area, pointer, corner, beside) in [
             (
@@ -483,17 +496,20 @@ mod tests {
         ] {
             assert_eq!(
                 place(screen, area, None, None).origin,
-                point(px(corner.0), px(corner.1))
+                point(gpui::Pixels::from(corner.0), gpui::Pixels::from(corner.1))
             );
             assert_eq!(
                 place(
                     screen,
                     area,
                     None,
-                    Some(point(px(pointer.0), px(pointer.1)))
+                    Some(point(
+                        gpui::Pixels::from(pointer.0),
+                        gpui::Pixels::from(pointer.1)
+                    ))
                 )
                 .origin,
-                point(px(beside.0), px(beside.1))
+                point(gpui::Pixels::from(beside.0), gpui::Pixels::from(beside.1))
             );
         }
     }
@@ -501,29 +517,57 @@ mod tests {
     #[test]
     fn reference_geometry_for_window_top_tray_bottom_tray_and_small_display() {
         let area = Bounds {
-            origin: point(px(0.), px(0.)),
-            size: size(px(1280.), px(900.)),
+            origin: point(gpui::Pixels::from(0.), gpui::Pixels::from(0.)),
+            size: size(gpui::Pixels::from(1280.), gpui::Pixels::from(900.)),
         };
         let frame = Bounds {
-            origin: point(px(100.), px(80.)),
-            size: size(px(1000.), px(700.)),
+            origin: point(gpui::Pixels::from(100.), gpui::Pixels::from(80.)),
+            size: size(gpui::Pixels::from(1000.), gpui::Pixels::from(700.)),
         };
         for (frame, cursor, expected) in [
             (Some(frame), None, (688., 126.)),
-            (None, Some(point(px(810.), px(31.))), (610., 37.)),
-            (None, Some(point(px(1230.), px(875.))), (874., 309.)),
+            (
+                None,
+                Some(point(gpui::Pixels::from(810.), gpui::Pixels::from(31.))),
+                (610., 37.),
+            ),
+            (
+                None,
+                Some(point(gpui::Pixels::from(1230.), gpui::Pixels::from(875.))),
+                (874., 309.),
+            ),
             (None, None, (874., 6.)),
         ] {
             let bounds = place(area, area, frame, cursor);
-            assert_eq!(bounds.origin, point(px(expected.0), px(expected.1)));
-            assert_eq!(bounds.size, size(px(400.), px(560.)));
+            assert_eq!(
+                bounds.origin,
+                point(
+                    gpui::Pixels::from(expected.0),
+                    gpui::Pixels::from(expected.1)
+                )
+            );
+            assert_eq!(
+                bounds.size,
+                size(gpui::Pixels::from(400.), gpui::Pixels::from(560.))
+            );
         }
         let small = Bounds {
-            origin: point(px(-300.), px(40.)),
-            size: size(px(300.), px(420.)),
+            origin: point(gpui::Pixels::from(-300.), gpui::Pixels::from(40.)),
+            size: size(gpui::Pixels::from(300.), gpui::Pixels::from(420.)),
         };
-        let bounds = place(small, small, None, Some(point(px(-10.), px(45.))));
-        assert_eq!(bounds.origin, point(px(-294.), px(46.)));
-        assert_eq!(bounds.size, size(px(288.), px(408.)));
+        let bounds = place(
+            small,
+            small,
+            None,
+            Some(point(gpui::Pixels::from(-10.), gpui::Pixels::from(45.))),
+        );
+        assert_eq!(
+            bounds.origin,
+            point(gpui::Pixels::from(-294.), gpui::Pixels::from(46.))
+        );
+        assert_eq!(
+            bounds.size,
+            size(gpui::Pixels::from(288.), gpui::Pixels::from(408.))
+        );
     }
 }

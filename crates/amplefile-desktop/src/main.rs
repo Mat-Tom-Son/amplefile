@@ -1079,7 +1079,9 @@ fn main() {
         cx.on_action(move |_: &agent::OpenAgent, cx| agent::open_at(agent_state.clone(), None, cx));
         let agent_state = state.clone();
         cx.on_action(move |_: &agent::ToggleAgent, cx| {
-            agent::toggle(agent_state.clone(), None, cx)
+            // Resolve the invoking window after this action has released its borrow.
+            let state = agent_state.clone();
+            cx.defer(move |cx| agent::toggle(state, None, cx));
         });
         let new_path = home.clone();
         cx.on_action(move |_: &NewWindow, cx| {

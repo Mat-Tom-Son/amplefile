@@ -10,8 +10,8 @@ pub(crate) use scrollbar::scrollbar;
 use crate::appearance;
 use crate::appearance::theme::Color;
 use amplefile_desktop::ui::tokens::{
-    RADIUS_CONTROL, SEND_SIZE, SMALL_ICON, SPACE_10, SPACE_12, SWITCH_HEIGHT, SWITCH_KNOB,
-    SWITCH_KNOB_INSET, SWITCH_WIDTH, TOOL_GROUP_HEIGHT,
+    RADIUS_CONTROL, SPACE_12, SWITCH_HEIGHT, SWITCH_KNOB, SWITCH_KNOB_INSET, SWITCH_WIDTH,
+    TOOL_GROUP_HEIGHT,
 };
 use gpui::{
     Div, ElementId, Pixels, PressTransition, Rgba, SharedString, Stateful, StyleTransition, div,
@@ -129,45 +129,14 @@ pub(crate) fn agent_composer_button(
     running: bool,
     enabled: bool,
 ) -> Stateful<Div> {
-    let accent = appearance::accent_roles();
-    div()
-        .id("send-stop")
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(SEND_SIZE)
-        .rounded_full()
-        .text_color(if enabled {
-            gpui::rgb(accent.on_solid)
-        } else {
-            appearance::rgb(Color::TextMuted)
-        })
-        .bg(if enabled {
-            gpui::rgb(accent.solid)
-        } else {
-            appearance::rgb(Color::ControlSelected)
-        })
-        .when(enabled, |button| {
-            button
-                .cursor_default()
-                .hover(move |mut style| {
-                    style.paint_brightness = Some(if running { 1.08 } else { 1.06 });
-                    style
-                })
-                .when(!running, |button| {
-                    button.active(|mut style| {
-                        style.paint_brightness = Some(0.92);
-                        style
-                    })
-                })
-        })
-        .transition_feedback(110, enabled.then_some(CONTROL_PRESS_SCALE))
-        .child(
-            svg()
-                .path(if running { "stop" } else { "send" })
-                .size(if running { SPACE_10 } else { SMALL_ICON }),
-        )
-        .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
+    amplefile_desktop::ui::ComposerMeta::agent_command(
+        appearance::ui(),
+        label,
+        appearance::rgb(Color::ControlSelected),
+        running,
+        enabled,
+    )
+    .transition_feedback(110, enabled.then_some(CONTROL_PRESS_SCALE))
 }
 
 pub(crate) fn text_button(

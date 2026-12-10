@@ -356,6 +356,7 @@ impl Field {
                 .rounded(RADIUS_COMPACT)
                 .px(SPACE_10),
             FieldKind::Message => field
+                .items_end()
                 .min_h(ui.metrics.message_field())
                 .rounded(RADIUS_MESSAGE)
                 .pl(SPACE_14)
@@ -371,28 +372,27 @@ impl Field {
         }
     }
 
-    /// The bounds of the Info message box and its metadata row.
-    pub fn composer_inset(in_chat: bool) -> Pixels {
-        if in_chat { SPACE_12 * 2. } else { SPACE_12 }
+    /// The Info input and Chat textarea have different minimum heights and leading.
+    pub fn composer_entry(ui: Ui, transcript: bool) -> (Pixels, Pixels) {
+        if transcript {
+            (SEND_SIZE, HEADING_ACTION)
+        } else {
+            (ui.metrics.message_entry(), ui.metrics.line(Text::Body))
+        }
     }
 
-    pub fn composer_text_width(panel: Pixels, in_chat: bool) -> Pixels {
-        (panel
-            - Self::composer_inset(in_chat) * 2.
-            - SPACE_14
-            - SPACE_4
-            - SPACE_6
-            - SEND_SIZE
-            - BORDER * 3.)
+    /// The width available to the message input beside Send.
+    pub fn composer_text_width(panel: Pixels) -> Pixels {
+        (panel - SPACE_12 * 2. - SPACE_14 - SPACE_4 - SPACE_6 - SEND_SIZE - BORDER * 3.)
             .max(SPACE_1)
     }
 
-    pub fn composer(in_chat: bool) -> Div {
+    pub fn composer() -> Div {
         column()
             .w_full()
             .min_w_0()
             .pt(SPACE_12)
-            .px(Self::composer_inset(in_chat))
+            .px(SPACE_12)
             .pb(SPACE_6)
     }
 }

@@ -2,7 +2,8 @@
 
 The Rust file window uses the shared UI geometry for History, panel search,
 window chrome, controls, the Linux chooser, transfers, jobs, and file artwork.
-The geometry ratchet now has 322 calls across 21 Chat and Motion files.
+The geometry ratchet has 36 calls across four Chat and Motion files after
+integrating the Chat lane.
 
 The paired runs use the cached Linux 0.4.1 RPM and synthetic Research Atlas
 and Project Notes folders. The paired captures show 0.4.1 on the left and

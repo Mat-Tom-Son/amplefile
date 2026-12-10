@@ -218,6 +218,7 @@ def provenance(work, settings):
         if (build_dir / name).is_file():
             paths[f"Rust {name}"] = build_dir / name
     recorded = {"reference_source": rev("linux-0.4.1^{commit}"), "rust_worktree": rev("HEAD"),
+                  "text_size": settings.get("VISUAL_TEXT_SIZE", "standard"),
                   "executables_sha256": {label: sha256(path) for label, path in paths.items()}}
     write_json(work / "provenance.json", recorded)
     return recorded

@@ -5,10 +5,10 @@ use crate::{
     controls::Button,
     views::{caption, column},
 };
-use amplefile_desktop::ui::tokens::{RADIUS_CONTROL, SPACE_5, SPACE_7, SPACE_8, SPACE_9};
+use amplefile_desktop::ui::{WorkQuestion, tokens::*};
 use amplefile_engine::Interaction;
 use amplefile_host::HostClient;
-use gpui::{Div, FontWeight, div};
+use gpui::{Div, div};
 use gpui_component::{
     Disableable,
     input::{Input, InputState},
@@ -166,27 +166,23 @@ impl FileManager {
                 Some(draft.unwrap_or_else(|| AnswerForm::new(turn, ask.clone(), window, cx)));
         }
         let form = self.chat.form.as_ref()?;
-        let mut block = div()
-            .flex()
-            .flex_col()
-            .gap(SPACE_8)
-            .p(SPACE_9)
-            .border_l_2()
-            .rounded(RADIUS_CONTROL)
-            .border_color(rgb(Color::WarningText))
-            .child(caption(format!("{} asks", self.question_origin())));
+        let ui = crate::appearance::chat_ui();
+        let mut block = WorkQuestion::layout(ui.palette.accent).child(WorkQuestion::origin(
+            ui,
+            format!("{} asks", self.question_origin()),
+        ));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
             block = block
-                .children(q.header.as_ref().map(|header| caption(header.clone())))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(q.prompt.clone()),
-                );
+                .children(
+                    q.header
+                        .as_ref()
+                        .map(|header| WorkQuestion::heading(ui, header.clone())),
+                )
+                .child(WorkQuestion::prompt(ui, q.prompt.clone()));
             if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
                 block = block.child(caption(format!("Choose at least {minimum}.")));
             }
-            let mut chips = div().flex().flex_wrap().gap(SPACE_5);
+            let mut chips = div().flex().flex_wrap().gap(SPACE_6);
             for (oi, o) in q.options.iter().enumerate() {
                 let option = o.id.clone();
                 let selected = field.selected.contains(&option);
@@ -220,12 +216,18 @@ impl FileManager {
                 .h(gpui::auto())
                 .max_w_full()
                 .py(SPACE_7)
+                .px(CARET_ICON)
+                .min_h(SEARCH_TOOL_WIDTH)
                 .child(
                     column()
                         .w_full()
                         .min_w_0()
                         .child(o.label.clone())
-                        .children(o.description.as_ref().map(|text| caption(text.clone())))
+                        .children(
+                            o.description
+                                .as_ref()
+                                .map(|text| WorkQuestion::heading(ui, text.clone())),
+                        )
                         .children(o.preview.as_ref().map(|text| {
                             caption(text.clone()).font_family(crate::appearance::code_family())
                         })),
@@ -277,10 +279,13 @@ impl FileManager {
                         q.prompt.clone(),
                         input,
                         cx,
-                        Input::new(input)
-                            .w_full()
-                            .disabled(form.sending || form.sent)
-                            .appearance(false),
+                        WorkQuestion::field_input(
+                            ui,
+                            Input::new(input)
+                                .w_full()
+                                .disabled(form.sending || form.sent)
+                                .appearance(false),
+                        ),
                     )
                     .properties(|node| node.set_role(accesskit::Role::MultilineTextInput))
                     .into_any_element(),
@@ -295,24 +300,36 @@ impl FileManager {
             );
         }
         let active_id = (turn, form.ask.id.clone());
-        Some(
-            block.child(
-                Button::new("answer-interaction")
-                    .disabled(!form.can_stash() || form.values(cx).is_err())
-                    .primary()
-                    .accessible()
-                    .label(if form.sent {
-                        "Answer Sent"
-                    } else if form.sending {
-                        "Sending…"
-                    } else {
-                        "Send Answer"
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
+        let disabled = !form.can_stash() || form.values(cx).is_err();
+        let label = if form.sent {
+            "Answer Sent"
+        } else if form.sending {
+            "Sending…"
+        } else {
+            "Send Answer"
+        };
+        let button = WorkQuestion::answer(ui, "answer-interaction", label, disabled);
+        let action = crate::semantics::Description::new(
+            "answer-interaction",
+            accesskit::Role::Button,
+            label,
+        );
+        let button = if disabled {
+            action
+                .properties(|node| node.set_disabled())
+                .wrap(button)
+                .into_any_element()
+        } else {
+            action
+                .press(
+                    button,
+                    cx.listener(move |this, _, _, cx| {
                         this.submit_interaction(active_id.0, &active_id.1, cx);
-                    })),
-            ),
-        )
+                    }),
+                )
+                .into_any_element()
+        };
+        Some(block.child(crate::views::row().child(button)))
     }
     fn submit_interaction(&mut self, turn: Uuid, interaction: &str, cx: &mut Context<Self>) {
         let Some(form) = self

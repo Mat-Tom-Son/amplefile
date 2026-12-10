@@ -1,0 +1,42 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	toggle button	Keep Screenshots Together		1138, 443, 285, 37	1138, 371, 285, 36	0	-72	0	-1	72	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0.2	0.0.20
+within	heading	Research Atlas		1137, 234, 287, 21	1137, 234, 287, 19	0	0	0	-2	2	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	0.0.15
+within	button	Automations		1137, 343, 287, 25	1137, 342, 287, 24	0	-1	0	-1	1	9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.0.0	0.0.19
+within	button	Calculate Size		1270, 257, 82, 17	1271, 256, 81, 16	1	-1	-1	-1	1	9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.2	0.0.16
+within	button	Customize		1284, 289, 140, 35	1285, 288, 139, 34	1	-1	-1	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.4	0.0.18
+within	button	Model Settings		1147, 825, 268, 34	1147, 824, 268, 35	0	-1	0	1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.5.1.2	0.0.29
+within	button	Turn On Smart Search		1137, 289, 140, 35	1137, 288, 140, 34	0	-1	0	-1	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.3	0.0.17
+within	entry	Message the Worker		1148, 836, 241, 26	1148, 837, 241, 26	0	1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.4.0	0.0.22
+within	page tab	History		1280, 56, 119, 24	1281, 55, 118, 24	1	-1	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1	0.0.14.1
+within	page tab	Info		1162, 56, 119, 24	1163, 55, 118, 24	1	-1	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	0.0.14.0
+within	page tab list	Panel		1160, 54, 241, 28	1161, 53, 240, 28	1	-1	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0	0.0.14
+within	button	Change the model saved for Research Atlas. Selected model: Field Notes Model		1141, 874, 122, 20	1141, 874, 122, 20	0	0	0	0	0	8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.5.0	0.0.24
+within	button	Send		1395, 835, 28, 28	1395, 835, 28, 28	0	0	0	0	0			0.0.0.0.0.0.0.0.1.0.0.1.4.4.1	0.0.23
+reference only	button	Organize this folder		1133, 794, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.3	—
+rust only	button	Review the new plot samples			1133, 788, 295, 32								—	0.0.21
+reference only	button	What’s in here?		1133, 756, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.2	—
+reference only	form			1133, 830, 295, 38							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.4	—
+reference only	heading	Automations		1137, 343, 287, 25							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.0	—
+rust only	heading	Model for Next Message			1147, 594, 268, 27								—	0.0.27
+reference only	landmark	Info and History		1120, 40, 320, 860							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4	—
+rust only	list box	Chat Models			1147, 625, 268, 195								—	0.0.28
+rust only	list item	Antigravity			1147, 753, 268, 34								—	0.0.28.3
+rust only	list item	Claude Code			1147, 686, 268, 34								—	0.0.28.1
+rust only	list item	Codex			1147, 719, 268, 33								—	0.0.28.2
+rust only	list item	Field Notes Model			1147, 652, 268, 34								—	0.0.28.0.0
+rust only	list item	GitHub Copilot			1147, 786, 268, 33								—	0.0.28.4
+rust only	panel	Default			1147, 625, 268, 27								—	0.0.28.0
+reference only	scroll pane	Info		1121, 96, 319, 566							9.0, 10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
+reference only	section			1137, 343, 287, 173							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5	—
+reference only	section			1137, 371, 287, 145							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1	—
+reference only	section			1137, 371, 287, 145							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0	—
+reference only	section			1141, 874, 122, 20							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.5	—
+reference only	section			1141, 754, 280, 111							8.5, 9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.5.1	—
+reference only	static	3 items		1209, 257, 43, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.1	—
+reference only	static	Model for Next Message		1155, 766, 143, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.4.5.1.0	—
+reference only	static	No AI Agent App Ready		1157, 798, 123, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.5.1.1.0	—
+reference only	static	Research Atlas		1227, 234, 107, 19							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.0	—
+reference only	status bar			1147, 790, 268, 32							8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.5.1.1	—
+reference only	toggle button	Give New Files Clear Names		1138, 408, 285, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0.1	—
+reference only	toggle button	Organize New Files		1138, 372, 285, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0.0	—
+reference only	toggle button	Weekly Tidy-Up		1138, 479, 285, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0.3	—

@@ -3,6 +3,7 @@ use crate::appearance::theme::Color;
 use crate::controls::Button;
 use crate::menus::{PopupMenu, PopupMenuItem};
 use amplefile_core::ChatSummary;
+use amplefile_desktop::ui::tokens::*;
 use amplefile_host::{ChatEdit, ConversationAct, FolderAct, HostClient, Surface};
 use gpui::{Div, WeakEntity, div};
 use gpui_component::{
@@ -56,7 +57,7 @@ fn rename_item(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(SPACE_6)
                 .child("Chat Title")
                 .child(ChatTitle(field.clone()))
         })
@@ -227,16 +228,16 @@ impl FileManager {
                 .flex()
                 .items_center()
                 .flex_wrap()
-                .gap(px(8.))
-                .mx(px(10.))
-                .mb(px(10.))
-                .p(px(10.))
-                .rounded(px(8.))
+                .gap(SPACE_8)
+                .mx(SPACE_10)
+                .mb(SPACE_10)
+                .p(SPACE_10)
+                .rounded(RADIUS_SOFT)
                 .bg(crate::appearance::rgb(Color::Button))
                 .child(
                     gpui::svg()
                         .path("chat-archive")
-                        .size(px(16.))
+                        .size(SPACE_16)
                         .text_color(crate::appearance::rgb(Color::Text)),
                 )
                 .child(

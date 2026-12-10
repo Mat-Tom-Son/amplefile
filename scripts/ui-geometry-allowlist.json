@@ -1,23 +1,6 @@
 {
-  "agent/history_view.rs": 18,
-  "agent/view.rs": 13,
-  "agent/window.rs": 61,
   "attachments.rs": 7,
-  "chat_delivery.rs": 7,
-  "chat_interruptions.rs": 3,
-  "chat_lifecycle.rs": 7,
-  "chat_mentions.rs": 8,
-  "chat_pictures.rs": 10,
-  "chat_prose.rs": 12,
-  "chat_prose/layout.rs": 27,
-  "chat_steps.rs": 10,
-  "chat_views.rs": 49,
-  "chat_work.rs": 17,
-  "child_chats.rs": 14,
   "motion.rs": 18,
-  "motion/chat.rs": 10,
-  "motion/composer.rs": 11,
   "motion/tab_strip.rs": 1,
-  "person_questions.rs": 9,
   "transcript.rs": 10
 }

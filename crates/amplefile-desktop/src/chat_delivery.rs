@@ -1,5 +1,6 @@
 use super::*;
 use crate::{appearance, controls::Button, views::caption};
+use amplefile_desktop::ui::tokens::*;
 use amplefile_engine::TurnRecord;
 use amplefile_host::{
     ChatQueue, ConversationAct, HostClient, QueueEdit, QueueVersion, QueuedMessage, Surface,
@@ -451,7 +452,7 @@ impl FileManager {
             div()
                 .flex()
                 .justify_end()
-                .gap(px(6.))
+                .gap(SPACE_6)
                 .when(can_steer, |row| {
                     row.child(
                         Button::new("steer-message")
@@ -501,23 +502,23 @@ impl Delivery {
                 .flex()
                 .items_end()
                 .justify_end()
-                .gap(px(6.))
+                .gap(SPACE_6)
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .min_w_0()
                         .max_w(gpui::relative(0.85))
-                        .px(px(12.))
-                        .py(px(7.))
-                        .gap(px(4.))
-                        .rounded(px(16.))
+                        .px(SPACE_12)
+                        .py(SPACE_7)
+                        .gap(SPACE_4)
+                        .rounded(RADIUS_BUBBLE)
                         .bg(appearance::chat_bubble())
                         .child(caption(label))
                         .child(
                             div()
                                 .font_family(appearance::reading_family())
-                                .text_size(px(appearance::reading_size()))
+                                .text_size(gpui::Pixels::from(appearance::reading_size()))
                                 .child(message.content.clone()),
                         )
                         .when_some(queue.error.clone(), |card, error| {

@@ -1,0 +1,45 @@
+diff --git a/src/platform/linux/x11/window.rs b/src/platform/linux/x11/window.rs
+index 41914956..533448db 100644
+--- a/src/platform/linux/x11/window.rs
++++ b/src/platform/linux/x11/window.rs
+@@ -18,7 +18,7 @@ use x11rb::{
+     connection::Connection,
+     cookie::{Cookie, VoidCookie},
+     errors::ConnectionError,
+-    properties::WmSizeHints,
++    properties::{WmSizeHints, WmSizeHintsSpecification},
+     protocol::{
+         sync,
+         xinput::{self, ConnectionExt as _},
+@@ -514,17 +514,21 @@ impl X11WindowState {
+                 ),
+             )?;
+ 
+-            if let Some(size) = params.window_min_size {
+-                let mut size_hints = WmSizeHints::new();
+-                let min_size = (size.width.0 as i32, size.height.0 as i32);
+-                size_hints.min_size = Some(min_size);
++            let mut size_hints = WmSizeHints::new();
++            size_hints.min_size = params.window_min_size
++                .map(|size| (size.width.0 as i32, size.height.0 as i32));
++            // These surfaces have already chosen a position relative to the
++            // invoking window or screen. Keep WM placement for ordinary dialogs.
++            if params.kind == WindowKind::Floating && !params.is_movable {
++                size_hints.position = Some((
++                    WmSizeHintsSpecification::ProgramSpecified,
++                    bounds.origin.x.0,
++                    bounds.origin.y.0,
++                ));
++            }
++            if size_hints.min_size.is_some() || size_hints.position.is_some() {
+                 check_reply(
+-                    || {
+-                        format!(
+-                            "X11 change of WM_SIZE_HINTS failed. min_size: {:?}",
+-                            min_size
+-                        )
+-                    },
++                    || "X11 change of WM_SIZE_HINTS failed.",
+                     size_hints.set_normal_hints(xcb, x_window),
+                 )?;
+             }

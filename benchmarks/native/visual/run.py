@@ -87,17 +87,17 @@ def inner(theme, build, phase, profile, source, output, only, text_size):
             args.extend(["--disable-gpu", "--force-renderer-accessibility", "--force-device-scale-factor=1",
                          "--remote-debugging-port=0"])
             (profile / "state/DevToolsActivePort").unlink(missing_ok=True)
-        args.append(profile / ("home" if phase == "cold" else STANDARD))
+        args.append(profile / ("home" if phase in ("cold", "child-chat") else STANDARD))
         with (output / f"{phase}-app.log").open("w") as app_log:
             app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
             journey = Journey(app.pid, build, profile, output, only, text_size)
             try:
                 startup_timeout = 35
                 wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
-                if build == "release" and phase in ("cold", "prepare"):
+                if build == "release" and phase in ("cold", "prepare", "child-chat"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
                                     HERE / "renderer.mjs", source, profile, theme,
-                                    "seed" if phase == "prepare" else "cold", text_size], check=True,
+                                    "seed" if phase == "prepare" else phase, text_size], check=True,
                                     timeout=60 if only == {"sidebar"} else 45)
                     time.sleep(1.2)
                 journey.maximize()
@@ -108,6 +108,8 @@ def inner(theme, build, phase, profile, source, output, only, text_size):
                     journey.run_cold()
                 elif phase == "states":
                     journey.run()
+                elif phase == "child-chat":
+                    journey.released_child(theme)
             except RuntimeError as error:
                 journey.failure("first-launch" if phase == "cold" else phase, error)
                 raise
@@ -221,6 +223,8 @@ def main():
     size.add_argument("--text-size", choices=("standard", "large"))
     parser.add_argument("--theme", choices=("dark", "light"), action="append")
     parser.add_argument("--state", choices=STATES, action="append")
+    parser.add_argument("--measure-chat", action="store_true",
+                        help="Save computed styles from the released Chat renderer")
     parser.add_argument("--tolerances", type=Path, default=HERE / "tolerances.json")
     parser.add_argument("--replay", type=Path, help="Regenerate comparisons from an existing target/visual run")
     publishing = parser.add_mutually_exclusive_group()
@@ -237,6 +241,9 @@ def main():
     for key, value in settings.items():
         if not os.access(value, os.X_OK):
             parser.error(f"Set {key} to an executable. {value} is unavailable.")
+    settings["VISUAL_TEXT_SIZE"] = args.text_size
+    if args.measure_chat:
+        settings["VISUAL_MEASURE_CHAT"] = "1"
     if args.replay:
         work = args.replay.resolve()
         if not work.is_relative_to(TARGET) or not (work / "raw").is_dir():
@@ -244,7 +251,7 @@ def main():
         return compare_run(work, themes, only, args, settings, False)
     TARGET.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="run-", dir=TARGET))
-    print(f"Visual evidence: {work}", flush=True)
+    print(f"Visual evidence: {work} (Text Size {args.text_size})", flush=True)
     provenance(work, settings)
     write_json(work / "text-scale.json", {"text_scale": 1.2 if text_size == "large" else 1.0})
     source, profile = work / "release-source", work / "profile"

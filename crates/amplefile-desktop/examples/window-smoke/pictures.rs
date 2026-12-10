@@ -148,11 +148,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     click_label(&window, evidence, &["Show", "in", "Files"], None)?;
     #[cfg(target_os = "linux")]
     {
-        let file =
-            accessibility.find_when(atspi::Role::TableRow, "Verified fixture.png", |file| {
-                let state: Vec<u32> = file.call("GetState", &())?;
-                Ok(state.first().is_some_and(|bits| bits & (1 << 23) != 0))
-            })?;
+        let file = accessibility.find_when(
+            atspi::Role::TableRow,
+            "Verified fixture.png",
+            atspi::is_selected,
+        )?;
         file.grab_focus(&accessibility.bus)?;
     }
     xd(&["key", "ctrl+c"])?;

@@ -1,12 +1,13 @@
 //! Inspect the file-window components at both qualified text sizes and themes.
 use amplefile_desktop::ui::{
-    BestMatch, Button, ButtonSize, ButtonVariant, Card, Chip, ColumnHeader, CompletionList,
-    CustomizePane, DialogFrame, Field, FieldKind, FileRow, FileTile, FolderTabs, IconButton,
-    IconButtonSize, InfoRow, ItemInfo, ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow,
-    NavRowKind, NoticeCard, NumberField, Palette, PathBar, PathSheetFrame, PopoverSurface,
-    PresetSwatch, PreviewFrame, ProviderChoice, SearchAsk, SearchMatch, SearchScope, SectionHeader,
-    SegmentedControl, Select, SettingsPane, SettingsRow, ShortcutRow, Toggle, ToolGroup, Tooltip,
-    TourCard, TourCardKind, TrashBar, Ui, UpdateRow, WindowBrand, chat_heading_label, icons,
+    BestMatch, Button, ButtonSize, ButtonVariant, Card, ChatHeader, ChatPicture, ChildChatRow,
+    Chip, ColumnHeader, CompletionList, ComposerMenu, ComposerMeta, CustomizePane, DialogFrame,
+    Field, FieldKind, FileRow, FileTile, FolderTabs, IconButton, IconButtonSize, InfoRow, ItemInfo,
+    ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow, NavRowKind, NoticeCard, NumberField,
+    Palette, PathBar, PathSheetFrame, PopoverSurface, PresetSwatch, PreviewFrame, ProviderChoice,
+    SearchAsk, SearchMatch, SearchScope, SectionHeader, SegmentedControl, Select, SettingsPane,
+    SettingsRow, ShortcutRow, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, Transcript,
+    TrashBar, Ui, UpdateRow, WindowBrand, WorkQuestion, WorkSteps, chat_heading_label, icons,
     tokens::*,
 };
 use gpui::{
@@ -24,11 +25,12 @@ struct Gallery {
     paper: Rgba,
     sidebar: Rgba,
     panel: Rgba,
+    chat: bool,
     file_content: bool,
 }
 
 impl Gallery {
-    fn from_fixture(theme: &str, scale: f32, file_content: bool) -> Self {
+    fn from_fixture(theme: &str, scale: f32, chat: bool, file_content: bool) -> Self {
         let reference: Value = serde_json::from_str(REFERENCE).expect("recorded reference");
         let run = reference["runs"]
             .as_array()
@@ -100,6 +102,7 @@ impl Gallery {
             paper: color("window"),
             sidebar: color("sidebar"),
             panel: color("panel"),
+            chat,
             file_content,
         }
     }
@@ -461,6 +464,185 @@ impl Gallery {
                         .build(),
                 ],
             ))
+    }
+    fn chat_components(&self) -> Div {
+        let ui = self.ui;
+        let note = "Summarize the field notes.";
+        let model = "Field Notes Model";
+        let rail = |label| ui.metrics.text(div().p(SPACE_6).child(label), Text::Body);
+        let worker = div()
+            .flex()
+            .flex_col()
+            .w(AGENT_WIDTH)
+            .bg(self.panel)
+            .child(
+                ChatHeader::Worker
+                    .layout(ui)
+                    .child(IconButton::new(ui, "back", "Back", "back").build())
+                    .child(ChatHeader::menu_button(ui, "title", "Field Notes", false)),
+            )
+            .child(
+                Transcript::line(AGENT_WIDTH, false)
+                    .items_end()
+                    .child(
+                        Transcript::user_bubble(
+                            Rgba {
+                                a: 0.14,
+                                ..ui.palette.accent
+                            },
+                            SPACE_9,
+                        )
+                        .child(rail(note)),
+                    )
+                    .child(
+                        Transcript::footer(true, false)
+                            .child(
+                                Transcript::copy(ui, "copy", false)
+                                    .child(icons::glyph("copy", SMALL_ICON)),
+                            )
+                            .child(ui.ellipsis("Dec 6, 10:42 AM", Text::Caption)),
+                    ),
+            )
+            .child(
+                Transcript::line(AGENT_WIDTH, false)
+                    .child(div().child(WorkSteps::summary(
+                        ui,
+                        "steps",
+                        "Read",
+                        "book-open",
+                        icons::glyph("chevron", SPACE_12),
+                    )))
+                    .child(WorkSteps::line(
+                        ui,
+                        "book-open",
+                        WorkSteps::file_link(ui, "link", "Field Notes.txt"),
+                    ))
+                    .child(ChildChatRow::render(
+                        ui,
+                        "child",
+                        "Check the Sample Counts",
+                        model,
+                        "Finished",
+                        Some("12s".into()),
+                    ))
+                    .child(ChildChatRow::breadcrumb(ui, "parent", "Field Notes"))
+                    .child(
+                        WorkQuestion::layout(ui.palette.accent)
+                            .child(WorkQuestion::origin(ui, "Field Notes asks"))
+                            .child(WorkQuestion::prompt(
+                                ui,
+                                "Which plot should the next visit prioritize?",
+                            ))
+                            .child(WorkQuestion::field(ui).child("Or write your own answer"))
+                            .child(WorkQuestion::answer(ui, "answer", "Send Answer", true)),
+                    )
+                    .child(ChatPicture::frame(ui, MODEL_MENU_WIDTH, Some(2.))),
+            )
+            .child(
+                Field::composer()
+                    .child(Field::render(
+                        ui,
+                        FieldKind::Message,
+                        "Message the Worker",
+                        Some(
+                            IconButton::new(ui, "send", "Send", "arrow-up")
+                                .size(IconButtonSize::Send)
+                                .disabled(true)
+                                .build(),
+                        ),
+                    ))
+                    .child(ComposerMeta::place(
+                        ComposerMeta::layout()
+                            .justify_between()
+                            .child(ComposerMeta::model(
+                                ui, "models", model, false, false, false, false,
+                            ))
+                            .child(ComposerMeta::context(
+                                ui,
+                                "meter",
+                                "Context",
+                                ComposerMeta::meter(ui, Some(38.), ui.palette.muted),
+                                false,
+                            )),
+                    )),
+            );
+        let menus = div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_16)
+            .child(
+                ComposerMenu::Models { agent: false }
+                    .surface(ui, AGENT_WIDTH, AGENT_HEIGHT, self.panel)
+                    .child(ComposerMenu::heading(ui, "Model for Next Message"))
+                    .child(ComposerMenu::option(
+                        ui,
+                        "default-model",
+                        model,
+                        true,
+                        false,
+                    ))
+                    .child(ComposerMenu::option(
+                        ui,
+                        "other-model",
+                        "Pi default",
+                        false,
+                        false,
+                    )),
+            )
+            .child(
+                ComposerMenu::Context
+                    .surface(ui, AGENT_WIDTH, AGENT_HEIGHT, self.panel)
+                    .child(rail("38% used · 38K of 100K tokens"))
+                    .child(ComposerMenu::usage_bar(ui, 38., ui.palette.accent)),
+            );
+        let agent = div()
+            .flex()
+            .flex_col()
+            .w(AGENT_WIDTH)
+            .h(AGENT_HEIGHT)
+            .bg(self.panel)
+            .child(
+                ChatHeader::Agent { back: false }
+                    .layout(ui)
+                    .child(ChatHeader::title(ui, "New Chat").flex_1())
+                    .child(IconButton::new(ui, "chats", "Chats", "history").build())
+                    .child(IconButton::new(ui, "new-chat", "New Chat", "agent-new-chat").build()),
+            )
+            .child(div().flex_1())
+            .child(
+                Field::composer()
+                    .child(Field::render(
+                        ui,
+                        FieldKind::Message,
+                        "Message AmpleFile Agent",
+                        Some(ComposerMeta::agent_command(
+                            ui,
+                            "Send Message",
+                            ui.palette.selected,
+                            false,
+                            false,
+                        )),
+                    ))
+                    .child(ComposerMeta::place(ComposerMeta::layout().child(
+                        ComposerMeta::model(ui, "agent-model", model, true, false, false, false),
+                    ))),
+            );
+        div().size_full().child(
+            div()
+                .id("chat-gallery")
+                .size_full()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(SPACE_12)
+                        .p(SPACE_8)
+                        .child(worker)
+                        .child(menus)
+                        .child(agent),
+                ),
+        )
     }
 
     fn files(&self) -> Div {
@@ -832,11 +1014,14 @@ impl Render for Gallery {
                     .text_color(self.ui.palette.text),
                 Text::Body,
             )
-            .when(settings, |root| root.child(self.settings()))
-            .when(!settings && self.file_content, |root| {
+            .when(self.chat, |gallery| gallery.child(self.chat_components()))
+            .when(settings && !self.chat, |gallery| {
+                gallery.child(self.settings())
+            })
+            .when(!settings && !self.chat && self.file_content, |root| {
                 root.child(self.files())
             })
-            .when(!settings && !self.file_content, |root| {
+            .when(!settings && !self.chat && !self.file_content, |root| {
                 root.child(self.sidebar())
                     .child(self.commands())
                     .child(self.info())
@@ -845,6 +1030,7 @@ impl Render for Gallery {
 }
 
 fn main() {
+    let chat = std::env::args().any(|argument| argument == "--chat");
     let dark = std::env::args().any(|argument| argument == "--dark");
     let large = std::env::args().any(|argument| argument == "--large");
     let file_content = std::env::args().any(|argument| argument == "--file-content");
@@ -870,7 +1056,7 @@ fn main() {
                 },
                 |window, cx| {
                     window.set_window_title("AmpleFile Component Gallery");
-                    cx.new(|_| Gallery::from_fixture(theme, scale, file_content))
+                    cx.new(|_| Gallery::from_fixture(theme, scale, chat, file_content))
                 },
             ) {
                 eprintln!("{error:#}");

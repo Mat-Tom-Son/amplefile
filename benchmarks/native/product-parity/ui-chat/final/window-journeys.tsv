@@ -1,0 +1,19 @@
+Journey	Result	Last recorded run
+window-smoke	Passed	Search hover fix
+window-child-chats	Passed	Standalone journey
+window-chat-focus	Passed	Standalone journey
+window-rich-links	Passed	OCR and fixture retry
+window-long-chat	Passed	Standalone journey
+window-pictures	Passed	Standalone journey
+window-questions	Passed	Standalone journey
+window-questions-accessible	Passed	Standalone journey
+window-attach	Passed	OCR and fixture retry
+window-agent-popover	Passed	Standalone journey
+request-work-question-card	Passed	OCR and fixture retry
+request-work-single-choice	Passed	OCR and fixture retry
+request-work-transcript-navigation	Passed	OCR and fixture retry
+request-work-steps	Passed	Standalone journey
+request-work-interrupted-reply	Passed	Standalone journey
+request-work-compaction	Passed	File List merge
+worker-chat-native	Failed at startup	File List merge
+accessibility-smoke	Passed	Standalone journey

@@ -6,6 +6,7 @@ use crate::{
     views::{BLUE, CONTROL, caption, column, icon, row},
 };
 use accesskit::Role;
+use amplefile_desktop::ui::tokens::*;
 use amplefile_desktop::ui::{icons, tokens};
 use gpui::{Animation, AnimationExt, AnyElement, Div, FontWeight, SharedString, div};
 use gpui_component::{Disableable, input::Input};
@@ -31,16 +32,16 @@ impl FileManager {
             == Some(&id);
         let branch = self.branch_toggle(SCOPE, &id, &label, now, cx);
         let trigger = id.clone();
-        let mut line = column().w_full().p(px(3.)).child(
+        let mut line = column().w_full().p(SPACE_3).child(
             row().id(SharedString::from(format!("agent-history-row-{id}")))
-                .rounded(px(5.))
+                .rounded(RADIUS_SMALL)
                 .when(selected || hovered, |row| row.bg(rgb(Color::RowHover)))
                 .map(|mut row| {
                     row.interactivity().set_style_transition(crate::controls::transition(110, None));
                     row
                 })
-                .min_h(px(39.))
-                .gap(px(5.))
+                .min_h(AGENT_HISTORY_ROW_HEIGHT)
+                .gap(SPACE_5)
                 .children(branch)
                 .child(
                     Button::new(SharedString::from(format!("agent-chat-{id}")))
@@ -75,7 +76,7 @@ impl FileManager {
                         .child(
                             row()
                                 .w_full()
-                                .gap(px(7.))
+                                .gap(SPACE_7)
                                 .child(
                                     column()
                                         .flex_1()
@@ -117,8 +118,8 @@ impl FileManager {
                     let delete = id.clone();
                     line = line.child(
                         row()
-                            .gap(px(5.))
-                            .px(px(6.))
+                            .gap(SPACE_5)
+                            .px(SPACE_6)
                             .child(
                                 Button::new("agent-rename")
                                     .compact()
@@ -150,8 +151,8 @@ impl FileManager {
                     let rename = id.clone();
                     line = line.child(
                         row()
-                            .gap(px(5.))
-                            .px(px(6.))
+                            .gap(SPACE_5)
+                            .px(SPACE_6)
                             .child(div().flex_1().child(semantics::input(
                                 "agent-chat-title-entry",
                                 "Chat Title",
@@ -200,8 +201,8 @@ impl FileManager {
             for (depth, child) in self.extras.branches.visible(SCOPE, &id) {
                 let child_id = child.chat.clone();
                 let row = row()
-                    .ml(px(18. * depth as f32))
-                    .gap(px(5.))
+                    .ml(ICON_GUTTER * depth as f32)
+                    .gap(SPACE_5)
                     .children(self.branch_toggle(SCOPE, &child.chat, &child.title, now, cx))
                     .child(
                         Button::new(SharedString::from(format!("agent-child-{}", child.chat)))
@@ -254,8 +255,8 @@ impl FileManager {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .p(px(12.))
-            .gap(px(8.))
+            .p(SPACE_12)
+            .gap(SPACE_8)
             .child(semantics::input(
                 "search-agent-chats",
                 "Search Chats",
@@ -266,7 +267,7 @@ impl FileManager {
         if let Some(error) = &history.error {
             body = body.child(
                 row()
-                    .gap(px(7.))
+                    .gap(SPACE_7)
                     .child(
                         Description::new("agent-history-error", Role::Alert, error.clone())
                             .wrap(caption(error.clone())),
@@ -300,12 +301,12 @@ impl FileManager {
             body = body
                 .child(
                     div()
-                        .px(px(3.))
+                        .px(SPACE_3)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(group.title),
                 )
                 .child(
-                    column().rounded(px(8.)).bg(rgb(CONTROL)).children(
+                    column().rounded(RADIUS_SOFT).bg(rgb(CONTROL)).children(
                         group
                             .rows
                             .iter()
@@ -332,7 +333,7 @@ impl FileManager {
                 .disabled(self.agent_send_pending())
                 .child(
                     row()
-                        .gap(px(7.))
+                        .gap(SPACE_7)
                         .child(attention_dot(
                             "agent-background-working-dot".into(),
                             Some("Working"),
@@ -356,10 +357,14 @@ fn attention_dot(id: gpui::ElementId, status: Option<&str>) -> AnyElement {
         Some("Question" | "Needs Your Answer") => Color::SuccessText,
         _ => BLUE,
     };
-    let dot = div().size(px(7.)).rounded_full().flex_shrink_0().when(
-        matches!(status, Some("Working" | "Question" | "Needs Your Answer")),
-        |dot| dot.bg(rgb(color)),
-    );
+    let dot = div()
+        .size(SPACE_7)
+        .rounded(RADIUS_CAPSULE)
+        .flex_shrink_0()
+        .when(
+            matches!(status, Some("Working" | "Question" | "Needs Your Answer")),
+            |dot| dot.bg(rgb(color)),
+        );
     if status == Some("Working") && !crate::appearance::reduce_motion() {
         dot.with_animation(
             id,

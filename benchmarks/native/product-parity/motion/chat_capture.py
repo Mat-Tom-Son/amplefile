@@ -393,7 +393,7 @@ def seed_picture(folder, state):
 
 def pictures(window, folder, reduced):
     a11y.activate(a11y.named(f"Gallery — {folder.name}", "button"))
-    picture = a11y.named("Open Motion fixture.png", "button")
+    picture = a11y.named("Motion fixture.png", "image")
     copy = a11y.named("Copy Picture", "button")
     x, y, width, height = picture.queryComponent().getExtents(a11y.at.DESKTOP_COORDS)
     copy_area = tuple(copy.queryComponent().getExtents(a11y.at.WINDOW_COORDS))

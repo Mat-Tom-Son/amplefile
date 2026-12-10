@@ -43,7 +43,7 @@ The baseline uses the debug desktop with the Rust development identity.
 Use `--theme dark --state folder-tabs` for a focused run. Repeat
 `--state` to include several states. Use `--text-size large` or `--text-scale 1.2`
 to compare Large Text Size. Use `--evidence-dir PATH` to retain masked image
-pairs, overlays and geometry tables. Use `--replay target/visual/run-…`
+pairs, overlays and geometry tables. Use `--measure-chat` to record released Chat styles. Use `--replay target/visual/run-…`
 to compare saved captures again. Add `--publish` to write the complete
 matrix into [report.md](report.md) and [evidence/](evidence/).
 

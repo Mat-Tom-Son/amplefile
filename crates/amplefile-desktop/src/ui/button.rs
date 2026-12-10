@@ -45,6 +45,7 @@ pub enum ButtonSize {
     Tile,
     Link,
     Notice,
+    WorkAnswer,
 }
 
 impl ButtonSize {
@@ -109,6 +110,13 @@ impl ButtonSize {
                 SPACE_6,
                 RADIUS_CONTROL,
                 Text::Emphasis,
+            ),
+            Self::WorkAnswer => (
+                SEARCH_TOOL_WIDTH.max(m.line(Text::Body) + SPACE_8 * 2.),
+                SPACE_12,
+                SPACE_6,
+                RADIUS_CONTROL,
+                Text::Body,
             ),
         }
     }
@@ -204,7 +212,7 @@ impl Button {
             .text_color(foreground)
             .font_weight(if matches!(self.variant, ButtonVariant::Link) {
                 FontWeight::SEMIBOLD
-            } else if tile {
+            } else if tile || matches!(self.size, ButtonSize::WorkAnswer) {
                 FontWeight::NORMAL
             } else {
                 FontWeight::MEDIUM
@@ -225,7 +233,10 @@ impl Button {
             .when_some(self.tooltip, |button, label| {
                 button.tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx))
             });
-        feedback(button, self.ui, fill, self.disabled, Some(0.95))
+        feedback(button, self.ui, fill, self.disabled, Some(0.95)).when(
+            self.disabled && matches!(self.size, ButtonSize::WorkAnswer),
+            |button| button.opacity(WORK_ANSWER_DISABLED_OPACITY),
+        )
     }
 }
 

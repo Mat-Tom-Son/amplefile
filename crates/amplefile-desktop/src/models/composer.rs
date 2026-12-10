@@ -2,7 +2,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::semantics::{self, Description};
 use accesskit::Role;
-use amplefile_desktop::ui::{PopoverSurface, tokens::*};
+use amplefile_desktop::ui::{ComposerMenu, ComposerMeta, Field, FieldKind, tokens::*};
 use amplefile_engine::HarnessReadiness;
 use gpui::KeyDownEvent;
 use gpui_component::input::Input;
@@ -114,7 +114,7 @@ impl ModelPicker {
     }
 }
 fn heading(label: impl Into<SharedString>) -> Div {
-    PopoverSurface::heading(crate::appearance::ui(), label)
+    ComposerMenu::heading(crate::appearance::ui(), label)
 }
 impl FileManager {
     pub(crate) fn open_composer_settings(
@@ -157,8 +157,8 @@ impl FileManager {
     }
 
     pub(crate) fn model_picker(&self, cx: &Context<Self>) -> Div {
-        let ui = crate::appearance::ui();
         let picker = &self.chat.models;
+        let ui = crate::appearance::chat_ui();
         let query = if picker.filterable() {
             picker.filter.read(cx).value().trim().to_lowercase()
         } else {
@@ -184,14 +184,23 @@ impl FileManager {
                 "Search Chat Models",
                 &picker.filter,
                 cx,
-                Input::new(&picker.filter).small(),
+                Field::render(
+                    ui,
+                    FieldKind::Dialog,
+                    Input::new(&picker.filter).appearance(false).small().px_0(),
+                    None::<Div>,
+                ),
             ));
         }
         let mut actions = Vec::new();
         let mut scroll_rows = Vec::new();
         let mut line = 0;
-        let mut list =
-            PopoverSurface::model_list("composer-model-options").track_scroll(&picker.scroll);
+        let mut list = div()
+            .id("composer-model-options")
+            .min_h_0()
+            .max_h(MODEL_OPTIONS_HEIGHT)
+            .overflow_y_scroll()
+            .track_scroll(&picker.scroll);
         for (group_index, (label, show_heading, items)) in
             picker.groups(&query, !self.agent).into_iter().enumerate()
         {
@@ -236,19 +245,27 @@ impl FileManager {
                 } else {
                     desc
                 };
-                list = list.child(desc.press(
-                    PopoverSurface::option(
-                        ui,
-                        ("composer-model", index),
-                        item.title,
-                        item.status,
-                        item.selected,
-                        picker.cursor == Some(index),
+                list = list.child(
+                    desc.press(
+                        ComposerMenu::option(
+                            ui,
+                            ("composer-model", index),
+                            item.title,
+                            item.selected && self.agent,
+                            picker.cursor == Some(index),
+                        )
+                        .w_full()
+                        .when_some(item.status, |row, status| {
+                            row.child(
+                                ui.ellipsis(status, Text::Caption)
+                                    .text_color(ui.palette.muted),
+                            )
+                        }),
+                        cx.listener(move |this, _, w, cx| {
+                            this.pick_composer_option(action.clone(), w, cx)
+                        }),
                     ),
-                    cx.listener(move |this, _, w, cx| {
-                        this.pick_composer_option(action.clone(), w, cx)
-                    }),
-                ));
+                );
             }
         }
         if actions.is_empty() {
@@ -279,22 +296,24 @@ impl FileManager {
                 let checked = current == Some(level);
                 actions.push(action.clone());
                 levels = levels.child(
-                    Button::new(("composer-reasoning", index))
-                        .accessible_as(Role::RadioButton, level_name(level))
-                        .accessible_properties(move |node| node.set_toggled(checked.into()))
-                        .ghost()
-                        .compact()
-                        .small()
-                        .child(level_name(level))
-                        .when(current == Some(level), |b| {
-                            b.bg(crate::appearance::rgb(Color::SelectedSurface))
-                        })
-                        .when(picker.cursor == Some(index), |b| {
-                            b.bg(crate::appearance::rgb(Color::ButtonHover))
-                        })
-                        .on_click(cx.listener(move |v, _, w, cx| {
+                    Description::new(
+                        ("composer-reasoning", index),
+                        Role::RadioButton,
+                        level_name(level),
+                    )
+                    .properties(move |node| node.set_toggled(checked.into()))
+                    .press(
+                        ComposerMenu::option(
+                            ui,
+                            ("composer-reasoning", index),
+                            level_name(level),
+                            checked,
+                            picker.cursor == Some(index),
+                        ),
+                        cx.listener(move |v, _, w, cx| {
                             v.pick_composer_option(action.clone(), w, cx)
-                        })),
+                        }),
+                    ),
                 );
             }
             let label = if self.chat.tab == crate::chat::PanelTab::Chat {
@@ -313,20 +332,19 @@ impl FileManager {
         actions.push(Pick::Settings);
         panel
             .child(
-                Button::new("model-settings")
-                    .accessible_as(Role::Button, "Model Settings")
-                    .ghost()
-                    .compact()
-                    .small()
-                    .w_full()
-                    .justify_start()
-                    .child("Model Settings")
-                    .when(picker.cursor == Some(settings), |b| {
-                        b.bg(crate::appearance::rgb(Color::ButtonHover))
-                    })
-                    .on_click(
-                        cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
-                    ),
+                Description::new("model-settings", Role::Button, "Model Settings").press(
+                    ComposerMenu::option(
+                        ui,
+                        "model-settings",
+                        "Model Settings",
+                        false,
+                        picker.cursor == Some(settings),
+                    )
+                    .border_t(BORDER)
+                    .border_color(ui.palette.card_border)
+                    .text_color(ui.palette.link),
+                    cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
+                ),
             )
             .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
                 let p = &mut v.chat.models;
@@ -482,7 +500,7 @@ impl FileManager {
         .detach();
         cx.notify();
     }
-    fn context_details(&self) -> Option<(f32, String)> {
+    pub(crate) fn context_details(&self) -> (String, Option<f32>) {
         if let Some(r) = self.current_model_turn()
             && let Some(usage) = r.context_usage
         {
@@ -495,23 +513,21 @@ impl FileManager {
             });
             if let Some(capacity) = capacity.filter(|c| *c > 0) {
                 let percent = (100. * usage.used as f64 / capacity as f64).clamp(0., 100.) as f32;
-                return Some((
-                    percent,
+                return (
                     format!(
-                        "{} of {} tokens",
+                        "{percent:.0}% used · {} of {} tokens",
                         format_tokens(usage.used),
                         format_tokens(capacity)
                     ),
-                ));
+                    Some(percent),
+                );
             }
         }
-        None
+        ("Updates after the next reply".into(), None)
     }
     pub(crate) fn context_control(&self, cx: &Context<Self>) -> impl IntoElement {
-        use gpui_component::Disableable;
-        let details = self.context_details();
-        let percent = details.as_ref().map(|(percent, _)| *percent);
-        let ui = crate::appearance::overlay_ui();
+        let ui = crate::appearance::chat_ui();
+        let (label, percent) = self.context_details();
         let compacting = self
             .chat
             .turns
@@ -529,132 +545,134 @@ impl FileManager {
             .map(|n| format!("{} tokens processed in this Chat", format_tokens(n)));
         let usage = if compacting {
             "Compacting conversation context".into()
-        } else if let Some((percent, detail)) = &details {
-            format!("{percent:.0}% used · {detail}")
-        } else {
+        } else if percent.is_none() {
             "Usage updates after the next reply".into()
+        } else {
+            label.clone()
         };
         let tooltip = processed.as_ref().map_or_else(
             || usage.clone(),
             |processed| format!("{usage} · {processed}"),
         );
         let expanded = self.chat.models.context_open;
-        let button = Button::new("conversation-context")
-            .without_press_scale()
-            .feedback_timing(110, crate::motion::ease)
-            .when(expanded, |button| button.bg(rgb(Color::ButtonHover)))
-            .accessible_as(Role::Button, format!("Context. {usage}"))
-            .accessible_properties(move |node| {
-                node.set_expanded(expanded);
-                if expanded {
-                    node.set_controls(vec![crate::accessibility::id("context-details")]);
-                }
-            })
-            .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
+        let ink = if percent.is_some_and(|p| p >= 85.) {
+            rgb(Color::WarningText)
+        } else {
+            ui.palette.muted
+        };
+        let control = ComposerMeta::context(
+            ui,
+            "conversation-context",
+            if compacting {
+                "Compacting…"
+            } else {
+                "Context"
+            },
+            ComposerMeta::meter(ui, percent, ink),
+            expanded,
+        )
+        .tooltip(move |_w, cx| crate::controls::tooltip(tooltip.clone(), cx));
+        let button = Description::new(
+            "conversation-context",
+            Role::Button,
+            format!("Context. {usage}"),
+        )
+        .properties(move |node| {
+            node.set_expanded(expanded);
+            if expanded {
+                node.set_controls(vec![crate::accessibility::id("context-details")]);
+            }
+        })
+        .press(
+            control,
+            cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
                 if matches!(event, gpui::ClickEvent::Keyboard(_)) {
                     v.set_context_open(!v.chat.models.context_open, w, cx);
                 }
-            }))
-            .tooltip(tooltip)
-            .ghost()
-            .compact()
-            .small()
-            .h(SPACE_20)
-            .px(SPACE_4)
-            .child(
-                ui.ellipsis(
-                    if compacting {
-                        "Compacting…"
-                    } else {
-                        "Context"
-                    },
-                    Text::Compact,
-                )
-                .text_color(ui.palette.muted),
-            )
-            .child(PopoverSurface::context_meter(
-                rgb(if percent.is_some_and(|used| used >= 85.) {
-                    Color::WarningText
-                } else {
-                    Color::TextMuted
-                }),
-                percent,
-            ));
-        let pending = if compacting {
-            "Compacting…"
+            }),
+        );
+        let title = if compacting {
+            "Compacting…".into()
         } else {
-            "Updates after the next reply"
+            label
         };
-        let summary = if let Some((percent, text)) = details {
-            semantics::text(
+        let details = div()
+            .flex()
+            .flex_col()
+            .px(SPACE_8)
+            .pb(SPACE_8)
+            .gap(SPACE_10)
+            .child(semantics::text(
                 "context-detail",
-                format!("{percent:.0}% {text}"),
-                PopoverSurface::context_summary(ui, percent, text),
-            )
-        } else {
-            semantics::text(
-                "context-detail",
-                pending,
-                PopoverSurface::context_line(ui, pending, true),
-            )
-        };
-        let body = PopoverSurface::context_body()
-            .child(summary)
-            .when_some(percent, |details, percent| {
-                let color = if percent >= 85. {
-                    rgb(Color::WarningText)
-                } else {
-                    ui.palette.accent
-                };
-                details.child(PopoverSurface::context_bar(ui, percent, color))
-            })
+                title.clone(),
+                ui.metrics
+                    .text(div(), Text::Body)
+                    .text_color(ui.palette.muted)
+                    .child(title),
+            ))
             .when_some(processed, |details, line| {
                 details.child(semantics::text(
                     "context-processed",
                     line.clone(),
-                    PopoverSurface::context_line(ui, line, false),
+                    ui.metrics
+                        .text(div(), Text::Caption)
+                        .text_color(ui.palette.muted)
+                        .child(line),
                 ))
+            })
+            .when_some(percent, |d, p| {
+                d.child(ComposerMenu::usage_bar(ui, p, ui.palette.accent))
+            })
+            .child({
+                use amplefile_desktop::ui::{Button, ButtonSize};
+                let disabled = !self.can_compact_chat();
+                let label = if compacting {
+                    "Compacting"
+                } else {
+                    "Compact Chat"
+                };
+                let mut button = Button::new(ui, "compact-chat", label)
+                    .size(ButtonSize::Compact)
+                    .disabled(disabled)
+                    .tooltip(self.compaction_hint());
+                if compacting {
+                    button = button.leading(crate::controls::spinner(
+                        "compact-chat-busy",
+                        f32::from(ICON),
+                    ));
+                }
+                let description = Description::new("compact-chat", Role::Button, "Compact Chat");
+                let button = button
+                    .build()
+                    .into_element()
+                    .min_h(TITLE_ROW_HEIGHT)
+                    .border(BORDER)
+                    .border_color(ui.palette.card_border)
+                    .opacity(1.)
+                    .when(disabled, |button| button.text_color(ui.palette.muted));
+                if disabled {
+                    description
+                        .properties(|node| node.set_disabled())
+                        .wrap(button)
+                        .into_any_element()
+                } else {
+                    description
+                        .press(
+                            button,
+                            cx.listener(|v, _, w, cx| {
+                                v.compact_current_chat(None, None, w, cx);
+                            }),
+                        )
+                        .into_any_element()
+                }
             });
-        let details = div()
-            .flex()
-            .flex_col()
-            .w(PopoverSurface::CONTEXT_WIDTH - SPACE_6 * 2.)
-            .child(body)
-            .child(
-                Button::new("compact-chat")
-                    .accessible_as(Role::Button, "Compact Chat")
-                    .compact()
-                    .small()
-                    .h(PopoverSurface::CONTEXT_ACTION_HEIGHT)
-                    .mx(SPACE_8)
-                    .mt(SPACE_2)
-                    .mb(SPACE_8)
-                    .disabled(!self.can_compact_chat())
-                    .tooltip(self.compaction_hint())
-                    .when(compacting, |button| {
-                        button.child(crate::controls::spinner(
-                            "compact-chat-busy",
-                            SPACE_12.into(),
-                        ))
-                    })
-                    .child(if compacting {
-                        "Compacting"
-                    } else {
-                        "Compact Chat"
-                    })
-                    .on_click(cx.listener(|v, _, w, cx| v.compact_current_chat(None, None, w, cx))),
-            );
-        crate::motion::MotionPopover::new(
+        crate::motion::MotionPopover::shared(
             "conversation-context-menu",
             expanded,
             button,
             cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)),
         )
-        .composer(
-            self.chat.models.panel_bounds.get(),
-            true,
-            PopoverSurface::TRIGGER_GAP,
-        )
+        .composer(self.chat.models.panel_bounds.get(), ComposerMenu::Context)
         .describe(
             Description::new("context-details", Role::Dialog, "Context")
                 .identified_by(crate::accessibility::id("context-details")),

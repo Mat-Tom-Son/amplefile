@@ -1,0 +1,6 @@
+State	Match	Within / outside / release only / Rust only	Same pixels
+worker-chat	34.3%	62 / 23 / 77 / 19	74.6%
+message-suggestions	46.7%	70 / 12 / 54 / 14	79.1%
+model-picker	39.6%	67 / 14 / 66 / 22	74.9%
+context-control	40.4%	63 / 17 / 59 / 17	76.7%
+agent-popover	37.2%	67 / 22 / 71 / 20	80.5%

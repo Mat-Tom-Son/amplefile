@@ -645,16 +645,7 @@ impl FileManager {
         }
         if connected {
             let ui = crate::appearance::ui();
-            let mut footer = if self.agent {
-                column()
-                    .w_full()
-                    .pt(tokens::SPACE_10)
-                    .px(tokens::SPACE_12)
-                    .pb(tokens::SPACE_3)
-                    .gap(tokens::SPACE_2)
-            } else {
-                Field::composer(self.chat.tab == PanelTab::Chat)
-            };
+            let mut footer = Field::composer();
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
                 let mut suggestions = Chip::stack(ui, self.chat.refs.items.is_empty());
                 for (i, label) in self.suggested_requests().into_iter().enumerate() {

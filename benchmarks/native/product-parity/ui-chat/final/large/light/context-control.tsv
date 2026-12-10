@@ -1,0 +1,40 @@
+Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
+outside	button	Copy Message		1398, 177, 22, 25	1291, 176, 22, 24	-107	-1	0	-1	107			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.0	0.0.18
+outside	paragraph	Compare the notes from the north and south plots.		1186, 119, 222, 41	1183, 111, 237, 63	-3	-8	15	22	22	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0	0.0.17
+outside	button	Copy Message		1143, 303, 22, 25	1141, 290, 22, 24	-2	-13	0	-1	13			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.0	0.0.21
+outside	button	Read Field notes.txt		1143, 213, 191, 26	1141, 206, 189, 26	-2	-7	-2	0	7	11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0.0	0.0.19.0
+outside	paragraph	Both plots recorded the same oak species. The north plot had three more samples.		1143, 254, 275, 41	1141, 247, 279, 40	-2	-7	4	-1	7	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1	0.0.20
+outside	dialog	Context		1171, 781, 248, 84	1171, 784, 248, 81	0	3	0	-3	3	11.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2.1	0.0.28
+within	button	Back to Info		1133, 55, 28, 26	1133, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	0.0.14
+within	button	Change the model saved for Research Atlas. Selected model: Field Notes Model		1141, 874, 141, 20	1141, 874, 140, 20	0	0	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.1.0	0.0.24
+within	button	Context. Usage updates after the next reply		1343, 874, 76, 20	1344, 874, 75, 20	1	0	-1	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2.0	0.0.25
+within	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting		1167, 53, 241, 30	1167, 52, 241, 30	0	-1	0	0	1	11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1	0.0.15
+within	image	Runs on Pi		1414, 61, 14, 14	1414, 60, 14, 14	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.4.0.2	0.0.16
+within	button	Compact Chat		1185, 821, 220, 30	1185, 821, 220, 30	0	0	0	0	0	11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2.1.1	0.0.28.1
+within	entry	Message Worker		1148, 835, 241, 28	1148, 835, 241, 28	0	0	0	0	0			0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0.0	0.0.22
+reference only	article			1174, 112, 246, 82							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0	—
+reference only	article			1141, 207, 279, 127							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1	—
+rust only	button	Send			1395, 835, 28, 28								—	0.0.23
+reference only	button	Send Message		1395, 835, 28, 28									0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0.1	—
+reference only	footer			1174, 177, 246, 25							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1	—
+reference only	footer			1143, 303, 275, 25							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2	—
+rust only	label	Updates after the next reply			1185, 790, 220, 21								—	0.0.28.0
+reference only	landmark	Chat		1120, 40, 320, 860							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4	—
+reference only	landmark	Turn Steps		1143, 213, 275, 32							11.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.0	—
+rust only	panel	Turn Steps			1141, 206, 279, 42								—	0.0.19
+reference only	section			1121, 40, 319, 56							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0	—
+reference only	section			1121, 96, 319, 804							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
+reference only	section			1121, 96, 319, 804							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	—
+reference only	section			1121, 96, 319, 722							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1	—
+reference only	section			1121, 96, 319, 722							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1	—
+reference only	section			1121, 818, 319, 82							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2	—
+reference only	section			1133, 830, 295, 38							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.0	—
+reference only	section			1141, 874, 141, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.1	—
+reference only	section			1343, 874, 76, 20							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2	—
+reference only	static	Both plots recorded the same oak species. The north plot had three more samples.		1143, 256, 266, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.1.0	—
+reference only	static	Compare the notes from the north and south plots.		1186, 121, 214, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.0.0	—
+reference only	static	Dec 10, 7:04 AM		1283, 182, 107, 14							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1	—
+reference only	static	Dec 10, 7:04 AM		1283, 180, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.0.1.1.0	—
+reference only	static	Dec 10, 7:04 AM		1171, 308, 107, 15							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1	—
+reference only	static	Dec 10, 7:04 AM		1171, 306, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.1.1.1.2.1.0	—
+reference only	static	Updates after the next reply		1185, 788, 205, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0.2.2.1.0	—

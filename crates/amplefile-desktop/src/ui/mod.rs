@@ -4,6 +4,7 @@ mod appearance;
 mod button;
 mod chrome;
 pub mod colors;
+mod conversation;
 mod ellipsis;
 mod file_artwork;
 mod file_panels;
@@ -24,6 +25,10 @@ pub use button::{
     Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup, secondary_outline,
 };
 pub use chrome::WindowBrand;
+pub use conversation::{
+    ChatHeader, ChatPicture, ChildChatRow, ComposerMenu, ComposerMeta, Transcript, WorkQuestion,
+    WorkSteps,
+};
 pub use file_artwork::FileArtwork;
 pub use file_panels::{ItemInfo, PreviewFrame, TrashBar};
 pub use files::{ColumnHeader, EmptyFiles, FileRow, FileTile, PathBar, ResultColumns};

@@ -159,7 +159,12 @@ def run(options, accessibility=None):
 
     def focus():
         displayed = None if release else "Workshop"
-        display.focus(until(lambda: display.client(displayed), "1280×800 client window"))
+        try:
+            client = until(lambda: display.client(displayed), "1280×800 client window")
+        except AssertionError:
+            capture("unmatched-startup-window")
+            raise
+        display.focus(client)
         time.sleep(.4)
 
     child = None

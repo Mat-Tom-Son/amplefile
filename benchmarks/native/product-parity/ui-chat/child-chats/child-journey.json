@@ -1,0 +1,11 @@
+{
+  "parent": "Estimate Review",
+  "child": "Compare Prices",
+  "nestedChild": "Tax Detail",
+  "otherFolderEmpty": true,
+  "composerAbsentInChild": true,
+  "questionAnswered": "Use eight percent",
+  "childTurns": 2,
+  "childState": "Done",
+  "backReturnedOneLevelTwice": true
+}

@@ -21,7 +21,8 @@ SETTINGS_STATES = tuple(f"settings-{label.lower().replace(' ', '-')}" for label 
 STATES = (
     "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs", "connected-folder-kind",
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
-    "worker-chat", "message-suggestions", "model-picker", "context-control",
+    "worker-chat", "worker-chat-media", "worker-chat-header", "message-suggestions", "model-picker",
+    "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "new-connected-folder", "delete", "go-to-folder",
     "copy-conflict", "move-conflict", "connect-ai", "recently-deleted-confirmation", "context-menu",
     "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice", "tooltip",
@@ -143,6 +144,10 @@ class Journey:
             if not columns:
                 raise RuntimeError("The sidebar geometry gate requires a debug Rust build")
             write_json(self.output / "sidebar-layout.json", columns)
+        if self.build == "release" and os.environ.get("VISUAL_MEASURE_CHAT") == "1":
+            measure = Path(__file__).resolve().parents[1] / "product-parity/design-system/capture-chat.mjs"
+            subprocess.run([os.environ["VISUAL_NODE"], measure, state,
+                            path.with_suffix(".geometry.json")], check=True, timeout=15)
         print(f"captured {self.build}/{state}", flush=True)
 
     def sidebar_columns(self):
@@ -409,6 +414,32 @@ class Journey:
         self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
                    "button|list item|tree item", (0, 228), button=3)
 
+    def released_child(self, theme):
+        if theme == "dark" or self.text_size == "large":
+            self.click("Settings", "button|list item", (0, 228))
+            self.find("Appearance", "page tab")
+            if theme == "dark":
+                self.click("Color Mode", "combo box")
+                self.key("End", "Return")
+            if self.text_size == "large":
+                pane = self.find("Appearance", "scroll pane")
+                left, top, width, _ = pane.box
+                self.click_at(left + width // 2, top + 320, button=5, repeat=3)
+                self.click("Text Size", "combo box")
+                self.key("End", "Return")
+            close = self.find("Close Settings", "button")
+            activate(close)
+            wait("Settings to close", lambda: not get(self.rows(), "Close Settings", "button"))
+        self.find(r"Compare contractor estimates.*", "button", (0, 300), seconds=25)
+        self.click(r"Compare contractor estimates.*", "button", (0, 300))
+        expand = "Show Children of Compare contractor estimates"
+        if get(self.rows(), expand, "button", (0, 228)):
+            self.click(expand, "button", (0, 228))
+        self.click(r"Compare Prices —.*", "button", (0, 228))
+        question = r".*Should the comparison include sales tax.*"
+        self.find(question, seconds=20)
+        self.capture("child-chat-question", question)
+
     def search(self):
         self.standard()
         self.key("ctrl+f")
@@ -462,13 +493,17 @@ class Journey:
 
     def suggestions(self):
         self.connected()
-        self.find(r"Change the model saved for Research Atlas\. Selected model: Field Notes Model",
-                  "button", (1000, 1440), seconds=35)
         tabs = "page tab|button|toggle button|radio button"
+        panel = (1000, 1440)
+        # A historical Chat can leave Research Atlas open with its Chat pane.
+        if not get(self.rows(), "History", tabs, panel):
+            self.enter_info()
+        self.find(r"Change the model saved for Research Atlas\. Selected model: Field Notes Model",
+                  "button", panel, seconds=35)
         # A cold request may have run before the fixture model was ready.
-        self.click("History", tabs, (1000, 1440))
+        self.click("History", tabs, panel)
         self.find(".*Before the field visit.*")
-        self.click("Info", tabs, (1000, 1440))
+        self.click("Info", tabs, panel)
         self.find("Compare the north and south plots", seconds=20)
 
     def sample_warm_suggestions(self):
@@ -552,14 +587,21 @@ class Journey:
         self.click("Send Message", "button", (1000, 1440))
 
     def answer_worker_question(self):
+        def press(label):
+            target = self.find(label, "button", (1000, 1440))
+            try:
+                activate(target)
+            except RuntimeError:
+                self.click(label, "button", (1000, 1440))
+
         self.find("North Plot North Plot", "button")
         self.find("South Plot South Plot", "button")
         answer = "Use the plots with the most recent samples."
         self.click(re.escape(QUESTION), "entry|text", (1000, 1440))
         self.type("  " + answer + "  ")
-        self.click("Send Answer", "button", (1000, 1440))
+        press("Send Answer")
         self.find(re.escape(FOLLOW_UP), "entry|text", (1000, 1440))
-        self.click("South Plot South Plot", "button", (1000, 1440))
+        press("South Plot South Plot")
         outcome = "The fixture received both field visit answers."
         self.find(f".*{re.escape(outcome)}.*", seconds=12)
         record = self.profile / "data/visual-question-answers.jsonl"
@@ -693,10 +735,20 @@ class Journey:
         self.stage("chat-menu", self.chat_menu, "Rename…")
         self.key("Escape")
 
-        def context():
+        def worker_history():
             connected_info()
             self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
                        "button|list item|tree item", (0, 228))
+
+        def worker_header():
+            worker_history()
+            self.click("Review the Field Notes and Prepare a Long Summary for the Planning Meeting",
+                       "button|toggle button", (1100, 1440))
+        self.stage("worker-chat-header", worker_header, "New Chat")
+        self.key("Escape")
+
+        def context():
+            worker_history()
             self.open_context()
         self.stage("context-control", context, "Context")
         self.key("Escape")
@@ -735,6 +787,14 @@ class Journey:
         if not self.only or "agent-model-picker" in self.only:
             self.key("Escape")
         self.key("Escape")
+
+        def media():
+            self.connected()
+            self.click(r"(?!Actions for).*Sort the Quarterly Research Notes.*",
+                       "button|list item|tree item", (0, 228))
+            self.find(r"Survey Picture\.png", "image", (1000, 1440), seconds=12)
+            self.find(r"Field notes\.txt", "link|button", (1000, 1440))
+        self.stage("worker-chat-media", media, r"Survey Picture\.png", "Used Generate Image")
 
         settings_requested = not self.only or self.only.intersection(
             (*SETTINGS_STATES, "tour", "tour-intro", "tour-model", "recently-deleted-confirmation"))
