@@ -922,6 +922,22 @@ mod tests {
     use std::os::unix::fs::MetadataExt;
 
     #[test]
+    fn reads_and_writes_release_job_rows_byte_for_byte() -> crate::EngineResult<()> {
+        let rows = include_str!("../tests/fixtures/request-journal-0.4.1/jobs.jsonl");
+        for line in rows.lines() {
+            let job: JobRecord = serde_json::from_str(line)?;
+            assert_eq!(serde_json::to_string(&job)?, line);
+            let mut previous: Value = serde_json::from_str(line)?;
+            previous.sort_all_objects();
+            assert_eq!(
+                serde_json::to_vec(&crate::journal::canonical_json(&job)?)?,
+                serde_json::to_vec(&previous)?
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn compaction_keeps_latest_records_and_can_read_previous_generation() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let dir = fixture.path().to_owned();
