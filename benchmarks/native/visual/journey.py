@@ -100,9 +100,13 @@ class Journey:
         if focus:
             self.xdo("mousemove", 0, HEIGHT - 1)
         time.sleep(0.35)
-        rows = self.rows(detailed=True)
-        if sum(row.showing and row.mapped and on_screen(row.box) for row in rows) < 3:
-            raise RuntimeError("The capture has no populated on-screen AT-SPI tree")
+        def settled_tree():
+            rows = self.rows(detailed=True)
+            if (sum(row.showing and row.mapped and on_screen(row.box) for row in rows) >= 3
+                    and all(get(rows, pattern) for pattern in expected)):
+                return rows
+
+        rows = wait(f"the populated {state} accessibility tree", settled_tree)
         path = self.output / f"{state}.png"
         subprocess.run(["import", "-window", "root", path], check=True, timeout=10)
         with Image.open(path) as img:
@@ -533,7 +537,7 @@ class Journey:
             def pane(label):
                 def selected():
                     return any(row.selected for row in get(self.rows(), label, "page tab"))
-                if not selected():
+                if not self.find(label, "page tab").selected:
                     self.click(label, "page tab")
                     try:
                         wait(f"{label} Settings to be selected", selected, seconds=2)
