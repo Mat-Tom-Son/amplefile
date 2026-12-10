@@ -330,6 +330,28 @@ transcript and answer controls. The fixture wording and hierarchy differ.
 In all four Rust journeys one answer resumed the nested turn and Back
 returned one level at a time.
 
+### Optimized 100,000-file trials
+
+The paired performance run isolates this lane by comparing optimized
+`ca566a08` and `c2f4cb99`. The File List merge `7c9b69c8` landed
+after those revisions were selected. Both builds used the same release
+profile with one Cargo job. The driver alternated order across three
+pairs, used fresh private displays and profiles, and used eight wheel
+detents per scroll trial. Stationary CPU samples ran for 30 seconds.
+[Raw paired samples and binary hashes](final/release-motion.json)
+
+| Measurement | Baseline median | Chat median | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel to changed filename pixels | 24.937 ms | 25.906 ms | +0.969 ms |
+| Icons wheel to changed filename pixels | 25.005 ms | 24.993 ms | +0.026 ms |
+| Stationary desktop CPU | 0.500% | 0.400% | −0.067 pp |
+| Stationary Engine CPU | 0.067% | 0.033% | 0.000 pp |
+
+The paired List shifts ranged from −0.277 to +1.581 ms. The driver polls
+for changed pixels every 8 ms. These samples show a small increase in
+the List median and lower stationary desktop CPU. Three pairs give a
+descriptive comparison at this polling resolution.
+
 ## Paired screenshots
 
 | State | Standard dark | Standard light | Large dark | Large light |
