@@ -2,11 +2,11 @@ use super::*;
 use crate::appearance::{rgb, theme::Color};
 use crate::menus::MenuButton;
 use crate::semantics::Description;
-use crate::views::{BLUE, icon, row, styled_glyph, with_separator};
+use crate::views::{BLUE, icon, row, styled_glyph};
 use accesskit::Role;
 use amplefile_desktop::ui::{Field, IconButton, IconButtonSize, Palette, ToolGroup, Ui, tokens::*};
 use gpui::{Div, FontWeight, Pixels, div, relative};
-use gpui_component::{Placement, tooltip::Tooltip};
+use gpui_component::tooltip::Tooltip;
 
 impl FileManager {
     fn toolbar_navigation(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
@@ -155,7 +155,6 @@ impl FileManager {
             .gap(SPACE_10)
             .pl(SPACE_12)
             .pr(SPACE_14)
-            .map(|pane| with_separator(pane, Placement::Bottom))
             .child(self.toolbar_navigation(ui, cx));
         let title = self.nav.place_name();
         let title_glyph = if self.nav.special.is_some() {

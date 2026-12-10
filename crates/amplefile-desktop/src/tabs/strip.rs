@@ -370,15 +370,7 @@ impl FileTabs {
                     })
                     .child(control_glyph("plus", tokens::ICON, 0.)),
                 cx.listener(|this, _, w, cx| {
-                    if let Some(place) = this.tabs[this.active]
-                        .view
-                        .as_ref()
-                        .and_then(|v| v.read(cx).nav.special)
-                    {
-                        this.open_special(place, w, cx);
-                    } else {
-                        this.open(this.tabs[this.active].path(cx), w, cx);
-                    }
+                    this.open_special(SpecialPlace::Recents, w, cx);
                 }),
             );
             let chrome = self.tab_chrome.clone();

@@ -67,6 +67,12 @@ impl FileManager {
                     },
                 );
         }
+        let viewport = if self.agent {
+            f32::from(window.viewport_size().width)
+        } else {
+            self.panel_width(window)
+        };
+        self.chat.transcript.sync_width(viewport);
         let content = if self.chat.transcript.virtualized() {
             let list = gpui::list(
                 self.chat.transcript.list.clone(),

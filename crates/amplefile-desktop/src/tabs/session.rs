@@ -92,7 +92,11 @@ impl SavedTab {
         };
         let offset = view.browser.scroll.0.borrow().base_handle.offset();
         let saved_view = view.nav.restoring.clone().unwrap_or_else(|| SavedView {
-            panel: Some(view.inspector.visible),
+            panel: Some(
+                view.inspector
+                    .panel_before_special
+                    .unwrap_or(view.inspector.visible),
+            ),
             selected: view
                 .browser
                 .selected
@@ -182,7 +186,14 @@ impl FileManager {
         self.browser.reconcile_listing_selection();
         self.refresh_item_info(cx);
         if let Some(panel) = saved.panel {
-            self.inspector.visible = panel;
+            if self.nav.special.is_some() {
+                self.inspector.visible = false;
+                if panel {
+                    self.inspector.panel_before_special = Some(true);
+                }
+            } else {
+                self.inspector.visible = panel;
+            }
         }
         self.chat.return_to_history = saved.history;
         if saved.offset.iter().all(|n| n.is_finite()) && saved.offset != [0., 0.] {

@@ -59,13 +59,20 @@ impl LineWrapper {
                         }
 
                         if Self::is_word_char(c) {
-                            if prev_c == ' ' && c != ' ' && first_non_whitespace_ix.is_some() {
+                            if Self::allows_break_after(prev_c)
+                                && c != ' '
+                                && first_non_whitespace_ix.is_some()
+                            {
                                 last_candidate_ix = ix;
                                 last_candidate_width = width;
                             }
                         } else {
                             // CJK may not be space separated, e.g.: `Hello world你好世界`
-                            if c != ' ' && first_non_whitespace_ix.is_some() {
+                            // Never break immediately before closing/trailing punctuation attached to a word.
+                            if c != ' '
+                                && first_non_whitespace_ix.is_some()
+                                && (prev_c == ' ' || !Self::is_non_leading_punct(c))
+                            {
                                 last_candidate_ix = ix;
                                 last_candidate_width = width;
                             }
@@ -185,8 +192,47 @@ impl LineWrapper {
         // e.g. `a-b`, `var_name`, `I'm`, '@mention`, `#hashtag`, `100%`, `3.1415`,
         // `2^3`, `a~b`, `a=1`, `Self::new`, etc.
         matches!(c, '-' | '_' | '.' | '\'' | '$' | '%' | '@' | '#' | '^' | '~' | ',' | '=' | ':') ||
+        // Typographic apostrophes, quotes, dashes, and trailing prose punctuation.
+        matches!(
+            c,
+            '\u{2018}'
+                | '\u{2019}'
+                | '\u{201C}'
+                | '\u{201D}'
+                | '"'
+                | '!'
+                | ';'
+                | '\u{2026}'
+                | '\u{2013}'
+                | '\u{2014}'
+        ) ||
         // `⋯` character is special used in Zed, to keep this at the end of the line.
         matches!(c, '⋯')
+    }
+
+    /// Closing or trailing punctuation that should stay attached to the preceding character
+    /// rather than opening a wrapped line by itself.
+    pub(crate) fn is_non_leading_punct(c: char) -> bool {
+        matches!(
+            c,
+            ')' | ']'
+                | '}'
+                | '?'
+                | '!'
+                | ';'
+                | ','
+                | '.'
+                | ':'
+                | '\u{2019}'
+                | '\u{201D}'
+                | '"'
+                | '\u{2026}'
+        )
+    }
+
+    /// Characters after which a line break is allowed before a word character.
+    pub(crate) fn allows_break_after(c: char) -> bool {
+        matches!(c, ' ' | '/' | '\\' | '?' | '\u{2014}')
     }
 
     #[inline(always)]
@@ -484,6 +530,29 @@ mod tests {
                 Boundary::new(18, 0)
             ],
         );
+
+        // Typographic apostrophes and closing punctuation stay attached to their word.
+        let contraction = "including what’s inside";
+        assert_eq!(
+            wrapper
+                .wrap_line(&[LineFragment::text(contraction)], px(150.))
+                .collect::<Vec<_>>(),
+            &[Boundary::new(10, 0)],
+        );
+        let question = "What’s in here?";
+        assert_eq!(
+            wrapper
+                .wrap_line(&[LineFragment::text(question)], px(140.))
+                .collect::<Vec<_>>(),
+            &[Boundary::new(12, 0)],
+        );
+        let parens = "Installers (RPMs)";
+        assert_eq!(
+            wrapper
+                .wrap_line(&[LineFragment::text(parens)], px(160.))
+                .collect::<Vec<_>>(),
+            &[Boundary::new(11, 0)],
+        );
     }
 
     #[test]
@@ -648,6 +717,10 @@ mod tests {
         assert_word("a=1");
         assert_word("Self::is_word_char");
         assert_word("more⋯");
+        assert_word("what’s");
+        assert_word("“quoted”");
+        assert_word("done!");
+        assert_word("wait…");
 
         // Space
         assert_not_word("foo bar");

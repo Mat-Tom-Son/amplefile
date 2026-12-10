@@ -13,7 +13,6 @@ impl FolderTabs {
             .gap(SPACE_4)
             .pl(SPACE_5)
             .pr(SPACE_10)
-            .border_t(BORDER)
             .border_b(BORDER)
             .border_color(line)
             .bg(ui.palette.stripe)

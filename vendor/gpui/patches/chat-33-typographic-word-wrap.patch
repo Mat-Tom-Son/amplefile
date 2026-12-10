@@ -1,0 +1,148 @@
+diff --git a/src/text_system/line_layout.rs b/src/text_system/line_layout.rs
+index d51fde5d..836c7c91 100644
+--- a/src/text_system/line_layout.rs
++++ b/src/text_system/line_layout.rs
+@@ -165,15 +165,19 @@ impl LineLayout {
+             // Here is very similar to `LineWrapper::wrap_line` to determine text wrapping,
+             // but there are some differences, so we have to duplicate the code here.
+             if LineWrapper::is_word_char(ch) {
+-                if prev_ch == ' ' && ch != ' ' && first_non_whitespace_ix.is_some() {
+-                    last_candidate_ix = Some(boundary);
+-                    last_candidate_x = x;
+-                }
+-            } else {
+-                if ch != ' ' && first_non_whitespace_ix.is_some() {
++                if LineWrapper::allows_break_after(prev_ch)
++                    && ch != ' '
++                    && first_non_whitespace_ix.is_some()
++                {
+                     last_candidate_ix = Some(boundary);
+                     last_candidate_x = x;
+                 }
++            } else if ch != ' '
++                && first_non_whitespace_ix.is_some()
++                && (prev_ch == ' ' || !LineWrapper::is_non_leading_punct(ch))
++            {
++                last_candidate_ix = Some(boundary);
++                last_candidate_x = x;
+             }
+ 
+             if ch != ' ' && first_non_whitespace_ix.is_none() {
+diff --git a/src/text_system/line_wrapper.rs b/src/text_system/line_wrapper.rs
+index 55599cc0..bc06919a 100644
+--- a/src/text_system/line_wrapper.rs
++++ b/src/text_system/line_wrapper.rs
+@@ -59,13 +59,20 @@ impl LineWrapper {
+                         }
+ 
+                         if Self::is_word_char(c) {
+-                            if prev_c == ' ' && c != ' ' && first_non_whitespace_ix.is_some() {
++                            if Self::allows_break_after(prev_c)
++                                && c != ' '
++                                && first_non_whitespace_ix.is_some()
++                            {
+                                 last_candidate_ix = ix;
+                                 last_candidate_width = width;
+                             }
+                         } else {
+                             // CJK may not be space separated, e.g.: `Hello world你好世界`
+-                            if c != ' ' && first_non_whitespace_ix.is_some() {
++                            // Never break immediately before closing/trailing punctuation attached to a word.
++                            if c != ' '
++                                && first_non_whitespace_ix.is_some()
++                                && (prev_c == ' ' || !Self::is_non_leading_punct(c))
++                            {
+                                 last_candidate_ix = ix;
+                                 last_candidate_width = width;
+                             }
+@@ -185,10 +192,49 @@ impl LineWrapper {
+         // e.g. `a-b`, `var_name`, `I'm`, '@mention`, `#hashtag`, `100%`, `3.1415`,
+         // `2^3`, `a~b`, `a=1`, `Self::new`, etc.
+         matches!(c, '-' | '_' | '.' | '\'' | '$' | '%' | '@' | '#' | '^' | '~' | ',' | '=' | ':') ||
++        // Typographic apostrophes, quotes, dashes, and trailing prose punctuation.
++        matches!(
++            c,
++            '\u{2018}'
++                | '\u{2019}'
++                | '\u{201C}'
++                | '\u{201D}'
++                | '"'
++                | '!'
++                | ';'
++                | '\u{2026}'
++                | '\u{2013}'
++                | '\u{2014}'
++        ) ||
+         // `⋯` character is special used in Zed, to keep this at the end of the line.
+         matches!(c, '⋯')
+     }
+ 
++    /// Closing or trailing punctuation that should stay attached to the preceding character
++    /// rather than opening a wrapped line by itself.
++    pub(crate) fn is_non_leading_punct(c: char) -> bool {
++        matches!(
++            c,
++            ')' | ']'
++                | '}'
++                | '?'
++                | '!'
++                | ';'
++                | ','
++                | '.'
++                | ':'
++                | '\u{2019}'
++                | '\u{201D}'
++                | '"'
++                | '\u{2026}'
++        )
++    }
++
++    /// Characters after which a line break is allowed before a word character.
++    pub(crate) fn allows_break_after(c: char) -> bool {
++        matches!(c, ' ' | '/' | '\\' | '?' | '\u{2014}')
++    }
++
+     #[inline(always)]
+     fn width_for_char(&mut self, c: char) -> Pixels {
+         if (c as u32) < 128 {
+@@ -484,6 +530,29 @@ mod tests {
+                 Boundary::new(18, 0)
+             ],
+         );
++
++        // Typographic apostrophes and closing punctuation stay attached to their word.
++        let contraction = "including what’s inside";
++        assert_eq!(
++            wrapper
++                .wrap_line(&[LineFragment::text(contraction)], px(150.))
++                .collect::<Vec<_>>(),
++            &[Boundary::new(10, 0)],
++        );
++        let question = "What’s in here?";
++        assert_eq!(
++            wrapper
++                .wrap_line(&[LineFragment::text(question)], px(140.))
++                .collect::<Vec<_>>(),
++            &[Boundary::new(12, 0)],
++        );
++        let parens = "Installers (RPMs)";
++        assert_eq!(
++            wrapper
++                .wrap_line(&[LineFragment::text(parens)], px(160.))
++                .collect::<Vec<_>>(),
++            &[Boundary::new(11, 0)],
++        );
+     }
+ 
+     #[test]
+@@ -648,6 +717,10 @@ mod tests {
+         assert_word("a=1");
+         assert_word("Self::is_word_char");
+         assert_word("more⋯");
++        assert_word("what’s");
++        assert_word("“quoted”");
++        assert_word("done!");
++        assert_word("wait…");
+ 
+         // Space
+         assert_not_word("foo bar");

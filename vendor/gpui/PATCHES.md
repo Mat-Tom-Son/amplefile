@@ -142,6 +142,10 @@ follows patch dependencies.
 32. [Wrapped text with trailing spaces](patches/chat-32-trailing-space-wrap.patch)
     keeps a word on the current line when it fits before the following space.
 
+33. [Typographic word wrapping](patches/chat-33-typographic-word-wrap.patch)
+    keeps typographic apostrophes, quotes, ellipses, and closing punctuation
+    attached to their words instead of starting a wrapped line with them.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

@@ -68,11 +68,49 @@ impl FolderTree {
             .filter(|(index, row)| row.descendants_end > index + 1)
             .map(|(_, row)| row.folder)
     }
+    pub(crate) fn parent_id<'a>(
+        &self,
+        folders: &'a [ConnectedFolder],
+        folder_id: &str,
+    ) -> Option<&'a str> {
+        let index = folders.iter().position(|f| f.id == folder_id)?;
+        let row_pos = self.rows.iter().position(|r| r.folder == index)?;
+        let depth = self.rows[row_pos].depth;
+        if depth == 0 {
+            return None;
+        }
+        self.rows[..row_pos]
+            .iter()
+            .rev()
+            .find(|r| r.depth + 1 == depth)
+            .map(|r| folders[r.folder].id.as_str())
+    }
+
+    pub(crate) fn sibling_ids(&self, folders: &[ConnectedFolder], folder_id: &str) -> Vec<String> {
+        let target_parent = self.parent_id(folders, folder_id);
+        self.rows
+            .iter()
+            .map(|r| folders[r.folder].id.as_str())
+            .filter(|id| self.parent_id(folders, id) == target_parent)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[cfg(test)]
     pub(crate) fn new(folders: &[ConnectedFolder]) -> Self {
+        Self::new_ordered(folders, &[])
+    }
+
+    pub(crate) fn new_ordered(folders: &[ConnectedFolder], order: &[String]) -> Self {
         let by_root: HashMap<_, _> = folders
             .iter()
             .enumerate()
             .map(|(i, folder)| (folder.root.as_path(), i))
+            .collect();
+        let rank: HashMap<&str, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(position, id)| (id.as_str(), position))
             .collect();
         let mut children: Vec<Vec<usize>> = vec![Vec::new(); folders.len() + 1];
         let root = folders.len();
@@ -90,7 +128,19 @@ impl FolderTree {
         }
         for siblings in &mut children {
             siblings.sort_by(|a, b| {
-                (&names[*a], &folders[*a].root).cmp(&(&names[*b], &folders[*b].root))
+                let rank_a = rank
+                    .get(folders[*a].id.as_str())
+                    .copied()
+                    .unwrap_or(usize::MAX);
+                let rank_b = rank
+                    .get(folders[*b].id.as_str())
+                    .copied()
+                    .unwrap_or(usize::MAX);
+                (rank_a, &names[*a], &folders[*a].root).cmp(&(
+                    rank_b,
+                    &names[*b],
+                    &folders[*b].root,
+                ))
             });
         }
         let mut tree = Self {
@@ -304,6 +354,18 @@ mod tests {
         assert_eq!(
             visible(&BTreeSet::from([folders[1].id.clone()])),
             [("Another", 0), ("Parent", 0), ("Child", 1),]
+        );
+
+        let ordered =
+            FolderTree::new_ordered(&folders, &[folders[1].id.clone(), folders[2].id.clone()]);
+        let ordered_top: Vec<_> = ordered
+            .visible(&folders, &Rc::new(BTreeSet::new()))
+            .map(|item| item.folder.name.as_str())
+            .collect();
+        assert_eq!(ordered_top, ["Parent", "Another"]);
+        assert_eq!(
+            ordered.sibling_ids(&folders, &folders[1].id),
+            [folders[1].id.clone(), folders[2].id.clone()]
         );
         Ok(())
     }

@@ -1,21 +1,61 @@
 //! Drive rows, their navigation menu and mount and eject controls.
 use super::*;
-use amplefile_desktop::ui::{NavRow, NavRowKind, SectionHeader, tokens};
+use amplefile_desktop::ui::{NavRow, NavRowKind, tokens};
 
 impl FileManager {
+    pub(super) fn ordered_drive_ids(&self, cx: &App) -> Vec<String> {
+        let mut rows = crate::drives::DriveInventory::rows(cx).to_vec();
+        let order = cx
+            .try_global::<layout::SidebarLayout>()
+            .map(|layout| layout.0.drives_order.as_slice())
+            .unwrap_or_default();
+        if !order.is_empty() {
+            let rank: HashMap<&str, usize> = order
+                .iter()
+                .enumerate()
+                .map(|(index, id)| (id.as_str(), index))
+                .collect();
+            rows.sort_by_key(|drive| rank.get(drive.id.as_str()).copied().unwrap_or(usize::MAX));
+        }
+        rows.into_iter().map(|drive| drive.id).collect()
+    }
+
     pub(super) fn sidebar_drives(
         &self,
         width: gpui::Pixels,
+        folded: bool,
+        dragging: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = crate::appearance::ui();
         let mut drives = column()
             .w(width)
             .flex_shrink_0()
-            .child(SectionHeader::render(ui, "Drives", None::<Div>));
+            .child(self.sidebar_section_header(
+                ui,
+                layout::SidebarSection::Drives,
+                folded,
+                None::<Div>,
+                cx,
+            ));
+        if folded {
+            return Description::new("sidebar-drives", Role::Group, "Drives").wrap(drives);
+        }
         use crate::drives::DriveInventory;
         let ejecting = DriveInventory::ejecting(cx);
-        let rows = DriveInventory::rows(cx);
+        let mut rows = DriveInventory::rows(cx).to_vec();
+        let order = cx
+            .try_global::<layout::SidebarLayout>()
+            .map(|layout| layout.0.drives_order.as_slice())
+            .unwrap_or_default();
+        if !order.is_empty() {
+            let rank: HashMap<&str, usize> = order
+                .iter()
+                .enumerate()
+                .map(|(index, id)| (id.as_str(), index))
+                .collect();
+            rows.sort_by_key(|drive| rank.get(drive.id.as_str()).copied().unwrap_or(usize::MAX));
+        }
         let current = (self.nav.special.is_none() && self.nav.folder.is_none())
             .then(|| {
                 rows.iter()
@@ -46,6 +86,8 @@ impl FileManager {
                 }
             });
             let tooltip_name = drive.name.clone();
+            let drag_title = drive.name.clone();
+            let drive_id = drive.id.clone();
             let entry = NavRow::render(
                 ui,
                 key,
@@ -122,13 +164,19 @@ impl FileManager {
                 .inset_focus()
                 .into_any_element()
             };
-            drives = drives.child(
-                div()
-                    .relative()
-                    .w_full()
-                    .child(entry)
-                    .children(eject.map(|action| NavRow::action(action, tokens::SPACE_6))),
-            );
+            let row = div()
+                .relative()
+                .w_full()
+                .child(entry)
+                .children(eject.map(|action| NavRow::action(action, tokens::SPACE_6)));
+            drives = drives.child(self.sidebar_item_drop_zone(
+                ui,
+                layout::SidebarItemKey::Drive(drive_id),
+                drag_title,
+                dragging,
+                row,
+                cx,
+            ));
         }
         Description::new("sidebar-drives", Role::Group, "Drives").wrap(drives)
     }

@@ -5,6 +5,7 @@ use crate::menus::{PopupMenu, PopupMenuItem};
 mod activity;
 mod drive_list;
 mod folder_tree;
+pub(crate) mod layout;
 mod updates;
 use crate::appearance::{rgb, theme::Color};
 use crate::controls::ControlFeedback;
@@ -15,7 +16,8 @@ use accesskit::Role;
 use activity::Activity;
 pub(crate) use activity::FolderActivity;
 use amplefile_desktop::ui::{
-    IconButton, IconButtonSize, NavRow, NavRowKind, SectionHeader, icons, tokens,
+    IconButton, IconButtonSize, NavRow, NavRowKind, SectionHeader, icons, section_heading_label,
+    tokens,
 };
 pub(super) use folder_tree::FolderTree;
 use folder_tree::VisibleFolder;
@@ -213,9 +215,345 @@ impl FileManager {
     pub(super) fn observe_sidebar(&mut self, cx: &mut Context<Self>) {
         AddedFolders::observe(&self.state, cx);
         folder_tree::ExpandedFolders::observe(&self.state, cx);
+        layout::SidebarLayout::observe(&self.state, cx);
         updates::Updates::observe(&self.state, cx);
         #[cfg(target_os = "linux")]
         crate::installed_updates::InstalledUpdate::observe(cx);
+    }
+
+    pub(super) fn sidebar_layout(&self, cx: &App) -> layout::SidebarLayoutData {
+        cx.try_global::<layout::SidebarLayout>()
+            .map(|layout| layout.0.clone())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn toggle_sidebar_section(
+        &mut self,
+        section: layout::SidebarSection,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(error) = layout::SidebarLayout::update(&self.state, cx, |data| {
+            data.toggle_folded(section);
+            true
+        }) {
+            self.chrome.error = Some(error.to_string());
+        }
+        cx.notify();
+    }
+
+    pub(super) fn move_sidebar_section(
+        &mut self,
+        dragged: layout::SidebarSection,
+        target: layout::SidebarSection,
+        edge: layout::DropEdge,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(error) = layout::SidebarLayout::update(&self.state, cx, |data| {
+            data.move_section(dragged, target, edge)
+        }) {
+            self.chrome.error = Some(error.to_string());
+        }
+        cx.notify();
+    }
+
+    pub(super) fn visible_standard_folders(
+        &self,
+        cx: &App,
+    ) -> Vec<(PathBuf, String, &'static str, bool)> {
+        let mut items = Vec::new();
+        for (path, label, icon) in &self.sidebar.standard {
+            if !self.sidebar.tree.contains(path) {
+                items.push((path.clone(), label.clone(), *icon, false));
+            }
+        }
+        for path in Self::added_places(cx) {
+            if !self.sidebar.tree.contains(path) {
+                items.push((path.clone(), places::folder_name(path), "folder", true));
+            }
+        }
+        let order = cx
+            .try_global::<layout::SidebarLayout>()
+            .map(|layout| layout.0.standard_order.as_slice())
+            .unwrap_or_default();
+        if !order.is_empty() {
+            let rank: HashMap<&Path, usize> = order
+                .iter()
+                .enumerate()
+                .map(|(index, path)| (path.as_path(), index))
+                .collect();
+            items.sort_by_key(|(path, _, _, _)| {
+                rank.get(path.as_path()).copied().unwrap_or(usize::MAX)
+            });
+        }
+        items
+    }
+
+    pub(super) fn reorder_sidebar_item(
+        &mut self,
+        dragged: layout::SidebarItemKey,
+        target: layout::SidebarItemKey,
+        edge: layout::DropEdge,
+        cx: &mut Context<Self>,
+    ) {
+        if dragged == target || !dragged.same_group(&target) {
+            return;
+        }
+        let result = match (dragged, target) {
+            (layout::SidebarItemKey::Standard(from), layout::SidebarItemKey::Standard(over)) => {
+                let visible: Vec<PathBuf> = self
+                    .visible_standard_folders(cx)
+                    .into_iter()
+                    .map(|(path, _, _, _)| path)
+                    .collect();
+                layout::SidebarLayout::update(&self.state, cx, |data| {
+                    data.reorder_standard(&visible, &from, &over, edge)
+                })
+            }
+            (
+                layout::SidebarItemKey::Connected { id: from, .. },
+                layout::SidebarItemKey::Connected { id: over, .. },
+            ) => {
+                let siblings = self.sidebar.tree.sibling_ids(&self.sidebar.folders, &over);
+                layout::SidebarLayout::update(&self.state, cx, |data| {
+                    data.reorder_connected(&siblings, &from, &over, edge)
+                })
+            }
+            (layout::SidebarItemKey::Drive(from), layout::SidebarItemKey::Drive(over)) => {
+                let visible = self.ordered_drive_ids(cx);
+                layout::SidebarLayout::update(&self.state, cx, |data| {
+                    data.reorder_drives(&visible, &from, &over, edge)
+                })
+            }
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
+            self.chrome.error = Some(error.to_string());
+        }
+        cx.notify();
+    }
+
+    pub(super) fn sidebar_section_header(
+        &self,
+        ui: amplefile_desktop::ui::Ui,
+        section: layout::SidebarSection,
+        folded: bool,
+        action: Option<impl IntoElement>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let title = section.title();
+        let owner = cx.entity_id();
+        let fold_id = gpui::SharedString::from(format!("fold-sidebar-{}", section.id()));
+        let heading_id = gpui::SharedString::from(format!("sidebar-{}-heading", section.id()));
+        let fold_label = if folded {
+            format!("Show {title}")
+        } else {
+            format!("Hide {title}")
+        };
+        let drag_source = cx.weak_entity();
+        SectionHeader::disclosure_named(
+            ui,
+            title,
+            Description::new(fold_id.clone(), Role::Button, fold_label)
+                .properties(|node| node.set_expanded(!folded))
+                .press(
+                    section_heading_label(
+                        ui,
+                        title,
+                        crate::motion::disclosure_chevron(if folded { 0. } else { 1. })
+                            .size(tokens::SPACE_12)
+                            .text_color(ui.palette.subtle),
+                        None::<Div>,
+                    )
+                    .id(fold_id)
+                    .file_manager_feedback(None),
+                    cx.listener(move |this, _, _, cx| this.toggle_sidebar_section(section, cx)),
+                )
+                .inset_focus(),
+            action,
+        )
+        .id(heading_id)
+        .on_drag(
+            layout::DraggedSidebarSection {
+                section,
+                owner,
+                title: title.into(),
+            },
+            move |dragged, _, _, cx| {
+                let _ = drag_source.update(cx, |this, _| {
+                    this.sidebar.section_drop = None;
+                    this.sidebar.item_drop = None;
+                });
+                cx.new(|_| dragged.clone())
+            },
+        )
+    }
+
+    pub(super) fn sidebar_item_drop_zone(
+        &self,
+        ui: amplefile_desktop::ui::Ui,
+        key: layout::SidebarItemKey,
+        title: String,
+        dragging: bool,
+        child: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let owner = cx.entity_id();
+        let drag_id = gpui::SharedString::from(key.element_id());
+        let drag_key = key.clone();
+        let move_key = key.clone();
+        let drop_key = key.clone();
+        let drag_source = cx.weak_entity();
+        let marker = self
+            .sidebar
+            .item_drop
+            .as_ref()
+            .filter(|(target, _)| target == &key)
+            .map(|(_, edge)| *edge);
+        div()
+            .id(drag_id)
+            .relative()
+            .w_full()
+            .on_drag(
+                layout::DraggedSidebarItem {
+                    key: drag_key,
+                    owner,
+                    title: title.into(),
+                },
+                move |dragged, _, _, cx| {
+                    let _ = drag_source.update(cx, |this, _| {
+                        this.sidebar.item_drop = None;
+                        this.sidebar.section_drop = None;
+                    });
+                    cx.new(|_| dragged.clone())
+                },
+            )
+            .when(dragging, |slot| {
+                slot.on_drag_move::<layout::DraggedSidebarItem>(cx.listener(
+                    move |this, event: &gpui::DragMoveEvent<layout::DraggedSidebarItem>, _, cx| {
+                        let drag = event.drag(cx);
+                        let at = event.event.position;
+                        let next = if drag.owner == owner
+                            && drag.key.same_group(&move_key)
+                            && drag.key != move_key
+                            && event.bounds.contains(&at)
+                        {
+                            Some((
+                                move_key.clone(),
+                                if at.y < event.bounds.center().y {
+                                    layout::DropEdge::Before
+                                } else {
+                                    layout::DropEdge::After
+                                },
+                            ))
+                        } else if this
+                            .sidebar
+                            .item_drop
+                            .as_ref()
+                            .is_some_and(|(target, _)| target == &move_key)
+                        {
+                            None
+                        } else {
+                            return;
+                        };
+                        if this.sidebar.item_drop != next {
+                            this.sidebar.item_drop = next;
+                            cx.notify();
+                        }
+                    },
+                ))
+            })
+            .on_drop(
+                cx.listener(move |this, drag: &layout::DraggedSidebarItem, _, cx| {
+                    if drag.owner == owner && drag.key.same_group(&drop_key) {
+                        let edge = this
+                            .sidebar
+                            .item_drop
+                            .take()
+                            .filter(|(target, _)| target == &drop_key)
+                            .map_or(layout::DropEdge::Before, |(_, edge)| edge);
+                        this.reorder_sidebar_item(drag.key.clone(), drop_key.clone(), edge, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .child(child)
+            .when_some(marker, |slot, edge| {
+                slot.child(layout::drop_indicator(ui.palette.accent, edge))
+            })
+    }
+
+    fn sidebar_section_drop_zone(
+        &self,
+        ui: amplefile_desktop::ui::Ui,
+        section: layout::SidebarSection,
+        dragging: bool,
+        child: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> Div {
+        let owner = cx.entity_id();
+        let marker = self
+            .sidebar
+            .section_drop
+            .filter(|(target, _)| *target == section)
+            .map(|(_, edge)| edge);
+        div()
+            .relative()
+            .w_full()
+            .flex_shrink_0()
+            .when(dragging, |slot| {
+                slot.on_drag_move::<layout::DraggedSidebarSection>(cx.listener(
+                    move |this,
+                          event: &gpui::DragMoveEvent<layout::DraggedSidebarSection>,
+                          _,
+                          cx| {
+                        let drag = event.drag(cx);
+                        let at = event.event.position;
+                        let next = if drag.owner == owner
+                            && drag.section != section
+                            && event.bounds.contains(&at)
+                        {
+                            Some((
+                                section,
+                                if at.y < event.bounds.center().y {
+                                    layout::DropEdge::Before
+                                } else {
+                                    layout::DropEdge::After
+                                },
+                            ))
+                        } else if this
+                            .sidebar
+                            .section_drop
+                            .is_some_and(|(target, _)| target == section)
+                        {
+                            None
+                        } else {
+                            return;
+                        };
+                        if this.sidebar.section_drop != next {
+                            this.sidebar.section_drop = next;
+                            cx.notify();
+                        }
+                    },
+                ))
+            })
+            .on_drop(
+                cx.listener(move |this, drag: &layout::DraggedSidebarSection, _, cx| {
+                    if drag.owner == owner {
+                        let edge = this
+                            .sidebar
+                            .section_drop
+                            .take()
+                            .filter(|(target, _)| *target == section)
+                            .map_or(layout::DropEdge::Before, |(_, edge)| edge);
+                        this.move_sidebar_section(drag.section, section, edge, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .child(child)
+            .when_some(marker, |slot, edge| {
+                slot.child(layout::drop_indicator(ui.palette.accent, edge))
+            })
     }
 
     pub(super) fn added_places(cx: &App) -> impl Iterator<Item = &PathBuf> {
@@ -422,6 +760,12 @@ impl FileManager {
         let frame_time = self.chat.branches.motion.update(window);
         let sidebar_time = self.sync_sidebar_motion(window, cx);
         let capture_rows = !crate::appearance::reduce_motion();
+        let dragging = cx.has_active_drag();
+        if !dragging {
+            self.sidebar.section_drop = None;
+            self.sidebar.item_drop = None;
+        }
+        let layout = self.sidebar_layout(cx);
         let sidebar_width = gpui::Pixels::from(self.side_width(window));
         let content_width = sidebar_width - tokens::BORDER - tokens::SIDEBAR_INSET * 2.;
         let ui = crate::appearance::ui();
@@ -493,226 +837,273 @@ impl FileManager {
                     menu.command("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
                 }),
             );
-        let mut standard = column().child(SectionHeader::render(
-            ui,
-            "Standard Folders",
-            Some(
-                Description::new("add-standard-folder", Role::Button, ADD_STANDARD_FOLDER)
-                    .press(
-                        IconButton::new(ui, "add-sidebar-folder", ADD_STANDARD_FOLDER, "plus")
-                            .size(IconButtonSize::Heading)
-                            .build(),
-                        cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)),
-                    )
-                    .inset_focus(),
-            ),
-        ));
-        for (index, (path, label, icon)) in self.sidebar.standard.iter().enumerate() {
-            if self.sidebar.tree.contains(path) {
-                continue;
-            }
-            standard = standard.child(self.place(
-                index,
-                path.clone(),
-                label.clone(),
-                PlaceKind::Standard { icon, added: false },
-                window,
-                cx,
-            ));
-        }
-        let added = Self::added_places(cx);
-        let mut next_id = self.sidebar.standard.len();
-        for path in added {
-            if self.sidebar.tree.contains(path) {
-                continue;
-            }
-            standard = standard.child(self.place(
-                next_id,
-                path.clone(),
-                places::folder_name(path),
-                PlaceKind::Standard {
-                    icon: "folder",
-                    added: true,
-                },
-                window,
-                cx,
-            ));
-            next_id += 1;
-        }
-        let mut folders =
-            column()
-                .relative()
-                .w(content_width)
-                .flex_shrink_0()
-                .child(SectionHeader::render(
-                    ui,
-                    "Connected Folders",
-                    Some(
-                        MenuButton::popup(
-                            "add-connected-folder",
-                            "Add a Connected Folder",
-                            "",
-                            self.focus.clone(),
-                            |menu, _, _| {
-                                menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
-                                    .command("Connect Folder…", Box::new(ConnectExistingFolder))
-                            },
-                        )
-                        .icon("plus", IconButtonSize::Heading),
-                    ),
-                ));
-        let running = self.running_folder_for_dot();
-        let activity = |folder: &str| {
-            if running == Some(folder) {
-                Some(Activity::Working)
-            } else {
-                self.sidebar.activity.get(folder)
-            }
-        };
-        for item in self.sidebar_folders(cx) {
-            let f = item.folder;
-            folders = folders.children(self.sidebar.motion.exits(Some(&f.id), sidebar_time));
-            let arrival = self.sidebar.motion.arrival(&f.id, sidebar_time);
-            let gutter = if item.parent
-                && let Some(focus) = self.sidebar.folder_focus.get(&f.id)
-            {
-                let id = f.id.clone();
-                let key_id = id.clone();
-                let open = item.open;
-                let focus = focus.clone();
-                let label = if open {
-                    "Hide Connected Folders inside"
-                } else {
-                    "Show Connected Folders inside"
-                };
-                let click: Click = Rc::new(cx.listener(move |this, _, _, cx| {
-                    this.expand_sidebar_folder(&id, !open, cx);
-                }));
-                let caret = div()
-                    .id(("sidebar-folder-caret", item.row.folder))
-                    .w(tokens::NAV_CARET_WIDTH)
-                    .h(ui.metrics.nav_row())
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(rgb(if f.root == self.nav.path {
-                        Color::TextMuted
-                    } else {
-                        Color::TextSubtle
-                    }))
-                    .hover(|caret| caret.text_color(rgb(Color::Text)))
-                    .transition_feedback(120, None)
-                    .tab_index(0)
-                    .track_focus(&focus)
-                    .rounded(tokens::RADIUS_SMALL)
-                    .capture_any_mouse_down(|event, w, _| {
-                        if event.button == MouseButton::Left {
-                            w.prevent_default();
-                        }
-                    })
-                    .focus(|s| s.inset_outline(tokens::BORDER * 2., rgb(BLUE)))
-                    .child(crate::motion::control_glyph(
-                        "caret-right",
-                        tokens::CARET_ICON,
-                        std::f32::consts::FRAC_PI_2
-                            * self.sidebar.motion.caret(&f.id, open, sidebar_time),
-                    ))
-                    .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
-                    .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
-                        if let Some(next) = disclosure_key(
-                            &event.keystroke.key,
-                            event.keystroke.modifiers.modified(),
-                            open,
-                            true,
-                        ) && this.expand_sidebar_folder(&key_id, next, cx)
-                        {
-                            w.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .on_click({
-                        let click = click.clone();
-                        move |event, w, cx| click(event, w, cx)
-                    });
+        let standard_folded = layout.is_folded(layout::SidebarSection::Standard);
+        let mut standard = column().child(
+            self.sidebar_section_header(
+                ui,
+                layout::SidebarSection::Standard,
+                standard_folded,
                 Some(
-                    Description::new(
-                        ("folder-disclosure", item.row.folder),
-                        Role::Button,
-                        format!("{label} {}", f.name),
-                    )
-                    .properties(|node| node.set_expanded(open))
-                    .focused_with(focus)
-                    .click(click)
-                    .wrap(caret)
-                    .into_any_element(),
-                )
-            } else {
-                None
-            };
-            let place = self.place(
-                item.row.folder + next_id,
-                f.root.clone(),
-                f.name.clone(),
-                PlaceKind::Connected {
-                    item: &item,
-                    activity: item.activity(&self.sidebar.folders, &activity),
-                },
-                window,
+                    Description::new("add-standard-folder", Role::Button, ADD_STANDARD_FOLDER)
+                        .press(
+                            IconButton::new(ui, "add-sidebar-folder", ADD_STANDARD_FOLDER, "plus")
+                                .size(IconButtonSize::Heading)
+                                .build(),
+                            cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)),
+                        )
+                        .inset_focus(),
+                ),
                 cx,
-            );
-            let row = column()
-                .relative()
-                .w_full()
-                .flex_shrink_0()
-                .when_some(arrival, |row, (_, y)| {
-                    row.paint_transform(gpui::PaintTransform::new(
-                        1.,
-                        gpui::point(gpui::Pixels::ZERO, gpui::Pixels::from(y)),
-                        gpui::point(0., 0.),
-                    ))
-                })
-                .child(place)
-                .children(gutter.map(|caret| NavRow::caret(caret, item.row.depth)));
-            let slot = div()
-                .flex_none()
-                .w(content_width)
-                .min_w_0()
-                .when_some(arrival, |slot, (height, _)| {
-                    slot.h(ui.metrics.nav_row() * height)
-                        .overflow_hidden()
-                        .opacity(height)
-                })
-                .when_some(
-                    capture_rows
-                        .then(|| self.sidebar.motion.capture(&f.id))
-                        .flatten(),
-                    |slot, paint| slot.capture_paint(paint),
-                )
-                .child(row);
-            folders = folders.child(slot);
+            ),
+        );
+        let visible_standard = self.visible_standard_folders(cx);
+        let next_id = visible_standard.len();
+        if !standard_folded {
+            for (index, (path, label, icon, added)) in visible_standard.into_iter().enumerate() {
+                let row = self.place(
+                    index,
+                    path.clone(),
+                    label.clone(),
+                    PlaceKind::Standard { icon, added },
+                    window,
+                    cx,
+                );
+                standard = standard.child(self.sidebar_item_drop_zone(
+                    ui,
+                    layout::SidebarItemKey::Standard(path),
+                    label,
+                    dragging,
+                    row,
+                    cx,
+                ));
+            }
         }
-        folders = folders.children(self.sidebar.motion.exits(None, sidebar_time));
-        body = body
-            .child(
+        let connected_folded = layout.is_folded(layout::SidebarSection::Connected);
+        let mut folders = column().relative().w(content_width).flex_shrink_0().child(
+            self.sidebar_section_header(
+                ui,
+                layout::SidebarSection::Connected,
+                connected_folded,
+                Some(
+                    MenuButton::popup(
+                        "add-connected-folder",
+                        "Add a Connected Folder",
+                        "",
+                        self.focus.clone(),
+                        |menu, _, _| {
+                            menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
+                                .command("Connect Folder…", Box::new(ConnectExistingFolder))
+                        },
+                    )
+                    .icon("plus", IconButtonSize::Heading),
+                ),
+                cx,
+            ),
+        );
+        if !connected_folded {
+            let running = self.running_folder_for_dot();
+            let activity = |folder: &str| {
+                if running == Some(folder) {
+                    Some(Activity::Working)
+                } else {
+                    self.sidebar.activity.get(folder)
+                }
+            };
+            for item in self.sidebar_folders(cx) {
+                let f = item.folder;
+                folders = folders.children(self.sidebar.motion.exits(Some(&f.id), sidebar_time));
+                let arrival = self.sidebar.motion.arrival(&f.id, sidebar_time);
+                let gutter = if item.parent
+                    && let Some(focus) = self.sidebar.folder_focus.get(&f.id)
+                {
+                    let id = f.id.clone();
+                    let key_id = id.clone();
+                    let open = item.open;
+                    let focus = focus.clone();
+                    let label = if open {
+                        "Hide Connected Folders inside"
+                    } else {
+                        "Show Connected Folders inside"
+                    };
+                    let click: Click = Rc::new(cx.listener(move |this, _, _, cx| {
+                        this.expand_sidebar_folder(&id, !open, cx);
+                    }));
+                    let caret = div()
+                        .id(("sidebar-folder-caret", item.row.folder))
+                        .w(tokens::NAV_CARET_WIDTH)
+                        .h(ui.metrics.nav_row())
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(rgb(if f.root == self.nav.path {
+                            Color::TextMuted
+                        } else {
+                            Color::TextSubtle
+                        }))
+                        .hover(|caret| caret.text_color(rgb(Color::Text)))
+                        .transition_feedback(120, None)
+                        .tab_index(0)
+                        .track_focus(&focus)
+                        .rounded(tokens::RADIUS_SMALL)
+                        .capture_any_mouse_down(|event, w, _| {
+                            if event.button == MouseButton::Left {
+                                w.prevent_default();
+                            }
+                        })
+                        .focus(|s| s.inset_outline(tokens::BORDER * 2., rgb(BLUE)))
+                        .child(crate::motion::control_glyph(
+                            "caret-right",
+                            tokens::CARET_ICON,
+                            std::f32::consts::FRAC_PI_2
+                                * self.sidebar.motion.caret(&f.id, open, sidebar_time),
+                        ))
+                        .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
+                        .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
+                            if let Some(next) = disclosure_key(
+                                &event.keystroke.key,
+                                event.keystroke.modifiers.modified(),
+                                open,
+                                true,
+                            ) && this.expand_sidebar_folder(&key_id, next, cx)
+                            {
+                                w.prevent_default();
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .on_click({
+                            let click = click.clone();
+                            move |event, w, cx| click(event, w, cx)
+                        });
+                    Some(
+                        Description::new(
+                            ("folder-disclosure", item.row.folder),
+                            Role::Button,
+                            format!("{label} {}", f.name),
+                        )
+                        .properties(|node| node.set_expanded(open))
+                        .focused_with(focus)
+                        .click(click)
+                        .wrap(caret)
+                        .into_any_element(),
+                    )
+                } else {
+                    None
+                };
+                let place = self.place(
+                    item.row.folder + next_id,
+                    f.root.clone(),
+                    f.name.clone(),
+                    PlaceKind::Connected {
+                        item: &item,
+                        activity: item.activity(&self.sidebar.folders, &activity),
+                    },
+                    window,
+                    cx,
+                );
+                let row = column()
+                    .relative()
+                    .w_full()
+                    .flex_shrink_0()
+                    .when_some(arrival, |row, (_, y)| {
+                        row.paint_transform(gpui::PaintTransform::new(
+                            1.,
+                            gpui::point(gpui::Pixels::ZERO, gpui::Pixels::from(y)),
+                            gpui::point(0., 0.),
+                        ))
+                    })
+                    .child(place)
+                    .children(gutter.map(|caret| NavRow::caret(caret, item.row.depth)));
+                let parent_id = self
+                    .sidebar
+                    .tree
+                    .parent_id(&self.sidebar.folders, &f.id)
+                    .map(str::to_owned);
+                let row = self.sidebar_item_drop_zone(
+                    ui,
+                    layout::SidebarItemKey::Connected {
+                        id: f.id.clone(),
+                        parent: parent_id,
+                    },
+                    f.name.clone(),
+                    dragging,
+                    row,
+                    cx,
+                );
+                let slot = div()
+                    .flex_none()
+                    .w(content_width)
+                    .min_w_0()
+                    .when_some(arrival, |slot, (height, _)| {
+                        slot.h(ui.metrics.nav_row() * height)
+                            .overflow_hidden()
+                            .opacity(height)
+                    })
+                    .when_some(
+                        capture_rows
+                            .then(|| self.sidebar.motion.capture(&f.id))
+                            .flatten(),
+                        |slot, paint| slot.capture_paint(paint),
+                    )
+                    .child(row);
+                folders = folders.child(slot);
+            }
+            folders = folders.children(self.sidebar.motion.exits(None, sidebar_time));
+        }
+        let standard_section = Some(
+            self.sidebar_section_drop_zone(
+                ui,
+                layout::SidebarSection::Standard,
+                dragging,
                 Description::new("sidebar-standard", Role::Group, "Standard Folders")
                     .wrap(standard),
+                cx,
             )
-            .child(
+            .into_any_element(),
+        );
+        let connected_section = Some(
+            self.sidebar_section_drop_zone(
+                ui,
+                layout::SidebarSection::Connected,
+                dragging,
                 Description::new("sidebar-connected", Role::Group, "Connected Folders")
                     .wrap(folders.children(self.chrome.tour.mark(tour::Step::Folders, cx))),
-            );
-        body = body.child(self.sidebar_drives(content_width, cx));
-        let chats = if let Some(chats) = self.sidebar_chats(frame_time, content_width, window, cx) {
+                cx,
+            )
+            .into_any_element(),
+        );
+        let drives_section = Some(
+            self.sidebar_section_drop_zone(
+                ui,
+                layout::SidebarSection::Drives,
+                dragging,
+                self.sidebar_drives(
+                    content_width,
+                    layout.is_folded(layout::SidebarSection::Drives),
+                    dragging,
+                    cx,
+                ),
+                cx,
+            )
+            .into_any_element(),
+        );
+        let chats_section = if let Some(chats) =
+            self.sidebar_chats(frame_time, content_width, window, cx)
+        {
             let section = chats
                 .children(self.chrome.tour.mark(tour::Step::Chats, cx))
                 .when_some(self.sidebar.chat_exit.mounted(), |section, paint| {
                     section.capture_paint(paint)
                 });
             Some(
-                Description::new("sidebar-chats-section", Role::Group, "Chats")
-                    .wrap(section)
-                    .into_any_element(),
+                self.sidebar_section_drop_zone(
+                    ui,
+                    layout::SidebarSection::Chats,
+                    dragging,
+                    Description::new("sidebar-chats-section", Role::Group, "Chats").wrap(section),
+                    cx,
+                )
+                .into_any_element(),
             )
         } else {
             self.sidebar
@@ -720,13 +1111,26 @@ impl FileManager {
                 .departing(window)
                 .map(IntoElement::into_any_element)
         };
+        let mut standard_section = standard_section;
+        let mut connected_section = connected_section;
+        let mut drives_section = drives_section;
+        let mut chats_section = chats_section;
+        for section in layout.sections {
+            let slot = match section {
+                layout::SidebarSection::Drives => drives_section.take(),
+                layout::SidebarSection::Standard => standard_section.take(),
+                layout::SidebarSection::Connected => connected_section.take(),
+                layout::SidebarSection::Chats => chats_section.take(),
+            };
+            body = body.children(slot);
+        }
         let sidebar = column()
             .flex_shrink_0()
             .w(sidebar_width)
             .h_full()
             .bg(crate::appearance::sidebar_color())
             .map(|pane| with_separator(pane, Placement::Right))
-            .child(body.children(chats))
+            .child(body)
             .child(
                 column()
                     .flex_shrink_0()
@@ -874,6 +1278,8 @@ pub(super) struct SidebarState {
     pub(crate) location: Option<PathBuf>,
     pub(crate) folders: Vec<ConnectedFolder>,
     pub(crate) pending_drives: BTreeSet<String>,
+    pub(super) section_drop: Option<(layout::SidebarSection, layout::DropEdge)>,
+    pub(super) item_drop: Option<(layout::SidebarItemKey, layout::DropEdge)>,
 }
 
 impl SidebarState {
@@ -896,6 +1302,8 @@ impl SidebarState {
             location: None,
             folders: Vec::new(),
             pending_drives: Default::default(),
+            section_drop: None,
+            item_drop: None,
         }
     }
 }
@@ -913,27 +1321,35 @@ impl FileManager {
 }
 
 impl SidebarState {
+    pub(super) fn rebuild_tree(&mut self, cx: &mut App) {
+        let order = cx
+            .try_global::<layout::SidebarLayout>()
+            .map(|layout| layout.0.connected_order.as_slice())
+            .unwrap_or_default();
+        self.tree = FolderTree::new_ordered(&self.folders, order);
+        self.folder_focus = self
+            .tree
+            .parent_indices()
+            .map(|index| {
+                let id = &self.folders[index].id;
+                let focus = self
+                    .folder_focus
+                    .remove(id)
+                    .unwrap_or_else(|| cx.focus_handle());
+                (id.clone(), focus)
+            })
+            .collect();
+    }
+
     fn replace_folders(&mut self, folders: Vec<ConnectedFolder>, cx: &mut App) -> bool {
         let same_tree = self.folders.len() == folders.len()
             && self.folders.iter().zip(&folders).all(|(before, after)| {
                 before.id == after.id && before.root == after.root && before.name == after.name
             });
-        if !same_tree {
-            self.tree = FolderTree::new(&folders);
-            self.folder_focus = self
-                .tree
-                .parent_indices()
-                .map(|index| {
-                    let id = &folders[index].id;
-                    let focus = self
-                        .folder_focus
-                        .remove(id)
-                        .unwrap_or_else(|| cx.focus_handle());
-                    (id.clone(), focus)
-                })
-                .collect();
-        }
         self.folders = folders;
+        if !same_tree {
+            self.rebuild_tree(cx);
+        }
         !same_tree
     }
 }

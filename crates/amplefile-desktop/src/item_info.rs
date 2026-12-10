@@ -452,6 +452,7 @@ impl FileManager {
     }
 
     pub(super) fn toggle_right_panel(&mut self, cx: &mut Context<Self>) {
+        self.inspector.panel_before_special = None;
         self.inspector.visible = !self.inspector.visible;
         if self.inspector.visible && self.chat.tab == crate::chat::PanelTab::Info {
             self.refresh_item_info(cx);

@@ -58,6 +58,33 @@ fn containing_place<'a>(
         .max_by_key(|(root, connected)| (root.components().count(), *connected))
 }
 
+fn panel_visibility_for_navigation(
+    from: &Location,
+    to: &Location,
+    visible: bool,
+    panel_before_special: Option<bool>,
+) -> (bool, Option<bool>) {
+    match to {
+        Location::Special(_) => {
+            let saved = if matches!(from, Location::Folder(_)) && panel_before_special.is_none() {
+                Some(visible)
+            } else {
+                panel_before_special
+            };
+            (false, saved)
+        }
+        Location::Folder(_) => {
+            if matches!(from, Location::Special(_))
+                && let Some(was_visible) = panel_before_special
+            {
+                (was_visible, None)
+            } else {
+                (visible, panel_before_special)
+            }
+        }
+    }
+}
+
 impl FileManager {
     pub(super) fn recent_location(&self, file: &Path) -> String {
         let Some(parent) = file.parent() else {
@@ -133,12 +160,21 @@ impl FileManager {
         };
         self.browser.slide =
             navigation_slide(&from, &place, same_place, mode).map(|direction| (direction, None));
+        let (next_visible, next_saved) = panel_visibility_for_navigation(
+            &from,
+            &place,
+            self.inspector.visible,
+            self.inspector.panel_before_special,
+        );
+        self.inspector.visible = next_visible;
+        self.inspector.panel_before_special = next_saved;
         let path = match place {
             Location::Folder(path) => {
                 self.nav.special = None;
                 path
             }
             Location::Special(place) => {
+                self.cancel_size_walk();
                 self.nav.special = Some(place);
                 self.browser.sort = Sort::Modified;
                 self.browser.descending = true;
@@ -319,5 +355,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn right_panel_collapses_on_recents_and_trash_and_restores_on_folders() {
+        let folder = Location::Folder(PathBuf::from("/home/u/Downloads"));
+        let recents = Location::Special(SpecialPlace::Recents);
+        let trash = Location::Special(SpecialPlace::Trash);
+
+        // Open panel collapses when entering Recents, stays collapsed switching to Trash,
+        // and restores when returning to a regular folder.
+        let (vis, saved) = panel_visibility_for_navigation(&folder, &recents, true, None);
+        assert_eq!((vis, saved), (false, Some(true)));
+        let (vis, saved) = panel_visibility_for_navigation(&recents, &trash, vis, saved);
+        assert_eq!((vis, saved), (false, Some(true)));
+        let (vis, saved) = panel_visibility_for_navigation(&trash, &folder, vis, saved);
+        assert_eq!((vis, saved), (true, None));
+
+        // Manually hidden panel stays hidden after visiting Recents and returning to a folder.
+        let (vis, saved) = panel_visibility_for_navigation(&folder, &recents, false, None);
+        assert_eq!((vis, saved), (false, Some(false)));
+        let (vis, saved) = panel_visibility_for_navigation(&recents, &folder, vis, saved);
+        assert_eq!((vis, saved), (false, None));
     }
 }

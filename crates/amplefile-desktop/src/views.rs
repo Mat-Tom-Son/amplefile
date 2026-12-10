@@ -836,6 +836,7 @@ impl Render for FileManager {
             .on_action(cx.listener(|v, _: &NewWorkerChat, w, cx| v.new_worker_message(w, cx)))
             .on_action(cx.listener(|v, _: &StopWorker, w, cx| v.stop(w, cx)))
             .on_action(cx.listener(|v, _: &GetInfo, w, cx| {
+                v.inspector.panel_before_special = None;
                 v.inspector.visible = true;
                 v.show_folder_panel(false, w, cx);
                 cx.notify()

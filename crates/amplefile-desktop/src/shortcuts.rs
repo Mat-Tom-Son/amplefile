@@ -53,7 +53,7 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
             &NewWorkerChat,
         ),
         ("Chat", "Stop the Worker's reply.", &StopWorker),
-        ("Tabs", "Open a new tab at the folder shown.", &tabs::NewTab),
+        ("Tabs", "Open a new tab on Recents.", &tabs::NewTab),
         (
             "Tabs",
             "Close the tab in front. Closing the last one closes the window.",

@@ -688,15 +688,7 @@ impl Render for FileTabs {
                 if this.dialogs.read(cx).is_active() {
                     return;
                 }
-                if let Some(place) = this.tabs[this.active]
-                    .view
-                    .as_ref()
-                    .and_then(|v| v.read(cx).nav.special)
-                {
-                    this.open_special(place, w, cx)
-                } else {
-                    this.open(this.tabs[this.active].path(cx), w, cx)
-                }
+                this.open_special(SpecialPlace::Recents, w, cx);
             }))
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| {
                 if !this.dialogs.read(cx).is_active() {

@@ -13,7 +13,6 @@ impl ColumnHeader {
             .flex_shrink_0()
             .mx(SPACE_8)
             .px(SPACE_8)
-            .border_t(BORDER)
             .border_b(BORDER)
             .border_color(border)
             .text_color(ui.palette.muted)

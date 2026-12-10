@@ -17,9 +17,20 @@ impl SectionHeader {
     }
 
     pub fn disclosure(ui: Ui, label: impl IntoElement, action: Option<impl IntoElement>) -> Div {
+        Self::disclosure_named(ui, "Chats", label, action)
+    }
+
+    pub fn disclosure_named(
+        ui: Ui,
+        name: impl Into<SharedString>,
+        label: impl IntoElement,
+        action: Option<impl IntoElement>,
+    ) -> Div {
         let header = Self::layout(ui, SPACE_4, label, action);
         #[cfg(debug_assertions)]
-        let header = sidebar_column_bounds(header, "heading", &"Chats".into());
+        let header = sidebar_column_bounds(header, "heading", &name.into().into());
+        #[cfg(not(debug_assertions))]
+        let _ = name;
         header
     }
 
@@ -446,11 +457,17 @@ impl UpdateRow {
     }
 }
 
-/// The .fm-chats-disclosure glyph and label within a SectionHeader.
-pub fn chat_heading_label(ui: Ui, caret: impl IntoElement, count: Option<impl IntoElement>) -> Div {
+/// The collapsible disclosure glyph and label within a sidebar SectionHeader.
+pub fn section_heading_label(
+    ui: Ui,
+    title: impl Into<SharedString>,
+    caret: impl IntoElement,
+    count: Option<impl IntoElement>,
+) -> Div {
+    let title = title.into();
     let caret = row().flex_shrink_0().child(caret);
     #[cfg(debug_assertions)]
-    let caret = sidebar_column_bounds(caret, "heading-chevron", &"Chats".into());
+    let caret = sidebar_column_bounds(caret, "heading-chevron", &title.clone().into());
     row()
         .flex_1()
         .min_w_0()
@@ -458,7 +475,12 @@ pub fn chat_heading_label(ui: Ui, caret: impl IntoElement, count: Option<impl In
         .px(SPACE_4)
         .gap(SPACE_4)
         .text_color(ui.palette.subtle)
-        .child("Chats")
+        .child(title)
         .child(caret)
         .children(count.map(|count| row().ml_auto().child(count)))
+}
+
+/// The .fm-chats-disclosure glyph and label within a SectionHeader.
+pub fn chat_heading_label(ui: Ui, caret: impl IntoElement, count: Option<impl IntoElement>) -> Div {
+    section_heading_label(ui, "Chats", caret, count)
 }

@@ -258,6 +258,12 @@
         "Space",
         "Tab"
       ]
+    },
+    {
+      "reason": "New Tab intentionally opens Recents instead of duplicating the current folder.",
+      "strings": [
+        "Open a new tab at the folder shown."
+      ]
     }
   ],
   "connectAi": [

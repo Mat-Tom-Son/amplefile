@@ -25,14 +25,14 @@ pub(super) fn flow(
         let gap = if i == 0 {
             0.
         } else if in_list && previous_list {
-            size * 0.2
+            size * 0.35
         } else {
             style::paragraph_gap()
         };
         let element = match section {
             Section::Paragraph(index) => {
                 let b = &blocks[*index];
-                let indent = (b.depth as f32 * size * 1.3).min(width / 2.);
+                let indent = (b.depth as f32 * size * 1.25).min(width / 2.);
                 let mut row = div()
                     .relative()
                     .flex_shrink_0()
@@ -41,7 +41,7 @@ pub(super) fn flow(
                     row = row.child(
                         div()
                             .absolute()
-                            .left(gpui::Pixels::from((indent - size * 1.3).max(0.)))
+                            .left(gpui::Pixels::from((indent - size * 0.95).max(0.)))
                             .text_color(style::rgb(Color::TextMuted))
                             .child(marker.clone()),
                     );

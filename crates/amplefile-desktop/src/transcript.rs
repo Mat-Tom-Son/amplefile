@@ -27,6 +27,7 @@ pub struct Transcript {
     pub(super) message_entrance: crate::motion::chat::Entrance,
     pub(super) reply_entrance: crate::motion::chat::Entrance,
     style_revision: u64,
+    last_width: f32,
     pub compact_scroll: ScrollHandle,
     pub list: ListState,
     portable: Vec<usize>,
@@ -56,6 +57,7 @@ impl Transcript {
             message_entrance: Default::default(),
             reply_entrance: Default::default(),
             style_revision: crate::appearance::revision(),
+            last_width: 0.,
             list,
             follow,
             compact_scroll: Default::default(),
@@ -239,6 +241,25 @@ impl Transcript {
     pub(super) fn saved_turn(&self, index: usize) -> Option<Uuid> {
         self.saved_turns.get(&index).copied()
     }
+    pub fn sync_width(&mut self, width: f32) {
+        if (self.last_width - width).abs() <= 0.5 {
+            return;
+        }
+        let first = self.last_width == 0.;
+        self.last_width = width;
+        if first || !self.virtualized() {
+            return;
+        }
+        let following = self.follow.get();
+        let top = self.list.logical_scroll_top();
+        self.list.reset(self.len());
+        if following {
+            self.end();
+        } else {
+            self.list.scroll_to(top);
+        }
+    }
+
     pub fn update_appearance(&mut self, turns: &[TurnRecord]) {
         let revision = crate::appearance::revision();
         if revision == self.style_revision {

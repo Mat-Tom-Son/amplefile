@@ -457,6 +457,23 @@ impl FileManager {
                 .id("sidebar-chats-heading")
                 .group("sidebar-chats-heading")
                 .relative()
+                .on_drag(
+                    crate::sidebar::layout::DraggedSidebarSection {
+                        section: crate::sidebar::layout::SidebarSection::Chats,
+                        owner: cx.entity_id(),
+                        title: "Chats".into(),
+                    },
+                    {
+                        let drag_source = cx.weak_entity();
+                        move |dragged, _, _, cx| {
+                            let _ = drag_source.update(cx, |this, _| {
+                                this.sidebar.section_drop = None;
+                                this.sidebar.item_drop = None;
+                            });
+                            cx.new(|_| dragged.clone())
+                        }
+                    },
+                )
                 .child(
                     NavRow::action(
                         self.chats_filter_button(cx)

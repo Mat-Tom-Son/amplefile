@@ -929,6 +929,7 @@ pub(crate) struct InspectorState {
     pub(crate) item_info: item_info::SelectedInfo,
     pub(crate) focus: [FocusHandle; 2],
     pub(crate) visible: bool,
+    pub(crate) panel_before_special: Option<bool>,
     pub(crate) motion: motion::PanelMotion,
 }
 
@@ -941,6 +942,7 @@ impl InspectorState {
             item_info: Default::default(),
             focus: std::array::from_fn(|_| cx.focus_handle()),
             visible: true,
+            panel_before_special: None,
             motion: Default::default(),
         }
     }

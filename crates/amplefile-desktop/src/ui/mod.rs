@@ -37,7 +37,7 @@ pub use menu::MenuSurface;
 pub use overlays::{CompletionList, ModelCatalog, NoticeCard, PopoverSurface, Tooltip};
 pub use rows::{
     InfoRow, ListHeader, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, Toggle, UpdateRow,
-    chat_heading_label,
+    chat_heading_label, section_heading_label,
 };
 pub use search::{BestMatch, SearchAsk, SearchMatch, SearchScope};
 pub use settings::{
