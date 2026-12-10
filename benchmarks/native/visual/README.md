@@ -51,6 +51,14 @@ Use `--state best-matches` to compare the ranked section with Smart Search
 enabled on the synthetic Connected Folder. Other focused runs use the
 default Smart Search setup.
 
+The focused `--state sidebar` run opens Research Atlas and checks horizontal
+geometry with a 2 px tolerance. It uses Chromium layout bounds, GPUI paint
+bounds for icon and label columns, and AT-SPI bounds for native controls.
+Build the Rust candidate in the default debug profile to collect the GPUI
+bounds. Pass `--text-size large` for the 1.2 scale. The driver also checks that
+Chat Actions appears on hover, opens by click and right-click, and that the
+Connected Folder caret closes and reopens the nested rows.
+
 ## Read the results
 
 The run path printed on startup contains original screenshots, complete

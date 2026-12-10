@@ -840,6 +840,7 @@ impl Description {
             description: self,
             element: element.into_element(),
             handler: Rc::new(handler),
+            inset_focus: false,
         }
     }
 
@@ -856,6 +857,14 @@ pub(crate) struct Press {
     description: Description,
     element: Stateful<Div>,
     handler: Click,
+    inset_focus: bool,
+}
+
+impl Press {
+    pub(crate) fn inset_focus(mut self) -> Self {
+        self.inset_focus = true;
+        self
+    }
 }
 
 impl Styled for Press {
@@ -886,10 +895,14 @@ impl gpui::RenderOnce for Press {
             .wrap(
                 self.element
                     .track_focus(&focus)
-                    .focus(|style| {
-                        style.border_1().border_color(crate::appearance::rgb(
-                            crate::appearance::theme::Color::AccentText,
-                        ))
+                    .focus(move |style| {
+                        let accent =
+                            crate::appearance::rgb(crate::appearance::theme::Color::AccentText);
+                        if self.inset_focus {
+                            style.inset_outline(amplefile_desktop::ui::tokens::BORDER, accent)
+                        } else {
+                            style.border_1().border_color(accent)
+                        }
                     })
                     .on_click(move |e, w, cx| handler(e, w, cx)),
             )

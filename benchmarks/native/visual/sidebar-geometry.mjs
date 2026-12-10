@@ -1,0 +1,65 @@
+// Read the live release sidebar after the shared journey has opened Research Atlas.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const [profile] = process.argv.slice(2);
+const [port] = (await readFile(join(profile, "state", "DevToolsActivePort"), "utf8")).split("\n");
+assert.match(port, /^\d+$/);
+const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+
+function collect() {
+  const sidebar = document.querySelector(".fm-sidebar");
+  if (!sidebar) return null;
+  const origin = sidebar.getBoundingClientRect();
+  const parts = {
+    icon: ":scope > :is(.fm-sidebar-icon, .fm-folder-identity, .fm-update-mark)",
+    glyph: ":scope > :is(.fm-sidebar-icon, .fm-folder-identity, .fm-update-mark) > :is(svg, .fm-ic, .fm-update-dot)",
+    title: ":scope > :is(.fm-sidebar-name, .fm-update-label), .fm-chat-name",
+    detail: ".fm-chat-folder",
+  };
+  const box = element => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return [x - origin.x, y - origin.y, width, height];
+  };
+  const identify = element => element.getAttribute("aria-label") || element.innerText.trim();
+  const controls = [...sidebar.querySelectorAll(
+    "button, .fm-sidebar-heading, .fm-sidebar-heading > span, .fm-sidebar-scroll, .fm-sidebar-foot",
+  )].map(element => {
+    const style = getComputedStyle(element);
+    const control = { name: identify(element), classes: element.className, box: box(element),
+                      opacity: Number(style.opacity), paddingLeft: style.paddingLeft };
+    if (element.matches(".fm-sidebar-heading > span")) control.part = "heading-title";
+    for (const [part, selector] of Object.entries(parts)) {
+      const child = element.querySelector(selector);
+      if (child) control[part] = box(child);
+    }
+    if (element.matches(".fm-chats-disclosure")) control.glyph = box(element.querySelector("svg"));
+    return control;
+  });
+  return { scale: getComputedStyle(sidebar).getPropertyValue("--fm-scale"), width: origin.width, controls };
+}
+
+for (const page of pages.filter(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"))) {
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  const result = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error("Timed out reading the sidebar")), 5000);
+    socket.addEventListener("open", () => socket.send(JSON.stringify({
+      id: 1, method: "Runtime.evaluate",
+      params: { returnByValue: true, expression: `(${collect})()` },
+    })));
+    socket.addEventListener("message", ({ data }) => {
+      const response = JSON.parse(data);
+      if (response.id !== 1) return;
+      clearTimeout(timer);
+      if (response.error || response.result.exceptionDetails) reject(Error(JSON.stringify(response)));
+      else resolve(response.result.result.value);
+    });
+    socket.addEventListener("error", reject);
+  }).finally(() => socket.close());
+  if (result) {
+    console.log(JSON.stringify(result));
+    process.exit(0);
+  }
+}
+throw Error("The released sidebar was not found");

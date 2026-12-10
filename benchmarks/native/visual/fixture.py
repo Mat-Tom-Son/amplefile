@@ -44,7 +44,7 @@ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
             workbook.writestr(name, content)
 
 
-def prepare(profile, theme, seeded, text_size, ranked_search=False):
+def prepare(profile, theme, seeded, text_size="standard", ranked_search=False):
     for directory in ("home", "config", "data", "cache", "state", "runtime", "bin"):
         (profile / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
     fonts = profile / "config/fontconfig"

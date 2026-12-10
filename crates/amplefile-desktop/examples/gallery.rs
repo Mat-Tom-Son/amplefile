@@ -3,8 +3,8 @@ use amplefile_desktop::ui::{
     BestMatch, Button, ButtonSize, ButtonVariant, Card, Chip, ColumnHeader, DialogFrame, Field,
     FieldKind, FileRow, FileTile, FolderTabs, IconButton, IconButtonSize, InfoRow, ItemInfo,
     ListRow, MenuRow, NavRow, NavRowKind, Palette, PathBar, PreviewFrame, SearchScope,
-    SectionHeader, SectionKind, Toggle, ToolGroup, TrashBar, Ui, UpdateRow, chat_heading_label,
-    icons, tokens::*,
+    SectionHeader, Toggle, ToolGroup, TrashBar, Ui, UpdateRow, chat_heading_label, icons,
+    tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, Window, WindowBounds, WindowOptions, div,
@@ -89,10 +89,9 @@ impl Gallery {
 
     fn sidebar(&self) -> Div {
         let ui = self.ui;
-        let heading = |kind, name, tooltip, size| {
+        let heading = |name, tooltip, size| {
             SectionHeader::render(
                 ui,
-                kind,
                 name,
                 Some(
                     IconButton::new(ui, tooltip, tooltip, "plus")
@@ -102,11 +101,14 @@ impl Gallery {
             )
         };
         let folder = |label, depth, selected| {
-            NavRow::render(ui, label, NavRowKind::Folder { depth }, selected)
-                .child(NavRow::icon(
-                    icons::glyph("folder", ICON).text_color(ui.palette.link),
-                ))
-                .child(ui.ellipsis(label, Text::Body))
+            NavRow::render(
+                ui,
+                label,
+                NavRowKind::Place { depth },
+                selected,
+                icons::glyph("folder", ICON).text_color(ui.palette.link),
+                ui.ellipsis(label, Text::Body),
+            )
         };
         div()
             .flex()
@@ -116,23 +118,20 @@ impl Gallery {
             .bg(self.sidebar)
             .p(SPACE_10)
             .child(heading(
-                SectionKind::StandardFolders,
                 "Standard Folders",
                 "Add a Folder to the Sidebar",
                 IconButtonSize::Heading,
             ))
             .child(folder("Documents", 0, false))
             .child(heading(
-                SectionKind::ConnectedFolders,
                 "Connected Folders",
                 "Add a Connected Folder",
                 IconButtonSize::Heading,
             ))
             .child(folder("Home projects", 0, false))
             .child(folder("Bathroom remodel", 1, true))
-            .child(SectionHeader::render(
+            .child(SectionHeader::disclosure(
                 ui,
-                SectionKind::Chats,
                 chat_heading_label(ui, icons::glyph("chevron-down", SPACE_12), None::<Div>),
                 Some(
                     IconButton::new(ui, "new-chat", "New Chat", "plus")
@@ -140,25 +139,24 @@ impl Gallery {
                         .build(),
                 ),
             ))
-            .child(
-                NavRow::render(ui, "chat", NavRowKind::Chat { depth: 0 }, false)
-                    .child(NavRow::icon(
-                        icons::glyph("chat", ICON).text_color(ui.palette.link),
-                    ))
+            .child(NavRow::render(
+                ui,
+                "chat",
+                NavRowKind::Chat,
+                false,
+                icons::glyph("chat", ICON).text_color(ui.palette.link),
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .gap(SPACE_1)
+                    .flex_1()
+                    .child(ui.ellipsis("Draft a reply to the contractor", Text::Body))
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .gap(SPACE_1)
-                            .flex_1()
-                            .child(ui.ellipsis("Draft a reply to the contractor", Text::Body))
-                            .child(
-                                ui.ellipsis("Home projects", Text::Caption)
-                                    .text_color(ui.palette.muted),
-                            ),
+                        ui.ellipsis("Home projects", Text::Caption)
+                            .text_color(ui.palette.muted),
                     ),
-            )
+            ))
             .child(UpdateRow::layout(
                 UpdateRow::command(ui, "offer", "Update Codex", ui.palette.link, false),
                 Some(UpdateRow::hide(ui, "hide", "Hide Codex Update")),

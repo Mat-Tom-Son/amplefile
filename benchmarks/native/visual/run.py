@@ -86,15 +86,18 @@ def inner(theme, build, phase, profile, source, output, only, text_size):
             app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
             journey = Journey(app.pid, build, profile, output, only)
             try:
-                wait("the AmpleFile accessibility application", journey.rows, seconds=16)
+                startup_timeout = 35 if only == {"sidebar"} else 16
+                wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
                 if build == "release" and phase in ("cold", "prepare"):
                     subprocess.run([os.environ["VISUAL_NODE"], "--experimental-transform-types",
                                     HERE / "renderer.mjs", source, profile, theme,
-                                    "seed" if phase == "prepare" else "cold", text_size], check=True, timeout=45)
+                                    "seed" if phase == "prepare" else "cold", text_size], check=True,
+                                    timeout=60 if only == {"sidebar"} else 45)
                     time.sleep(1.2)
                 journey.maximize()
                 wait("a populated AmpleFile window", lambda: sum(
-                    row.showing and on_screen(row.box) for row in journey.rows()) >= 3, seconds=18)
+                    row.showing and on_screen(row.box) for row in journey.rows()) >= 3,
+                    seconds=max(18, startup_timeout))
                 if phase == "cold":
                     journey.capture("first-launch", "Start Tour", focus=False)
                 elif phase == "states":
@@ -121,6 +124,8 @@ def inner(theme, build, phase, profile, source, output, only, text_size):
 def session(profile, source, theme, build, phase, output, settings, only, text_size):
     with tempfile.TemporaryDirectory(prefix="afvis.", dir="/tmp") as tmp:
         env = environment(profile, tmp, settings)
+        if only == {"sidebar"} and build == "rust":
+            env.update(AMPLEFILE_VISUAL_SIDEBAR="1", LP_NUM_THREADS="2")
         command = ["/usr/bin/python3", HERE.parent / "journey-process.py", "dbus-run-session",
                    f"--config-file={HERE / 'session-bus.conf'}", "--", "xvfb-run", "-a", "-s", SCREEN,
                    "/usr/bin/python3", __file__, "--inner", theme, build, phase, profile, source, output,
@@ -140,17 +145,33 @@ def session(profile, source, theme, build, phase, output, settings, only, text_s
         return status
 
 
+def compare_run(work, themes, only, args, settings, failed):
+    from compare import compile_report
+
+    result = compile_report(work, themes, only, args.tolerances, args.publish, settings, failed, args.evidence_dir)
+    if only != {"sidebar"} or failed:
+        return result
+
+    from check_sidebar import check, report
+
+    scale = 1.2 if args.text_size == "large" else 1
+    violations = sum(report(theme, check(work / "raw" / theme, scale)[0]) for theme in themes)
+    return int(bool(violations))
+
+
 def main():
     if sys.argv[1:2] == ["--inner"]:
         theme, build, phase, profile, source, output, only, text_size = sys.argv[2:]
         return inner(theme, build, phase, Path(profile), Path(source), Path(output),
                      set(filter(None, only.split(","))), text_size)
 
-    from compare import compile_report, provenance
+    from compare import provenance
     from journey import STATES
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--text-scale", choices=("1.0", "1.2"), default="1.0")
+    size = parser.add_mutually_exclusive_group()
+    size.add_argument("--text-scale", choices=("1.0", "1.2"))
+    size.add_argument("--text-size", choices=("standard", "large"))
     parser.add_argument("--theme", choices=("dark", "light"), action="append")
     parser.add_argument("--state", choices=STATES, action="append")
     parser.add_argument("--tolerances", type=Path, default=HERE / "tolerances.json")
@@ -159,9 +180,10 @@ def main():
     publishing.add_argument("--publish", action="store_true", help="Write the full Standard comparison to the source tree")
     publishing.add_argument("--evidence-dir", type=Path, help="Write masked compressed evidence for the selected states")
     args = parser.parse_args()
-    if args.publish and (args.theme or args.state or args.text_scale != "1.0"):
+    args.text_size = args.text_size or ("large" if args.text_scale == "1.2" else "standard")
+    if args.publish and (args.theme or args.state or args.text_size != "standard"):
         parser.error("--publish requires the full matrix at Standard Text Size")
-    text_size = {"1.0": "standard", "1.2": "large"}[args.text_scale]
+    text_size = args.text_size
     themes, only = args.theme or ["dark", "light"], set(args.state or [])
     settings = {f"VISUAL_{key}": Path(os.environ[f"VISUAL_{key}"]).resolve()
                 for key in ("RELEASE", "RUST", "NODE", "XDOTOOL", "OPENBOX")}
@@ -172,12 +194,12 @@ def main():
         work = args.replay.resolve()
         if not work.is_relative_to(TARGET) or not (work / "raw").is_dir():
             parser.error("--replay requires a capture directory under target/visual")
-        return compile_report(work, themes, only, args.tolerances, args.publish, settings, False, args.evidence_dir)
+        return compare_run(work, themes, only, args, settings, False)
     TARGET.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="run-", dir=TARGET))
     print(f"Visual evidence: {work}", flush=True)
     provenance(work, settings)
-    write_json(work / "text-scale.json", {"text_scale": float(args.text_scale)})
+    write_json(work / "text-scale.json", {"text_scale": 1.2 if text_size == "large" else 1.0})
     source, profile = work / "release-source", work / "profile"
     export_reference(source)
     failures = []
@@ -216,7 +238,7 @@ def main():
         shutil.rmtree(source, ignore_errors=True)
 
     # The two capture trees are immutable inputs from this point on.
-    return compile_report(work, themes, only, args.tolerances, args.publish, settings, any(failures), args.evidence_dir)
+    return compare_run(work, themes, only, args, settings, any(failures))
 
 
 if __name__ == "__main__":
