@@ -77,13 +77,14 @@ fn row_id(path: &Path) -> NodeId {
     crate::accessibility::id(("file-row", path))
 }
 
-fn recent_heading(ui: Ui, label: &'static str) -> Div {
+fn recent_heading(ui: Ui, label: &'static str, column: usize) -> Div {
     div().min_w_0().h_full().child(
         Description::new(
             SharedString::from(format!("recents-column:{label}")),
             Role::ColumnHeader,
             label,
         )
+        .properties(|node| node.set_column_index(column))
         .wrap(ColumnHeader::cell(ui, label, false)),
     )
 }
@@ -316,15 +317,28 @@ impl FileManager {
             ]
         }
     }
-    fn header(&self, window: &Window, cx: &Context<Self>) -> Div {
+    fn header(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let ui = crate::appearance::ui();
-        let mut header = ColumnHeader::bar(ui, rgb(Color::Border));
-        if self.special == Some(SpecialPlace::Recents) {
-            return header
-                .child(recent_heading(ui, "Name").flex_1())
-                .child(ResultColumns::detail(recent_heading(ui, "Date Modified")))
-                .child(ResultColumns::location(recent_heading(ui, "Where")));
-        }
+        let header = ColumnHeader::bar(ui, rgb(Color::Border));
+        let header = if self.special == Some(SpecialPlace::Recents) {
+            header
+                .child(recent_heading(ui, "Name", 0).flex_1())
+                .child(ResultColumns::detail(recent_heading(
+                    ui,
+                    "Date Modified",
+                    1,
+                )))
+                .child(ResultColumns::location(recent_heading(ui, "Where", 2)))
+        } else {
+            self.folder_header(header, window, cx)
+        };
+        Description::new("file-header", Role::Row, "")
+            .properties(|node| node.set_row_index(0))
+            .wrap(header)
+    }
+
+    fn folder_header(&self, mut header: Div, window: &Window, cx: &Context<Self>) -> Div {
+        let ui = crate::appearance::ui();
         let [when, bytes, kind] = self.table_columns(window);
         for (i, (title, sort, width)) in [
             ("Name", Sort::Name, Pixels::ZERO),
@@ -333,14 +347,13 @@ impl FileManager {
             ("Kind", Sort::Kind, kind),
         ]
         .into_iter()
+        .filter(|(_, sort, width)| *sort == Sort::Name || *width > Pixels::ZERO)
         .enumerate()
         {
-            if sort != Sort::Name && width == Pixels::ZERO {
-                continue;
-            }
             header = header.child(
                 Description::new(("file-column", i), Role::ColumnHeader, title)
                     .properties(|node| {
+                        node.set_column_index(i);
                         if sort == self.sort {
                             node.set_sort_direction(if self.descending {
                                 SortDirection::Descending
@@ -434,8 +447,8 @@ impl FileManager {
                 .child(self.path_bar(window, cx));
         }
         let mut area = column().flex_1().min_w_0().min_h_0();
-        if self.mode == ViewMode::List {
-            area = area.child(self.header(window, cx))
+        if !grid {
+            area = area.child(self.header(window, cx));
         }
         let mut list = column()
             .key_context("Files")
@@ -691,60 +704,21 @@ impl FileManager {
         } else {
             format!("{} contents", self.place_name())
         };
-        let listing = Description::new(
-            "file-contents",
-            if grid { Role::Grid } else { Role::ListBox },
-            name,
-        )
-        .focused_with(self.focus.clone())
-        .properties(|node| {
-            node.set_multiselectable();
-            if grid {
-                node.set_row_count(self.entries.len().div_ceil(columns));
-                node.set_column_count(columns);
-            }
-            if let Some(entry) = self.cursor.and_then(|index| self.entries.get(index)) {
-                node.set_active_descendant(row_id(&entry.path));
-            }
-        })
-        .actions(
-            &[Action::ScrollDown, Action::ScrollUp],
-            Rc::new(cx.listener(|this, request: &ActionRequest, _, cx| {
-                let scroll = this.scroll.0.borrow();
-                let Some(size) = scroll.last_item_size else {
-                    return;
-                };
-                let offset = scroll.base_handle.offset();
-                let page = size.item.height;
-                let delta = if request.action == Action::ScrollDown {
-                    -page
-                } else {
-                    page
-                };
-                let max_scroll = (size.contents.height - page).max(Pixels::ZERO);
-                let y = (offset.y + delta).clamp(-max_scroll, Pixels::ZERO);
-                if y != offset.y {
-                    scroll.base_handle.set_offset(gpui::point(offset.x, y));
-                    cx.notify();
-                }
-            })),
-        )
-        .wrap(
-            list.relative()
-                .when(self.special.is_none() && !self.entries.is_empty(), |list| {
-                    list.capture_any_mouse_down(cx.listener(move |this, event, w, cx| {
-                        this.start_rectangle(columns, event, w, cx);
-                    }))
-                    // A move or release can follow the press before the next
-                    // paint. Keep the capture handlers in the current scene.
-                    .child(self.rectangle_overlay(cx))
-                })
-                .child(crate::controls::scrollbar(
-                    "file-scrollbar",
-                    &self.scroll,
-                    self.focus.clone(),
-                )),
-        );
+        let listing = list
+            .relative()
+            .when(self.special.is_none() && !self.entries.is_empty(), |list| {
+                list.capture_any_mouse_down(cx.listener(move |this, event, w, cx| {
+                    this.start_rectangle(columns, event, w, cx);
+                }))
+                // A move or release can follow the press before the next
+                // paint. Keep the capture handlers in the current scene.
+                .child(self.rectangle_overlay(cx))
+            })
+            .child(crate::controls::scrollbar(
+                "file-scrollbar",
+                &self.scroll,
+                self.focus.clone(),
+            ));
         let clip = column().flex_1().min_h_0().overflow_hidden();
         area = area.child(if self.folder_slide.is_some() {
             let moving = column().flex_1().min_h_0().child(listing);
@@ -759,7 +733,54 @@ impl FileManager {
                     .wrap(caption(note).px(tokens::SPACE_12).py(tokens::SPACE_5)),
             );
         }
-        frame.child(area).child(self.path_bar(window, cx))
+        let listing_tree = Description::new("file-contents", Role::Grid, name)
+            .focused_with(self.focus.clone())
+            .properties(|node| {
+                node.set_multiselectable();
+                if grid {
+                    node.set_row_count(self.entries.len().div_ceil(columns));
+                    node.set_column_count(columns);
+                } else {
+                    node.set_row_count(self.entries.len() + 1);
+                    let count = if self.special == Some(SpecialPlace::Recents) {
+                        3
+                    } else {
+                        1 + self
+                            .table_columns(window)
+                            .into_iter()
+                            .filter(|width| *width > Pixels::ZERO)
+                            .count()
+                    };
+                    node.set_column_count(count);
+                }
+                if let Some(entry) = self.cursor.and_then(|index| self.entries.get(index)) {
+                    node.set_active_descendant(row_id(&entry.path));
+                }
+            })
+            .actions(
+                &[Action::ScrollDown, Action::ScrollUp],
+                Rc::new(cx.listener(|this, request: &ActionRequest, _, cx| {
+                    let scroll = this.scroll.0.borrow();
+                    let Some(size) = scroll.last_item_size else {
+                        return;
+                    };
+                    let offset = scroll.base_handle.offset();
+                    let page = size.item.height;
+                    let delta = if request.action == Action::ScrollDown {
+                        -page
+                    } else {
+                        page
+                    };
+                    let max_scroll = (size.contents.height - page).max(Pixels::ZERO);
+                    let y = (offset.y + delta).clamp(-max_scroll, Pixels::ZERO);
+                    if y != offset.y {
+                        scroll.base_handle.set_offset(gpui::point(offset.x, y));
+                        cx.notify();
+                    }
+                })),
+            )
+            .wrap(area);
+        frame.child(listing_tree).child(self.path_bar(window, cx))
     }
 }
 #[derive(Default)]

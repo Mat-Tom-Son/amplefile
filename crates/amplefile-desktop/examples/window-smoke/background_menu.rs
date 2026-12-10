@@ -146,7 +146,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || fs::read(ordinary.join("Source.txt")).is_ok_and(|b| b == b"clipboard bytes\n"),
         "Paste Here copied the file",
     )?;
-    accessibility.find(atspi::Role::ListItem, "Source.txt")?;
+    accessibility.find(atspi::Role::TableRow, "Source.txt")?;
     open_background("Ordinary Folder")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     wait_until(

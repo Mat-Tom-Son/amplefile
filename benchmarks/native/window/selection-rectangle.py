@@ -84,7 +84,7 @@ def row_name(i):
 
 def selected_items():
     return [n.name for n in at.tree() if n.name.startswith("Item-")
-            and n.getRoleName() in ("list item", "table cell") and at.selected(n)]
+            and n.getRoleName() in ("table row", "table cell", "list item") and at.selected(n)]
 
 
 @contextmanager
@@ -197,17 +197,17 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, 
         ) as desktop:
             try:
                 window = at.focus_window("AmpleFile", (1280, 800))
-                role = "table cell" if mode == "icons" else "list item"
+                roles = "table cell" if mode == "icons" else ("table row", "list item")
                 reflowed = False
                 try:
-                    node = at.named(row_name(1), role)
+                    node = at.named(row_name(1), roles)
                 except at.InitialTreeUnavailable:
                     # A mapped X11 window can register with AT-SPI after its
                     # initial paint. Request a fresh layout before timing.
                     at.focus_window("AmpleFile", (1281, 800), (1281, 800))
                     time.sleep(.08)
                     window = at.focus_window("AmpleFile", (1280, 800), (1280, 800))
-                    node = at.named(row_name(1), role)
+                    node = at.named(row_name(1), roles)
                     reflowed = True
                 if capped:
                     note = ("Some items are not shown. This folder holds more than the 200,000 "
@@ -215,7 +215,7 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, 
                     at.named(note, "status bar")
                     at.activate(node)
                     at.key("End")
-                    last = at.named(row_name(200_000), "list item")
+                    last = at.named(row_name(200_000), node.getRoleName())
                     at.eventually("the final retained row is selected", lambda: at.selected(last))
                     print(json.dumps({"files": 250_000, "lastVisible": last.name, "note": note}))
                     return

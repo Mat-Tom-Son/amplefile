@@ -24,6 +24,8 @@ ROLES = {
     "radio button": Atspi.Role.RADIO_BUTTON,
     "radio menu item": Atspi.Role.RADIO_MENU_ITEM,
     "status": Atspi.Role.STATUS_BAR,
+    "table": Atspi.Role.TABLE,
+    "table row": Atspi.Role.TABLE_ROW,
 }
 
 

@@ -3,6 +3,22 @@ use super::*;
 use crate::file_icons::EntryIcon;
 use amplefile_desktop::ui::{FileRow, ResultColumns};
 
+fn table_cell(
+    accessible: bool,
+    column: usize,
+    label: &str,
+    content: impl IntoElement,
+) -> gpui::AnyElement {
+    if accessible {
+        Description::new(("file-cell", column), Role::Cell, label)
+            .properties(|node| node.set_column_index(column))
+            .wrap(content)
+            .into_any_element()
+    } else {
+        content.into_any_element()
+    }
+}
+
 fn entry_glyph(
     artwork: &EntryIcon,
     styles: &HashMap<String, crate::folder_panel::FolderStyle>,
@@ -77,8 +93,17 @@ impl FileManager {
         let icon_opacity = (link == Some("Broken Link"))
             .then_some(0.5)
             .or(name_opacity);
+        let connected = self.entry_icons.contains_folder(&file.path);
         let mut kind = (accessible || !grid && kind_width > Pixels::ZERO && self.special.is_none())
-            .then(|| link.map_or_else(|| kind_label(file), str::to_owned));
+            .then(|| {
+                link.map(str::to_owned).unwrap_or_else(|| {
+                    if folder && connected {
+                        "Connected Folder".into()
+                    } else {
+                        kind_label(file)
+                    }
+                })
+            });
         let mut modified = file
             .modified
             .zip(layout.now)
@@ -93,7 +118,7 @@ impl FileManager {
         } else {
             file.size_bytes.map(bytes)
         };
-        let draggable = !self.entry_icons.contains_folder(&file.path);
+        let draggable = !connected;
         let picture = grid
             .then(|| self.thumbs.get(&self.state, file, cx))
             .flatten();
@@ -177,26 +202,38 @@ impl FileManager {
             };
             out = out.child(artwork).child(caption);
         } else if self.special == Some(SpecialPlace::Recents) {
+            let date = cell_text(&mut modified, "--");
+            let icon = glyph(ui.metrics.file_icon(), false);
+            let location: SharedString = self.recent_location(&file.path).into();
             out = out
-                .child(
+                .child(table_cell(
+                    accessible,
+                    0,
+                    &name_text,
                     FileRow::name()
                         .flex_1()
-                        .child(FileRow::icon().child(glyph(ui.metrics.file_icon(), false)))
+                        .child(FileRow::icon().child(icon))
                         .child(
                             div()
                                 .truncate()
                                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                                .child(name_text),
+                                .child(name_text.clone()),
                         ),
-                )
-                .child(
+                ))
+                .child(table_cell(
+                    accessible,
+                    1,
+                    &date,
                     ResultColumns::detail(FileRow::detail(ui, selected && focused))
-                        .child(cell_text(&mut modified, "--")),
-                )
-                .child(
+                        .child(date.clone()),
+                ))
+                .child(table_cell(
+                    accessible,
+                    2,
+                    &location,
                     ResultColumns::location(FileRow::detail(ui, selected && focused))
-                        .child(self.recent_location(&file.path)),
-                );
+                        .child(location.clone()),
+                ));
         } else {
             let mut name = FileRow::name()
                 .id(("entry-name", i))
@@ -215,7 +252,7 @@ impl FileManager {
                         .min_w_0()
                         .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                         .truncate()
-                        .child(name_text),
+                        .child(name_text.clone()),
                 )
                 .when(changed, |r| {
                     r.child(worker_change_dot(&file.path, selected && focused))
@@ -224,26 +261,35 @@ impl FileManager {
                 let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
                 name = name.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
             }
-            out = out.child(name);
+            out = out.child(table_cell(
+                accessible,
+                0,
+                &name_text,
+                row().flex_1().min_w_0().child(name),
+            ));
             // Keep unused name-column space out of the drag hitbox.
-            for (width, text, trailing) in [
+            for (column, (width, text, trailing)) in [
                 (date_width, cell_text(&mut modified, "--"), false),
                 (size_width, cell_text(&mut size, "--"), true),
                 (kind_width, cell_text(&mut kind, ""), false),
-            ] {
-                if width > Pixels::ZERO {
-                    out = out.child(
-                        FileRow::detail(ui, selected && focused)
-                            .when(width == date_width, |cell| cell.ml_auto())
-                            .w(width)
-                            .flex_shrink_0()
-                            .when(hidden, |cell| cell.opacity(0.55))
-                            .when(trailing, |cell| {
-                                cell.pr(tokens::FILE_SIZE_INSET).text_right()
-                            })
-                            .child(text),
-                    );
-                }
+            ]
+            .into_iter()
+            .filter(|(width, _, _)| *width > Pixels::ZERO)
+            .enumerate()
+            {
+                out = out.child(table_cell(
+                    accessible,
+                    column + 1,
+                    &text,
+                    FileRow::detail(ui, selected && focused)
+                        .w(width)
+                        .flex_shrink_0()
+                        .when(hidden, |cell| cell.opacity(0.55))
+                        .when(trailing, |cell| {
+                            cell.pr(tokens::FILE_SIZE_INSET).text_right()
+                        })
+                        .child(text.clone()),
+                ));
             }
         }
         if (grid || self.special.is_some()) && draggable {
@@ -302,11 +348,7 @@ impl FileManager {
         let position = file.path.clone();
         let description = Description::new(
             ("file-row", key.0),
-            if grid {
-                Role::GridCell
-            } else {
-                Role::ListBoxOption
-            },
+            if grid { Role::GridCell } else { Role::Row },
             file.name.clone(),
         )
         .identified_by(key)
@@ -334,6 +376,8 @@ impl FileManager {
                 node.set_column_index(i % columns);
                 node.set_row_index_text(format!("Row {}", i / columns + 1));
                 node.set_column_index_text(format!("Column {}", i % columns + 1));
+            } else {
+                node.set_row_index(i + 1);
             }
         })
         .actions(

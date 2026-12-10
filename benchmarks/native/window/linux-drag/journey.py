@@ -122,14 +122,14 @@ def outbound(folder, receipt):
         wait_for_fixture(fixture)
         at.focus_window("AmpleFile", (980, 760))
         frame = at.named("AmpleFile", "frame")
-        nodes = [at.named(name, "list item", frame) for name in names]
+        nodes = [at.named(name, "table row", frame) for name in names]
         source = left_side(nodes[0])
         pointer(*source, "b1c")
         with at.keycodes() as code, at.hold(code, ["Control_L"]):
             for node in nodes[1:]:
                 pointer(*left_side(node), "b1c")
         at.eventually("three source files selected", lambda:
-                      all(at.selected(at.named(name, "list item")) for name in names))
+                      all(at.selected(at.named(name, "table row")) for name in names))
         # The first gesture traverses the receiving window and is cancelled.
         drag(source, (1280, 240), cancel=True, ready=drag_selection_owner)
         at.eventually("Escape releases the XDND selection", lambda: not drag_selection_owner())
@@ -244,7 +244,7 @@ upload.ondrop = (event) => {
         x11.XMoveResizeWindow(display.display, peer, 982, 120, 450, 660)
         display.sync(display.display, 0)
         at.focus_window(source_title, (900, 760))
-        row = at.named(expected, "list item")
+        row = at.named(expected, "table row")
         start = left_side(row)
         destination = (1270, 510 if mode == "nautilus" else 410)
         if mode == "nautilus":
@@ -308,7 +308,7 @@ def links(receipt):
 
 def zoom(desktop, folder):
     def listing():
-        return at.named("File #1.txt", "list item", frame)
+        return at.named("File #1.txt", "table row", frame)
 
     frame = at.named("AmpleFile", "frame")
     original_window = extents(frame)
@@ -332,7 +332,7 @@ def zoom(desktop, folder):
     # A multi-folder activation navigates the current window to the first
     # location and creates a separate file window for the second.
     subprocess.run([desktop, folder, peer], check=True, timeout=10)
-    peer_row = at.named(marker.name, "list item")
+    peer_row = at.named(marker.name, "table row")
     at.eventually("the new window inherits the active zoom",
                   lambda: extents(peer_row)[3] == zoomed_row[3])
     at.key("0", "Control_L")

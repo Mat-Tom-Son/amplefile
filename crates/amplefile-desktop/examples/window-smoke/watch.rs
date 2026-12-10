@@ -8,7 +8,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .filter(|item| {
                 item.name == name
                     && item
-                        .has_role(&accessibility.bus, atspi::Role::ListItem)
+                        .has_role(&accessibility.bus, atspi::Role::TableRow)
                         .unwrap_or(false)
             })
             .collect())
@@ -67,7 +67,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let first = windows[0].clone();
     xd(&["windowfocus", &first])?;
     wait_for_first_paint(&first)?;
-    let first_image = accessibility.find(atspi::Role::ListItem, "Sample.png")?;
+    let first_image = accessibility.find(atspi::Role::TableRow, "Sample.png")?;
     first_image.activate(&accessibility.bus)?;
     wait_until(|| selected_image(1), "first window selected the image")?;
     xd(&["key", "ctrl+n"])?;

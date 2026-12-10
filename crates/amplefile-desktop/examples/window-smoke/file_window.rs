@@ -192,7 +192,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     search("budget")?;
     // Search scope belongs to the tab. Switch back from All Connected Folders.
     // The current-folder scope is the pill immediately to the right of All Connected Folders.
-    xd(&["mousemove", "--window", &id, "429", "151", "click", "1"])?;
+    accessibility.activate(atspi::Role::Button, "“Budget”")?;
     accessibility.find(atspi::Role::StatusBar, "10,000+ items")?;
     capture(&id, evidence, "search-paused.png")?;
     accessibility.activate(atspi::Role::Button, "Keep Searching")?;

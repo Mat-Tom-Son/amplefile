@@ -277,8 +277,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "org.a11y.atspi.Accessible",
     )?
     .call("GetRole", &())?;
-    if role != 32 {
-        return Err(format!("Expected the AT-SPI list item role, got {role}").into());
+    if role != atspi::Role::TableRow as u32 {
+        return Err(format!("Expected the AT-SPI table row role, got {role}").into());
     }
     let focus = Proxy::new(
         &bus,
@@ -306,7 +306,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state: Vec<u32> = node.call("GetState", &())?;
         Ok(state.first().is_some_and(|bits| bits & (1 << 23) != 0))
     };
-    accessibility.find_when(atspi::Role::ListItem, "Selected note.txt", selected)?;
+    accessibility.find_when(atspi::Role::TableRow, "Selected note.txt", selected)?;
     wait_for(&bus, "Size, 4.2 KB")?;
     activate(&bus, "History")?;
     activate(&bus, "Restore First saved version")?;
@@ -337,7 +337,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     focus_input(&bus, "Work on this file")?;
     assert_input_value("A draft from the screen reader")?;
     wait_for(&bus, "Send Message")?;
-    activate(&bus, "Search")?;
+    focus_input(&bus, "Search Accessibility folder")?;
+    if !Command::new("xdotool")
+        .args(["key", "Escape"])
+        .status()?
+        .success()
+    {
+        return Err("Could not close Search".into());
+    }
     activate(
         &bus,
         &format!("{} — Accessibility folder", picture_fixture::TITLE),
@@ -353,7 +360,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     activate(&bus, "Show in Files, Verified fixture.png")?;
     activate(&bus, "Back to History")?;
     activate(&bus, "Info")?;
-    accessibility.find_when(atspi::Role::ListItem, picture_name, selected)?;
+    accessibility.find_when(atspi::Role::TableRow, picture_name, selected)?;
     wait_for(&bus, &format!("Size, {} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
     wait_for(&bus, "Close Settings")?;
@@ -399,7 +406,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     std::io::copy(&mut fs::File::open(&exe)?, &mut hasher)?;
     let digest = format!("{:x}", sha2::Digest::finalize(hasher));
-    let mut data = serde_json::json!({"privateProviderAndLimitsTest":provider_test,"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"list item","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated the restore notice’s Undo and verified exact original bytes","activated Search via AT-SPI Action","focused the named Search field via AT-SPI and typed a search","focused the Worker composer, typed a draft and observed its Send action","saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes","activated Show in Files and verified its selected file size","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and verified model search or the setup path for an empty catalog"]});
+    let mut data = serde_json::json!({"privateProviderAndLimitsTest":provider_test,"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"table row","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated the restore notice’s Undo and verified exact original bytes","activated Search via AT-SPI Action","focused the named Search field via AT-SPI and typed a search","focused the Worker composer, typed a draft and observed its Send action","saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes","activated Show in Files and verified its selected file size","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and verified model search or the setup path for an empty catalog"]});
     if provider_test {
         data["providerChecks"] = serde_json::json!([
             "showed each provider group and the disconnected OpenAI account",

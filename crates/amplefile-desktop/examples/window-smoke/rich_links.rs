@@ -103,7 +103,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             parent.file_name().unwrap_or_default().to_string_lossy()
         );
         accessibility
-            .find_when(atspi::Role::ListItem, name, |item| {
+            .find_when(atspi::Role::TableRow, name, |item| {
                 let location = fs::read(state.join("native-window/tabs.json"))
                     .ok()
                     .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())

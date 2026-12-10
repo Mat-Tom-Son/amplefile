@@ -84,8 +84,8 @@ pins the upstream source and documents the check for unrecorded changes.
 
 The file window compares its collected tree with the previous frame and
 sends AccessKit the nodes whose semantics changed. AT-SPI scrolling moves
-the file viewport while keeping the current selection. Icon view groups
-its visible file cells by row.
+the file viewport while keeping the current selection. List and Icons expose tables with their visible cells grouped by row.
+List places the sortable column headers in the first row.
 
 Drives exposes separate open and Eject buttons for a mounted volume, or a
 Mount button for a mountable volume. The row waits for the device command

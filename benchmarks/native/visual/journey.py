@@ -17,7 +17,7 @@ SETTINGS = ("Appearance", "AI Providers", "AI Models", "Computer Control", "Sear
             "Automations", "Command Line", "File Manager", "Recently Deleted", "Shortcut Keys", "About")
 SETTINGS_STATES = tuple(f"settings-{label.lower().replace(' ', '-')}" for label in SETTINGS)
 STATES = (
-    "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs",
+    "first-launch", "list-selection", "icons-selection", "sidebar", "folder-tabs", "connected-folder-kind",
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
@@ -176,6 +176,20 @@ class Journey:
         self.find("Project Notes", "page tab")
         self.find("Research Atlas", "page tab")
         self.find("Close Research Atlas", "button")
+
+    def connected_folder_kind(self):
+        self.connected()
+        self.view("List")
+        self.find("Kind", "column header", (220, 1120))
+        self.select(r"Field Studies")
+        def correct_kind():
+            rows = self.rows()
+            return any(cell.role == "table cell" and cell.name == "Connected Folder"
+                       and cell.path[:-1] == row.path
+                       for row in rows if row.role == "table row"
+                       and row.name.startswith("Field Studies")
+                       for cell in rows)
+        wait("the Field Studies table row to expose Connected Folder in Kind", correct_kind)
 
     def rename(self):
         self.standard()
@@ -447,6 +461,7 @@ class Journey:
         self.key("Escape")
         self.stage("trash", lambda: self.place("Trash"), r".*Old Sketch\.txt.*")
         self.stage("recents", lambda: self.place("Recents"), r".*Field notes\.txt.*")
+        self.stage("connected-folder-kind", self.connected_folder_kind)
         self.stage("folder-tabs", self.tabs)
         def agent():
             self.key("ctrl+j")

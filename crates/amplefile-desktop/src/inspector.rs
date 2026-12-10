@@ -4,7 +4,7 @@ use crate::item_info::Measurement;
 use crate::semantics::{self, Click, Description};
 use accesskit::Role;
 use amplefile_desktop::ui::{Card, InfoRow, ItemInfo};
-use gpui::Pixels;
+use gpui::{Pixels, Stateful};
 use std::rc::Rc;
 
 fn body() -> Div {
