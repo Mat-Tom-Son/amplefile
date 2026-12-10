@@ -117,6 +117,14 @@ and two in Rust. The comparison also counts named elements present on one side.
 Portable images mask the account details, Trash locations, and mounted
 volume labels. The harness measures the original captures.
 
+The fixed row size was recaptured in all four Icons appearances. Compared
+with the Rust images above, both light file grids are pixel-identical. Each
+dark grid has one antialiased edge pixel with a one-level RGB difference in
+an 891 × 164 px crop spanning the artwork and captions. All artwork pixels
+are identical.
+[Standard Icons recapture](../../../../target/visual/run-n09s2yt7/report.md) ·
+[Large Icons recapture](../../../../target/visual/run-swgiz0ht/report.md)
+
 ## Release performance
 
 Three alternating baseline and candidate pairs used a shared 100,000-file
@@ -141,7 +149,14 @@ are one tick over 30 seconds. CPU is a percentage of one logical CPU.
 Five focused Icons pairs at load 7.91 to 9.00 reproduced the slowdown on
 that build. The baseline and candidate medians were 31.49 ms and 47.65 ms,
 with a +14.23 ms median paired change. All five pairs were slower.
-[Focused Icons pairs before the layout optimization](performance-icons-recheck.json)
+[Focused Icons pairs before the fix](performance-icons-recheck.json)
+
+Icons now supplies its known row dimensions to GPUI. Layout and prepaint
+skip constructing a sample row, and the visible rows use the original
+artwork and captions. Five new interleaved Icons pairs at load 6.56 to 8.66
+had medians of 24.95 ms and 25.50 ms and a +0.49 ms median paired change.
+Four paired changes were smaller than 1 ms. One pair was 8.06 ms slower.
+[Fixed-size Icons pairs](performance-icons-fixed.json)
 
 The earlier `99b237ce` run at load 2.51 to 4.92 had median paired changes
 of +0.72 ms for List and +0.09 ms for Icons. The first List pair was
