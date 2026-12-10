@@ -317,7 +317,7 @@ fn release_relevance_corpus() -> io::Result<()> {
             ),
             (
                 "native-rank.rs",
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rank.rs"),
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("src/checkpoint/smart_search/rank.rs"),
             ),
             (
                 "native-index_sync.rs",

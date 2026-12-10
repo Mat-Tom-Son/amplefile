@@ -66,6 +66,7 @@ impl Engine {
         let claim_file = self.inner.store.root.join(format!("copy-{receipt}.json"));
         let claim = json!([folder, chat, title]);
         let (copied, original, branch_point) = {
+            let _writer = lock(&self.inner.turn_writer);
             let state = lock(&self.inner.state);
             if state.active.values().any(|t| {
                 t.record.compaction
@@ -203,19 +204,26 @@ impl Engine {
         else {
             return Ok(false);
         };
-        let state = lock(&self.inner.state);
+        let _writer = lock(&self.inner.turn_writer);
         let matches = |r: &TurnRecord| {
             r.connected_folder_id == source.connected_folder_id
                 && (r.request.chat_id == source.request.chat_id || r.request.chat_id == chat)
         };
-        if state.active.values().any(|t| matches(&t.record))
-            || self.inner.store.list()?.iter().any(|r| {
-                matches(r)
-                    && r.request.id != source.request.id
-                    && r.started_at_ms >= source.started_at_ms
-            })
+        if lock(&self.inner.state)
+            .active
+            .values()
+            .any(|t| matches(&t.record))
         {
             return Ok(false);
+        }
+        for chat in [&source.request.chat_id, chat] {
+            for id in self.inner.store.turn_ids(Some(chat)) {
+                let r = self.inner.store.get(id)?;
+                if matches(&r) && id != source.request.id && r.started_at_ms >= source.started_at_ms
+                {
+                    return Ok(false);
+                }
+            }
         }
         let mut dest = source.request.clone();
         dest.chat_id = chat.into();

@@ -1,7 +1,7 @@
 //! The installed desktop's machine-local turn journal remains readable across
 //! an upgrade or rollback. The portable Chat is the complete text authority.
 use crate::{TurnRecord, TurnStatus, lock, stamp};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -205,16 +205,16 @@ impl Journal {
     pub(super) fn latest_for(
         &self,
         ids: &std::collections::HashSet<&str>,
-    ) -> io::Result<HashMap<String, Value>> {
+    ) -> io::Result<HashMap<String, ReleasedTurn>> {
         let mut latest = HashMap::new();
         if ids.is_empty() {
             return Ok(latest);
         }
         let _reading = lock(&self.compact_after);
-        for row in crate::journal::read_rows(File::open(&self.path)?) {
+        for row in crate::journal::read_typed_rows::<ReleasedTurn>(File::open(&self.path)?) {
             let record = row?;
-            if record["schema"] == "amplefile.turn.v1"
-                && let Some(id) = record["turnId"].as_str().filter(|id| ids.contains(id))
+            if record.schema.as_deref() == Some("amplefile.turn.v1")
+                && let Some(id) = record.turn_id.as_deref().filter(|id| ids.contains(id))
             {
                 latest.insert(id.to_owned(), record);
             }
@@ -251,20 +251,13 @@ impl Journal {
                 kept <= TERMINAL_LIMIT
             }
         });
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| crate::invalid("Missing turn journal folder."))?;
-        let mut out = tempfile::NamedTempFile::new_in(parent)?;
-        for row in rows.iter().rev() {
-            serde_json::to_writer(&mut out, row)?;
-            out.write_all(b"\n")?;
-        }
-        out.as_file().sync_all()?;
-        let size = out.as_file().metadata()?.len();
-        out.persist(&self.path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(size)
+        amplefile_core::write_atomic_with(&self.path, |out| {
+            for row in rows.iter().rev() {
+                serde_json::to_writer(&mut *out, row)?;
+                out.write_all(b"\n")?;
+            }
+            Ok(out.metadata()?.len())
+        })
     }
 }
 
@@ -309,4 +302,26 @@ impl crate::Engine {
         }
         Ok(latest.filter(|(before, after, _)| before != after))
     }
+}
+
+/// Fields of a released turn used to reconcile a request without dispatch.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReleasedTurn {
+    schema: Option<String>,
+    turn_id: Option<String>,
+    pub connected_folder_id: Option<String>,
+    pub conversation_id: Option<String>,
+    pub status: Option<String>,
+    pub updated_at: Option<String>,
+    pub message_id: Option<String>,
+    pub error: Option<String>,
+    #[serde(default, deserialize_with = "read_usage")]
+    pub usage: Option<crate::TurnUsage>,
+}
+
+fn read_usage<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<crate::TurnUsage>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(deserializer)?).ok())
 }

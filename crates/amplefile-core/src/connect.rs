@@ -403,14 +403,14 @@ impl Registry {
                     .find(|f| f.is_root(&physical) && f.is_root(&f.root))
             });
         if !separated(&physical, &state, &data.connected_folders)
-            && !existing.is_some_and(|f| f.location.storage == "managed")
+            && !existing.is_some_and(|f| f.location.storage == crate::FolderStorage::Managed)
         {
             return Err(invalid(STATE_OVERLAP));
         }
         if data.pending_removals.iter().any(|r| {
             physical != r.connected_folder_root
                 && root != r.connected_folder_root
-                && r.storage == "managed"
+                && r.storage == crate::FolderStorage::Managed
                 && r.folder_disposition.as_deref() != Some("preserve")
                 && (physical.starts_with(&r.connected_folder_root)
                     || root.starts_with(&r.connected_folder_root))
@@ -450,7 +450,7 @@ impl Registry {
             existing.root_binding = Some(Box::new(binding));
             write_registered_identity(&metadata, &existing, manifest)?;
             // A preview registration may have discarded the chosen spelling.
-            if existing.location.storage == "linked"
+            if existing.location.storage == crate::FolderStorage::Linked
                 && existing.root == physical
                 && root != physical
             {
@@ -510,7 +510,7 @@ impl Registry {
             root,
             location: FolderLocation {
                 kind: "local".into(),
-                storage: "linked".into(),
+                storage: crate::FolderStorage::Linked,
                 provider_hint,
             },
             created_at: portable

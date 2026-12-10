@@ -2,6 +2,7 @@
 //! Unix releases it on crash. The Engine takes an exclusive lock to retire so
 //! that a replacement desktop either reattaches to work or starts a fresh host.
 use super::{Server, private_directory, state_directory};
+use amplefile_core::RecoverPoison;
 use std::{
     fs::{File, OpenOptions, TryLockError},
     io,
@@ -54,14 +55,11 @@ pub(super) struct Background {
 }
 impl Background {
     pub(super) fn retained(&self) -> bool {
-        *self
-            .retained
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        *self.retained.lock().recover_poison()
     }
 
     pub(super) fn set(&self, retained: bool) {
-        *self.retained.lock().unwrap_or_else(|e| e.into_inner()) = retained;
+        *self.retained.lock().recover_poison() = retained;
         self.changed.notify_all();
     }
 }
@@ -95,10 +93,7 @@ pub(super) fn watch(owner: Weak<Server>, lease: &File) -> io::Result<()> {
             }
         }
         let background = Arc::clone(&server.desktop_background);
-        let retained = background
-            .retained
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let retained = background.retained.lock().recover_poison();
         if *retained {
             lease.unlock()?;
             drop(server);
@@ -107,7 +102,7 @@ pub(super) fn watch(owner: Weak<Server>, lease: &File) -> io::Result<()> {
             let _retained = background
                 .changed
                 .wait_while(retained, |v| *v)
-                .unwrap_or_else(|e| e.into_inner());
+                .recover_poison();
             continue;
         }
         drop(retained);

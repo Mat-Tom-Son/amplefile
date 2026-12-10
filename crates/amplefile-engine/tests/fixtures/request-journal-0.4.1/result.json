@@ -1,0 +1,13 @@
+{
+  "schema": "amplefile.request-result.v1",
+  "resultId": "res-20261209232759-b98e8830",
+  "requestId": "req-20261209232759-e1322ee3",
+  "rootId": "req-20261209232759-e1322ee3",
+  "taskId": "turn-85b3af9f-6716-4cf8-9cfb-c6fa023e37a9",
+  "recordedAt": "2026-12-09T23:27:59.794Z",
+  "receiptId": "994106fd-88e5-4b9e-9a0b-5020bd5e7902",
+  "envelope": {
+    "summary": "Recorded fixture result.",
+    "outcome": "succeeded"
+  }
+}

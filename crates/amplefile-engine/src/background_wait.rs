@@ -238,6 +238,7 @@ impl ProcessExit {
             revents: 0,
         };
         // pidfds become readable on exit, including for an unreaped process.
+        // SAFETY: poll receives one initialized, writable pollfd.
         (unsafe { libc::poll(&mut poll, 1, 0) }) == 1 && poll.revents & libc::POLLIN != 0
     }
 }

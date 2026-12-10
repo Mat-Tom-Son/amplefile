@@ -1247,12 +1247,11 @@ fn apply_checkpoint(
     Ok(result)
 }
 
-#[path = "turn_undo.rs"]
 mod turn_undo;
 pub use turn_undo::{undo_worker_changes, worker_changes};
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "../tests/support/noreplace_mount.rs"]
+#[path = "../../tests/support/noreplace_mount.rs"]
 mod noreplace_mount;
 
 #[cfg(all(test, target_os = "linux"))]
