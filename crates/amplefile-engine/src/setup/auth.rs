@@ -280,6 +280,7 @@ pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
         }
     })();
     if res.is_err() && child.try_wait()?.is_none() {
+        // SAFETY: the unreaped child owns the process group configured at launch.
         unsafe {
             libc::kill(-(child.id() as i32), libc::SIGKILL);
         }

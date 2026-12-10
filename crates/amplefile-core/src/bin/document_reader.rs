@@ -1,37 +1,37 @@
 //! A one-request helper. No filesystem path or account data is part of its protocol.
-#[path = "../reader/avif.rs"]
+#[path = "../checkpoint/smart_search/reader/avif.rs"]
 mod avif;
-#[path = "../reader/avif_grid.rs"]
+#[path = "../checkpoint/smart_search/reader/avif_grid.rs"]
 mod avif_grid;
-#[path = "../reader/binary_office.rs"]
+#[path = "../checkpoint/smart_search/reader/binary_office.rs"]
 mod binary_office;
-#[path = "../reader/contract.rs"]
+#[path = "../checkpoint/smart_search/reader/contract.rs"]
 mod contract;
-#[path = "../reader/documents.rs"]
+#[path = "../checkpoint/smart_search/reader/documents.rs"]
 mod documents;
-#[path = "../reader/iwork.rs"]
+#[path = "../checkpoint/smart_search/reader/iwork.rs"]
 mod iwork;
-#[path = "../reader/iwork_archive.rs"]
+#[path = "../checkpoint/smart_search/reader/iwork_archive.rs"]
 mod iwork_archive;
-#[path = "../reader/iwork_chart.rs"]
+#[path = "../checkpoint/smart_search/reader/iwork_chart.rs"]
 mod iwork_chart;
-#[path = "../reader/iwork_package.rs"]
+#[path = "../checkpoint/smart_search/reader/iwork_package.rs"]
 mod iwork_package;
-#[path = "../reader/iwork_table.rs"]
+#[path = "../checkpoint/smart_search/reader/iwork_table.rs"]
 mod iwork_table;
-#[path = "../reader/iwork_xml.rs"]
+#[path = "../checkpoint/smart_search/reader/iwork_xml.rs"]
 mod iwork_xml;
-#[path = "../reader/ocr.rs"]
+#[path = "../checkpoint/smart_search/reader/ocr.rs"]
 mod ocr;
-#[path = "../reader/office.rs"]
+#[path = "../checkpoint/smart_search/reader/office.rs"]
 mod office;
-#[path = "../reader/pages.rs"]
+#[path = "../checkpoint/smart_search/reader/pages.rs"]
 mod pages;
-#[path = "../reader/picture_labels.rs"]
+#[path = "../checkpoint/smart_search/reader/picture_labels.rs"]
 mod picture_labels;
-#[path = "../reader/sandbox.rs"]
+#[path = "../checkpoint/smart_search/reader/sandbox.rs"]
 mod sandbox;
-#[path = "../reader/text_report.rs"]
+#[path = "../checkpoint/smart_search/reader/text_report.rs"]
 mod text_report;
 use contract::{Outcome, Report};
 use std::io::{self, Read};

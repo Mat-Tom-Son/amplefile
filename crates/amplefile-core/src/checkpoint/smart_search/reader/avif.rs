@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn damaged_avif_contains_decoder_unwinds() {
-        let original = include_bytes!("../../tests/fixtures/reader/invoice.avif");
+        let original = include_bytes!("../../../../tests/fixtures/reader/invoice.avif");
         let mut boxes = original.as_slice();
         let mut damaged = original.to_vec();
         while let Some((name, payload)) = take_box(&mut boxes) {

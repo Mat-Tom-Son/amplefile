@@ -496,6 +496,7 @@ fn swap_directories(a: &Path, b: &Path) -> io::Result<()> {
     let a = std::ffi::CString::new(a.as_os_str().as_bytes())?;
     let b = std::ffi::CString::new(b.as_os_str().as_bytes())?;
     #[cfg(target_os = "linux")]
+    // SAFETY: both paths are live, NUL-terminated strings for the duration of renameat2.
     let result = unsafe {
         libc::renameat2(
             libc::AT_FDCWD,
@@ -506,6 +507,7 @@ fn swap_directories(a: &Path, b: &Path) -> io::Result<()> {
         )
     };
     #[cfg(target_os = "macos")]
+    // SAFETY: both paths are live, NUL-terminated strings for the duration of renamex_np.
     let result = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
     if result != 0 {
         return Err(io::Error::last_os_error());
