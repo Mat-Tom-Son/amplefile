@@ -223,6 +223,31 @@ bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --dialog-co
 Repeat the menu and panel captures with `--reduced` and `--system-reduced`
 for the two independent preferences.
 
+### Release performance
+
+Five interleaved pairs compared optimized builds of `4e037b61` and
+`e98d857c` against the same 100,000 files. Xvfb used lavapipe with four
+threads. The idle samples lasted 30 seconds after the pointer settled.
+The Engine binary was identical in both builds. [Pair records](lane-performance.json)
+
+| Workload | Baseline | Candidate | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel to changed filename pixels | 24.952 ms | 25.373 ms | +0.069 ms |
+| Icons wheel to changed filename pixels | 24.832 ms | 24.876 ms | +0.045 ms |
+| Stationary desktop CPU | 0.367% | 0.400% | 0.000 percentage points |
+| Stationary Engine CPU | 0.033% | 0.033% | 0.000 percentage points |
+
+The wheel shifts were below the probe's 8 ms polling interval. The pooled
+95th-percentile readings were 33.365 → 33.148 ms for List and
+33.143 → 33.193 ms for Icons. The stationary CPU measurements fluctuated
+by individual process ticks between pairs.
+
+```sh
+LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  "$baseline" "$candidate" target/motion-release-pairs \
+  --mode list --mode icons --pairs 5 --seconds 30
+```
+
 ## Remaining parity
 
 The inventory records 67 matched, 48 partial, 2 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
