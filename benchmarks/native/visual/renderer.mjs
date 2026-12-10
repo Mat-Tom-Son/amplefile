@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { releaseModules } from "../product-parity/identity/release-types.mjs";
 
-const [source, fixture, theme, textSize, phase] = process.argv.slice(2);
+const [source, fixture, theme, phase, textSize] = process.argv.slice(2);
 const state = join(fixture, "state");
 assert.equal(process.env.AMPLEFILE_DESKTOP_STATE_DIR, state);
 const { defaultApplicationAppearance } = await releaseModules(source)("src/shared/application-appearance.ts");
 const preferences = {
-  "amplefile.application-appearance.v1": { ...defaultApplicationAppearance, mode: theme, textSize, motion: "reduce" },
+  "amplefile.application-appearance.v1": { ...defaultApplicationAppearance, mode: theme, motion: "reduce", textSize },
 };
 if (phase === "seed") {
   Object.assign(preferences, {
@@ -28,8 +28,9 @@ for (let i = 0; i < 80 && !target; i++) {
     const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`, {
       signal: AbortSignal.timeout(1500),
     })).json();
-    target = pages.find(page => page.type === "page" && new URL(page.url).pathname === "/index.html"
-      && page.url.startsWith("amplefile-desktop://app/"));
+    const windows = pages.filter(page => page.type === "page" && page.url.startsWith("amplefile-desktop://app"));
+    target = windows.find(page => new URL(page.url).pathname === "/index.html")
+      ?? (windows.length === 1 ? windows[0] : undefined);
   } catch { /* The renderer is still starting. */ }
   if (!target) await delay(125);
 }
@@ -53,6 +54,6 @@ await new Promise((resolve, reject) => {
   socket.addEventListener("error", reject);
 });
 socket.close();
-// The peer can keep the closing WebSocket referenced while the renderer
-// reloads. The acknowledged evaluation already wrote the preferences.
+// The evaluation was acknowledged. The outer driver waits for Chromium
+// to flush localStorage and then closes the isolated release window.
 process.exit(0);

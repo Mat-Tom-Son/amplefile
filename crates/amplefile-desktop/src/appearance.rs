@@ -52,7 +52,11 @@ fn gnome_font_family(setting: &str) -> Option<&str> {
 
 #[cfg(target_os = "linux")]
 fn desktop_interface_font(setting: Option<&str>) -> Option<SharedString> {
-    let family = setting.and_then(gnome_font_family).unwrap_or("system-ui");
+    fontconfig_family(setting.and_then(gnome_font_family).unwrap_or("system-ui"))
+}
+
+#[cfg(target_os = "linux")]
+fn fontconfig_family(family: &str) -> Option<SharedString> {
     let result = std::process::Command::new("fc-match")
         .args(["-f", "%{family}", family])
         .output()
@@ -110,6 +114,21 @@ pub fn strong_reading_family() -> SharedString {
 pub fn code_family() -> SharedString {
     RESOLVED.with_borrow(|fonts| fonts.code.clone())
 }
+
+pub(crate) fn preview_code_family() -> SharedString {
+    let configured = code_family();
+    #[cfg(target_os = "linux")]
+    if configured.as_ref() == "monospace" {
+        // GPUI resolves concrete family names. Chromium delegates this generic
+        // family to Fontconfig when the preferred code face is unavailable.
+        static SYSTEM_MONOSPACE: std::sync::OnceLock<Option<SharedString>> =
+            std::sync::OnceLock::new();
+        if let Some(family) = SYSTEM_MONOSPACE.get_or_init(|| fontconfig_family("monospace")) {
+            return family.clone();
+        }
+    }
+    configured
+}
 fn text_scale() -> amplefile_desktop::ui::tokens::TextScale {
     use amplefile_desktop::ui::tokens::TextScale;
     match settings().text {
@@ -120,7 +139,7 @@ fn text_scale() -> amplefile_desktop::ui::tokens::TextScale {
     }
 }
 
-fn geometry() -> amplefile_desktop::ui::tokens::Metrics {
+pub(crate) fn geometry() -> amplefile_desktop::ui::tokens::Metrics {
     use amplefile_desktop::ui::tokens::{Density as RowDensity, Metrics};
     Metrics {
         text_scale: text_scale(),
@@ -181,8 +200,13 @@ pub fn overlay_ui() -> amplefile_desktop::ui::Ui {
     ui
 }
 
-pub fn row_height() -> f32 {
-    f32::from(geometry().list_row())
+pub fn file_ui() -> amplefile_desktop::ui::Ui {
+    let mut ui = ui();
+    if settings().accent == Accent::System {
+        ui.palette.accent = gpui::rgb(amplefile_desktop::ui::colors::FILE_SELECTION_ACCENT);
+        ui.palette.on_accent = gpui::rgb(theme::ON_ACCENT);
+    }
+    ui
 }
 pub fn text_size() -> f32 {
     f32::from(geometry().font(amplefile_desktop::ui::tokens::Text::Body))

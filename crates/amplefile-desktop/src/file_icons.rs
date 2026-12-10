@@ -1,5 +1,6 @@
 //! Shared file glyphs from the released renderer.
 use amplefile_core::{ConnectedFolder, EntryKind, FileEntry};
+use amplefile_desktop::ui::FileArtwork;
 use gpui::{Img, Resource, SharedString, prelude::*, px};
 use regex::bytes::{RegexSet, RegexSetBuilder};
 use serde::Deserialize;
@@ -119,7 +120,7 @@ pub fn file(path: &Path, size: f32) -> Img {
 
 pub(super) enum EntryIcon {
     Folder(Option<String>),
-    File(FileIcon),
+    File(FileArtwork),
 }
 
 struct CachedEntry {
@@ -170,7 +171,7 @@ impl EntryIcons {
             let icon = if file.kind == EntryKind::Folder {
                 EntryIcon::Folder(self.roots.get(&file.path).cloned())
             } else {
-                EntryIcon::File(FileIcon::resolve(&file.path))
+                EntryIcon::File(FileArtwork::from_path(Path::new(&file.name)))
             };
             return &self
                 .entries
@@ -227,7 +228,7 @@ mod tests {
         };
         let mut cache = EntryIcons::default();
         assert!(
-            matches!(cache.get(&entry), EntryIcon::File(icon) if icon.dark.as_ref() == "file-artwork/file-type-pdf.svg")
+            matches!(cache.get(&entry), EntryIcon::File(FileArtwork::Document { label, .. }) if label.as_ref() == "PDF")
         );
         entry.kind = EntryKind::Folder;
         assert!(matches!(cache.get(&entry), EntryIcon::Folder(None)));

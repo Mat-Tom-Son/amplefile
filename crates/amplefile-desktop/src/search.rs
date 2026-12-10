@@ -92,7 +92,13 @@ mod tests {
             title: title.into(),
             detail: "Query match".into(),
             folder: None,
-            rank: Some((true, score)),
+            rank: Some(RankedMatch {
+                strong: true,
+                fresh: true,
+                score,
+                location: None,
+                excerpt: "Query match".into(),
+            }),
         };
         let before_stop = work.generation;
         assert!(work.accept_ranking(before_stop, &first, Ok(vec![hit(1, "Already shown", 2.)])));
@@ -393,7 +399,15 @@ pub struct Hit {
     pub title: String,
     pub detail: String,
     pub folder: Option<SharedString>,
-    rank: Option<(bool, f64)>,
+    rank: Option<RankedMatch>,
+}
+
+struct RankedMatch {
+    strong: bool,
+    fresh: bool,
+    score: f64,
+    location: Option<String>,
+    excerpt: String,
 }
 fn next_hit_id() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -469,7 +483,8 @@ pub struct FileSearch {
     pub(super) scope: Scope,
     pages: Pages,
     chosen: Option<ChosenHit>,
-    pub scroll: gpui::UniformListScrollHandle,
+    scroll: gpui::ListState,
+    ranked_list_rows: usize,
     results_focus: FocusHandle,
     limited: bool,
     work: SearchWork,
@@ -531,8 +546,16 @@ impl SearchWork {
         if let Ok(hits) = result {
             self.ranked.extend(hits);
             self.ranked.sort_by(|a, b| {
-                let (a_strong, a_score) = a.rank.unwrap_or_default();
-                let (b_strong, b_score) = b.rank.unwrap_or_default();
+                let (a_strong, a_score) = a
+                    .rank
+                    .as_ref()
+                    .map(|rank| (rank.strong, rank.score))
+                    .unwrap_or_default();
+                let (b_strong, b_score) = b
+                    .rank
+                    .as_ref()
+                    .map(|rank| (rank.strong, rank.score))
+                    .unwrap_or_default();
                 b_strong
                     .cmp(&a_strong)
                     .then_with(|| b_score.total_cmp(&a_score))
@@ -579,7 +602,12 @@ impl FileSearch {
             scope: Scope::default(),
             pages: Default::default(),
             chosen: None,
-            scroll: Default::default(),
+            scroll: gpui::ListState::new(
+                0,
+                gpui::ListAlignment::Top,
+                amplefile_desktop::ui::tokens::SEARCH_LIST_OVERDRAW,
+            ),
+            ranked_list_rows: 0,
             results_focus: cx.focus_handle(),
             limited: false,
             work: SearchWork::default(),
@@ -713,14 +741,9 @@ impl FileManager {
         if index < count {
             let next = self.search.hit(index);
             self.select_search_result(next.id, next.target.clone(), cx);
-            self.search.scroll.scroll_to_item(
-                self.search.list_row(index),
-                if forward {
-                    gpui::ScrollStrategy::Bottom
-                } else {
-                    gpui::ScrollStrategy::Top
-                },
-            );
+            self.search
+                .scroll
+                .scroll_to_reveal_item(self.search.list_row(index));
             self.search.results_focus.focus(w);
             cx.notify();
         }
@@ -923,7 +946,8 @@ impl FileManager {
             self.search.work.clear();
             self.search.ordinary = OrdinaryResults::default();
             self.search.pages = Default::default();
-            self.search.scroll = Default::default();
+            self.search.scroll.reset(0);
+            self.search.ranked_list_rows = 0;
             if was_inspecting {
                 self.refresh_search_inspector(cx);
             }
@@ -1137,12 +1161,13 @@ impl FileManager {
                             (path, HitTarget::File(absolute))
                         };
                         let strong = h.strength == "strong";
-                        let detail = match ranked_location(&h.location) {
+                        let location = ranked_location(&h.location);
+                        let detail = match &location {
                             Some(location) if !h.excerpt.is_empty() => {
                                 format!("{location} · {}", h.excerpt)
                             }
-                            Some(location) => location,
-                            None => h.excerpt,
+                            Some(location) => location.clone(),
+                            None => h.excerpt.clone(),
                         };
                         Some(Hit {
                             id: next_hit_id(),
@@ -1150,7 +1175,13 @@ impl FileManager {
                             target,
                             detail,
                             folder: folder_label.clone(),
-                            rank: Some((strong, h.score)),
+                            rank: Some(RankedMatch {
+                                strong,
+                                fresh: h.fresh,
+                                score: h.score,
+                                location,
+                                excerpt: h.excerpt,
+                            }),
                         })
                     })
                     .collect(),

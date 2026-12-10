@@ -41,6 +41,7 @@ where
     UniformList {
         item_count,
         item_to_measure_index: 0,
+        item_size: None,
         render_items: Box::new(render_range),
         decorations: Vec::new(),
         interactivity: Interactivity {
@@ -58,6 +59,7 @@ where
 pub struct UniformList {
     item_count: usize,
     item_to_measure_index: usize,
+    item_size: Option<Size<Pixels>>,
     render_items: Box<
         dyn for<'a> Fn(Range<usize>, &'a mut Window, &'a mut App) -> SmallVec<[AnyElement; 64]>,
     >,
@@ -616,6 +618,13 @@ impl UniformList {
         self
     }
 
+    /// Use the caller's known item size without rendering an item to measure.
+    /// Update the size when the list's item dimensions change.
+    pub fn with_item_size(mut self, item_size: Size<Pixels>) -> Self {
+        self.item_size = Some(item_size);
+        self
+    }
+
     /// Sets the sizing behavior, similar to the `List` element.
     pub fn with_sizing_behavior(mut self, behavior: ListSizingBehavior) -> Self {
         self.sizing_behavior = behavior;
@@ -655,6 +664,10 @@ impl UniformList {
     ) -> Size<Pixels> {
         if self.item_count == 0 {
             return Size::default();
+        }
+
+        if let Some(item_size) = self.item_size {
+            return item_size;
         }
 
         let item_ix = cmp::min(self.item_to_measure_index, self.item_count - 1);

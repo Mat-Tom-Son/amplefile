@@ -4,68 +4,44 @@ use crate::appearance::rgb;
 use crate::controls::{ControlFeedback, text_button};
 use crate::menus::ContextMenuExt;
 use crate::semantics::Description;
-use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row};
+use crate::views::{BLUE, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
-use gpui::{Div, FontWeight, div, uniform_list};
+use amplefile_desktop::ui::{
+    BestMatch, ColumnHeader, FileRow, ResultColumns, SearchAsk, SearchMatch, SearchScope, Ui,
+    tokens,
+};
+use gpui::{Div, Pixels, div};
 use gpui_component::input::{Enter, Escape, MoveDown, MoveUp};
 
-fn row_name(icon: impl IntoElement, name: &str) -> Div {
-    row()
-        .gap(px(9.))
-        .min_w_0()
-        .child(icon)
-        .child(div().truncate().child(name.to_owned()))
-}
-
-fn search_columns(
-    name: impl IntoElement,
-    detail: impl Into<SharedString>,
-    location: impl Into<SharedString>,
-    header: bool,
+fn search_header(
+    ui: Ui,
+    detail: &'static str,
+    location: &'static str,
+    columns: [Pixels; 3],
 ) -> Div {
-    let detail = detail.into();
-    let location = location.into();
-    let column = |label: SharedString, width: Option<f32>| {
-        let text = caption(label.clone()).truncate();
-        div()
-            .min_w_0()
-            .when_some(width, |column, width| column.w(gpui::relative(width)))
-            .when(width.is_none(), |column| column.flex_1())
-            .child(if header {
+    ColumnHeader::bar(ui, rgb(crate::appearance::theme::Color::Border)).children(
+        ["Name", detail, location]
+            .into_iter()
+            .zip(columns)
+            .filter(|(_, width)| *width > Pixels::ZERO)
+            .map(|(label, width)| {
                 Description::new(
                     SharedString::from(format!("search-column:{label}")),
                     Role::ColumnHeader,
-                    label.to_string(),
+                    label,
                 )
-                .wrap(text)
-                .into_any_element()
-            } else {
-                text.into_any_element()
-            })
-    };
-    row()
-        .h(px(44.))
-        .w_full()
-        .gap(px(8.))
-        .when(header, |row| {
-            row.px(px(12.)).font_weight(FontWeight::SEMIBOLD)
-        })
-        .child(if header {
-            column("Name".into(), Some(0.38))
-        } else {
-            div()
-                .w(gpui::relative(0.38))
-                .min_w_0()
-                .truncate()
-                .child(name)
-        })
-        .child(column(detail, None))
-        .child(column(location, Some(0.26)))
+                .wrap(
+                    ColumnHeader::cell(ui, label, false)
+                        .w(width)
+                        .flex_shrink_0(),
+                )
+            }),
+    )
 }
 
 impl FileManager {
-    pub(crate) fn search_contents(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        let shell = column()
+    pub(crate) fn search_key_context(&self, shell: Div, cx: &Context<Self>) -> Div {
+        shell
             .key_context("SearchFiles")
             .capture_action(cx.listener(|s, _: &MoveDown, w, cx| {
                 if s.search.has_query {
@@ -101,8 +77,10 @@ impl FileManager {
                 s.open_chosen_hit(w, cx);
                 cx.stop_propagation();
             }))
-            .flex_1()
-            .min_h_0();
+    }
+
+    pub(crate) fn search_contents(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+        let shell = self.search_key_context(column().flex_1().min_h_0(), cx);
         let shell = shell.when(self.special != Some(SpecialPlace::Recents), |body| {
             use gpui::AnimationExt;
             let scope = self.search_scope_bar(cx);
@@ -147,8 +125,8 @@ impl FileManager {
                         row()
                             .flex_wrap()
                             .gap_2()
-                            .mx(px(12.))
-                            .my(px(5.))
+                            .mx(tokens::SPACE_12)
+                            .my(tokens::SPACE_5)
                             .child(caption(error.clone()))
                             .child(retry),
                     ),
@@ -162,8 +140,34 @@ impl FileManager {
             body = body.child(
                 Description::new("search-status", Role::Status, text.clone())
                     .properties(|node| node.set_live(Live::Polite))
-                    .wrap(caption(text).mx(px(12.)).my(px(5.))),
+                    .wrap(caption(text).mx(tokens::SPACE_12).my(tokens::SPACE_5)),
             );
+        }
+        let ranked_rows = self.search.ordinary_header_row();
+        if self.search.ranked_list_rows != ranked_rows {
+            self.search
+                .scroll
+                .splice(0..self.search.ranked_list_rows, ranked_rows);
+            self.search.ranked_list_rows = ranked_rows;
+        }
+        let result_rows = ranked_rows + 1 + self.search.ordinary_count();
+        let ask_label = self
+            .worker_for_search()
+            .filter(|_| !self.search.running && !query.trim().is_empty())
+            .map(|worker| {
+                let who = if worker.name == self.place_name() {
+                    "the Worker".to_owned()
+                } else {
+                    format!("the {} Worker", worker.name)
+                };
+                format!("Ask {who} to find “{}”", query.trim())
+            });
+        let count = result_rows + usize::from(ask_label.is_some());
+        let known = self.search.scroll.item_count();
+        if known < count {
+            self.search.scroll.splice(known..known, count - known);
+        } else if known > count {
+            self.search.scroll.splice(count..known, 0);
         }
         body = body.child(
             Description::new("search-results", Role::ListBox, "Search results").wrap(
@@ -172,192 +176,49 @@ impl FileManager {
                     .min_h_0()
                     .track_focus(&self.search.results_focus)
                     .child(
-                        uniform_list(
-                            "match-list",
-                            self.search.ranked_header_rows()
-                                + self.search.work.ranked.len()
-                                + 1
-                                + self.search.ordinary_count(),
-                            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                                range
-                                    .map(|row_index| {
-                                        let header = this.search.ordinary_header_row();
-                                        if row_index == header {
-                                            return search_columns(
-                                                "Name",
-                                                if recents { "Date Modified" } else { "Match" },
-                                                where_label,
-                                                true,
-                                            )
-                                            .into_any_element();
-                                        }
-                                        let Some(first) =
-                                            row_index.checked_sub(this.search.ranked_header_rows())
-                                        else {
-                                            return row()
-                                                .h(px(44.))
-                                                .px(px(12.))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child("Best Matches")
-                                                .into_any_element();
-                                        };
-                                        let i = first - usize::from(row_index > header);
-                                        let hit = this.search.hit(i);
-                                        let hit_id = hit.id;
-                                        let target = hit.target.clone();
-                                        let dir = matches!(target, HitTarget::Folder(_));
-                                        let chat = matches!(target, HitTarget::Chat { .. });
-                                        let menu_target = match &target {
-                                            HitTarget::Folder(path) | HitTarget::File(path) => {
-                                                Some(path.clone())
-                                            }
-                                            HitTarget::Chat { .. } => None,
-                                        };
-                                        let view = cx.weak_entity();
-                                        let generation = this.search.work.generation;
-                                        let active = this
-                                            .search
-                                            .chosen
-                                            .as_ref()
-                                            .is_some_and(|hit| hit.id == hit_id);
-                                        let open_target = target.clone();
-                                        let row = row()
-                                            .id(("hit", i))
-                                            .w_full()
-                                            .key_context("SearchResult")
-                                            .on_action(cx.listener(
-                                                move |this, _: &OpenMatch, w, cx| {
-                                                    if this.search.has_query
-                                                        && this.search.work.generation == generation
-                                                    {
-                                                        this.open_search_result(
-                                                            open_target.clone(),
-                                                            w,
-                                                            cx,
-                                                        );
-                                                    }
-                                                    cx.stop_propagation();
-                                                },
-                                            ))
-                                            .h(px(44.))
-                                            .gap(px(9.))
-                                            .px(px(12.))
-                                            .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
-                                            .when(active, |d| {
-                                                d.bg(gpui::rgb(crate::appearance::selection_color(
-                                                    true,
-                                                )))
-                                                .text_color(gpui::rgb(
-                                                    crate::appearance::selection_text(),
-                                                ))
-                                            })
-                                            .control_feedback()
-                                            .when(hit.rank.is_some() && !chat, |d| {
-                                                d.child(glyph(dir, false, 18.))
-                                            })
-                                            .when(chat, |d| d.child(icon("chat", 18., BLUE)))
-                                            .when(hit.rank.is_some(), |row| {
-                                                row.child(
-                                                    column()
-                                                        .min_w_0()
-                                                        .child(
-                                                            div()
-                                                                .truncate()
-                                                                .child(hit.title.clone()),
-                                                        )
-                                                        .child(
-                                                            caption(hit.detail.clone()).truncate(),
-                                                        ),
-                                                )
-                                            })
-                                            .when(
-                                                hit.rank.is_some() && hit.folder.is_some(),
-                                                |row| {
-                                                    row.child(
-                                                        caption(
-                                                            hit.folder.clone().unwrap_or_default(),
-                                                        )
-                                                        .ml_auto()
-                                                        .max_w(px(180.))
-                                                        .truncate(),
-                                                    )
-                                                },
-                                            )
-                                            .when(hit.rank.is_none(), |row| {
-                                                row.child(search_columns(
-                                                    row_name(glyph(dir, false, 18.), &hit.title),
-                                                    if !recents && this.search.is_name_match(i) {
-                                                        "Name".into()
-                                                    } else {
-                                                        hit.detail.clone()
-                                                    },
-                                                    hit.folder.clone().unwrap_or_default(),
-                                                    false,
-                                                ))
-                                            });
-                                        let row = Description::new(
-                                            ("search-hit", hit_id),
-                                            Role::ListBoxOption,
-                                            hit.title.clone(),
+                        gpui::list(
+                            self.search.scroll.clone(),
+                            cx.processor(move |this, row_index, w, cx| {
+                                if row_index == result_rows
+                                    && let Some(label) = &ask_label
+                                {
+                                    let ask = Description::new(
+                                        "ask-to-find",
+                                        Role::Button,
+                                        label.clone(),
+                                    )
+                                    .press(
+                                        SearchAsk::render(
+                                            crate::appearance::file_ui(),
+                                            "ask-search-worker",
+                                            label.clone(),
                                         )
-                                        .properties(|node| {
-                                            node.set_selected(active);
-                                            node.set_description(hit.detail.clone());
-                                        })
-                                        .press(
-                                            row,
-                                            cx.listener(
-                                                move |this, event: &gpui::ClickEvent, w, cx| {
-                                                    if this.search.work.generation != generation
-                                                        || !this.search.has_query
-                                                    {
-                                                        return;
-                                                    }
-                                                    if event.click_count() > 1 || chat {
-                                                        this.open_search_result(
-                                                            target.clone(),
-                                                            w,
-                                                            cx,
-                                                        );
-                                                    } else {
-                                                        this.select_search_result(
-                                                            hit_id,
-                                                            target.clone(),
-                                                            cx,
-                                                        );
-                                                        this.search.results_focus.focus(w);
-                                                    }
-                                                },
-                                            ),
-                                        );
-                                        match menu_target {
-                                            Some(path) => row
-                                                .context_menu(
-                                                    ("search-context-menu", hit_id),
-                                                    move |m, _, _| {
-                                                        crate::commands::place_menu(
-                                                            m,
-                                                            view.clone(),
-                                                            path.clone(),
-                                                            dir,
-                                                        )
-                                                    },
-                                                )
-                                                .into_any_element(),
-                                            None => row.into_any_element(),
-                                        }
-                                    })
-                                    .collect()
+                                        .control_feedback(),
+                                        cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
+                                    );
+                                    return div()
+                                        .w_full()
+                                        .px(tokens::SPACE_8)
+                                        .child(ask)
+                                        .into_any_element();
+                                }
+                                Self::search_result_row(
+                                    this,
+                                    row_index,
+                                    recents,
+                                    where_label,
+                                    w,
+                                    cx,
+                                )
                             }),
                         )
-                        .track_scroll(self.search.scroll.clone())
                         .flex_1(),
                     ),
             ),
         );
         let body = body.when_some(self.search_progress(cx), |body, progress| body.child(progress))
         .when(self.search.pages.partial && self.search.pages.error.is_none(), |body| {
-            body.child(caption("Some items were skipped because they couldn’t be read or changed during the search.").m(px(8.)))
+            body.child(caption("Some items were skipped because they couldn’t be read or changed during the search.").m(tokens::SPACE_8))
         })
         .when(self.search.scope == Scope::Here && !self.search.pages.nested.is_empty(), |body| {
             let text = if self.search.pages.nested.len() == 1 {
@@ -373,29 +234,186 @@ impl FileManager {
                     this.set_search_scope(Scope::AllConnectedFolders, cx);
                 }),
             );
-            body.child(row().px(px(8.)).gap_2().flex_wrap().child(caption(text)).child(search))
-        })
-        .when_some(
-            self.worker_for_search()
-                .filter(|_| !self.search.running && !query.trim().is_empty()),
-            |body, worker| {
-                let who = if worker.name == self.place_name() {
-                    "the Worker".to_owned()
-                } else {
-                    format!("the {} Worker", worker.name)
-                };
-                let label = format!("Ask {who} to find “{}”", query.trim());
-                body.child(Description::new("ask-to-find", Role::Button, label.clone()).press(
-                    row().id("ask-search-worker").mx(px(8.)).mb(px(5.)).px(px(8.))
-                        .h(px(34.)).gap(px(8.)).rounded_md().control_feedback()
-                        .child(icon("sparkle", 16., BLUE))
-                        .child(div().flex_1().min_w_0().truncate().child(label))
-                        .child(caption("Return").flex_shrink_0()),
-                    cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
-                ))
-            },
-        );
+            body.child(row().px(tokens::SPACE_8).gap_2().flex_wrap().child(caption(text)).child(search))
+        });
         shell.child(self.paint_file_contents(window, body))
+    }
+
+    fn search_result_row(
+        this: &mut Self,
+        row_index: usize,
+        recents: bool,
+        where_label: &'static str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let ui = crate::appearance::file_ui();
+        let header = this.search.ordinary_header_row();
+        let width = this.contents_width(w);
+        let [name, detail, location] = ResultColumns::search(width);
+        if row_index == header {
+            return search_header(
+                ui,
+                if recents { "Date Modified" } else { "Match" },
+                where_label,
+                [name, detail, location],
+            )
+            .into_any_element();
+        }
+        let Some(first) = row_index.checked_sub(this.search.ranked_header_rows()) else {
+            return Description::new("best-matches", Role::Heading, "Best Matches")
+                .wrap(BestMatch::heading(ui).mx(tokens::SPACE_8))
+                .into_any_element();
+        };
+        let i = first - usize::from(row_index > header);
+        let hit = this.search.hit(i);
+        let hit_id = hit.id;
+        let target = hit.target.clone();
+        let dir = matches!(target, HitTarget::Folder(_));
+        let chat = matches!(target, HitTarget::Chat { .. });
+        let menu_target = match &target {
+            HitTarget::Folder(path) | HitTarget::File(path) => Some(path.clone()),
+            HitTarget::Chat { .. } => None,
+        };
+        let view = cx.weak_entity();
+        let generation = this.search.work.generation;
+        let active = this
+            .search
+            .chosen
+            .as_ref()
+            .is_some_and(|hit| hit.id == hit_id);
+        let open_target = target.clone();
+        let focused = this.search.results_focus.is_focused(w);
+        let row = if let Some(rank) = &hit.rank {
+            let location = if chat {
+                Some(
+                    hit.folder
+                        .as_ref()
+                        .map_or_else(|| "Chat".into(), |folder| format!("Chat · {folder}").into()),
+                )
+            } else {
+                hit.folder.clone()
+            };
+            BestMatch::layout(ui, active)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .w(tokens::ICON_GUTTER)
+                        .h(ui.metrics.file_icon())
+                        .child(match &hit.target {
+                            HitTarget::Chat { .. } => {
+                                icon("chat", f32::from(tokens::ICON), BLUE).into_any_element()
+                            }
+                            HitTarget::File(path) | HitTarget::Folder(path) => {
+                                crate::views::file_glyph(
+                                    path,
+                                    dir,
+                                    f32::from(ui.metrics.file_icon()),
+                                )
+                                .into_any_element()
+                            }
+                        }),
+                )
+                .child(BestMatch::text(
+                    ui,
+                    hit.title.clone(),
+                    location,
+                    BestMatch::metadata(ui, rank.location.clone(), rank.fresh, rank.strong),
+                    rank.excerpt.clone().into(),
+                ))
+        } else {
+            let target_icon = match &hit.target {
+                HitTarget::File(path) | HitTarget::Folder(path) => {
+                    crate::views::file_glyph(path, dir, f32::from(tokens::FILE_ROW_ICON))
+                }
+                HitTarget::Chat { .. } => glyph(false, false, f32::from(tokens::FILE_ROW_ICON)),
+            };
+            let match_text = if recents {
+                ui.ellipsis(hit.detail.clone(), tokens::Text::Body)
+            } else if this.search.is_name_match(i) {
+                ui.ellipsis("Name", tokens::Text::Body)
+            } else {
+                let query = this.search.input.read(cx).value();
+                SearchMatch::render(ui, hit.detail.clone(), &query, active)
+            };
+            FileRow::render(
+                ui,
+                (i - this.search.work.ranked.len()) % 2 == 1,
+                active,
+                focused,
+            )
+            .w((width - tokens::SPACE_8 * 2.).max(Pixels::ZERO))
+            .child(
+                FileRow::name()
+                    .w(name)
+                    .flex_shrink_0()
+                    .child(FileRow::icon().child(target_icon))
+                    .child(ui.ellipsis(hit.title.clone(), tokens::Text::Body)),
+            )
+            .child(
+                FileRow::detail(ui, active && focused)
+                    .w(detail)
+                    .flex_shrink_0()
+                    .child(match_text),
+            )
+            .when(location > Pixels::ZERO, |row| {
+                row.child(
+                    FileRow::detail(ui, active && focused)
+                        .w(location)
+                        .flex_shrink_0()
+                        .child(
+                            ui.ellipsis(hit.folder.clone().unwrap_or_default(), tokens::Text::Body),
+                        ),
+                )
+            })
+        };
+        let row = row
+            .id(("hit", i))
+            .when(i < this.search.work.ranked.len(), |row| row.w_full())
+            .key_context("SearchResult")
+            .on_action(cx.listener(move |this, _: &OpenMatch, w, cx| {
+                if this.search.has_query && this.search.work.generation == generation {
+                    this.open_search_result(open_target.clone(), w, cx);
+                }
+                cx.stop_propagation();
+            }))
+            .when(hit.rank.is_some(), |row| row.control_feedback());
+        let row = Description::new(
+            ("search-hit", hit_id),
+            Role::ListBoxOption,
+            hit.title.clone(),
+        )
+        .properties(|node| {
+            node.set_selected(active);
+            node.set_description(hit.detail.clone());
+        })
+        .press(
+            row,
+            cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
+                if this.search.work.generation != generation || !this.search.has_query {
+                    return;
+                }
+                if event.click_count() > 1 || chat {
+                    this.open_search_result(target.clone(), w, cx);
+                } else {
+                    this.select_search_result(hit_id, target.clone(), cx);
+                    this.search.results_focus.focus(w);
+                }
+            }),
+        );
+        let position =
+            |row: gpui::AnyElement| div().px(tokens::SPACE_8).child(row).into_any_element();
+        position(match menu_target {
+            Some(path) => row
+                .context_menu(("search-context-menu", hit_id), move |m, _, _| {
+                    crate::commands::place_menu(m, view.clone(), path.clone(), dir)
+                })
+                .into_any_element(),
+            None => row.into_any_element(),
+        })
     }
 
     fn search_progress(&self, cx: &Context<Self>) -> Option<Div> {
@@ -436,7 +454,7 @@ impl FileManager {
         };
         Some(
             row()
-                .px(px(8.))
+                .px(tokens::SPACE_8)
                 .gap_2()
                 .flex_wrap()
                 .child(
@@ -449,44 +467,23 @@ impl FileManager {
     }
     fn search_scope_bar(&self, cx: &Context<Self>) -> Div {
         let place = self.place_name();
-        row()
-            .h(px(34.))
-            .flex_shrink_0()
-            .px(px(18.))
-            .gap(px(6.))
-            .text_size(px(crate::appearance::text_size() - 1.))
-            .text_color(rgb(MUTED))
-            .children(
-                [Scope::AllConnectedFolders, Scope::Here]
-                    .into_iter()
-                    .filter(|scope| *scope == Scope::Here || !self.folders.is_empty())
-                    .enumerate()
-                    .map(|(index, scope)| {
-                        let background = if self.search.scope == scope {
-                            ACTIVE
-                        } else {
-                            CONTROL
-                        };
-                        let label = scope.label(&place);
-                        Description::new(("search-scope", index), Role::Button, label.clone())
-                            .properties(|node| {
-                                node.set_toggled((self.search.scope == scope).into())
-                            })
-                            .press(
-                                div()
-                                    .id(("search-scope", index))
-                                    .h(px(24.))
-                                    .min_w_0()
-                                    .max_w(px(220.))
-                                    .flex()
-                                    .items_center()
-                                    .px(px(10.))
-                                    .rounded_full()
-                                    .filled_feedback(rgb(background))
-                                    .child(div().truncate().child(label)),
-                                cx.listener(move |this, _, _, cx| this.set_search_scope(scope, cx)),
-                            )
-                    }),
-            )
+        let ui = crate::appearance::ui();
+        SearchScope::bar(ui, rgb(crate::appearance::theme::Color::Border)).children(
+            [Scope::AllConnectedFolders, Scope::Here]
+                .into_iter()
+                .filter(|scope| *scope == Scope::Here || !self.folders.is_empty())
+                .enumerate()
+                .map(|(index, scope)| {
+                    let label = scope.label(&place);
+                    Description::new(("search-scope", index), Role::Button, label.clone())
+                        .properties(|node| node.set_toggled((self.search.scope == scope).into()))
+                        .press(
+                            SearchScope::choice(ui, self.search.scope == scope, label)
+                                .id(("search-scope", index))
+                                .control_feedback(),
+                            cx.listener(move |this, _, _, cx| this.set_search_scope(scope, cx)),
+                        )
+                }),
+        )
     }
 }

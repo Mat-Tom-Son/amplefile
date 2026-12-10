@@ -1,8 +1,11 @@
 """Focused checks for failures the real paired pixel runs cannot isolate."""
 import itertools
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from compare import assignment, compare_elements
+from compare import USER, assignment, compare_elements, privacy_boxes, underlay_boxes
 
 
 def node(name, box, font=None, mapped=True):
@@ -11,6 +14,30 @@ def node(name, box, font=None, mapped=True):
 
 
 class ComparisonTest(unittest.TestCase):
+    def test_trash_description_masks_only_the_original_location_column(self):
+        header = dict(node("Original Location", (560, 142, 290, 26)), role="column header", path=[0, 1])
+        listing = dict(node("Trash contents", (228, 169, 892, 703)), role="list box", path=[0, 2])
+        item = dict(node("Old Sketch.txt", (236, 173, 876, 26)), role="list item", path=[0, 2, 0],
+                    description=f"Was in /home/{USER}/Documents/Project Notes, deleted Yesterday, 23 B")
+        self.assertEqual(privacy_boxes([header, listing, item]), [(560, 173, 290, 26)])
+
+    def test_mounted_volume_labels_are_masked_in_both_sidebar_trees(self):
+        system = dict(node("File System", (10, 410, 207, 28)), path=[0, 1, 0, 0])
+        mounted = dict(node("Fixture volume", (10, 438, 207, 28)), path=[0, 1, 1, 0])
+        for role in ("list", "panel"):
+            drives = dict(node("Drives", (10, 410, 207, 56)), role=role, path=[0, 1])
+            self.assertEqual(privacy_boxes([drives, system, mounted]), [(10, 438, 207, 28)])
+
+    def test_modal_masks_account_fields_at_the_underlying_items_positions(self):
+        owner = dict(node(f"Owner, {USER}", (1201, 351, 210, 18)), path=[0, 1])
+        where = dict(node("Where, Project Notes", (1201, 144, 210, 18)), path=[0, 2])
+        fallback = [(1201, 144, 210, 260)]
+        with tempfile.TemporaryDirectory() as work:
+            capture = Path(work) / "preview"
+            self.assertEqual(underlay_boxes(capture, fallback), fallback)
+            capture.with_name("preview-underlay.json").write_text(json.dumps([owner, where]))
+            self.assertEqual(underlay_boxes(capture, fallback), [(1201, 351, 210, 18)])
+
     def test_duplicate_assignment_has_the_minimum_total_delta(self):
         matrices = (
             [[4, 7, 8], [1, 2, 2], [1, 6, 9]],

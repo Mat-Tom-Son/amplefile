@@ -1,0 +1,290 @@
+{
+  "binaries": {
+    "base": {
+      "amplefile-desktop": "1a630dc3d0a616ca7c73942e6aeb71e7ee6dbd941a4e954998d1b28d868d7f73",
+      "amplefile-engine": "9b3bc409b99bca22cba8d68b4c51a7f433034d740a94a4b3186b8b54b28a1129"
+    },
+    "tip": {
+      "amplefile-desktop": "cb996fec2a68f62f42a92153a4df1c2e645b57b8dd50ff173d6cadfbfcc142e7",
+      "amplefile-engine": "d149c165a5a2a781b5bb08482d74921bad4175ae89e51647f87e1b78386c1304"
+    }
+  },
+  "vulkanDriver": "lvp_icd.x86_64.json",
+  "lavapipeThreads": "4",
+  "pairs": [
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 25.052,
+            "wheelMs": [
+              33.29,
+              17.458,
+              26.312,
+              34.263,
+              16.671,
+              26.896,
+              24.913,
+              26.06
+            ],
+            "load": 6.76611328125,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 24.834,
+            "wheelMs": [
+              33.931,
+              41.976,
+              17.644,
+              25.853,
+              33.338,
+              18.221,
+              25.395,
+              33.37
+            ],
+            "load": 6.46435546875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "tip",
+        "base"
+      ],
+      "base": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 25.332,
+            "wheelMs": [
+              26.12,
+              25.73,
+              35.62,
+              43.214,
+              42.914,
+              42.566,
+              33.132,
+              25.551
+            ],
+            "load": 7.0205078125,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 42.973,
+            "wheelMs": [
+              33.344,
+              25.154,
+              24.913,
+              25.237,
+              25.038,
+              24.945,
+              24.941,
+              25.199
+            ],
+            "load": 6.84814453125,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 24.883,
+            "wheelMs": [
+              25.351,
+              33.449,
+              17.607,
+              26.238,
+              25.923,
+              24.858,
+              33.077,
+              24.837
+            ],
+            "load": 6.6982421875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 24.871,
+            "wheelMs": [
+              24.798,
+              33.348,
+              24.889,
+              17.606,
+              33.489,
+              18.009,
+              25.488,
+              25.942
+            ],
+            "load": 5.98193359375,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "tip",
+        "base"
+      ],
+      "base": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 26.749,
+            "wheelMs": [
+              18.697,
+              33.409,
+              25.023,
+              24.909,
+              24.93,
+              24.83,
+              24.851,
+              24.831
+            ],
+            "load": 5.5966796875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 25.095,
+            "wheelMs": [
+              33.176,
+              24.956,
+              25.221,
+              24.91,
+              24.966,
+              26.25,
+              24.895,
+              24.874
+            ],
+            "load": 5.82275390625,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    },
+    {
+      "order": [
+        "base",
+        "tip"
+      ],
+      "base": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 24.786,
+            "wheelMs": [
+              17.633,
+              25.09,
+              24.831,
+              33.103,
+              24.881,
+              24.835,
+              25.016,
+              24.883
+            ],
+            "load": 5.388671875,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      },
+      "tip": {
+        "icons": {
+          "attempt": 1,
+          "wheel": {
+            "files": 100000,
+            "mode": "icons",
+            "selectedMs": 33.118,
+            "wheelMs": [
+              24.766,
+              24.921,
+              25.828,
+              33.256,
+              24.832,
+              24.958,
+              25.136,
+              24.885
+            ],
+            "load": 5.2548828125,
+            "initialTreeReflow": false,
+            "privateSystemBus": true
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "iconsWheelMs": {
+      "base": 25.637,
+      "tip": 25.096,
+      "medianPairedChange": 0.058,
+      "pairedChanges": [
+        3.41,
+        -9.28,
+        -0.449,
+        0.081,
+        0.058
+      ]
+    }
+  }
+}

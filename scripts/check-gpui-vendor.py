@@ -46,6 +46,8 @@ PATCHES = (
     "patches/26-glyph-ramp-pipeline.patch",
     "patches/window-27-inset-outline.patch",
     "patches/vendor-hygiene-28-taffy-f32.patch",
+    "patches/filelist-28-uniform-item-size.patch",
+    "patches/filelist-29-clipped-quad-raster.patch",
 )
 
 

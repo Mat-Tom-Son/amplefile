@@ -3,18 +3,11 @@ use crate::appearance::theme::Color;
 use crate::semantics::{Click, Description};
 use crate::trash::{self, Column};
 use accesskit::{Action, Role};
-use gpui_component::Sizable;
+use amplefile_desktop::ui::{
+    Button as DesignButton, ButtonVariant, ColumnHeader, EmptyFiles, FileRow, TrashBar, tokens,
+};
+use gpui::Pixels;
 use std::rc::Rc;
-
-fn cell(width: f32, column: usize) -> Div {
-    div()
-        .flex_shrink_0()
-        .w(px(width))
-        .min_w_0()
-        .px(px(5.))
-        .overflow_hidden()
-        .when(column == 3, |d| d.text_right().pr(px(9.)))
-}
 
 fn trash_spinner() -> gpui::AnyElement {
     use gpui::{Animation, AnimationExt, PathBuilder, canvas, point};
@@ -23,7 +16,7 @@ fn trash_spinner() -> gpui::AnyElement {
             |_, _, _| (),
             move |bounds, (), window, _| {
                 let center = bounds.center();
-                let radius = px(5.);
+                let radius = tokens::SPACE_5;
                 let angle = (fraction - 0.25) * std::f32::consts::TAU;
                 let start = angle - std::f32::consts::FRAC_PI_4;
                 let end = angle + std::f32::consts::FRAC_PI_4;
@@ -37,16 +30,16 @@ fn trash_spinner() -> gpui::AnyElement {
                     (end, start, true, Color::Border),
                     (start, end, false, Color::AccentText),
                 ] {
-                    let mut path = PathBuilder::stroke(px(2.));
+                    let mut path = PathBuilder::stroke(tokens::SPACE_2);
                     path.move_to(xy(from));
-                    path.arc_to(point(radius, radius), px(0.), large, true, xy(to));
+                    path.arc_to(point(radius, radius), Pixels::ZERO, large, true, xy(to));
                     if let Ok(path) = path.build() {
                         window.paint_path(path, crate::appearance::rgb(color));
                     }
                 }
             },
         )
-        .size(px(12.))
+        .size(tokens::SPACE_12)
     };
     if crate::appearance::reduce_motion() {
         ring(0.).into_any_element()
@@ -63,20 +56,20 @@ fn trash_spinner() -> gpui::AnyElement {
 
 impl FileManager {
     pub(crate) fn trash_files(&self, area: Div, w: &Window, cx: &Context<Self>) -> Div {
+        let ui = crate::appearance::file_ui();
         let mut list = column()
             .id("trash-contents")
             .key_context("Files Trash")
             .track_focus(&self.focus)
             .flex_1()
             .min_h_0()
-            .w_full()
-            .px(px(8.));
+            .w_full();
         let Some(contents) = &self.trash.list else {
             let mut empty = column()
                 .flex_1()
                 .items_center()
                 .justify_center()
-                .gap(px(8.));
+                .gap(tokens::SPACE_8);
             if let Some(e) = &self.error {
                 let message = format!("Couldn’t load the Trash. {e}");
                 empty = empty.child(caption(message)).child(
@@ -100,71 +93,63 @@ impl FileManager {
         } else {
             "Find deleted Chats and Connected Folders in Settings → Recently Deleted."
         };
-        let pane_width = f32::from(w.viewport_size().width)
-            - self.side_width(w)
-            - if self.panel { self.panel_width(w) } else { 0. };
-        let widths = [0.36, 0.33, 0.21, 0.10].map(|fraction| (pane_width - 17.).max(0.) * fraction);
-        let actions = row()
-            .flex_shrink_0()
-            .gap(px(5.))
+        let width = self.contents_width(w);
+        let widths = TrashBar::columns(width);
+        let focused = self.focus.is_focused(w) && w.is_window_active();
+        let actions = TrashBar::actions()
             .when(selected && contents.put_back_available, |d| {
                 d.child(
-                    Button::file_manager("put-back")
-                        .accessible()
-                        .compact()
-                        .small()
-                        .label("Put Back")
-                        .disabled(busy || !available)
-                        .on_click(cx.listener(|v, _, w, cx| v.put_back(w, cx))),
+                    Description::new("put-back", Role::Button, "Put Back").press(
+                        DesignButton::new(ui, "put-back", "Put Back")
+                            .disabled(busy || !available)
+                            .build(),
+                        cx.listener(|v, _, w, cx| v.put_back(w, cx)),
+                    ),
                 )
             })
             .when(selected, |d| {
                 d.child(
-                    Button::file_manager("delete-immediately")
-                        .accessible()
-                        .compact()
-                        .small()
-                        .label("Delete Immediately…")
-                        .disabled(busy)
-                        .on_click(cx.listener(|v, _, w, cx| v.confirm_trash_delete(w, cx))),
+                    Description::new("delete-immediately", Role::Button, "Delete Immediately…")
+                        .press(
+                            DesignButton::new(ui, "delete-immediately", "Delete Immediately…")
+                                .disabled(busy)
+                                .build(),
+                            cx.listener(|v, _, w, cx| v.confirm_trash_delete(w, cx)),
+                        ),
                 )
             })
             .child(
-                Button::file_manager("empty-trash")
-                    .accessible()
-                    .compact()
-                    .small()
-                    .text_color(crate::appearance::rgb(Color::DangerText))
-                    .label("Empty Trash…")
-                    .disabled(busy || (contents.total_items == 0 && contents.stray_records == 0))
-                    .on_click(cx.listener(|v, _, w, cx| v.confirm_empty_trash(w, cx))),
+                Description::new("empty-trash", Role::Button, "Empty Trash…").press(
+                    DesignButton::new(ui, "empty-trash", "Empty Trash…")
+                        .variant(ButtonVariant::Danger)
+                        .disabled(
+                            busy || (contents.total_items == 0 && contents.stray_records == 0),
+                        )
+                        .build(),
+                    cx.listener(|v, _, w, cx| v.confirm_empty_trash(w, cx)),
+                ),
             );
-        let bar = if pane_width < 540. {
-            column().items_start()
-        } else {
-            row()
-        };
         list = list.child(
-            bar.w_full()
-                .gap(px(6.))
-                .px(px(4.))
-                .py(px(8.))
-                .child(
-                    caption(about)
-                        .min_w_0()
-                        .when(pane_width >= 540., |d| d.flex_1()),
-                )
+            TrashBar::layout()
+                .child(TrashBar::note(
+                    ui,
+                    about,
+                    width <= tokens::TRASH_NARROW_WIDTH,
+                ))
                 .child(actions),
         );
         if let Some(progress) = self.trash.busy {
             list = list.child(
                 crate::semantics::Description::new("trash-busy", accesskit::Role::Status, progress)
                     .properties(|node| node.set_live(accesskit::Live::Polite))
-                    .wrap(caption(progress).px(px(4.)).pb(px(6.))),
+                    .wrap(caption(progress).px(tokens::SPACE_4).pb(tokens::SPACE_6)),
             );
         }
-        let mut head = with_separator(row().h(px(28.)).w_full().flex_shrink_0(), Placement::Bottom);
+        let mut head = ColumnHeader::bar(ui, rgb(Color::Border));
         for (i, key) in Column::ALL.into_iter().enumerate() {
+            if widths[i] == Pixels::ZERO {
+                continue;
+            }
             let arrow = (self.trash.saved.sort == key).then_some(if self.trash.saved.ascending {
                 "chevron-up"
             } else {
@@ -188,24 +173,14 @@ impl FileManager {
                         }
                     })
                     .press(
-                        cell(widths[i], i)
+                        ColumnHeader::sort_cell(ui, key.label(), key == Column::Size)
                             .id(("trash-column", i))
-                            .truncate()
+                            .w(widths[i])
+                            .flex_shrink_0()
                             .control_feedback()
-                            .text_color(rgb(MUTED))
-                            .flex()
-                            .items_center()
-                            .gap(amplefile_desktop::ui::tokens::SPACE_4)
-                            .child(div().min_w_0().truncate().child(match key {
-                                Column::Deleted if pane_width < 500. => "Deleted",
-                                Column::Location if pane_width < 500. => "Location",
-                                _ => key.label(),
-                            }))
+                            .when(arrow.is_some(), |cell| cell.text_color(ui.palette.text))
                             .children(arrow.map(|name| {
-                                amplefile_desktop::ui::icons::glyph(
-                                    name,
-                                    amplefile_desktop::ui::tokens::SPACE_12,
-                                )
+                                amplefile_desktop::ui::icons::glyph(name, tokens::FILE_SORT_ICON)
                             })),
                         cx.listener(move |v, _, _, cx| v.sort_trash(key, cx)),
                     ),
@@ -223,7 +198,7 @@ impl FileManager {
                     self.search.input.read(cx).value().trim()
                 )
             };
-            list = list.child(caption(message).m_auto());
+            list = list.child(EmptyFiles::layout(ui).child(message));
         } else {
             let rows = uniform_list(
                 "trash-list",
@@ -233,60 +208,41 @@ impl FileManager {
                         .filter_map(|i| {
                             v.trash.item(i).map(|item| {
                                 let selected = v.trash.saved.selected.contains(&item.id);
-                                let name = cell(widths[0], 0)
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(super::views::entry_glyph(
+                                let name = FileRow::name()
+                                    .w(widths[0])
+                                    .flex_shrink_0()
+                                    .child(FileRow::icon().child(super::views::file_glyph(
                                         Path::new(&item.name),
                                         item.directory,
-                                        20.,
-                                    ))
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .flex_1()
-                                            .truncate()
-                                            .child(item.name.clone()),
-                                    );
-                                let foreground = if selected {
-                                    gpui::rgb(crate::appearance::selection_text())
-                                } else {
-                                    rgb(MUTED)
-                                };
-                                let mut r = row()
+                                        f32::from(tokens::FILE_ROW_ICON),
+                                    )))
+                                    .child(ui.ellipsis(item.name.clone(), tokens::Text::Body));
+                                let r = FileRow::render(ui, i % 2 == 1, selected, focused)
                                     .id(("trash-row", i))
-                                    .overflow_hidden()
-                                    .when(selected, |r| r.text_color(foreground))
-                                    .w_full()
-                                    .h(px(27.))
-                                    .rounded(px(5.))
-                                    .map(|r| {
-                                        if selected {
-                                            r.filled_feedback(crate::appearance::rgb(
-                                                Color::ActiveSelection,
-                                            ))
-                                        } else if i % 2 == 1 {
-                                            r.filled_feedback(crate::appearance::rgb(Color::Stripe))
-                                        } else {
-                                            r.control_feedback()
-                                        }
-                                    })
-                                    .child(name);
-                                for (col, txt) in [
-                                    trash::location_text(item),
-                                    trash::deleted_text(item),
-                                    trash::size_text(item),
-                                ]
-                                .into_iter()
-                                .enumerate()
-                                {
-                                    r = r.child(
-                                        cell(widths[col + 1], col + 1)
-                                            .text_color(foreground)
-                                            .child(div().w_full().min_w_0().truncate().child(txt)),
+                                    .child(name)
+                                    .children(
+                                        [
+                                            trash::location_text(item),
+                                            trash::deleted_text(item),
+                                            trash::size_text(item),
+                                        ]
+                                        .into_iter()
+                                        .zip(widths.into_iter().skip(1))
+                                        .enumerate()
+                                        .filter(|(_, (_, width))| *width > Pixels::ZERO)
+                                        .map(
+                                            |(column, (text, width))| {
+                                                FileRow::detail(ui, selected && focused)
+                                                    .w(width)
+                                                    .flex_shrink_0()
+                                                    .when(column == 2, |cell| {
+                                                        cell.pr(tokens::FILE_SIZE_INSET)
+                                                            .text_right()
+                                                    })
+                                                    .child(text)
+                                            },
+                                        ),
                                     );
-                                }
                                 let id = item.id.clone();
                                 let select: Click =
                                     Rc::new(cx.listener(move |v, e: &ClickEvent, w, cx| {
@@ -391,6 +347,8 @@ impl FileManager {
                                 v.focus.focus(w);
                                 cx.notify();
                             }))
+                            .px(tokens::SPACE_8)
+                            .pt(tokens::SPACE_4)
                             .child(rows),
                     ),
             );
@@ -406,9 +364,9 @@ impl FileManager {
             let notice = trash::unavailable_trash_notice(&contents.unavailable_volumes);
             list = list.child(
                 row()
-                    .gap(px(8.))
-                    .px(px(4.))
-                    .py(px(5.))
+                    .gap(tokens::SPACE_8)
+                    .px(tokens::SPACE_4)
+                    .py(tokens::SPACE_5)
                     .child(
                         Description::new("trash-unavailable-volumes", Role::Status, notice.clone())
                             .properties(|node| node.set_live(accesskit::Live::Polite))

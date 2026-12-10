@@ -7,16 +7,13 @@ use gpui::{
 };
 use std::time::Duration;
 
-pub(super) const GRID_WIDTH: f32 = 104.;
-pub(super) const GRID_HEIGHT: f32 = 96.;
-const EDGE: f32 = 28.;
-
 #[derive(Clone, Copy)]
 struct Layout {
     columns: usize,
     grid: bool,
     width: Pixels,
     row_height: Pixels,
+    column_stride: Pixels,
 }
 
 // Half-open intervals in the virtual grid, independent of which rows are painted.
@@ -97,13 +94,13 @@ impl Cells {
 impl Layout {
     fn region(self, rect: Bounds<Pixels>, count: usize) -> Option<Cells> {
         let stride = if self.grid {
-            px(GRID_WIDTH)
+            self.column_stride
         } else {
             self.width
         };
         let lines = count.div_ceil(self.columns);
-        if rect.right() < px(0.)
-            || rect.bottom() < px(0.)
+        if rect.right() < Pixels::ZERO
+            || rect.bottom() < Pixels::ZERO
             || rect.left() > stride * self.columns
             || rect.top() > self.row_height * lines
         {
@@ -142,13 +139,14 @@ pub(crate) struct SelectionRectangle {
 
 impl SelectionRectangle {
     fn local(&self, pointer: Point<Pixels>, offset: Pixels) -> Point<Pixels> {
-        pointer - self.viewport.origin - point(px(0.), offset)
+        pointer - self.viewport.origin - point(Pixels::ZERO, offset)
     }
 
     fn update(&mut self, offset: Pixels) {
         let end = self.local(self.pointer, offset);
         let delta = end - self.start;
-        if self.rect.is_none() && delta.x.abs() < px(4.) && delta.y.abs() < px(4.) {
+        if self.rect.is_none() && delta.x.abs() < tokens::SPACE_4 && delta.y.abs() < tokens::SPACE_4
+        {
             return;
         }
         self.rect = Some(Bounds::new(
@@ -158,16 +156,20 @@ impl SelectionRectangle {
     }
 
     fn scroll_step(&self) -> Pixels {
-        let top = self.viewport.top() + px(EDGE);
-        let bottom = self.viewport.bottom() - px(EDGE);
+        let top = self.viewport.top() + tokens::SELECTION_SCROLL_EDGE;
+        let bottom = self.viewport.bottom() - tokens::SELECTION_SCROLL_EDGE;
         if top >= bottom {
-            px(0.)
+            Pixels::ZERO
         } else if self.pointer.y < top {
-            -((top - self.pointer.y) * 0.5).ceil().min(px(40.))
+            -((top - self.pointer.y) * 0.5)
+                .ceil()
+                .min(tokens::SELECTION_SCROLL_MAX)
         } else if self.pointer.y > bottom {
-            ((self.pointer.y - bottom) * 0.5).ceil().min(px(40.))
+            ((self.pointer.y - bottom) * 0.5)
+                .ceil()
+                .min(tokens::SELECTION_SCROLL_MAX)
         } else {
-            px(0.)
+            Pixels::ZERO
         }
     }
 }
@@ -218,11 +220,12 @@ impl FileManager {
         }
 
         let grid = self.mode == ViewMode::Icons;
-        let row_height = px(if grid {
-            GRID_HEIGHT
+        let row_height = if grid {
+            tokens::FILE_TILE_STRIDE
         } else {
-            crate::appearance::row_height()
-        });
+            crate::appearance::ui().metrics.list_row()
+        };
+        let column_stride = FileTile::stride(self.contents_width(w), columns);
         let scroll = self.scroll.0.borrow();
         let Some(sizes) = scroll.last_item_size else {
             return;
@@ -231,14 +234,16 @@ impl FileManager {
         if !viewport.contains(&event.position)
             || sizes.contents.height > sizes.item.height
                 && event.position.x
-                    >= viewport.right() - (crate::appearance::theme::SCROLLBAR_WIDTH - px(8.))
+                    >= viewport.right()
+                        - (crate::appearance::theme::SCROLLBAR_WIDTH - tokens::SPACE_8)
         {
             return;
         }
-        let start = event.position - viewport.origin - point(px(0.), scroll.base_handle.offset().y);
+        let start =
+            event.position - viewport.origin - point(Pixels::ZERO, scroll.base_handle.offset().y);
         if grid
-            && start.x < px(GRID_WIDTH) * columns
-            && (start.y / row_height) as usize * columns + ((start.x / px(GRID_WIDTH)) as usize)
+            && start.x < column_stride * columns
+            && (start.y / row_height) as usize * columns + ((start.x / column_stride) as usize)
                 < self.entries.len()
         {
             return;
@@ -248,6 +253,7 @@ impl FileManager {
             grid,
             width: viewport.size.width,
             row_height,
+            column_stride,
         };
         drop(scroll);
         self.finish_rectangle(cx);
@@ -355,7 +361,7 @@ impl FileManager {
                     {
                         let offset = this.scroll.0.borrow().base_handle.offset().y;
                         let screen = Bounds::new(
-                            band.viewport.origin + rect.origin + point(px(0.), offset),
+                            band.viewport.origin + rect.origin + point(Pixels::ZERO, offset),
                             rect.size,
                         );
                         if screen.intersects(&band.viewport) {
@@ -401,8 +407,8 @@ impl FileManager {
                         return false;
                     };
                     let old = scroll.base_handle.offset();
-                    let max = (sizes.contents.height - sizes.item.height).max(px(0.));
-                    let y = (old.y - band.scroll_step()).clamp(-max, px(0.));
+                    let max = (sizes.contents.height - sizes.item.height).max(Pixels::ZERO);
+                    let y = (old.y - band.scroll_step()).clamp(-max, Pixels::ZERO);
                     if y != old.y {
                         scroll.base_handle.set_offset(point(old.x, y));
                         band.update(y);
@@ -447,15 +453,25 @@ mod tests {
         let layout = Layout {
             columns: 7,
             grid: true,
-            width: px(752.),
-            row_height: px(96.),
+            width: Pixels::from(752.),
+            row_height: Pixels::from(96.),
+            column_stride: Pixels::from(104.),
         };
-        let rect = Bounds::new(point(px(112.), px(950_404.)), size(px(108.), px(250.)));
+        let rect = Bounds::new(
+            point(Pixels::from(112.), Pixels::from(950_404.)),
+            size(Pixels::from(108.), Pixels::from(250.)),
+        );
         let hits: Vec<_> = layout.hits(rect, 100_000).collect();
         assert_eq!(hits, [69_301, 69_302, 69_308, 69_309, 69_315, 69_316]);
-        let blank = Bounds::new(point(px(734.), px(0.)), size(px(10.), px(500.)));
+        let blank = Bounds::new(
+            point(Pixels::from(734.), Pixels::ZERO),
+            size(Pixels::from(10.), Pixels::from(500.)),
+        );
         assert_eq!(layout.hits(blank, 100_000).count(), 0);
-        let tail = Bounds::new(point(px(0.), px(96.)), size(px(780.), px(300.)));
+        let tail = Bounds::new(
+            point(Pixels::ZERO, Pixels::from(96.)),
+            size(Pixels::from(780.), Pixels::from(300.)),
+        );
         assert_eq!(
             layout.hits(tail, 10).collect::<Vec<_>>(),
             [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -498,14 +514,18 @@ mod tests {
     #[test]
     fn rectangle_keeps_its_content_origin_when_the_pointer_stays_at_the_edge() {
         let mut band = SelectionRectangle {
-            start: point(px(8.), px(160.)),
-            pointer: point(px(10.), px(389.)),
-            viewport: Bounds::new(point(px(0.), px(20.)), size(px(600.), px(380.))),
+            start: point(tokens::SPACE_8, Pixels::from(160.)),
+            pointer: point(Pixels::from(10.), Pixels::from(389.)),
+            viewport: Bounds::new(
+                point(Pixels::ZERO, Pixels::from(20.)),
+                size(Pixels::from(600.), Pixels::from(380.)),
+            ),
             layout: Layout {
                 columns: 1,
                 grid: false,
-                width: px(600.),
-                row_height: px(26.),
+                width: Pixels::from(600.),
+                row_height: Pixels::from(26.),
+                column_stride: Pixels::ZERO,
             },
             additive: true,
             rect: None,
@@ -513,10 +533,10 @@ mod tests {
             base: None,
             base_preview: Vec::new(),
         };
-        assert_eq!(band.scroll_step(), px(9.));
-        band.update(px(-100.));
+        assert_eq!(band.scroll_step(), Pixels::from(9.));
+        band.update(Pixels::from(-100.));
         let rect = band.rect.expect("scrolled rectangle");
-        assert_eq!(rect.top(), px(160.));
+        assert_eq!(rect.top(), Pixels::from(160.));
         assert_eq!(
             band.layout.hits(rect, 100_000).collect::<Vec<_>>(),
             (6..=18).collect::<Vec<_>>()

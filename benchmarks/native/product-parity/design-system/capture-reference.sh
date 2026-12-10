@@ -16,6 +16,6 @@ env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u AT_SPI_BUS_ADDRESS \
     XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime" XDG_STATE_HOME="$profile/xdg-state" TMPDIR="$short_tmp" \
     AMPLEFILE_DESKTOP_STATE_DIR="$profile/state" XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory \
     GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local \
-    dbus-run-session --config-file="$here/../../visual/session-bus.conf" -- \
-    xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
+    /usr/bin/python3 "$here/../../journey-process.py" \
+    dbus-run-session --config-file="$here/../../visual/session-bus.conf" -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
     node "$here/capture-reference.mjs" "$release" "$out"

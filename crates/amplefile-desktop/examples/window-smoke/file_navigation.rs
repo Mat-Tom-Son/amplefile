@@ -150,6 +150,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     };
     let click_row =
         |words: &[&str], region, button| click_label_in(&id, evidence, words, None, region, button);
+    let file_point = |name| -> Result<(i32, i32)> {
+        let (x, y, _, height) =
+            accessibility.bounds_when(atspi::Role::TableCell, name, atspi::in_active_window)?;
+        Ok((x + 30, y + height / 2))
+    };
 
     let (x, y, _, height) = accessibility.bounds_when(
         atspi::Role::TableRow,
@@ -168,10 +173,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     title("Workspace")?;
     xd(&["key", "ctrl+bracketleft"])?;
     title("Documents")?;
-    click_row(&["Plain.txt"], list, "1")?;
+    click_at(file_point("Plain.txt")?, "1")?;
     let info = Some((950, 44, 1270, 300));
     label_position(&id, evidence, &["Plain.txt"], info)?;
-    click_row(&["File", "shortcut"], list, "3")?;
+    click_at(file_point("File shortcut")?, "3")?;
     label_position(&id, evidence, &["File", "shortcut"], info)?;
     label_position(&id, evidence, &["Get", "Info"], list)?;
     let menu = window_words(&id, evidence)?.to_ascii_lowercase();
@@ -191,7 +196,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["key", "ctrl+bracketleft"])?;
     title("Documents")?;
-    click_row(&["Broken", "shortcut"], list, "1")?;
+    click_at(file_point("Broken shortcut")?, "1")?;
     xd(&["key", "ctrl+Down"])?;
     label_position(&id, evidence, &["broken", "link"], None)?;
     title("Documents")?;
@@ -252,7 +257,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         assert!(!menu.contains(removed), "unexpected {removed} in {menu}");
     }
     xd(&["key", "Escape"])?;
-    click_row(&["Plain.txt"], list, "1")?;
+    click_at(file_point("Plain.txt")?, "1")?;
     let titlebar = Some((25, 0, 350, 38));
     let popup = Some((32, 24, 415, 510));
     click_row(&["View"], titlebar, "1")?;
@@ -261,7 +266,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     assert!(previous < next, "View menu tab commands are out of order");
     xd(&["key", "Escape"])?;
 
-    click_row(&["Plain.txt"], list, "1")?;
+    click_at(file_point("Plain.txt")?, "1")?;
     click_row(&["File"], titlebar, "1")?;
     click_row(&["Open", "Terminal", "Here"], popup, "1")?;
     wait_until(
@@ -366,64 +371,51 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "search scope is saved independently in each tab",
     )?;
-    let best_matches = Some((237, 170, 512, 344));
-    let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], best_matches)?;
-    let (_, project) = label_position(&id, evidence, &["Project.txt"], best_matches)?;
-    let (_, archive) = label_position(&id, evidence, &["Archive.txt"], best_matches)?;
+    let (_, heading) = center(atspi::Role::Heading, "Best Matches")?;
+    let (_, project) = center(atspi::Role::ListItem, "Project.txt")?;
+    let (_, archive) = center(atspi::Role::ListItem, "Archive.txt")?;
     assert!(heading < project && heading < archive);
+    let best_matches = Some((237, 140, 940, 344));
     label_position(&id, evidence, &["Line", "1"], best_matches)?;
-    label_position(
-        &id,
-        evidence,
-        &["Connected", "Project"],
-        Some((812, project - 8, 940, project + 22)),
-    )?;
+    label_position(&id, evidence, &["Connected", "Project"], best_matches)?;
     label_position(
         &id,
         evidence,
         &["items", "were", "skipped"],
-        Some((229, 707, 939, 751)),
+        Some((229, 680, 939, 778)),
     )?;
     capture(&id, evidence, "cross-folder-search.png")?;
     xd(&["key", "Escape"])?;
     sidebar_click("Documents", "1")?;
     title("Documents")?;
 
-    let at = |(x, y): (u32, u32), button| {
-        xd(&[
-            "mousemove",
-            "--window",
-            &id,
-            &x.to_string(),
-            &y.to_string(),
-            "click",
-            button,
-        ])
-    };
-    let plain = label_position(&id, evidence, &["Plain.txt"], list)?;
-    let broken = label_position(&id, evidence, &["Broken", "shortcut"], list)?;
-    let file_link = label_position(&id, evidence, &["File", "shortcut"], list)?;
-    at(plain, "1")?;
+    let plain = file_point("Plain.txt")?;
+    let broken = file_point("Broken shortcut")?;
+    let file_link = file_point("File shortcut")?;
+    click_at(plain, "1")?;
     for point in [broken, file_link] {
         xd(&["keydown", "Control_L"])?;
-        let click = at(point, "1");
+        let click = click_at(point, "1");
         xd(&["keyup", "Control_L"])?;
         click?;
     }
-    at(plain, "3")?;
-    let paths_menu = Some((
-        plain.0.saturating_sub(18),
-        plain.1,
-        plain.0 + 260,
-        plain.1 + 100,
-    ));
-    click_row(&["Copy", "Paths"], paths_menu, "1")?;
+    click_at(plain, "3")?;
+    accessibility.activate(atspi::Role::MenuItem, "Copy Paths")?;
     let copied = if env::var_os("WAYLAND_DISPLAY").is_some() {
         let mut command = Command::new("timeout");
         command.args(["3s", "wl-paste", "--type", "text", "--no-newline"]);
         String::from_utf8(run(command)?.stdout)?
     } else {
-        clipboard::Clipboard::open()?.read(b"UTF8_STRING")?
+        let clipboard = clipboard::Clipboard::open()?;
+        let mut copied = String::new();
+        wait_until(
+            || {
+                copied = clipboard.read(b"UTF8_STRING").unwrap_or_default();
+                !copied.is_empty()
+            },
+            "the Copy Paths selection on the clipboard",
+        )?;
+        copied
     };
     let expected: BTreeSet<_> = ["Broken shortcut", "File shortcut", "Plain.txt"]
         .into_iter()
@@ -435,8 +427,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         expected
     );
 
-    at(plain, "3")?;
-    click_row(&["New", "Folder", "with", "Selection"], None, "1")?;
+    click_at(plain, "3")?;
+    accessibility.activate(atspi::Role::MenuItem, "New Folder with Selection (3 Items)")?;
     let group = docs.join("New Folder With Items");
     wait_until(
         || {
@@ -578,9 +570,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     accessibility.find_when(atspi::Role::ListItem, "Keyboard Target", |item| {
         atspi::inside(item, "Search results")
     })?;
-    accessibility.find_when(atspi::Role::StatusBar, "1 item", |item| {
-        atspi::inside(item, "Path")
-    })?;
+    accessibility.find_when(atspi::Role::StatusBar, "1 item", atspi::in_active_window)?;
     xd(&["key", "ctrl+f"])?;
     accessibility.find_when(atspi::Role::Entry, "Search Drop Zone", atspi::is_focused)?;
     xd(&["key", "Down"])?;
@@ -588,9 +578,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         accessibility.bounds_when(atspi::Role::ListItem, "Keyboard Target", |item| {
             Ok(atspi::inside(item, "Search results")? && atspi::is_selected(item)?)
         })?;
-    accessibility.find_when(atspi::Role::StatusBar, "1 of 1 selected", |item| {
-        atspi::inside(item, "Path")
-    })?;
+    accessibility.find_when(
+        atspi::Role::StatusBar,
+        "1 of 1 selected",
+        atspi::in_active_window,
+    )?;
     click_at((x + 42, y + height / 2), "1")?;
     accessibility.find_when(
         atspi::Role::Entry,
@@ -622,14 +614,23 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         click_at((x + 42, y + height / 2), "1")?;
         xd(&["key", "ctrl+Down"])?;
         title("Unreadable")?;
-        let body = Some((230, 255, 955, 690));
+        let body = Some((230, 160, 955, 690));
         label_position(&id, evidence, &["Permission", "denied"], body)?;
         label_position(&id, evidence, &["Go", "to", "Enclosing", "Folder"], body)?;
         label_position(&id, evidence, &["Try", "Again"], body)
     })();
     fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o700))?;
-    at(permission_check?, "1")?;
-    label_position(&id, evidence, &["Recovered.txt"], list)?;
+    permission_check?;
+    accessibility
+        .find_when(atspi::Role::Button, "Try Again", |item| {
+            atspi::inside(item, "Unreadable contents")
+        })?
+        .activate(&accessibility.bus)?;
+    accessibility.find_when(
+        atspi::Role::TableRow,
+        "Recovered.txt",
+        atspi::in_active_window,
+    )?;
 
     click_row(&["Help"], titlebar, "1")?;
     label_position(&id, evidence, &["Shortcut", "Keys"], popup)?;

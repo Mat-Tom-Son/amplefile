@@ -34,9 +34,11 @@ before adding new spacing or text styles.
 
 The [file manager window](product-model.md#the-file-manager-window) places its
 sidebar beside the file listing and its Info, History, and Chat panel. Color
-and symbol identify the Connected Folder that owns the content. The release
-file-type artwork comes from vscode-icons and Connected Folder symbols come
-from Fluent System Icons. About → Icon Credits lists the projects and licenses.
+and symbol identify the Connected Folder that owns the content. List, Icons,
+Search, Trash, Recents, and Info use the released file window’s folder shapes
+and type badges. The native file chooser uses vscode-icons file-type artwork.
+Connected Folder symbols come from Fluent System Icons. About → Icon Credits
+lists the projects and licenses.
 
 The [shared controls](../crates/amplefile-desktop/src/controls.rs) provide
 hover and press feedback. The file listing and Settings share a 10px overlay

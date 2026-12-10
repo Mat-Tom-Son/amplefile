@@ -1,11 +1,12 @@
 //! Inspect the file-window components at both qualified text sizes and themes.
 use amplefile_desktop::ui::{
-    Button, ButtonSize, ButtonVariant, Card, Chip, CompletionList, DialogFrame, Field, FieldKind,
-    IconButton, IconButtonSize, InfoRow, ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow,
-    NavRowKind, NoticeCard, NumberField, Palette, PathSheetFrame, PopoverSurface, PresetSwatch,
-    ProviderChoice, SectionHeader, SegmentedControl, Select, SettingsPane, SettingsRow,
-    ShortcutRow, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, Ui, UpdateRow,
-    chat_heading_label, icons, tokens::*,
+    BestMatch, Button, ButtonSize, ButtonVariant, Card, Chip, ColumnHeader, CompletionList,
+    DialogFrame, Field, FieldKind, FileRow, FileTile, FolderTabs, IconButton, IconButtonSize,
+    InfoRow, ItemInfo, ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow, NavRowKind, NoticeCard,
+    NumberField, Palette, PathBar, PathSheetFrame, PopoverSurface, PresetSwatch, PreviewFrame,
+    ProviderChoice, SearchAsk, SearchMatch, SearchScope, SectionHeader, SegmentedControl, Select,
+    SettingsPane, SettingsRow, ShortcutRow, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind,
+    TrashBar, Ui, UpdateRow, chat_heading_label, icons, tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, ScrollHandle, Window, WindowBounds, WindowOptions,
@@ -22,10 +23,11 @@ struct Gallery {
     paper: Rgba,
     sidebar: Rgba,
     panel: Rgba,
+    file_content: bool,
 }
 
 impl Gallery {
-    fn from_fixture(theme: &str, scale: f32) -> Self {
+    fn from_fixture(theme: &str, scale: f32, file_content: bool) -> Self {
         let reference: Value = serde_json::from_str(REFERENCE).expect("recorded reference");
         let run = reference["runs"]
             .as_array()
@@ -92,6 +94,7 @@ impl Gallery {
             paper: color("window"),
             sidebar: color("sidebar"),
             panel: color("panel"),
+            file_content,
         }
     }
 
@@ -432,6 +435,182 @@ impl Gallery {
             ))
     }
 
+    fn files(&self) -> Div {
+        let ui = self.ui;
+        let border = ui.palette.card_border;
+        let icon = |name, size| icons::glyph(name, size).text_color(ui.palette.muted);
+        let tabs = FolderTabs::bar(ui, border)
+            .child(
+                FolderTabs::strip(ui, "gallery-tabs")
+                    .child(
+                        FolderTabs::tab(true)
+                            .bg(ui.palette.control)
+                            .child(FolderTabs::title(ui, "Project Notes", true, false))
+                            .child(
+                                FolderTabs::tool(TAB_CLOSE_SIZE)
+                                    .mr(SPACE_5)
+                                    .child(icon("close", FILE_SORT_ICON)),
+                            ),
+                    )
+                    .child(FolderTabs::tab(false).child(FolderTabs::title(
+                        ui,
+                        "Downloads",
+                        false,
+                        false,
+                    ))),
+            )
+            .child(FolderTabs::tool(TAB_ADD_SIZE).child(icon("plus", ICON)));
+        let list = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(
+                ColumnHeader::bar(ui, border)
+                    .child(ColumnHeader::cell(ui, "Name", false).flex_1())
+                    .child(ColumnHeader::cell(ui, "Size", true).w(FILE_SIZE_COLUMN)),
+            )
+            .child(
+                div().px(SPACE_8).pt(SPACE_4).child(
+                    FileRow::render(ui, false, true, true)
+                        .child(
+                            FileRow::name()
+                                .flex_1()
+                                .child(
+                                    FileRow::icon().child(icons::glyph("documents", FILE_ROW_ICON)),
+                                )
+                                .child("Meeting Notes.txt"),
+                        )
+                        .child(
+                            FileRow::detail(ui, true)
+                                .w(FILE_SIZE_COLUMN)
+                                .pr(FILE_SIZE_INSET)
+                                .text_right()
+                                .child("4 KB"),
+                        ),
+                ),
+            );
+        let tile = FileTile::layout(FILE_TILE_COLUMN + SPACE_6)
+            .child(FileTile::artwork(ui, true).child(icon("folder", FILE_TILE_ICON)))
+            .child(
+                FileTile::caption_position()
+                    .child(FileTile::caption(ui, true, false).child("Project Notes")),
+            );
+        let path = PathBar::layout(ui, border)
+            .child(PathBar::go_to(ui, "gallery-go-to"))
+            .child(
+                PathBar::trail()
+                    .child(PathBar::segment(
+                        ui,
+                        "gallery-root",
+                        "File System".into(),
+                        PATH_SEGMENT_WIDE,
+                    ))
+                    .child(PathBar::separator())
+                    .child(PathBar::segment(
+                        ui,
+                        "gallery-folder",
+                        "Project Notes".into(),
+                        PATH_SEGMENT_WIDE,
+                    )),
+            )
+            .child("1 item");
+        let search = div()
+            .flex()
+            .flex_col()
+            .child(
+                SearchScope::bar(ui, border)
+                    .child(SearchScope::choice(ui, false, "All Connected Folders"))
+                    .child(SearchScope::choice(ui, true, "“Project Notes”")),
+            )
+            .child(BestMatch::heading(ui).mx(SPACE_8))
+            .child(
+                div().px(SPACE_8).child(
+                    BestMatch::layout(ui, false)
+                        .child(icon("documents", ICON_GUTTER))
+                        .child(BestMatch::text(
+                            ui,
+                            "Meeting Notes.txt",
+                            Some("Project Notes".into()),
+                            BestMatch::metadata(ui, Some("Line 1".into()), true, true),
+                            "Bring the budget and the field notes.".into(),
+                        )),
+                ),
+            )
+            .child(SearchMatch::render(
+                ui,
+                "Bring the budget and the field notes.",
+                "field notes",
+                false,
+            ))
+            .child(SearchAsk::render(
+                ui,
+                "gallery-search-ask",
+                "Ask the Worker to find “field notes”",
+            ));
+        let trash = TrashBar::layout()
+            .child(TrashBar::note(
+                ui,
+                "Find deleted Chats and Connected Folders in Settings → Recently Deleted.",
+                false,
+            ))
+            .child(
+                TrashBar::actions().child(
+                    Button::new(ui, "gallery-empty-trash", "Empty Trash…")
+                        .variant(ButtonVariant::Danger)
+                        .build(),
+                ),
+            );
+        let info = ItemInfo::entry_body()
+            .child(
+                ItemInfo::header(false)
+                    .child(icon("folder", FILE_ROW_ICON_SLOT))
+                    .child(ItemInfo::title(ui, "Project Notes", false)),
+            )
+            .child(Card::render(ui, [InfoRow::render(ui, "Size", "4 KB")]));
+        let preview_sample_size = size(PREVIEW_WIDTH + PREVIEW_SIDE_CLEARANCE, px(290.));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(tabs)
+            .child(list)
+            .child(div().px(SPACE_16).child(tile))
+            .child(path)
+            .child(search)
+            .child(trash)
+            .child(info)
+            .child(
+                PreviewFrame::layout(ui, preview_sample_size, border)
+                    .child(
+                        PreviewFrame::heading(ui, "Meeting Notes.txt".into(), border)
+                            .child(
+                                Button::new(ui, "gallery-preview-open", "Open")
+                                    .size(ButtonSize::Compact)
+                                    .build(),
+                            )
+                            .child(
+                                IconButton::new(
+                                    ui,
+                                    "gallery-preview-close",
+                                    "Close Preview",
+                                    "close",
+                                )
+                                .build(),
+                            ),
+                    )
+                    .child(
+                        PreviewFrame::body(self.paper).child(PreviewFrame::text_content(
+                            PreviewFrame::text_line(
+                                ui,
+                                "Bring the budget and the field notes.",
+                                gpui::font("monospace"),
+                            ),
+                        )),
+                    ),
+            )
+    }
+
     fn settings(&self) -> impl IntoElement {
         let ui = self.ui;
         let scroll = ScrollHandle::new();
@@ -609,10 +788,12 @@ impl Render for Gallery {
                     .text_color(self.ui.palette.text),
                 Text::Body,
             )
-            .when(settings, |gallery| gallery.child(self.settings()))
-            .when(!settings, |gallery| {
-                gallery
-                    .child(self.sidebar())
+            .when(settings, |root| root.child(self.settings()))
+            .when(!settings && self.file_content, |root| {
+                root.child(self.files())
+            })
+            .when(!settings && !self.file_content, |root| {
+                root.child(self.sidebar())
                     .child(self.commands())
                     .child(self.info())
             })
@@ -622,6 +803,7 @@ impl Render for Gallery {
 fn main() {
     let dark = std::env::args().any(|argument| argument == "--dark");
     let large = std::env::args().any(|argument| argument == "--large");
+    let file_content = std::env::args().any(|argument| argument == "--file-content");
     let theme = if dark { "dark" } else { "light" };
     let scale = if large { 1.2 } else { 1. };
     Application::new()
@@ -641,7 +823,7 @@ fn main() {
                 },
                 |window, cx| {
                     window.set_window_title("AmpleFile Component Gallery");
-                    cx.new(|_| Gallery::from_fixture(theme, scale))
+                    cx.new(|_| Gallery::from_fixture(theme, scale, file_content))
                 },
             ) {
                 eprintln!("{error:#}");

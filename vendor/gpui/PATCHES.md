@@ -126,6 +126,15 @@ follows patch dependencies.
     keep repeated grid tracks at `minmax(0, 1fr)` without relying on Rust's
     deprecated `f32` fallback for generic numeric arguments.
 
+29. [Known uniform item size](patches/filelist-28-uniform-item-size.patch)
+    lets callers provide item dimensions directly. Icons already owns the row
+    dimensions and skips constructing an extra row in layout and prepaint.
+
+30. [Clipped quad raster bounds](patches/filelist-29-clipped-quad-raster.patch)
+    bounds Blade rasterization by the clip rectangle and a one-pixel margin.
+    The fragment shader still evaluates the original geometry and clip, so
+    masked border strips skip rasterizing the rest of the element.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
