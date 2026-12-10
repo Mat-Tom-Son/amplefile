@@ -88,3 +88,38 @@ out=benchmarks/native/product-parity/design-system/glyphs
 /usr/bin/python3 -B benchmarks/native/visual/glyph_atlas.py "$FLUENT_ARCHIVE" "$out"
 /usr/bin/python3 -B scripts/generate-desktop-ui-icons.py --check "$FLUENT_ARCHIVE"
 ```
+
+## Verification
+
+The workspace suite passed on the candidate used for the runtime evidence.
+The AT-SPI sweep passed 18 of 25 walks. The main window, nested folders,
+Chat filtering, app updates and Worker Search passed. The failed walks
+were Dialogs, Settings Controls, Ordinary Notice, Folder Tabs, Listing
+Details, New Window Position and Request Work.
+
+The window sweep passed 27 of 46 journeys. Both eject fixtures failed to
+expose a test drive. Most other failures came from accessibility lookups,
+including the Settings smoke test and the file-undo and setup recorders.
+The backend-only merge at `a0012dfc` landed during the runtime sweep.
+The captures and sweeps used the frozen pre-merge candidate. Formatting,
+the all-targets workspace check and strict workspace Clippy passed again
+after the merge.
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked --offline -j 1
+cargo clippy --workspace --all-targets --locked --offline -j 1 -- -D warnings
+RUST_TEST_THREADS=1 cargo test --workspace --locked --offline -j 1 --no-fail-fast
+benchmarks/native/accessibility/run-parity.sh "$PWD/target/debug/amplefile-desktop" all
+benchmarks/native/run-all-journeys.sh 'window-*'
+python3 scripts/check-ui-geometry.py
+/usr/bin/python3 -B benchmarks/native/visual/test_compare.py
+git diff --check
+node scripts/check-repository.mjs
+```
+
+The geometry lint passed with 1,122 legacy calls across 87 files.
+The repository check reported thirteen broken links outside this evidence,
+including six paths moved in the backend merge.
+The [100,000-file scroll and idle CPU measurements](../README.md) predate
+this round.
