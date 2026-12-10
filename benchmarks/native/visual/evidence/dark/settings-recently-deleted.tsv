@@ -23,7 +23,7 @@ reference only	button	Restore		846, 276, 128, 27							10.0		0.0.0.0.0.0.0.0.1.0
 reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
 reference only	form			515, 201, 596, 30							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0	—
 reference only	heading	Settings		1104, 158, 1, 1							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—
-rust only	label	Deleted Dec 10, 11:50 AM · Kept until Jan 9			515, 306, 596, 18								—	0.0.0.2.2.2
+rust only	label	Deleted Dec 10, 1:25 PM · Kept until Jan 9			515, 306, 596, 18								—	0.0.0.2.2.2
 rust only	label	File from Research Atlas · 53 B			515, 285, 596, 17								—	0.0.0.2.2.1
 reference only	label	Keep Deleted Items		515, 208, 113, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.0	—
 rust only	label	The original scope must be available for this type of recovery.			515, 328, 596, 17								—	0.0.0.2.2.3
@@ -42,18 +42,18 @@ reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0
 reference only	section			1104, 130, 56, 56							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0	—
 reference only	section			1104, 158, 1, 1							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0	—
 reference only	section			290, 140, 175, 26							8.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
-reference only	section			516, 282, 221, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1	—
-reference only	section			516, 298, 221, 17							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2	—
+reference only	section			516, 282, 216, 16							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1	—
+reference only	section			516, 298, 216, 17							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2	—
 reference only	section			394, 860, 560, 0									0.0.0.0.0.0.0.0.1.0.0.1	—
 reference only	static	53 B		651, 282, 24, 14							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1.2	—
-reference only	static	Dec 10, 11:50 AM		559, 298, 88, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2.1	—
+reference only	static	Dec 10, 1:25 PM		559, 298, 83, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2.1	—
 reference only	static	Deleted		516, 298, 44, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2.0	—
 reference only	static	File from Research Atlas		516, 282, 126, 14							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1.0	—
 reference only	static	Keep Deleted Items		515, 208, 113, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.0.0	—
-reference only	static	Retired Note.txt		516, 265, 221, 16							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.0	—
+reference only	static	Retired Note.txt		516, 265, 216, 16							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.0	—
 reference only	static	Retired Note.txt		516, 265, 96, 16							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.0.0	—
 reference only	static	Settings		1104, 158, 66, 20							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0	—
 reference only	static	Settings		298, 146, 44, 14							8.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0.0	—
 reference only	static	days		701, 208, 28, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.2	—
 reference only	static	·		641, 282, 11, 14							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.1.1	—
-reference only	static	· Kept until Jan 9		646, 298, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2.2	—
+reference only	static	· Kept until Jan 9		641, 298, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.0.1.2.2	—

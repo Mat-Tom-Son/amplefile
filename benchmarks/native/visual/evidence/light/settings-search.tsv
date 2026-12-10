@@ -1,10 +1,11 @@
 Status	Role	Name	Region	0.4.1 box	Rust box	Δ x	Δ y	Δ w	Δ h	Max px	0.4.1 font pt	Rust font pt	0.4.1 tree path	Rust tree path
-outside	button	Details		1050, 324, 49, 21	515, 325, 57, 26	-535	1	8	5	535	8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.3.1	0.0.0.2.1.1
 outside	scroll pane	Search		500, 188, 626, 201	476, 182, 684, 588	-24	-6	58	387	387	9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.2	0.0.0.2
 within	button	Close Settings		1118, 142, 28, 26	1118, 143, 28, 26	0	1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.0.1	0.0.0.1
-within	toggle button	Smart Search		1078, 198, 34, 20	1077, 197, 34, 20	-1	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.0.2.0.1	0.0.0.2.0
+within	button	Details		1050, 324, 49, 21	1051, 325, 48, 20	1	1	-1	-1	1	8.5		0.0.0.0.0.0.0.0.1.0.0.0.2.3.1	0.0.0.2.2.1
+within	landmark	Smart Search		500, 294, 626, 83	500, 295, 626, 82	0	1	0	-1	1	8.5, 9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.3	0.0.0.2.2
 within	dialog	Settings		280, 130, 880, 640	280, 130, 880, 640	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0	0.0.0
 within	frame	AmpleFile		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
+within	heading	Research Atlas		500, 279, 626, 16	500, 279, 626, 16	0	0	0	0	0	9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2	0.0.0.2.1
 within	page tab	AI Models		290, 225, 175, 28	290, 225, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.3	0.0.0.0.2
 within	page tab	AI Providers		290, 196, 175, 28	290, 196, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.2	0.0.0.0.1
 within	page tab	About		290, 457, 175, 28	290, 457, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.11	0.0.0.0.10
@@ -16,11 +17,10 @@ within	page tab	File Manager		290, 370, 175, 28	290, 370, 175, 28	0	0	0	0	0	10.0
 within	page tab	Recently Deleted		290, 399, 175, 28	290, 399, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.9	0.0.0.0.8
 within	page tab	Search		290, 283, 175, 28	290, 283, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.5	0.0.0.0.4
 within	page tab	Shortcut Keys		290, 428, 175, 28	290, 428, 175, 28	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.1.10	0.0.0.0.9
+within	toggle button	Smart Search		1078, 198, 34, 20	1078, 198, 34, 20	0	0	0	0	0			0.0.0.0.0.0.0.0.1.0.0.0.2.0.1	0.0.0.2.0
 reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
-reference only	heading	Research Atlas		500, 279, 626, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.2	—
 reference only	heading	Settings		1104, 158, 1, 1							13.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.0	—
 reference only	label	￼￼		514, 198, 598, 20							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0	—
-reference only	landmark	Smart Search		500, 294, 626, 83							8.5, 9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.3	—
 rust only	page tab list	Settings Pages			290, 167, 175, 591								—	0.0.0.0
 reference only	page tab list	Settings sections		280, 130, 196, 640							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.0.1	—
 reference only	panel			0, 0, 1440, 900									0.0.0	—
@@ -30,7 +30,6 @@ reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0.0.0.1	—
-rust only	panel	Research Atlas			500, 263, 626, 104								—	0.0.0.2.1
 reference only	paragraph	Turning this off deletes this computer’s search indexes.		514, 222, 598, 18							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1	—
 reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
 reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
@@ -46,4 +45,4 @@ reference only	static	Smart Search		514, 200, 84, 16							10.0		0.0.0.0.0.0.0.0
 reference only	static	Smart Search		514, 200, 84, 16							10.0		0.0.0.0.0.0.0.0.1.0.0.0.2.0.0.0	—
 reference only	static	Turning this off deletes this computer’s search indexes.		514, 223, 313, 15							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.1.0	—
 reference only	status bar			551, 326, 492, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.0.2.3.0	—
-rust only	status bar	Search Is Up to Date			515, 302, 596, 18								—	0.0.0.2.1.0
+rust only	status bar	Search Is Up to Date			551, 327, 492, 16								—	0.0.0.2.2.0

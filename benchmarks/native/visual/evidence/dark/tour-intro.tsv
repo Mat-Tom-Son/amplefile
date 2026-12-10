@@ -172,13 +172,13 @@ reference only	static	Size		870, 139, 27, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1
 reference only	static	Sort the Quarterly Research Notes by Date and Topic		57, 527, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.1.1.0.0	—
 reference only	static	Standard Folders		18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.1.0	—
 reference only	static	Summary of observations from the northern field expedition and planning workshop.txt		272, 222, 357, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.0.0.0	—
-reference only	static	Today at 11:50 AM		640, 170, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1.0	—
-reference only	static	Today at 11:50 AM		640, 196, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1.0	—
-reference only	static	Today at 11:50 AM		640, 222, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1.0	—
-reference only	static	Today at 11:50 AM		640, 248, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.1.0	—
-reference only	static	Today at 11:50 AM		640, 274, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.1.0	—
-reference only	static	Today at 11:50 AM		640, 300, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.1.0	—
-reference only	static	Today at 11:50 AM		640, 326, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.1.0	—
+reference only	static	Today at 1:25 PM		640, 170, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1.0	—
+reference only	static	Today at 1:25 PM		640, 196, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1.0	—
+reference only	static	Today at 1:25 PM		640, 222, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1.0	—
+reference only	static	Today at 1:25 PM		640, 248, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.1.0	—
+reference only	static	Today at 1:25 PM		640, 274, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.1.0	—
+reference only	static	Today at 1:25 PM		640, 300, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.1.0	—
+reference only	static	Today at 1:25 PM		640, 326, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.1.0	—
 reference only	status bar			9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.1.10	—
 reference only	table	Project Notes contents		228, 134, 892, 738							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2	—
 reference only	table cell	--		836, 170, 96, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.2	—
@@ -202,21 +202,21 @@ reference only	table cell	Plain text		932, 222, 172, 18							10.0		0.0.0.0.0.0.
 reference only	table cell	Plain text		932, 248, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.3	—
 reference only	table cell	Resources		244, 170, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.0	—
 reference only	table cell	Summary of observations from the northern field expedition and planning workshop.txt		244, 222, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.0	—
-reference only	table cell	Today at 11:50 AM		640, 170, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1	—
-reference only	table cell	Today at 11:50 AM		640, 196, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1	—
-reference only	table cell	Today at 11:50 AM		640, 222, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1	—
-reference only	table cell	Today at 11:50 AM		640, 248, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.1	—
-reference only	table cell	Today at 11:50 AM		640, 274, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.1	—
-reference only	table cell	Today at 11:50 AM		640, 300, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.1	—
-reference only	table cell	Today at 11:50 AM		640, 326, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.1	—
-reference only	table row	Drafts Today at 11:50 AM 30 B Folder		236, 192, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2	—
-reference only	table row	Field Brief.pdf Today at 11:50 AM 4.9 KB PDF document		236, 322, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7	—
-reference only	table row	Field Budget.xlsx Today at 11:50 AM 1.9 KB Excel spreadsheet		236, 296, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6	—
-reference only	table row	Field Photo.png Today at 11:50 AM 1.3 KB PNG image		236, 270, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5	—
-reference only	table row	Meeting Notes.txt Today at 11:50 AM 38 B Plain text		236, 244, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4	—
+reference only	table cell	Today at 1:25 PM		640, 170, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1	—
+reference only	table cell	Today at 1:25 PM		640, 196, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1	—
+reference only	table cell	Today at 1:25 PM		640, 222, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1	—
+reference only	table cell	Today at 1:25 PM		640, 248, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4.1	—
+reference only	table cell	Today at 1:25 PM		640, 274, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5.1	—
+reference only	table cell	Today at 1:25 PM		640, 300, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6.1	—
+reference only	table cell	Today at 1:25 PM		640, 326, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7.1	—
+reference only	table row	Drafts Today at 1:25 PM 30 B Folder		236, 192, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2	—
+reference only	table row	Field Brief.pdf Today at 1:25 PM 4.9 KB PDF document		236, 322, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.7	—
+reference only	table row	Field Budget.xlsx Today at 1:25 PM 1.9 KB Excel spreadsheet		236, 296, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.6	—
+reference only	table row	Field Photo.png Today at 1:25 PM 1.3 KB PNG image		236, 270, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.5	—
+reference only	table row	Meeting Notes.txt Today at 1:25 PM 38 B Plain text		236, 244, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.4	—
 reference only	table row	Name Date Modified Size Kind		236, 134, 876, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0	—
-reference only	table row	Resources Today at 11:50 AM -- Folder		236, 166, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1	—
-reference only	table row	Summary of observations from the northern field expedition and planning workshop.txt Today at 11:50 AM 35 B Plain text		236, 218, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3	—
+reference only	table row	Resources Today at 1:25 PM -- Folder		236, 166, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1	—
+reference only	table row	Summary of observations from the northern field expedition and planning workshop.txt Today at 1:25 PM 35 B Plain text		236, 218, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3	—
 reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.4	—
 reference only	toggle button	Icons		913, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.0	—
 reference only	toggle button	List		943, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.1	—

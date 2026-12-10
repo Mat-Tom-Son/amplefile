@@ -58,13 +58,13 @@ reference only	button	Calculate Size		1270, 257, 82, 17							9.0		0.0.0.0.0.0.0
 reference only	button	Chats	Sidebar	14, 460, 173, 24							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.0	—
 reference only	button	Compare the north and south plots		1133, 712, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.2	—
 rust only	button	Context. 2% used · 550 of 32.8k tokens			1352, 874, 67, 20								—	0.0.35
-rust only	button	Copy Message			1305, 176, 22, 24								—	0.0.23
-rust only	button	Copy Message			1141, 288, 22, 24								—	0.0.26
-rust only	button	Copy Message			1306, 372, 22, 24								—	0.0.28
-rust only	button	Copy Message			1141, 460, 22, 24								—	0.0.31
+rust only	button	Copy Message			1398, 177, 22, 24								—	0.0.23
+rust only	button	Copy Message			1143, 302, 22, 24								—	0.0.26
+rust only	button	Copy Message			1398, 392, 22, 24								—	0.0.28
+rust only	button	Copy Message			1143, 493, 22, 24								—	0.0.31
 reference only	button	Customize		1284, 289, 140, 35							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.4	—
 reference only	button	Edit		164, 4, 44, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.1	—
-rust only	button	Field notes.txt			1200, 406, 81, 16								—	0.0.29.1
+rust only	button	Field notes.txt			1202, 432, 81, 16								—	0.0.29.1
 reference only	button	Field notes.txt Line 1 The north plot has twelve samples. The south plot has nine.		236, 156, 876, 61							8.5, 9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.0.1.0.0	—
 reference only	button	File		121, 4, 42, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
 rust only	button	Filter Chats	Sidebar		163, 459, 24, 24								—	0.0.5.5.2
@@ -72,7 +72,7 @@ reference only	button	Help		261, 4, 50, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1
 rust only	button	Hide Chats	Sidebar		14, 459, 173, 24								—	0.0.5.5.0
 reference only	button	Old map.txt Archives Line 1 Possibly related Archived field map.		236, 277, 876, 61							8.5, 9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.0.1.2.0	—
 reference only	button	Outline the next field visit		1133, 788, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.4	—
-rust only	button	Read Field notes.txt			1141, 206, 167, 24								—	0.0.24.0
+rust only	button	Read Field notes.txt			1143, 213, 167, 24								—	0.0.24.0
 reference only	button	Review the Atlas field notes		1133, 750, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.3	—
 rust only	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting			1167, 54, 241, 26								—	0.0.20
 reference only	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting Chat Possibly related Both plots recorded the same oak species. The north plot had three more samples.		236, 216, 876, 62							8.5, 9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.0.1.1.0	—
@@ -91,7 +91,7 @@ reference only	heading	Automations		1137, 343, 287, 25							9.0		0.0.0.0.0.0.0.
 reference only	heading	Research Atlas		1137, 234, 287, 21							11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1.0	—
 rust only	image	Runs on Pi			1414, 60, 14, 14								—	0.0.21
 rust only	label	AmpleFile			10, 7, 104, 24								—	0.0.0
-rust only	label	Read			1165, 406, 29, 16								—	0.0.29.0
+rust only	label	Read			1167, 432, 29, 16								—	0.0.29.0
 reference only	landmark	Application menu		121, 0, 190, 39							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1	—
 reference only	landmark	Application title bar		0, 0, 1440, 40							10.5, 11.5		0.0.0.0.0.0.0.0.1.0.0.0	—
 reference only	landmark	Best Matches		228, 130, 892, 395							9.0, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.2.0	—
@@ -149,13 +149,13 @@ rust only	panel	Connected Folders	Sidebar		10, 309, 207, 86								—	0.0.5.3
 rust only	panel	Drives	Sidebar		10, 395, 207, 58								—	0.0.5.4
 reference only	panel	Search		228, 96, 892, 34							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1	—
 rust only	panel	Standard Folders	Sidebar		10, 111, 207, 198								—	0.0.5.2
-rust only	panel	Turn Steps			1141, 206, 279, 40								—	0.0.24
-rust only	panel	Turn Steps			1141, 402, 279, 36								—	0.0.29
+rust only	panel	Turn Steps			1143, 213, 275, 40								—	0.0.24
+rust only	panel	Turn Steps			1143, 428, 275, 36								—	0.0.29
 reference only	panel	Window		1334, 0, 102, 39							11.5		0.0.0.0.0.0.0.0.1.0.0.0.2	—
-rust only	paragraph	Both plots recorded the same oak species. The north plot had three more samples.			1141, 246, 279, 41								—	0.0.25
-rust only	paragraph	Compare the notes from the north and south plots.			1183, 111, 237, 63								—	0.0.22
-rust only	paragraph	Prepare the next field visit			1234, 327, 186, 43								—	0.0.27
-rust only	paragraph	The fixture received both field visit answers.			1141, 438, 279, 20								—	0.0.30
+rust only	paragraph	Both plots recorded the same oak species. The north plot had three more samples.			1143, 253, 275, 41								—	0.0.25
+rust only	paragraph	Compare the notes from the north and south plots.			1174, 112, 246, 63								—	0.0.22
+rust only	paragraph	Prepare the next field visit			1234, 347, 186, 43								—	0.0.27
+rust only	paragraph	The fixture received both field visit answers.			1143, 464, 275, 20								—	0.0.30
 reference only	scroll pane	Info		1121, 96, 319, 566							9.0, 10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
 reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
 reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—

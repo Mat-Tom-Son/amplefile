@@ -49,7 +49,7 @@ reference only	button	Pictures		10, 226, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0
 reference only	button	Project Notes		10, 282, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.5.0	—
 reference only	button	Recents		10, 56, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0	—
 reference only	button	Research Atlas		10, 340, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.4.2.0.1	—
-reference only	button	Research Atlas		550, 877, 86, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.5	—
+reference only	button	Research Atlas		543, 877, 86, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.5	—
 reference only	button	Restore		1368, 2, 34, 35									0.0.0.0.0.0.0.0.1.0.0.0.2.1	—
 reference only	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting — Research Atlas		10, 484, 207, 40							8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.2.0.0	—
 reference only	button	Send		1395, 835, 28, 28									0.0.0.0.0.0.0.0.1.0.0.1.5.2.1	—
@@ -62,9 +62,9 @@ reference only	button	View		209, 4, 51, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1
 reference only	button	Worker Model Field Notes Model Pi		1104, 549, 293, 29									0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.3.0	—
 rust only	button	Worker Model, Field Notes Model			1104, 547, 293, 28								—	0.0.0.1
 reference only	button	home		10, 254, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.4.0	—
-reference only	button	home		503, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.4	—
-reference only	button	profile		452, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.3	—
-reference only	button	run-143lfrhd		369, 877, 74, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.2	—
+reference only	button	home		496, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.4	—
+reference only	button	profile		445, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.3	—
+reference only	button	run-1l_2ftjh		369, 877, 67, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.2	—
 reference only	button	…		341, 877, 19, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.3.1.1	—
 reference only	column header	Date Modified		640, 135, 196, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.1	—
 reference only	column header	Kind		932, 135, 172, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.3	—
@@ -212,9 +212,9 @@ reference only	static	Review the Field Notes and Prepare a Long Summary for the 
 reference only	static	Size		870, 139, 27, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0.2.0	—
 reference only	static	Sort the Quarterly Research Notes by Date and Topic		57, 527, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.7.2.1.0.0	—
 reference only	static	Standard Folders		18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.1.0	—
-reference only	static	Today at 11:50 AM		640, 170, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1.0	—
-reference only	static	Today at 11:50 AM		640, 196, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1.0	—
-reference only	static	Today at 11:50 AM		640, 222, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1.0	—
+reference only	static	Today at 1:25 PM		640, 170, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1.0	—
+reference only	static	Today at 1:25 PM		640, 196, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1.0	—
+reference only	static	Today at 1:25 PM		640, 222, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1.0	—
 reference only	static	Worker Model		1006, 554, 89, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.2.0	—
 reference only	static	Workers run on these apps. The Worker Model is the model every Worker uses unless its folder has its own.		1006, 502, 366, 36							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.1.0	—
 reference only	status bar			1269, 598, 37, 17							9.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.4.2	—
@@ -233,12 +233,12 @@ reference only	table cell	Field Studies		244, 196, 396, 18							10.0		0.0.0.0.0
 reference only	table cell	Field notes.txt		244, 222, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.0	—
 reference only	table cell	Folder		932, 170, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.3	—
 reference only	table cell	Plain text		932, 222, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.3	—
-reference only	table cell	Today at 11:50 AM		640, 170, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1	—
-reference only	table cell	Today at 11:50 AM		640, 196, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1	—
-reference only	table cell	Today at 11:50 AM		640, 222, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1	—
-reference only	table row	Archives Today at 11:50 AM -- Folder		236, 166, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1	—
-reference only	table row	Field Studies Today at 11:50 AM -- Connected Folder		236, 192, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2	—
-reference only	table row	Field notes.txt Today at 11:50 AM 60 B Plain text		236, 218, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3	—
+reference only	table cell	Today at 1:25 PM		640, 170, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1	—
+reference only	table cell	Today at 1:25 PM		640, 196, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2.1	—
+reference only	table cell	Today at 1:25 PM		640, 222, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3.1	—
+reference only	table row	Archives Today at 1:25 PM -- Folder		236, 166, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1	—
+reference only	table row	Field Studies Today at 1:25 PM -- Connected Folder		236, 192, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.2	—
+reference only	table row	Field notes.txt Today at 1:25 PM 60 B Plain text		236, 218, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.3	—
 reference only	table row	Name Date Modified Size Kind		236, 134, 876, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.2.0	—
 reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.5	—
 reference only	toggle button	Icons		869, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.0	—

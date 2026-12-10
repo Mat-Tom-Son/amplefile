@@ -70,13 +70,13 @@ within	table cell	Plain text		932, 184, 172, 18	932, 183, 172, 18	0	-1	0	0	1	10.
 within	table cell	Plain text		932, 210, 172, 18	932, 209, 172, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.4.3	0.0.12.4.3
 within	table cell	Resources		244, 132, 396, 18	244, 131, 396, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0	0.0.12.1.0
 within	table cell	Summary of observations from the northern field expedition and planning workshop.txt		244, 184, 396, 18	244, 183, 396, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0	0.0.12.3.0
-within	table cell	Today at 11:56 AM		640, 132, 196, 18	640, 131, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1	0.0.12.1.1
-within	table cell	Today at 11:56 AM		640, 158, 196, 18	640, 157, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1	0.0.12.2.1
-within	table cell	Today at 11:56 AM		640, 184, 196, 18	640, 183, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1	0.0.12.3.1
-within	table cell	Today at 11:56 AM		640, 210, 196, 18	640, 209, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.4.1	0.0.12.4.1
-within	table cell	Today at 11:56 AM		640, 236, 196, 18	640, 235, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.5.1	0.0.12.5.1
-within	table cell	Today at 11:56 AM		640, 262, 196, 18	640, 261, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.6.1	0.0.12.6.1
-within	table cell	Today at 11:56 AM		640, 288, 196, 18	640, 287, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.7.1	0.0.12.7.1
+within	table cell	Today at 1:32 PM		640, 132, 196, 18	640, 131, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1	0.0.12.1.1
+within	table cell	Today at 1:32 PM		640, 158, 196, 18	640, 157, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1	0.0.12.2.1
+within	table cell	Today at 1:32 PM		640, 184, 196, 18	640, 183, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1	0.0.12.3.1
+within	table cell	Today at 1:32 PM		640, 210, 196, 18	640, 209, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.4.1	0.0.12.4.1
+within	table cell	Today at 1:32 PM		640, 236, 196, 18	640, 235, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.5.1	0.0.12.5.1
+within	table cell	Today at 1:32 PM		640, 262, 196, 18	640, 261, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.6.1	0.0.12.6.1
+within	table cell	Today at 1:32 PM		640, 288, 196, 18	640, 287, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.7.1	0.0.12.7.1
 within	toggle button	Show or hide the panel		1075, 55, 28, 26	1075, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.6	0.0.11
 within	button	File System	Path	264, 877, 68, 19	264, 877, 68, 19	0	0	0	0	0	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.0	0.0.14.0
 within	button	Hide Pi Update	Sidebar	193, 836, 20, 20	193, 836, 20, 20	0	0	0	0	0			0.0.0.0.0.0.0.0.1.0.0.1.0.9	0.0.5.7
@@ -98,9 +98,9 @@ reference only	header			228, 40, 892, 56							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0
 reference only	header			1137, 56, 287, 60							9.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.0.0	—
 rust only	label	AmpleFile			10, 7, 104, 24								—	0.0.0
 rust only	label	Connect this folder to add a Worker and History.			1209, 418, 175, 32								—	0.0.24
-rust only	label	Created, Today at 11:59 AM			1209, 179, 202, 18								—	0.0.18
+rust only	label	Created, Today at 1:35 PM			1209, 179, 202, 18								—	0.0.18
 rust only	label	Group, [group]			1198, 359, 213, 18								—	0.0.23
-rust only	label	Modified, Today at 11:56 AM			1215, 215, 196, 18								—	0.0.19
+rust only	label	Modified, Today at 1:32 PM			1215, 215, 196, 18								—	0.0.19
 rust only	label	Owner, [account]			1201, 323, 210, 18								—	0.0.22
 rust only	label	Permissions, rw-r--r-- (0644)			1235, 287, 176, 18								—	0.0.21
 rust only	label	Plain text			1182, 87, 238, 16								—	0.0.16
@@ -226,15 +226,15 @@ reference only	static	Size		1150, 251, 27, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.
 reference only	static	Sort the Quarterly Research Notes by Date and Topic	Sidebar	57, 527, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.1.1.0.0	—
 reference only	static	Standard Folders	Sidebar	18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.1.0	—
 reference only	static	Summary of observations from the northern field expedition and planning workshop.txt		272, 184, 357, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0.0.0	—
-reference only	static	Today at 11:56 AM		640, 132, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1.0	—
-reference only	static	Today at 11:56 AM		640, 158, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1.0	—
-reference only	static	Today at 11:56 AM		640, 184, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1.0	—
-reference only	static	Today at 11:56 AM		640, 210, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.4.1.0	—
-reference only	static	Today at 11:56 AM		640, 236, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.5.1.0	—
-reference only	static	Today at 11:56 AM		640, 262, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.6.1.0	—
-reference only	static	Today at 11:56 AM		640, 288, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.7.1.0	—
-reference only	static	Today at 11:56 AM		1300, 180, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1.3	—
-reference only	static	Today at 11:56 AM		1300, 216, 111, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1.5	—
+reference only	static	Today at 1:32 PM		640, 132, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1.0	—
+reference only	static	Today at 1:32 PM		640, 158, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1.0	—
+reference only	static	Today at 1:32 PM		640, 184, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1.0	—
+reference only	static	Today at 1:32 PM		640, 210, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.4.1.0	—
+reference only	static	Today at 1:32 PM		640, 236, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.5.1.0	—
+reference only	static	Today at 1:32 PM		640, 262, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.6.1.0	—
+reference only	static	Today at 1:32 PM		640, 288, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.7.1.0	—
+reference only	static	Today at 1:32 PM		1305, 180, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1.3	—
+reference only	static	Today at 1:32 PM		1305, 216, 106, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1.5	—
 reference only	static	Where		1150, 145, 41, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1.0	—
 reference only	static	[account]		1388, 322, 23, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1.11.0	—
 reference only	static	[account]		1388, 358, 23, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.0.1.13.0	—
@@ -242,18 +242,18 @@ reference only	static	rw-r--r-- (0644)		1310, 287, 101, 17							10.0		0.0.0.0.0
 reference only	status bar		Sidebar	9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.0.10	—
 rust only	table row				236, 95, 876, 28								—	0.0.12.0
 rust only	table row	Drafts			236, 153, 876, 26								—	0.0.12.2
-reference only	table row	Drafts Today at 11:56 AM 30 B Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
+reference only	table row	Drafts Today at 1:32 PM 30 B Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
 rust only	table row	Field Brief.pdf			236, 283, 876, 26								—	0.0.12.7
-reference only	table row	Field Brief.pdf Today at 11:56 AM 4.9 KB PDF document		236, 284, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.7	—
+reference only	table row	Field Brief.pdf Today at 1:32 PM 4.9 KB PDF document		236, 284, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.7	—
 rust only	table row	Field Budget.xlsx			236, 257, 876, 26								—	0.0.12.6
-reference only	table row	Field Budget.xlsx Today at 11:56 AM 1.9 KB Excel spreadsheet		236, 258, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.6	—
+reference only	table row	Field Budget.xlsx Today at 1:32 PM 1.9 KB Excel spreadsheet		236, 258, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.6	—
 rust only	table row	Field Photo.png			236, 231, 876, 26								—	0.0.12.5
-reference only	table row	Field Photo.png Today at 11:56 AM 1.3 KB PNG image		236, 232, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.5	—
+reference only	table row	Field Photo.png Today at 1:32 PM 1.3 KB PNG image		236, 232, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.5	—
 rust only	table row	Meeting Notes.txt			236, 205, 876, 26								—	0.0.12.4
-reference only	table row	Meeting Notes.txt Today at 11:56 AM 38 B Plain text		236, 206, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.4	—
+reference only	table row	Meeting Notes.txt Today at 1:32 PM 38 B Plain text		236, 206, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.4	—
 reference only	table row	Name Date Modified Size Kind		236, 96, 876, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0	—
 rust only	table row	Resources			236, 127, 876, 26								—	0.0.12.1
-reference only	table row	Resources Today at 11:56 AM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
+reference only	table row	Resources Today at 1:32 PM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
 rust only	table row	Summary of observations from the northern field expedition and planning workshop.txt			236, 179, 876, 26								—	0.0.12.3
-reference only	table row	Summary of observations from the northern field expedition and planning workshop.txt Today at 11:56 AM 35 B Plain text		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
+reference only	table row	Summary of observations from the northern field expedition and planning workshop.txt Today at 1:32 PM 35 B Plain text		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
 reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.2.0.4	—

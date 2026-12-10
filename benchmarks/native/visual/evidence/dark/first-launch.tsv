@@ -28,9 +28,9 @@ reference only	button	Settings		10, 860, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0
 reference only	button	Trash		10, 84, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.0.1.0	—
 reference only	button	View		209, 4, 51, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.2	—
 reference only	button	home		10, 254, 207, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.1.3.4.0	—
-reference only	button	home		551, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.5	—
-reference only	button	profile		500, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.4	—
-reference only	button	run-143lfrhd		417, 877, 74, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.3	—
+reference only	button	home		544, 877, 38, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.5	—
+reference only	button	profile		493, 877, 42, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.4	—
+reference only	button	run-1l_2ftjh		417, 877, 67, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.3	—
 reference only	button	visual		369, 877, 39, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.2	—
 reference only	button	…		341, 877, 19, 19							8.5		0.0.0.0.0.0.0.0.1.0.0.1.3.2.1.1	—
 reference only	column header	Date Modified		640, 97, 196, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.1	—
@@ -120,10 +120,10 @@ reference only	static	Name		244, 101, 37, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1
 reference only	static	Pictures		272, 210, 50, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.0.0.0	—
 reference only	static	Size		883, 101, 27, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.2.0	—
 reference only	static	Standard Folders		18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.1.1.0	—
-reference only	static	Today at 11:49 AM		640, 132, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1.0	—
-reference only	static	Today at 11:49 AM		640, 158, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1.0	—
-reference only	static	Today at 11:49 AM		640, 184, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1.0	—
-reference only	static	Today at 11:49 AM		640, 210, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1.0	—
+reference only	static	Today at 1:25 PM		640, 132, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1.0	—
+reference only	static	Today at 1:25 PM		640, 158, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1.0	—
+reference only	static	Today at 1:25 PM		640, 184, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1.0	—
+reference only	static	Today at 1:25 PM		640, 210, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1.0	—
 reference only	static	home		345, 57, 41, 20							11.5		0.0.0.0.0.0.0.0.1.0.0.1.3.0.2.0	—
 reference only	static	home		1260, 188, 41, 19							11.5		0.0.0.0.0.0.0.0.1.0.0.1.5.0.0.0	—
 reference only	status bar			9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.1.7	—
@@ -140,15 +140,15 @@ reference only	table cell	Folder		932, 158, 172, 18							10.0		0.0.0.0.0.0.0.0.
 reference only	table cell	Folder		932, 184, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.3	—
 reference only	table cell	Folder		932, 210, 172, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.3	—
 reference only	table cell	Pictures		244, 210, 396, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.0	—
-reference only	table cell	Today at 11:49 AM		640, 132, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1	—
-reference only	table cell	Today at 11:49 AM		640, 158, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1	—
-reference only	table cell	Today at 11:49 AM		640, 184, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1	—
-reference only	table cell	Today at 11:49 AM		640, 210, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1	—
-reference only	table row	Desktop Today at 11:49 AM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1	—
-reference only	table row	Documents Today at 11:49 AM -- Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2	—
-reference only	table row	Downloads Today at 11:49 AM -- Folder		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3	—
+reference only	table cell	Today at 1:25 PM		640, 132, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1.1	—
+reference only	table cell	Today at 1:25 PM		640, 158, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2.1	—
+reference only	table cell	Today at 1:25 PM		640, 184, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3.1	—
+reference only	table cell	Today at 1:25 PM		640, 210, 196, 18							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4.1	—
+reference only	table row	Desktop Today at 1:25 PM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.1	—
+reference only	table row	Documents Today at 1:25 PM -- Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.2	—
+reference only	table row	Downloads Today at 1:25 PM -- Folder		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.3	—
 reference only	table row	Name Date Modified Size Kind		236, 96, 876, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.0	—
-reference only	table row	Pictures Today at 11:49 AM -- Folder		236, 206, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4	—
+reference only	table row	Pictures Today at 1:25 PM -- Folder		236, 206, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.3.1.4	—
 reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.4	—
 reference only	toggle button	Icons		913, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.0	—
 reference only	toggle button	List		943, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.3.0.3.1	—

@@ -8,9 +8,9 @@ outside	button	Restore		1368, 2, 34, 35	1380, 7, 24, 24	12	5	-10	-11	12			0.0.0.
 outside	button	Close		1402, 2, 34, 35	1412, 7, 24, 24	10	5	-10	-11	11			0.0.0.0.0.0.0.0.1.0.0.0.2.2	0.0.4
 outside	separator	Resize the panel		1120, 40, 0, 860	1116, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.3	0.0.29
 outside	separator	Resize the sidebar		228, 40, 0, 860	224, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.1	0.0.28
-outside	button	Research Atlas	Path	550, 877, 86, 19	553, 877, 86, 19	3	0	0	0	3	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.5	0.0.15.5
+outside	button	Research Atlas	Path	543, 877, 86, 19	546, 877, 86, 19	3	0	0	0	3	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.5	0.0.15.5
 outside	heading	Research Atlas		318, 57, 134, 22	318, 57, 134, 19	0	0	0	-3	3	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.2	0.0.8
-within	button	home	Path	503, 877, 38, 19	505, 877, 38, 19	2	0	0	0	2	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.4	0.0.15.4
+within	button	home	Path	496, 877, 38, 19	498, 877, 38, 19	2	0	0	0	2	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.4	0.0.15.4
 within	button	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	Sidebar	191, 572, 24, 24	191, 571, 24, 24	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.2.1	0.0.5.5.8
 within	button	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	Sidebar	191, 612, 24, 24	191, 611, 24, 24	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.3.1	0.0.5.5.10
 within	button	Actions for Review the Field Notes and Prepare a Long Summary for the Planning Meeting in Research Atlas	Sidebar	191, 492, 24, 24	191, 491, 24, 24	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.0.1	0.0.5.5.4
@@ -37,8 +37,8 @@ within	button	Review the Field Notes and Prepare a Long Summary for the Planning
 within	button	Sort the Quarterly Research Notes by Date and Topic — Research Atlas	Sidebar	10, 524, 207, 40	10, 523, 207, 40	0	-1	0	0	1	8.5, 10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0	0.0.5.5.5
 within	button	Trash	Sidebar	10, 84, 207, 28	10, 83, 207, 28	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0	0.0.5.1
 within	button	home	Sidebar	10, 254, 207, 28	10, 253, 207, 28	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.3.4.0	0.0.5.2.5
-within	button	profile	Path	452, 877, 42, 19	453, 877, 42, 19	1	0	0	0	1	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.3	0.0.15.3
-within	button	run-143lfrhd	Path	369, 877, 74, 19	370, 877, 73, 19	1	0	-1	0	1	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.2	0.0.15.2
+within	button	profile	Path	445, 877, 42, 19	446, 877, 42, 19	1	0	0	0	1	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.3	0.0.15.3
+within	button	run-1l_2ftjh	Path	369, 877, 67, 19	370, 877, 66, 19	1	0	-1	0	1	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.2	0.0.15.2
 within	button	…	Path	341, 877, 19, 19	342, 877, 18, 19	1	0	-1	0	1	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.1	0.0.15.1
 within	column header	Date Modified		640, 97, 196, 26	640, 96, 196, 26	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.1	0.0.13.0.1
 within	column header	Kind		932, 97, 172, 26	932, 96, 172, 26	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.3	0.0.13.0.3
@@ -56,9 +56,9 @@ within	table cell	Field Studies		244, 158, 396, 18	244, 157, 396, 18	0	-1	0	0	1	
 within	table cell	Field notes.txt		244, 184, 396, 18	244, 183, 396, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.0	0.0.13.3.0
 within	table cell	Folder		932, 132, 172, 18	932, 131, 172, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.3	0.0.13.1.3
 within	table cell	Plain text		932, 184, 172, 18	932, 183, 172, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.3	0.0.13.3.3
-within	table cell	Today at 11:50 AM		640, 132, 196, 18	640, 131, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1	0.0.13.1.1
-within	table cell	Today at 11:50 AM		640, 158, 196, 18	640, 157, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1	0.0.13.2.1
-within	table cell	Today at 11:50 AM		640, 184, 196, 18	640, 183, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1	0.0.13.3.1
+within	table cell	Today at 1:25 PM		640, 132, 196, 18	640, 131, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1	0.0.13.1.1
+within	table cell	Today at 1:25 PM		640, 158, 196, 18	640, 157, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1	0.0.13.2.1
+within	table cell	Today at 1:25 PM		640, 184, 196, 18	640, 183, 196, 18	0	-1	0	0	1	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1	0.0.13.3.1
 within	toggle button	Show or hide the panel		1075, 55, 28, 26	1075, 54, 28, 26	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.2.0.7	0.0.12
 within	button	Change the model saved for Research Atlas. Selected model: Field Notes Model		1141, 874, 122, 20	1141, 874, 122, 20	0	0	0	0	0	8.5		0.0.0.0.0.0.0.0.1.0.0.1.4.6.0	0.0.26
 within	button	File System	Path	264, 877, 68, 19	264, 877, 68, 19	0	0	0	0	0	8.5		0.0.0.0.0.0.0.0.1.0.0.1.2.2.1.0	0.0.15.0
@@ -74,8 +74,8 @@ reference only	button	Calculate Size		1270, 257, 82, 17							9.0		0.0.0.0.0.0.0
 reference only	button	Chats	Sidebar	14, 460, 173, 24							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.7.0	—
 reference only	button	Compare the north and south plots		1133, 712, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.2	—
 rust only	button	Context. Usage updates after the next reply			1352, 874, 67, 20								—	0.0.27
-rust only	button	Copy Message			1305, 176, 22, 24								—	0.0.20
-rust only	button	Copy Message			1141, 288, 22, 24								—	0.0.23
+rust only	button	Copy Message			1398, 177, 22, 24								—	0.0.20
+rust only	button	Copy Message			1143, 302, 22, 24								—	0.0.23
 reference only	button	Customize		1284, 289, 140, 35							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.4	—
 reference only	button	Edit		164, 4, 44, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.1	—
 reference only	button	File		121, 4, 42, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.0	—
@@ -83,7 +83,7 @@ rust only	button	Filter Chats	Sidebar		163, 459, 24, 24								—	0.0.5.5.2
 reference only	button	Help		261, 4, 50, 31							10.5		0.0.0.0.0.0.0.0.1.0.0.0.1.3	—
 rust only	button	Hide Chats	Sidebar		14, 459, 173, 24								—	0.0.5.5.0
 reference only	button	Outline the next field visit		1133, 788, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.4	—
-rust only	button	Read Field notes.txt			1141, 206, 167, 24								—	0.0.21.0
+rust only	button	Read Field notes.txt			1143, 213, 167, 24								—	0.0.21.0
 reference only	button	Review the Atlas field notes		1133, 750, 295, 32							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.3	—
 rust only	button	Review the Field Notes and Prepare a Long Summary for the Planning Meeting			1167, 54, 241, 26								—	0.0.17
 reference only	button	Smart Search: Search Is Up to Date		1137, 289, 140, 35							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.3	—
@@ -142,10 +142,10 @@ rust only	panel	Chats	Sidebar		10, 453, 207, 190								—	0.0.5.5
 rust only	panel	Connected Folders	Sidebar		10, 309, 207, 86								—	0.0.5.3
 rust only	panel	Drives	Sidebar		10, 395, 207, 58								—	0.0.5.4
 rust only	panel	Standard Folders	Sidebar		10, 111, 207, 198								—	0.0.5.2
-rust only	panel	Turn Steps			1141, 206, 279, 40								—	0.0.21
+rust only	panel	Turn Steps			1143, 213, 275, 40								—	0.0.21
 reference only	panel	Window		1334, 0, 102, 39							11.5		0.0.0.0.0.0.0.0.1.0.0.0.2	—
-rust only	paragraph	Both plots recorded the same oak species. The north plot had three more samples.			1141, 246, 279, 41								—	0.0.22
-rust only	paragraph	Compare the notes from the north and south plots.			1183, 111, 237, 63								—	0.0.19
+rust only	paragraph	Both plots recorded the same oak species. The north plot had three more samples.			1143, 253, 275, 41								—	0.0.22
+rust only	paragraph	Compare the notes from the north and south plots.			1174, 112, 246, 63								—	0.0.19
 reference only	scroll pane	Info		1121, 96, 319, 566							9.0, 10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0.1.4.1	—
 reference only	section			0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1.0	—
 reference only	section			0, 0, 1440, 900							10.0, 11.5		0.0.0.0.0.0.0.0.1.0.0	—
@@ -190,17 +190,17 @@ reference only	static	Review the Field Notes and Prepare a Long Summary for the 
 reference only	static	Size		870, 101, 27, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.2.0	—
 reference only	static	Sort the Quarterly Research Notes by Date and Topic	Sidebar	57, 527, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.2.1.0.0	—
 reference only	static	Standard Folders	Sidebar	18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.1.0	—
-reference only	static	Today at 11:50 AM		640, 132, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1.0	—
-reference only	static	Today at 11:50 AM		640, 158, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1.0	—
-reference only	static	Today at 11:50 AM		640, 184, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1.0	—
+reference only	static	Today at 1:25 PM		640, 132, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1.0	—
+reference only	static	Today at 1:25 PM		640, 158, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1.0	—
+reference only	static	Today at 1:25 PM		640, 184, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1.0	—
 reference only	status bar		Sidebar	9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.0.10	—
 rust only	table row				236, 95, 876, 28								—	0.0.13.0
 rust only	table row	Archives			236, 127, 876, 26								—	0.0.13.1
-reference only	table row	Archives Today at 11:50 AM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
+reference only	table row	Archives Today at 1:25 PM -- Folder		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
 rust only	table row	Field Studies			236, 153, 876, 26								—	0.0.13.2
-reference only	table row	Field Studies Today at 11:50 AM -- Connected Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
+reference only	table row	Field Studies Today at 1:25 PM -- Connected Folder		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
 rust only	table row	Field notes.txt			236, 179, 876, 26								—	0.0.13.3
-reference only	table row	Field notes.txt Today at 11:50 AM 60 B Plain text		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
+reference only	table row	Field notes.txt Today at 1:25 PM 60 B Plain text		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
 reference only	table row	Name Date Modified Size Kind		236, 96, 876, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0	—
 reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.2.0.5	—
 reference only	toggle button	Weekly Tidy-Up		1138, 372, 285, 37							10.0		0.0.0.0.0.0.0.0.1.0.0.1.4.1.5.1.0	—

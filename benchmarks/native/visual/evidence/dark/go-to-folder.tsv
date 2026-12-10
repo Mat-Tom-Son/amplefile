@@ -6,11 +6,11 @@ within	frame	Research Atlas		0, 0, 1440, 900	0, 0, 1440, 900	0	0	0	0	0			0.0	0.0
 within	list box	Completions		441, 125, 558, 96	441, 125, 558, 96	0	0	0	0	0	10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2	0.0.0.2
 reference only	document web	AmpleFile		0, 0, 1440, 900							11.5		0.0.0.0.0.0.0.0.1	—
 rust only	list item	Archives			447, 131, 546, 28								—	0.0.0.2.0
-reference only	list item	Archives ‎/home/[account]/Documents/Dev/amplefile-rust-rebuild/target/visual/run-143lfrhd/profile/home/Research Atlas/Archives‎		447, 131, 546, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.0	—
+reference only	list item	Archives ‎/home/[account]/Documents/Dev/amplefile-rust-rebuild/target/visual/run-1l_2ftjh/profile/home/Research Atlas/Archives‎		447, 131, 546, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.0	—
 rust only	list item	Field Studies			447, 159, 546, 28								—	0.0.0.2.1
-reference only	list item	Field Studies ‎/home/[account]/Documents/Dev/amplefile-rust-rebuild/target/visual/run-143lfrhd/profile/home/Research Atlas/Field Studies‎		447, 159, 546, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.1	—
+reference only	list item	Field Studies ‎/home/[account]/Documents/Dev/amplefile-rust-rebuild/target/visual/run-1l_2ftjh/profile/home/Research Atlas/Field Studies‎		447, 159, 546, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.1	—
 rust only	list item	Field notes.txt			447, 187, 546, 28								—	0.0.0.2.2
-reference only	list item	Field notes.txt ‎/home/[account]/Documents/Dev/amplefile-rust-rebuild/target/visual/run-143lfrhd/profile/home/Research Atlas/Field notes.txt‎		447, 187, 546, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.2	—
+reference only	list item	Field notes.txt ‎/home/[account]/Documents/Dev/amplefile-rust-rebuild/target/visual/run-1l_2ftjh/profile/home/Research Atlas/Field notes.txt‎		447, 187, 546, 28							10.0		0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.2	—
 reference only	panel			0, 0, 1440, 900									0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0	—
 reference only	panel			0, 0, 1440, 900									0.0.0.0.0	—

@@ -8,9 +8,9 @@ outside	button	Close		1402, 2, 34, 35	1412, 7, 24, 24	10	5	-10	-11	11			0.0.0.0.
 outside	separator	Resize the panel		1120, 40, 0, 860	1116, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.3	0.0.17
 outside	separator	Resize the sidebar		228, 40, 0, 860	224, 39, 8, 861	-4	-1	8	1	8			0.0.0.0.0.0.0.0.1.0.0.1.1	0.0.16
 outside	table cell	Sampling Plan.txt		244, 132, 312, 18	244, 131, 307, 18	0	-1	-5	0	5	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0	0.0.11.1.0
-outside	table cell	Today at 11:50 AM		555, 132, 389, 18	551, 131, 393, 18	-4	-1	4	0	4	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1	0.0.11.1.1
-outside	table cell	Today at 11:50 AM		555, 158, 389, 18	551, 157, 393, 18	-4	-1	4	0	4	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1	0.0.11.2.1
-outside	table cell	Today at 11:50 AM		555, 184, 389, 18	551, 183, 393, 18	-4	-1	4	0	4	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1	0.0.11.3.1
+outside	table cell	Today at 1:25 PM		555, 132, 389, 18	551, 131, 393, 18	-4	-1	4	0	4	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1	0.0.11.1.1
+outside	table cell	Today at 1:25 PM		555, 158, 389, 18	551, 157, 393, 18	-4	-1	4	0	4	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1	0.0.11.2.1
+outside	table cell	Today at 1:25 PM		555, 184, 389, 18	551, 183, 393, 18	-4	-1	4	0	4	10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1	0.0.11.3.1
 outside	heading	Recents		318, 57, 86, 22	318, 57, 84, 19	0	0	-2	-3	3	11.5		0.0.0.0.0.0.0.0.1.0.0.1.2.0.2	0.0.8
 within	button	Actions for Compare the North and South Field Studies Before the Workshop in Field Studies	Sidebar	191, 572, 24, 24	191, 571, 24, 24	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.1.2.1	0.0.5.5.7
 within	button	Actions for Draft Follow-up Questions for the Field Research Interviews in Field Studies	Sidebar	191, 612, 24, 24	191, 611, 24, 24	0	-1	0	0	1			0.0.0.0.0.0.0.0.1.0.0.1.0.7.1.3.1	0.0.5.5.9
@@ -143,17 +143,17 @@ reference only	static	Review the Field Notes and Prepare a Long Summary for the 
 reference only	static	Sampling Plan.txt		272, 132, 107, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.0.0	—
 reference only	static	Sort the Quarterly Research Notes by Date and Topic	Sidebar	57, 527, 148, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.0.7.1.1.0.0	—
 reference only	static	Standard Folders	Sidebar	18, 122, 91, 15							8.5		0.0.0.0.0.0.0.0.1.0.0.1.0.1.0	—
-reference only	static	Today at 11:50 AM		555, 132, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1.0	—
-reference only	static	Today at 11:50 AM		555, 158, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1.0	—
-reference only	static	Today at 11:50 AM		555, 184, 112, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1.0	—
+reference only	static	Today at 1:25 PM		555, 132, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1.1.0	—
+reference only	static	Today at 1:25 PM		555, 158, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2.1.0	—
+reference only	static	Today at 1:25 PM		555, 184, 105, 17							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3.1.0	—
 reference only	static	Where		944, 101, 38, 16							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0.2.0	—
 reference only	status bar		Sidebar	9, 859, 1, 1									0.0.0.0.0.0.0.0.1.0.0.1.0.10	—
 rust only	table row				236, 95, 876, 28								—	0.0.11.0
 rust only	table row	Field notes.txt			236, 153, 876, 26								—	0.0.11.2
-reference only	table row	Field notes.txt Today at 11:50 AM Research Atlas		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
+reference only	table row	Field notes.txt Today at 1:25 PM Research Atlas		236, 180, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.3	—
 reference only	table row	Name Date Modified Where		236, 96, 876, 28							9.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.0	—
 rust only	table row	Old map.txt			236, 179, 876, 26								—	0.0.11.3
-reference only	table row	Old map.txt Today at 11:50 AM Research Atlas		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
+reference only	table row	Old map.txt Today at 1:25 PM Research Atlas		236, 154, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.2	—
 rust only	table row	Sampling Plan.txt			236, 127, 876, 26								—	0.0.11.1
-reference only	table row	Sampling Plan.txt Today at 11:50 AM Field Studies		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
+reference only	table row	Sampling Plan.txt Today at 1:25 PM Field Studies		236, 128, 876, 26							10.0		0.0.0.0.0.0.0.0.1.0.0.1.2.1.1	—
 reference only	toggle button	Browser		987, 55, 28, 26									0.0.0.0.0.0.0.0.1.0.0.1.2.0.3	—
