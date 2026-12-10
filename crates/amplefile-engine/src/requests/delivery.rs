@@ -18,8 +18,7 @@ impl Graph {
             .filter_map(|id| self.questions.get(id))
             .filter(|q| {
                 (q.state.as_deref() == Some("open")
-                    || (q.state.as_deref() == Some("answered")
-                        && q.continuation_task_id.as_ref().is_none()))
+                    || (q.state.as_deref() == Some("answered") && q.continuation_task_id.is_null()))
                     && q.expires_at.as_deref().is_none_or(|v| {
                         DateTime::parse_from_rfc3339(v)
                             .is_ok_and(|at| at.timestamp_millis() > now() as i64)
