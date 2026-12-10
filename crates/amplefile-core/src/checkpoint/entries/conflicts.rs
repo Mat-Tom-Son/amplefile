@@ -1,7 +1,7 @@
 //! A read-only review followed by a pinned, no-clobber placement. Only the
 //! interactive host supplies disposal of a plain destination through system Trash.
 use super::{recovery::DeletionVerification, transfer::Endpoint};
-#[path = "transfer_recovery.rs"]
+use crate::DeletedEntry;
 mod recovery_notes;
 use super::*;
 use crate::portable::directory_identity as dir_pin;
@@ -1793,7 +1793,6 @@ fn finish_merges(
     Ok(())
 }
 
-#[path = "archive.rs"]
 mod archive;
 pub use archive::*;
 

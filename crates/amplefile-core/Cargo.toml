@@ -75,3 +75,6 @@ required-features = ["llama-cpp-2"]
 name = "amplefile-document-reader"
 path = "src/bin/document_reader.rs"
 required-features = ["document-reader"]
+
+[lints]
+workspace = true

@@ -1,5 +1,5 @@
 use super::*;
-use crate::EntryKind;
+use crate::{CheckpointHandoff, EntryKind};
 use rustix::fs::{Mode, OFlags, RenameFlags};
 use std::{
     ffi::{CStr, OsStr},
@@ -1089,7 +1089,6 @@ fn relocate(
     })
 }
 
-#[path = "move_path.rs"]
 mod transfer;
 pub(super) use transfer::move_checked;
 pub use transfer::{MovedPath, move_path};
@@ -1097,7 +1096,6 @@ pub(crate) use transfer::{
     VerifiedPair, discard_duplicate_with_verification, prepare_verified_copy,
 };
 
-#[path = "conflicts.rs"]
 mod conflicts;
 pub use conflicts::move_back;
 pub use conflicts::{

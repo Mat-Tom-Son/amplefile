@@ -534,12 +534,11 @@ fn standard_search_pages_visit_files_before_subfolders_and_report_the_budget() -
     assert_eq!(serde_json::to_value(&bytes.coverage)?["stoppedBy"], "bytes");
     assert_eq!(bytes.coverage.scanned_bytes, "needle root".len());
 
-    assert_eq!(
+    let error =
         search_standard_folder(&state, &root, &"📁".repeat(513), &SearchOptions::standard())
-            .unwrap_err()
-            .to_string(),
-        "Search text is too long."
-    );
+            .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(error.to_string(), "Search text is too long.");
     Ok(())
 }
 

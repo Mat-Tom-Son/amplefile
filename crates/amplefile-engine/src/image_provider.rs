@@ -7,6 +7,7 @@ use std::{
     fs,
     io::{self},
     path::Path,
+    sync::OnceLock,
     time::Duration,
 };
 
@@ -298,6 +299,36 @@ fn save_migrated_key(state: &Path, provider: &str, key: &str) -> io::Result<()> 
     image_keyring::set(state, provider, Some(key))
 }
 
+struct ImageTransport {
+    runtime: tokio::runtime::Runtime,
+    http: zed_reqwest::Client,
+}
+
+fn image_transport() -> io::Result<&'static ImageTransport> {
+    static TRANSPORT: OnceLock<io::Result<ImageTransport>> = OnceLock::new();
+    TRANSPORT
+        .get_or_init(|| {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .thread_name("amplefile-image-http")
+                .build()?;
+            let http = {
+                let _runtime = runtime.enter();
+                zed_reqwest::Client::builder()
+                    .redirect_policy(zed_reqwest::redirect::Policy::none())
+                    .connect_timeout(Duration::from_secs(15))
+                    .build()
+                    .map_err(|_| {
+                        io::Error::other("Could not initialize the image provider connection.")
+                    })?
+            };
+            Ok(ImageTransport { runtime, http })
+        })
+        .as_ref()
+        .map_err(|error| io::Error::new(error.kind(), error.to_string()))
+}
+
 fn generate(
     endpoint: &str,
     provider: &str,
@@ -308,11 +339,17 @@ fn generate(
     cancelled: Option<&std::sync::atomic::AtomicBool>,
 ) -> io::Result<Vec<u8>> {
     use std::sync::atomic::Ordering;
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    rt.block_on(async {
-        let transaction = generate_http(endpoint, provider, model, prompt, shape, key);
+    let transport = image_transport()?;
+    transport.runtime.block_on(async {
+        let transaction = generate_http(
+            &transport.http,
+            endpoint,
+            provider,
+            model,
+            prompt,
+            shape,
+            key,
+        );
         let Some(cancelled) = cancelled else {
             return transaction.await;
         };
@@ -328,6 +365,7 @@ fn generate(
     })
 }
 async fn generate_http(
+    http: &zed_reqwest::Client,
     endpoint: &str,
     provider: &str,
     model: &str,
@@ -335,11 +373,6 @@ async fn generate_http(
     shape: &str,
     key: &str,
 ) -> io::Result<Vec<u8>> {
-    let http = zed_reqwest::Client::builder()
-        .redirect_policy(zed_reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|_| io::Error::other("Could not initialize the image provider connection."))?;
     let req = http
         .post(endpoint)
         .header("Content-Type", "application/json");
