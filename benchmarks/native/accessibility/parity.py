@@ -1202,13 +1202,16 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
             work_tab = named("Notes — Work", "page tab", strip)
             assert lab_tab.description == str(lab)
             assert work_tab.description == str(work)
-            for _ in range(32):
+            focusable = sum(has_state(node, at.STATE_FOCUSABLE) for node in tree(frame))
+            visited = []
+            for _ in range(focusable + 1):
                 strip.clearCache()
                 if focused(strip):
                     break
                 key("Tab")
                 time.sleep(.08)
-            assert focused(strip), "Tab traversal never reached the folder tab strip"
+                visited.extend(node.name for node in tree(frame) if focused(node))
+            assert focused(strip), f"Tab traversal never reached the folder tab strip: {visited}"
             key("Right")
             named("Work note.txt", "table row")
             key("Home")
