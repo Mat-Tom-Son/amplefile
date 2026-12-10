@@ -6,3 +6,5 @@ cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings	Pa
 cargo test --workspace --locked --offline -j 2 --no-fail-fast	Pass	662 passed, 21 ignored, 34 standalone protocol checks passed
 python3 -I scripts/check-gpui-vendor.py	Pass	GPUI 0.2.2 matches the cached archive and recorded patches
 python3 -I vendor/rav1d/check.py <cached rav1d-1.1.0.crate>	Pass	76 files match the cached archive and recorded changes
+cargo test --locked --offline -j 2 -p amplefile-desktop	Pass	147 passed and 1 ignored after the Search hover fix
+benchmarks/native/run-all-journeys.sh window-smoke	Pass	Search, Chat, question, attachments, file operations and restored windows after the Search hover fix

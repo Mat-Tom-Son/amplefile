@@ -335,6 +335,14 @@ All 25 AT-SPI walks passed. The checks covered Chat rename and creation,
 transcript links, model selection, Context disclosure, Work checklists,
 delegated questions, and saved continuations. [AT-SPI results](final/atspi.tsv)
 
+Seventeen of the 18 selected window journeys passed. The integrated
+window smoke exposed a duplicate hover style on the Search action that
+asks a Worker. The smoke and all 147 enabled Desktop tests passed after
+the fix. The standalone Worker replay reached the host session but
+could not map its Workshop window in private Xvfb. Its diagnostic frame
+was blank. The separate paired Worker journeys and AT-SPI Chat walks
+completed. [Window journey results](final/window-journeys.tsv)
+
 The Child Chat pairs compare the same surfaces in two fixtures. 0.4.1
 opens **Compare Prices** from its built-in contractor estimates Chat.
 Rust opens **Compare Prices** and its nested **Tax Detail** question from
