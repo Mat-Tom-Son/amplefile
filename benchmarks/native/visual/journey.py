@@ -30,8 +30,9 @@ STATES = (
 
 
 class Journey:
-    def __init__(self, pid, build, profile, output, only):
+    def __init__(self, pid, build, profile, output, only, text_size):
         self.pid, self.build, self.profile, self.output, self.only = pid, build, profile, output, only
+        self.text_size = text_size
         self.fixture = {}
         if (profile / "fixture.json").is_file():
             self.fixture = json.loads((profile / "fixture.json").read_text())
@@ -255,9 +256,14 @@ class Journey:
         self.view("List")
         name = self.find(r"Meeting Notes\.txt", r"table row|table cell|list item|button|static",
                          (220, 1100))
-        # Anchor the menu in the Name column in both builds. Their AT-SPI
-        # nodes can span the entire row or only the file name cell.
-        self.click_at(name.box[0] + 16, name.box[1] + name.box[3] // 2, button=3)
+        # Use a point shared by the two Name cells in the fixture. Deriving
+        # the point separately from each AT-SPI box moves the menu by the
+        # difference in cell margins before its geometry can be compared.
+        left, top, width, height = name.box
+        x, y = 270, 263 if self.text_size == "large" else 241
+        if not (left <= x < left + width and top <= y < top + height):
+            raise RuntimeError(f"Meeting Notes.txt does not cover the fixture pointer at {(x, y)}: {name.box}")
+        self.click_at(x, y, button=3)
 
     def path_completions(self):
         self.standard()

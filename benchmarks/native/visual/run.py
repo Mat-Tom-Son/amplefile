@@ -84,7 +84,7 @@ def inner(theme, text_size, build, phase, profile, source, output, only):
         args.append(profile / ("home" if phase == "cold" else STANDARD))
         with (output / f"{phase}-app.log").open("w") as app_log:
             app = subprocess.Popen(args, stdout=app_log, stderr=app_log)
-            journey = Journey(app.pid, build, profile, output, only)
+            journey = Journey(app.pid, build, profile, output, only, text_size)
             try:
                 startup_timeout = 35
                 wait("the AmpleFile accessibility application", journey.rows, seconds=startup_timeout)
