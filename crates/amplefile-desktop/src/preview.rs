@@ -458,7 +458,7 @@ impl FileManager {
                 )
             }
             Body::Text(lines, truncated) => {
-                let font = gpui::font(crate::appearance::code_family());
+                let font = gpui::font(crate::appearance::preview_code_family());
                 body = body.child(PreviewFrame::text_content(
                     uniform_list(
                         "preview-lines",

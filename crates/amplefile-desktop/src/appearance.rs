@@ -52,7 +52,11 @@ fn gnome_font_family(setting: &str) -> Option<&str> {
 
 #[cfg(target_os = "linux")]
 fn desktop_interface_font(setting: Option<&str>) -> Option<SharedString> {
-    let family = setting.and_then(gnome_font_family).unwrap_or("system-ui");
+    fontconfig_family(setting.and_then(gnome_font_family).unwrap_or("system-ui"))
+}
+
+#[cfg(target_os = "linux")]
+fn fontconfig_family(family: &str) -> Option<SharedString> {
     let result = std::process::Command::new("fc-match")
         .args(["-f", "%{family}", family])
         .output()
@@ -109,6 +113,21 @@ pub fn strong_reading_family() -> SharedString {
 }
 pub fn code_family() -> SharedString {
     RESOLVED.with_borrow(|fonts| fonts.code.clone())
+}
+
+pub(crate) fn preview_code_family() -> SharedString {
+    let configured = code_family();
+    #[cfg(target_os = "linux")]
+    if configured.as_ref() == "monospace" {
+        // GPUI resolves concrete family names. Chromium delegates this generic
+        // family to Fontconfig when the preferred code face is unavailable.
+        static SYSTEM_MONOSPACE: std::sync::OnceLock<Option<SharedString>> =
+            std::sync::OnceLock::new();
+        if let Some(family) = SYSTEM_MONOSPACE.get_or_init(|| fontconfig_family("monospace")) {
+            return family.clone();
+        }
+    }
+    configured
 }
 fn text_scale() -> amplefile_desktop::ui::tokens::TextScale {
     use amplefile_desktop::ui::tokens::TextScale;
