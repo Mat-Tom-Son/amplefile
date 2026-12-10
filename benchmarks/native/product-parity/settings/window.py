@@ -516,6 +516,7 @@ def exercise_native():
         time.sleep(0.5)
         capture(win, "native-go-to-folder")
         keys("Escape")
+        accessible_control("--wait", "push button", "Go to Folder")
         enter_path("Inbox/")
         time.sleep(0.5)
         capture(win, "native-go-to-folder-resolved")
