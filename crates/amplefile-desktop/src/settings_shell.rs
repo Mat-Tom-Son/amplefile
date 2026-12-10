@@ -17,7 +17,7 @@ impl Navigation {
             scroll: ScrollHandle::new(),
             body: ScrollHandle::new(),
             viewport: None,
-            keyboard_focus: true,
+            keyboard_focus: false,
         }
     }
 }
