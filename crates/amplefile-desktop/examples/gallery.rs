@@ -2,9 +2,9 @@
 use amplefile_desktop::ui::{
     Button, ButtonSize, ButtonVariant, Card, Chip, DialogFrame, Field, FieldKind, IconButton,
     IconButtonSize, InfoRow, ListRow, MenuRow, NavRow, NavRowKind, NumberField, Palette,
-    PathSheetFrame, PresetSwatch, SectionHeader, SegmentedControl, Select,
-    SettingsPane, SettingsRow, ShortcutRow, Toggle, ToolGroup, Ui, UpdateRow, chat_heading_label,
-    icons, tokens::*,
+    PathSheetFrame, PresetSwatch, SectionHeader, SegmentedControl, Select, SettingsPane,
+    SettingsRow, ShortcutRow, Toggle, ToolGroup, Ui, UpdateRow, chat_heading_label, icons,
+    tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, ScrollHandle, Window, WindowBounds, WindowOptions,
