@@ -126,13 +126,18 @@ pub(super) fn file_folder_art(
     style: Option<&crate::folder_panel::FolderStyle>,
     size: Pixels,
 ) -> Div {
-    let (tab, front) = style.map_or((0x4a9de6, 0x62b3f4), |style| {
-        (
-            tint(style.color, 0xffffff, 20),
-            tint(style.color, 0xffffff, 38),
-        )
-    });
-    amplefile_desktop::ui::FileArtwork::folder(size, gpui::rgb(tab), gpui::rgb(front))
+    use amplefile_desktop::ui::FileArtwork;
+    style.map_or_else(
+        || FileArtwork::plain_folder(size),
+        |style| {
+            let white = crate::appearance::theme::ON_ACCENT;
+            FileArtwork::folder(
+                size,
+                gpui::rgb(tint(style.color, white, 20)),
+                gpui::rgb(tint(style.color, white, 38)),
+            )
+        },
+    )
 }
 
 pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {

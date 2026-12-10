@@ -1,6 +1,6 @@
 //! File artwork from .fm-ic in the released file window.
 
-use super::tokens::BORDER;
+use super::{colors::*, tokens::BORDER};
 use gpui::{
     Bounds, Div, FontWeight, Pixels, Rgba, SharedString, black, canvas, div, fill, point,
     prelude::*, rgb, size, white,
@@ -28,23 +28,23 @@ impl FileArtwork {
             }
             "MP4" | "MOV" | "M4V" | "MP3" | "M4A" | "WAV" | "AIFF" => return Self::Media,
             "ZIP" | "GZ" | "TAR" | "DMG" | "PKG" => return Self::Package,
-            "PDF" => (0xde4339, "PDF"),
-            "DOC" | "DOCX" | "PAGES" | "RTF" | "RTFD" => (0x2f6ddb, extension.as_str()),
-            "XLS" | "XLSX" | "CSV" | "TSV" => (0x1e8a4c, extension.as_str()),
-            "NUMBERS" => (0x1e8a4c, "NUM"),
-            "PPT" | "PPTX" | "KEY" => (0xd9622a, extension.as_str()),
-            "HTML" | "HTM" => (0xc2410c, "HTML"),
-            "CSS" => (0xc2410c, "CSS"),
-            "JSON" | "YAML" | "XML" => (0x0f766e, extension.as_str()),
-            "YML" => (0x0f766e, "YAML"),
-            "SQLITE" | "DB" => (0x0f766e, "DB"),
-            "JS" | "MJS" | "CJS" => (0x6b57c9, "JS"),
+            "PDF" => (DOCUMENT_PDF, "PDF"),
+            "DOC" | "DOCX" | "PAGES" | "RTF" | "RTFD" => (DOCUMENT_WRITING, extension.as_str()),
+            "XLS" | "XLSX" | "CSV" | "TSV" => (DOCUMENT_TABLE, extension.as_str()),
+            "NUMBERS" => (DOCUMENT_TABLE, "NUM"),
+            "PPT" | "PPTX" | "KEY" => (DOCUMENT_SLIDES, extension.as_str()),
+            "HTML" | "HTM" => (DOCUMENT_WEB, "HTML"),
+            "CSS" => (DOCUMENT_WEB, "CSS"),
+            "JSON" | "YAML" | "XML" => (DOCUMENT_DATA, extension.as_str()),
+            "YML" => (DOCUMENT_DATA, "YAML"),
+            "SQLITE" | "DB" => (DOCUMENT_DATA, "DB"),
+            "JS" | "MJS" | "CJS" => (DOCUMENT_CODE, "JS"),
             "JSX" | "TS" | "TSX" | "PY" | "RB" | "GO" | "RS" | "SWIFT" | "JAVA" | "C" | "H"
-            | "SH" => (0x6b57c9, extension.as_str()),
-            "CPP" => (0x6b57c9, "C++"),
-            "MARKDOWN" => (0x77777f, "MD"),
-            ext if ext.chars().count() <= 5 => (0x77777f, ext),
-            _ => (0x77777f, ""),
+            | "SH" => (DOCUMENT_CODE, extension.as_str()),
+            "CPP" => (DOCUMENT_CODE, "C++"),
+            "MARKDOWN" => (DOCUMENT_DEFAULT, "MD"),
+            ext if ext.chars().count() <= 5 => (DOCUMENT_DEFAULT, ext),
+            _ => (DOCUMENT_DEFAULT, ""),
         };
         Self::Document {
             tag,
@@ -55,8 +55,8 @@ impl FileArtwork {
     pub fn render(&self, em: Pixels, show_label: bool) -> Div {
         match self {
             Self::Document { tag, label } => Self::document(em, *tag, label, show_label),
-            Self::Image => Self::image(em, rgb(0x7fb3e0)),
-            Self::Media => Self::image(em, rgb(0xa98bd8)),
+            Self::Image => Self::image(em, rgb(IMAGE_ARTWORK)),
+            Self::Media => Self::image(em, rgb(MEDIA_ARTWORK)),
             Self::Package => div()
                 .relative()
                 .w(em * 0.98)
@@ -65,7 +65,7 @@ impl FileArtwork {
                 .rounded(em * 0.09)
                 .border((em * 0.04).max(BORDER))
                 .border_color(black().opacity(0.14))
-                .bg(rgb(0xd8c29a))
+                .bg(rgb(PACKAGE_ARTWORK))
                 .child(
                     div()
                         .absolute()
@@ -73,9 +73,13 @@ impl FileArtwork {
                         .left(em * 0.4)
                         .w(em * 0.14)
                         .h(em * 0.36)
-                        .bg(rgb(0xbd9d61)),
+                        .bg(rgb(PACKAGE_TAPE)),
                 ),
         }
+    }
+
+    pub fn plain_folder(em: Pixels) -> Div {
+        Self::folder(em, rgb(FOLDER_TAB), rgb(FOLDER_FRONT))
     }
 
     /// .fm-ic-folder and its tab and highlighted front edge.
@@ -131,7 +135,7 @@ impl FileArtwork {
                     let origin = bounds.origin + point(em * 0.13, em * (0.16 + 0.1 * index as f32));
                     window.paint_quad(fill(
                         Bounds::new(origin, size(em * 0.48, em * 0.03)),
-                        rgb(0xdadae0),
+                        rgb(DOCUMENT_RULE),
                     ));
                 }
             },
@@ -145,7 +149,7 @@ impl FileArtwork {
             .flex_shrink_0()
             .rounded(em * 0.07)
             .border((em * 0.045).max(BORDER))
-            .border_color(rgb(0xc4c4cb))
+            .border_color(rgb(DOCUMENT_OUTLINE))
             .bg(white())
             .child(rules)
             .child(

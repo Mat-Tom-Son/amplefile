@@ -168,7 +168,7 @@ pub fn row_height() -> f32 {
 pub fn file_ui() -> amplefile_desktop::ui::Ui {
     let mut ui = ui();
     if settings().accent == Accent::System {
-        ui.palette.accent = gpui::rgb(amplefile_desktop::ui::tokens::FILE_SELECTION_ACCENT);
+        ui.palette.accent = gpui::rgb(amplefile_desktop::ui::colors::FILE_SELECTION_ACCENT);
         ui.palette.on_accent = gpui::rgb(theme::ON_ACCENT);
     }
     ui

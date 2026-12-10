@@ -138,7 +138,6 @@ pub const TRASH_COMPACT_DATE: Pixels = px(140.);
 pub const INFO_THUMBNAIL_FRAME: Pixels = px(124.);
 pub const INFO_SPECIAL_ICON: Pixels = px(34.);
 pub const LINUX_TITLEBAR_HEIGHT: Pixels = px(39.);
-pub const FILE_SELECTION_ACCENT: u32 = 0x0a64d6;
 pub const INFO_THUMBNAIL_HEIGHT: Pixels = px(120.);
 pub const INFO_FOLDER_ART: Pixels = px(92.);
 pub const INSPECTOR_TAB_HEIGHT: Pixels = px(28.);

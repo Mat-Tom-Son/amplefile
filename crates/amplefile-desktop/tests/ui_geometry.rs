@@ -98,6 +98,15 @@ fn file_window_geometry_matches_the_running_0_4_1_release() {
             );
         }
     }
+    // The release shrinks individual tabs to fit crowded strips.
+    let widest_tab = fixture
+        .runs
+        .iter()
+        .flat_map(|run| &run.states["folderTabs"][".fm-tab"])
+        .map(|tab| tab.rect[2])
+        .fold(0., f32::max);
+    same(TAB_WIDTH, widest_tab, ".fm-tab maximum width");
+
     for run in fixture.runs {
         let text_scale = if run.scale == 1. {
             TextScale::Standard
@@ -144,8 +153,15 @@ fn file_window_geometry_matches_the_running_0_4_1_release() {
         run.height("trash", ".fm-row", "", m.list_row());
         run.height("recents", ".fm-row", "", m.list_row());
         run.height("folderTabs", ".fm-tab-bar", "", TAB_BAR_HEIGHT);
-        run.width("folderTabs", ".fm-tab", "", TAB_WIDTH);
         run.height("folderTabs", ".fm-tab", "", TAB_HEIGHT);
+        for tab in &run.states["folderTabs"][".fm-tab"] {
+            let minimum = if tab.classes.split_whitespace().any(|class| class == "is-on") {
+                TAB_ACTIVE_MIN
+            } else {
+                TAB_INACTIVE_MIN
+            };
+            assert!(tab.rect[2] >= f32::from(minimum) - 0.025);
+        }
         run.height("preview", ".fm-preview", "", PREVIEW_HEIGHT);
         run.width("preview", ".fm-preview", "", PREVIEW_WIDTH);
         run.height("preview", ".fm-preview-bar", "", PREVIEW_HEADER_HEIGHT);

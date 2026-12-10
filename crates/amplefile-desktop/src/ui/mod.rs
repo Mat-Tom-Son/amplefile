@@ -1,6 +1,7 @@
 //! File-window components based on the released Linux interface.
 
 mod button;
+pub mod colors;
 mod ellipsis;
 mod file_artwork;
 mod file_panels;

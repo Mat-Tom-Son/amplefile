@@ -1,5 +1,5 @@
 use super::{FileArtwork, Ui, row, tokens::*};
-use gpui::{Div, ElementId, Pixels, Rgba, Stateful, div, prelude::*, rgb};
+use gpui::{Div, ElementId, Pixels, Rgba, Stateful, div, prelude::*};
 
 /// .fm-tab-bar, .fm-tab-list, .fm-tab, and the circular tab controls.
 pub struct FolderTabs;
@@ -64,11 +64,7 @@ impl FolderTabs {
             } else {
                 ui.palette.muted
             })
-            .child(FileArtwork::folder(
-                SMALL_ICON,
-                rgb(0x4a9de6),
-                rgb(0x62b3f4),
-            ))
+            .child(FileArtwork::plain_folder(SMALL_ICON))
             .child(ui.ellipsis(label, Text::Body))
     }
 

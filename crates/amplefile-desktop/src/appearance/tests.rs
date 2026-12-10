@@ -182,6 +182,7 @@ fn desktop_sources_take_literal_colors_from_the_theme() {
                             | "appearance/palettes.rs"
                             | "appearance/model.rs"
                             | "appearance/tests.rs"
+                            | "ui/colors.rs"
                     )
                 )
             {
