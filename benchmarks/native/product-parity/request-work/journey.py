@@ -766,17 +766,16 @@ def main(activate_work_control=None, select_work_chat=None):
                     select_folder_chat(parent, "Brief Review")
                     visible("folded-steps", ["Read a file, ran a command"])
                     click("Read a file, ran a command")
-                    thought, detail, following = (
-                        "Thought Check", "Check the outline before revising", "Read ideas.md",
-                    )
-                    folded = visible(None, [thought, following])
-                    click(thought)
-                    expanded = visible("recorded-reasoning", [thought, detail, following])
-                    folded_gap = folded[following][1] - folded[thought][1]
-                    expanded_gap = expanded[following][1] - expanded[thought][1]
-                    assert expanded_gap > folded_gap, "Thought details did not expand"
-                    visible("expanded-steps", ["Read ideas.md"])
-                    click("Read ideas.md")
+                    detail = "Check the outline before revising"
+                    preview = visible(None, [detail])[detail]
+                    click("Thought Check")
+                    # In the open block the detail starts to the left of the
+                    # original preview, which followed the word “Thought”.
+                    until(lambda: visible(None, [detail])[detail][0] < preview[0],
+                          "Thought details to expand")
+                    visible("recorded-reasoning", [detail])
+                    read_step = visible("expanded-steps", ["Read ideas.md"])["Read ideas.md"]
+                    click("ideas.md", (965, read_step[1] - 10, 315, 20))
                     opened = home / "fixture-opened"
                     until(opened.exists, "the Work-step link handed the file to the desktop")
                     assert opened.read_text().strip() == str(parent / "ideas.md")
