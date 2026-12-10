@@ -180,7 +180,7 @@ impl RenderOnce for ToggleSwitch {
         } = self;
         let progress = switch_progress(id.into(), checked, window, cx);
         let theme = cx.theme();
-        Toggle::track(
+        Toggle::track_with_colors(
             theme.switch.into(),
             theme.primary.into(),
             theme.switch_thumb.into(),
@@ -207,8 +207,7 @@ pub(crate) struct AutomationSwitch {
 impl RenderOnce for AutomationSwitch {
     fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
         let progress = switch_progress("automation-switch".into(), self.checked, window, cx);
-        let p = self.ui.palette;
-        Toggle::track(p.selected, p.switch_on, p.switch_thumb, progress)
+        Toggle::track(self.ui, progress)
     }
 }
 

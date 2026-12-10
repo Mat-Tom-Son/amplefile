@@ -368,7 +368,17 @@ impl Toggle {
             .child(switch)
     }
 
-    pub fn track(off: gpui::Rgba, on: gpui::Rgba, thumb: gpui::Rgba, progress: f32) -> Div {
+    pub fn track(ui: Ui, progress: f32) -> Div {
+        let p = ui.palette;
+        Self::track_with_colors(p.selected, p.switch_on, p.switch_thumb, progress)
+    }
+
+    pub fn track_with_colors(
+        off: gpui::Rgba,
+        on: gpui::Rgba,
+        thumb: gpui::Rgba,
+        progress: f32,
+    ) -> Div {
         row()
             .w(SWITCH_WIDTH)
             .h(SWITCH_HEIGHT)

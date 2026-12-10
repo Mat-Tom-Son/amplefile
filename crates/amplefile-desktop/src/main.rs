@@ -100,7 +100,7 @@ use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
     App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, ScrollStrategy,
     TitlebarOptions, UniformListScrollHandle, Window, WindowBounds, WindowOptions, actions,
-    prelude::*, px, size,
+    prelude::*, size,
 };
 #[cfg(not(target_os = "linux"))]
 use gpui::{Menu, MenuItem};
