@@ -572,6 +572,9 @@ class Journey:
                 self.click("Info", "page tab|button|toggle button|radio button", (1000, 1440))
         model_button = self.find(model, roles, (1000, 1440), seconds=20)
         activate(model_button)
+        selected = self.find("Field Notes Model", "list item", (1000, 1440), seconds=12)
+        if not selected.selected:
+            raise RuntimeError("The saved Field Notes Model should be selected in the picker")
 
     def search_settings(self):
         heading = self.find("Research Atlas", "heading", (500, 1126))
