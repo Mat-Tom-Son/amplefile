@@ -213,19 +213,9 @@ impl Server {
     ) -> crate::HostResult<SuggestionReply> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let folder = registry.select(&id)?;
-        let Some(mut choice) = self.engine.saved_model(Some(&folder.id), None)? else {
+        let Ok(choice) = self.engine.resolve_model(Some(&folder.id), None) else {
             return Ok(SuggestionReply::Ready(Default::default()));
         };
-        let catalog = self.engine.model_catalog(false);
-        let Some(model) = catalog
-            .iter()
-            .filter(|p| p.ready() && p.status.harness == choice.id)
-            .flat_map(|p| &p.models)
-            .find(|m| m.id == choice.model || m.aliases.contains(&choice.model))
-        else {
-            return Ok(SuggestionReply::Ready(Default::default()));
-        };
-        choice.model = model.id.clone();
         let key: [u8; 32] =
             Sha256::digest(serde_json::to_vec(&(&id, &folder.root, &path, &choice))?).into();
         let folder = folder.clone();

@@ -75,13 +75,9 @@ impl Engine {
                 "-c",
                 "features.unified_exec=false",
                 "-c",
-                "features.connectors=false",
-                "-c",
                 "features.plugins=false",
                 "-c",
                 "features.apps=false",
-                "-c",
-                "features.codex_hooks=false",
                 "-c",
                 "features.hooks=false",
                 "-c",
@@ -215,7 +211,7 @@ fn cli_reply(w: &mut Wire, harness: Harness) -> crate::EngineResult<String> {
             (Harness::Codex, Some("item.started" | "item.completed"))
                 if !matches!(
                     event["item"]["type"].as_str(),
-                    Some("agent_message" | "reasoning" | "plan_update")
+                    Some("agent_message" | "reasoning" | "plan_update" | "error")
                 ) =>
             {
                 return Err(
