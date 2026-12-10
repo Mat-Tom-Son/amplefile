@@ -3,6 +3,8 @@ mod chats;
 mod checkpoint;
 mod connect;
 mod error;
+mod backend_error;
+pub use error::{CoreError, CoreResult};
 mod folder;
 pub use error::FolderSelectionError;
 mod history;

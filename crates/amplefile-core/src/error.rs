@@ -55,3 +55,7 @@ impl From<SearchQueryError> for io::Error {
         Self::new(io::ErrorKind::InvalidData, error)
     }
 }
+
+crate::backend_error!(CoreError);
+
+pub type CoreResult<T> = Result<T, CoreError>;
