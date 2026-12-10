@@ -224,6 +224,35 @@ The Settings Controls retry recovered one. File-list and window assertions
 remain open in Dialogs, Folder Tabs, Listing Details, and New Window Position.
 Request Work also remains open after its retry could not find the fixture Chat.
 
+### Qualification after the backend merge
+
+On `c6774920`, which merges `a0012dfc`, formatting, the workspace check,
+the geometry lint, and the vendored GPUI drift check passed. The resumed
+run used `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and
+`CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo test --workspace --locked --offline -j 2 --no-fail-fast
+```
+
+The workspace run reported 655 passing tests and 21 ignored tests. The
+Engine protocol target hit the Wayland helper's 128 MiB size limit because
+its fixture copies the running executable. The exact test build was
+177,724,136 bytes. Removing debug sections from a disposable copy reduced
+it to 93,084,864 bytes. The complete Engine protocol executable passed in
+a fresh Xvfb and D-Bus session using that copy.
+
+Child Chats, the Agent popover, and accessible questions passed their
+post-merge window journeys. The Standard dark Worker replay recorded both
+answers on the original turn in both apps. The visual report found a 15.9%
+whole-window match and 159 selected element violations. The largest measured
+deltas were file-table cell widths. The two captures also contained different
+drive inventories. The published pair crops to the Chat pane.
+[Chat pane pair](resumed/standard/dark/worker-chat-pair.png) ·
+[0.4.1 answers](resumed/standard/dark/worker-question-release.json) · [Rust answers](resumed/standard/dark/worker-question-rust.json)
+
 ## Downloads
 
 All packages were downloaded directly and extracted under the lane's
