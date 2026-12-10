@@ -41,13 +41,16 @@ impl MenuSurface {
         checks: bool,
         inline: bool,
     ) -> Stateful<Div> {
-        ui.metrics
+        let mut items = ui
+            .metrics
             .text(column(), Text::Body)
             .id(id)
             .when(!inline, |items| items.p(SPACE_5).min_w(Self::MIN_WIDTH))
             .when(checks, |items| items.max_w(px(420.)))
             .max_h(viewport_height - Self::WINDOW_INSET * 2.)
-            .overflow_y_scroll()
+            .overflow_y_scroll();
+        items.style().align_items = Some(gpui::AlignItems::Stretch);
+        items
     }
 
     pub fn separator(ui: Ui) -> Div {
@@ -67,7 +70,10 @@ impl MenuSurface {
     }
 
     pub fn label(ui: Ui, label: SharedString) -> Div {
-        Self::shortcut(ui, label).px(SPACE_10).py(SPACE_4)
+        Self::shortcut(ui, label)
+            .text_color(ui.palette.muted)
+            .px(SPACE_10)
+            .py(SPACE_4)
     }
 
     pub fn shortcut(ui: Ui, label: SharedString) -> Div {

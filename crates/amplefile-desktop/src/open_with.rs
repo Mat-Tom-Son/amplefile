@@ -1,9 +1,10 @@
 use super::{FileManager, OperationNotice};
 use crate::menus::{PopupMenu, PopupMenuItem};
+use amplefile_desktop::ui::tokens::ICON;
 use amplefile_platform::linux_file_manager::open_with::{self, Application};
 use gpui::{
     App, Context, Image, ImageFormat, PathPromptOptions, Render, WeakEntity, Window, div, img,
-    prelude::*, px,
+    prelude::*,
 };
 use std::{
     fs::OpenOptions,
@@ -179,7 +180,7 @@ impl MenuIcon {
 impl Render for MenuIcon {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .size(px(16.))
+            .size(ICON)
             .when_some(self.0.clone(), |row, pic| row.child(img(pic).size_full()))
     }
 }

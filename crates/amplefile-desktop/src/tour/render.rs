@@ -203,10 +203,8 @@ impl FileManager {
             );
         }
         let mut footer = TourCard::footer()
-            .child(semantics::text(
-                "tour-progress",
-                self.tour.progress(step),
-                dots,
+            .child(div().flex_1().child(
+                Description::new("tour-progress", Role::Image, self.tour.progress(step)).wrap(dots),
             ))
             .child(self.tour_button(step, Command::Skip, "Skip", false, cx));
         if !matches!(step, Open | Connect | Make) {
@@ -242,6 +240,13 @@ impl FileManager {
                 )
             });
         let outgoing = self.tour.motion.outgoing(w);
+        let focus = match appearance::settings().accent {
+            appearance::Accent::Hex(color) => color,
+            appearance::Accent::System if appearance::is_light() => {
+                appearance::theme::LIGHT_DEVICE_ACCENT
+            }
+            appearance::Accent::System => appearance::theme::DARK_DEVICE_ACCENT,
+        };
         let card = TourCard::frame(div(), ui, width, placement.max_height)
             .id("tour-card")
             .relative()
@@ -280,6 +285,9 @@ impl FileManager {
                         .rounded(TourCard::RADIUS)
                         .child(outgoing),
                 )
+            })
+            .when(self.tour.focus.is_focused(w), |card| {
+                card.child(TourCard::focus_outline(gpui::rgb(focus)))
             });
         let card = Description::new("tour-dialog", Role::Dialog, title)
             .identified_by(dialog_id())

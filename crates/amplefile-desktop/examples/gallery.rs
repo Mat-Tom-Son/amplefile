@@ -153,7 +153,7 @@ impl Gallery {
                         ))
                         .child(
                             TourCard::footer()
-                                .child(TourCard::progress(ui, 12, 1))
+                                .child(TourCard::progress(ui, 12, 1).flex_1())
                                 .child(
                                     Button::new(ui, "tour-skip", "Skip")
                                         .size(ButtonSize::Link)

@@ -1,6 +1,7 @@
 //! Controlled model and Context popovers share placement and paint lifetime.
 use super::{MenuEntrance, OutgoingOverlay, OverlayExit, appearance};
 use crate::controls::Button;
+use crate::semantics::Description;
 use amplefile_desktop::ui::{PopoverSurface, tokens::SPACE_6};
 use gpui::{
     AnyElement, App, Bounds, Corner, ElementId, FocusHandle, PaintCapture, Pixels, Window, canvas,
@@ -23,6 +24,7 @@ pub(crate) struct MotionPopover {
     focus: Option<FocusHandle>,
     change: OpenChange,
     content: Option<AnyElement>,
+    description: Option<Description>,
     panel: Option<Bounds<Pixels>>,
     right: bool,
     gap: Pixels,
@@ -52,6 +54,7 @@ impl MotionPopover {
             focus: None,
             change: Rc::new(change),
             content: None,
+            description: None,
             panel: None,
             right: false,
             gap: SPACE_6,
@@ -83,6 +86,11 @@ impl MotionPopover {
 
     pub(crate) fn child(mut self, child: impl IntoElement) -> Self {
         self.content = Some(child.into_any_element());
+        self
+    }
+
+    pub(crate) fn describe(mut self, description: Description) -> Self {
+        self.description = Some(description);
         self
     }
 }
@@ -176,15 +184,17 @@ impl RenderOnce for MotionPopover {
             .on_open_change(move |open, w, cx| change(open, w, cx))
             .when_some(self.focus, |popover, focus| popover.track_focus(&focus))
             .when_some(self.content, |popover, content| {
-                popover.child(
-                    PopoverSurface::frame(div(), appearance::ui(), available - gap)
-                        .id("motion-popover-surface")
-                        .overflow_y_scroll()
-                        .paint_transform(transform)
-                        .opacity(opacity)
-                        .when(!reduced, |surface| surface.capture_paint(capture))
-                        .child(content),
-                )
+                let surface = PopoverSurface::frame(div(), appearance::ui(), available - gap)
+                    .id("motion-popover-surface")
+                    .overflow_y_scroll()
+                    .paint_transform(transform)
+                    .opacity(opacity)
+                    .when(!reduced, |surface| surface.capture_paint(capture))
+                    .child(content);
+                popover.child(match self.description {
+                    Some(description) => description.wrap(surface).into_any_element(),
+                    None => surface.into_any_element(),
+                })
             });
         div()
             .relative()

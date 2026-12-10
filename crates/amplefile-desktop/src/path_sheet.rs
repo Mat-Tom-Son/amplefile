@@ -240,7 +240,10 @@ impl Render for PathSheet {
             list = list.child(
                 Description::new(("complete-path", key.0), Role::ListBoxOption, label.clone())
                     .identified_by(key)
-                    .properties(|node| node.set_selected(selected))
+                    .properties(|node| {
+                        node.set_selected(selected);
+                        node.set_description(path.clone());
+                    })
                     .click(click.clone())
                     .wrap(
                         CompletionList::option(
@@ -274,6 +277,8 @@ impl Render for PathSheet {
                             Input::new(&self.input)
                                 .flex_1()
                                 .min_w_0()
+                                .h_full()
+                                .px_0()
                                 .appearance(false)
                                 .text_size(ui.metrics.font(Text::Heading)),
                         )

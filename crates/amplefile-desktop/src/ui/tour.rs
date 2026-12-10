@@ -58,7 +58,10 @@ impl TourCard {
     }
 
     pub fn content(ui: Ui) -> Div {
-        column().p(SPACE_20).bg(ui.palette.card)
+        column()
+            .p(SPACE_20)
+            .rounded(Self::RADIUS)
+            .bg(ui.palette.card)
     }
 
     pub fn title(ui: Ui, title: impl Into<gpui::SharedString>) -> Div {
@@ -102,16 +105,28 @@ impl TourCard {
     }
 
     pub fn progress(ui: Ui, count: usize, current: usize) -> Div {
-        row()
-            .gap(SPACE_4)
-            .flex_1()
-            .children((0..count).map(|index| {
-                div().size(SPACE_5).rounded_full().bg(if index == current {
-                    ui.palette.accent
-                } else {
-                    ui.palette.selected
-                })
-            }))
+        row().gap(SPACE_4).children((0..count).map(|index| {
+            div().size(SPACE_5).rounded_full().bg(if index == current {
+                ui.palette.accent
+            } else {
+                ui.palette.selected
+            })
+        }))
+    }
+
+    pub fn focus_outline(color: Rgba) -> impl IntoElement {
+        canvas(
+            |bounds, _, _| bounds,
+            move |_, bounds, window, _| {
+                window.paint_quad(
+                    gpui::outline(bounds.dilate(SPACE_4), color, gpui::BorderStyle::Solid)
+                        .corner_radii(Self::RADIUS + SPACE_4)
+                        .border_widths(SPACE_2),
+                );
+            },
+        )
+        .absolute()
+        .inset_0()
     }
 
     pub fn spotlight(

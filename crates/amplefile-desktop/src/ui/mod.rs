@@ -59,6 +59,10 @@ pub struct Ui {
 impl Ui {
     /// Single-line labels used by the release's text-overflow: ellipsis rules.
     pub fn ellipsis(self, value: impl Into<SharedString>, style: Text) -> Div {
+        self.ellipsized(value.into(), style, false)
+    }
+
+    fn ellipsized(self, value: SharedString, style: Text, trim_start: bool) -> Div {
         self.metrics
             .text(
                 row()
@@ -67,7 +71,10 @@ impl Ui {
                     .overflow_hidden(),
                 style,
             )
-            .child(ellipsis::Ellipsis(value.into()))
+            .child(ellipsis::Ellipsis {
+                text: value,
+                trim_start,
+            })
     }
 }
 

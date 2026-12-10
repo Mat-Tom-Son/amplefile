@@ -293,7 +293,6 @@ impl MenuRow {
         ui.metrics
             .text(row(), Text::Body)
             .id(id)
-            .w_full()
             .min_h(ui.metrics.menu_row())
             .px(SPACE_10)
             .gap(SPACE_5)
