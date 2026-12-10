@@ -12,6 +12,7 @@ The comparison uses the tagged Linux 0.4.1 RPM and an AmpleFile Rust Development
 | `.theme-segmented-control`, `.capabilities-type-chips` | 2 px inset, 24 px segments, 6 px segment radius | `SegmentedControl` |
 | `.settings-tab-panel select`, `.model-catalog-trigger` | 26 px height, 205 px Appearance selector width, 7 px radius | `Select` |
 | `.appearance-settings-save input`, `.text-input-modal .settings-field input`, `.recently-deleted-retention input` | 34 px preset input, 30 px name input, 58 × 32 px retention input | `Field`, `NumberField` |
+| `.connect-harness-row`, `.connect-harness-help` | 58 px provider rows, 14 px horizontal insets, 16 px between the hint and provider card | `ProviderChoice` |
 | `.connected-folder-appearance-modal`, `.customize-card`, `.connected-folder-icon-grid` | 720 × 780 pane, 38 px minimum icon track with 4 px gutters, six color columns | `CustomizePane` |
 | `.text-input-modal`, `.confirm-dialog`, `.connect-ai-dialog`, `.fm-clash` | 420 / 480 / 560 px widths, 12 px radius, 18 / 20 / 20 px insets, 28 px footer buttons with 84 px minimum width | `DialogFrame`, `ButtonSize::Dialog` |
 | `.fm-goto`, `.fm-goto-field`, `.fm-goto-list` | 560 px sheet, 72 px top offset, 52 px field, 28 px options, 6 px list inset | `PathSheetFrame`, `FieldKind::Path`, `ListBox` |
@@ -46,4 +47,6 @@ install prefix. The capture cancels before restarting.
 benchmarks/native/product-parity/ui-settings/build-update-candidate.sh
 /usr/bin/python3 -B benchmarks/native/product-parity/ui-settings/capture-update.py \
     "$(dirname "$VISUAL_RELEASE")" target/release target/ui-update-capture
+/usr/bin/python3 -B benchmarks/native/product-parity/ui-settings/capture-update.py \
+    "$(dirname "$VISUAL_RELEASE")" target/release target/ui-update-capture-large --text-size large
 ```
