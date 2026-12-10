@@ -163,10 +163,10 @@ impl FileManager {
                             }
                         }
                     }
-                    Err(_) => {
+                    Ok(_) | Err(_) if !warm => {
                         view.inspector.folder_panel.suggestion_read = None;
                     }
-                    Ok(_) => {}
+                    Ok(_) | Err(_) => {}
                 }
             });
         })

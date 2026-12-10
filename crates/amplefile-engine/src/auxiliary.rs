@@ -24,6 +24,16 @@ impl Engine {
         prompt: &str,
         cancelled: Arc<AtomicBool>,
     ) -> crate::EngineResult<String> {
+        self.generate_auxiliary_with_schema(choice, prompt, None, cancelled)
+    }
+
+    pub fn generate_auxiliary_with_schema(
+        &self,
+        choice: &ModelChoice,
+        prompt: &str,
+        output_schema: Option<&Value>,
+        cancelled: Arc<AtomicBool>,
+    ) -> crate::EngineResult<String> {
         let _work = self.begin_work()?;
         if prompt.is_empty() || prompt.len() > LIMIT {
             return Err(invalid("Invalid text generation input.").into());
@@ -59,13 +69,19 @@ impl Engine {
                 "read-only",
                 "--json",
                 "-c",
+                "model_reasoning_effort=\"low\"",
+                "-c",
                 "features.shell_tool=false",
                 "-c",
                 "features.unified_exec=false",
                 "-c",
+                "features.connectors=false",
+                "-c",
                 "features.plugins=false",
                 "-c",
                 "features.apps=false",
+                "-c",
+                "features.codex_hooks=false",
                 "-c",
                 "features.hooks=false",
                 "-c",
@@ -112,6 +128,20 @@ impl Engine {
             && let Some(i) = args.iter().position(|arg| arg == "--model")
         {
             args.drain(i..i + 2);
+        }
+        if choice.id == Harness::Codex
+            && let Some(schema) = output_schema
+        {
+            let schema_path = dir.path().join("output-schema.json");
+            fs::write(&schema_path, serde_json::to_vec(schema)?)?;
+            let insert_at = args.iter().position(|arg| arg == "-").unwrap_or(args.len());
+            args.splice(
+                insert_at..insert_at,
+                [
+                    OsString::from("--output-schema"),
+                    schema_path.into_os_string(),
+                ],
+            );
         }
         if choice.id == Harness::Antigravity {
             let base = &self.inner.store.base;
