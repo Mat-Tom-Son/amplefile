@@ -483,9 +483,10 @@ impl Tooltip {
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        // GPUI places a tooltip one pixel from the pointer before margins.
-        Self::surface(self.ui, self.label.clone())
-            .ml(SPACE_9)
-            .mt(SPACE_14)
+        // GPUI anchors the root element one pixel from the pointer.
+        div()
+            .pl(SPACE_9)
+            .pt(SPACE_14)
+            .child(Self::surface(self.ui, self.label.clone()))
     }
 }
