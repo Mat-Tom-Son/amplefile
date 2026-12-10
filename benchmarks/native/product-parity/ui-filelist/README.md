@@ -133,6 +133,13 @@ open. The median paired Icons change is below the driver's roughly 8 ms
 polling interval. CPU is a percentage of one logical CPU.
 [All paired samples and binary hashes](performance.json)
 
+A separate diagnostic profile used 100 List detents per build. The median
+was 43.17 ms for the baseline and 52.91 ms for the candidate at similar
+recorded load. The GPUI draw stack appeared in 526 of 736 baseline CPU
+samples and 744 of 1,048 candidate samples. These readings show extra draw
+work during scroll, without identifying a single row or accessibility
+operation as its cause. [Local profile summary](../../../../target/ui-filelist-checks/scroll-profile-summary.log)
+
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/design-verified-window/amplefile-desktop target/release/amplefile-desktop \
