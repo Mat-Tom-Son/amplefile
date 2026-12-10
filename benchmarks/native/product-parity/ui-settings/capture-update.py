@@ -40,7 +40,7 @@ def run_window(profile, source, output, kind, theme, text_size):
                 subprocess.run(
                     [os.environ["VISUAL_NODE"], "--experimental-transform-types",
                      VISUAL / "renderer.mjs", source, profile, theme, text_size, "seed"],
-                    check=True, timeout=30,
+                    check=True, timeout=60,
                 )
                 time.sleep(1.2)
             journey.maximize()
