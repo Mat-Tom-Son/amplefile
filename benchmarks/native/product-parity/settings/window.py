@@ -211,27 +211,22 @@ def transfer_journey(win, scratch):
         return len(entries) == count and all(path.is_file() for path in entries)
 
     def go(location):
-        field = "Folder or file path"
-        keys("Control_L+Shift_L+g")
-        accessible_control("--focused", "combo box", field)
-        keys("Control_L+a")
-        subprocess.run(["xdotool", "type", "--clearmodifiers", str(location)], check=True)
-        settle(lambda: accessible_control("--text", "combo box", field) == str(location),
-               f"Could not enter {location.name}")
+        enter_path(str(location))
         keys("Return")
         settle(lambda: showing(location), f"Could not navigate to {location.name}")
-        accessible_control("--wait", "list box", f"{location.name} contents")
+        accessible_control("--wait", "table", f"{location.name} contents")
         accessible_control("--wait", "table row", "0.txt")
 
     incoming = scratch / "z-incoming"
     go(incoming)
     # Confirm the incoming listing owns the shortcuts. A retained clipboard
     # payload from an earlier journey can otherwise paste unrelated files.
-    click(310, 135)
+    x, y, width, height = map(int, accessible_control("--bounds", "table row", "0.txt").split())
+    click(x + width // 2, y + height // 2)
     accessible_control("--focused", "table row", "0.txt")
     keys("Control_L+a", "Control_L+c")
     go(destination)
-    accessible_control("--focus", "list box", "z-destination contents")
+    accessible_control("--focus", "table", "z-destination contents")
     file_view = center_pixels()
     keys("Control_L+v")
     time.sleep(0.7)
@@ -251,7 +246,7 @@ def transfer_journey(win, scratch):
         "copy 0", "copy 1", "copy 2", "existing 0", "existing 1", "existing 2",
     ]
     # Return focus to the file list after the completed transfer's notice.
-    accessible_control("--focus", "list box", "z-destination contents")
+    accessible_control("--focus", "table", "z-destination contents")
     keys("Control_L+v")
     checkbox = "Apply to all 3 items with the same name"
     try:
