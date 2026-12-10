@@ -22,7 +22,8 @@ keyboard navigation, and drag and drop.
 
 Render composes the active views and samples presentation motion. Model menu
 focus is scheduled by the picker when its controls are ready. Location and
-activation events advance the tour. Changes to the Info context, draft, or
+activation events advance the tour, and listing updates report a missing
+tour target. Changes to the Info context, draft, or
 model schedule folder suggestions. The question observer installs inputs
 with each accepted set of rows. The Agent groups history when its inputs or
 local date change. Paint collects control semantics while a screen reader is
