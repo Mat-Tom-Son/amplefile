@@ -25,10 +25,11 @@ pub(crate) enum Role {
     RadioMenuItem = 45,
     Separator = 50,
     StatusBar = 54,
+    Table = 55,
     ToggleButton = 62,
     Entry = 79,
     Heading = 83,
-    ListBox = 98,
+    TableRow = 90,
     Notification = 101,
     BlockQuote = 105,
 }
