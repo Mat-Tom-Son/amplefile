@@ -68,7 +68,7 @@ The before executable is the design-system baseline at `b1c256aa`. The after cap
 
 Each score is the fraction of named on-screen AT-SPI rows that pair within the harness tolerance. The gate allows 2 px on position and size and requires equal font size when both sides expose it. The four counts are within tolerance, outside tolerance, 0.4.1 only and Rust only. Images show 0.4.1 on the left and Rust on the right.
 
-The visual gate remains open. Chromium and AccessKit expose several equivalent controls with different roles or names. Chromium's Settings scroll bounds also describe different extents. The preview File Manager and Command Line panes reflect the development identity. Visible differences remain in pane copy, provider and model states, and some dialog spacing and icon treatment.
+The visual gate remains open. Chromium and AccessKit expose several equivalent controls with different roles or names. Chromium's Settings scroll bounds also describe different extents. The Command Line captures use the development identity. Visible differences remain in pane copy, provider and model states, and some dialog spacing and icon treatment.
 
 The Standard Connect Your AI frame and first provider row have identical bounds in both themes. The Large frame is 4 px taller in Rust. The dark Standard update frame and heading match exactly, with both footer buttons within 1 px. The Standard Go to Folder field, list and all three completion rows have identical bounds. The Large completion rows are within 2 px. The committed images mask local paths before publication.
 
@@ -76,10 +76,10 @@ The aggregate scores use scenes with a before and after capture. The original de
 
 | Theme | Text Size | Before | After |
 | --- | --- | ---: | ---: |
-| Dark | 1.0 | 4.6% | 26.3% |
-| Light | 1.0 | 5.2% | 26.3% |
-| Dark | 1.2 | 11.9% | 26.0% |
-| Light | 1.2 | 11.9% | 26.0% |
+| Dark | 1.0 | 4.6% | 26.4% |
+| Light | 1.0 | 5.2% | 26.4% |
+| Dark | 1.2 | 11.9% | 26.2% |
+| Light | 1.2 | 11.9% | 26.2% |
 
 | Text scale | Theme | Surface | Before | After | Within / Outside / 0.4.1 Only / Rust Only | Pair |
 | --- | --- | --- | ---: | ---: | ---: | --- |
@@ -90,7 +90,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.0 | Dark | Search | 10.3% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/dark-1.0/settings-search-pair.png) |
 | 1.0 | Dark | Automations | 11.5% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/dark-1.0/settings-automations-pair.png) |
 | 1.0 | Dark | Command Line | 6.1% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/dark-1.0/settings-command-line-pair.png) |
-| 1.0 | Dark | File Manager | 5.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/dark-1.0/settings-file-manager-pair.png) |
+| 1.0 | Dark | File Manager | 5.5% | 27.3% | 15 / 1 / 26 / 13 | [Pair](pairs/dark-1.0/settings-file-manager-pair.png) |
 | 1.0 | Dark | Recently Deleted | 7.1% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/dark-1.0/settings-recently-deleted-pair.png) |
 | 1.0 | Dark | Shortcut Keys | 2.7% | 12.4% | 14 / 3 / 72 / 24 | [Pair](pairs/dark-1.0/settings-shortcut-keys-pair.png) |
 | 1.0 | Dark | About | 8.1% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/dark-1.0/settings-about-pair.png) |
@@ -112,7 +112,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.0 | Light | Search | 10.3% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/light-1.0/settings-search-pair.png) |
 | 1.0 | Light | Automations | 11.5% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/light-1.0/settings-automations-pair.png) |
 | 1.0 | Light | Command Line | 6.1% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/light-1.0/settings-command-line-pair.png) |
-| 1.0 | Light | File Manager | 5.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/light-1.0/settings-file-manager-pair.png) |
+| 1.0 | Light | File Manager | 5.5% | 27.3% | 15 / 1 / 26 / 13 | [Pair](pairs/light-1.0/settings-file-manager-pair.png) |
 | 1.0 | Light | Recently Deleted | 7.1% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/light-1.0/settings-recently-deleted-pair.png) |
 | 1.0 | Light | Shortcut Keys | 2.7% | 12.4% | 14 / 3 / 72 / 24 | [Pair](pairs/light-1.0/settings-shortcut-keys-pair.png) |
 | 1.0 | Light | About | 8.1% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/light-1.0/settings-about-pair.png) |
@@ -134,7 +134,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.2 | Dark | Search | 27.6% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/dark-1.2/settings-search-pair.png) |
 | 1.2 | Dark | Automations | 30.8% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/dark-1.2/settings-automations-pair.png) |
 | 1.2 | Dark | Command Line | 16.3% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/dark-1.2/settings-command-line-pair.png) |
-| 1.2 | Dark | File Manager | 14.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/dark-1.2/settings-file-manager-pair.png) |
+| 1.2 | Dark | File Manager | 14.5% | 27.3% | 15 / 1 / 26 / 13 | [Pair](pairs/dark-1.2/settings-file-manager-pair.png) |
 | 1.2 | Dark | Recently Deleted | 19.0% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/dark-1.2/settings-recently-deleted-pair.png) |
 | 1.2 | Dark | Shortcut Keys | 7.1% | 14.3% | 16 / 1 / 72 / 23 | [Pair](pairs/dark-1.2/settings-shortcut-keys-pair.png) |
 | 1.2 | Dark | About | 21.6% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/dark-1.2/settings-about-pair.png) |
@@ -156,7 +156,7 @@ The aggregate scores use scenes with a before and after capture. The original de
 | 1.2 | Light | Search | 27.6% | 51.7% | 15 / 1 / 12 / 1 | [Pair](pairs/light-1.2/settings-search-pair.png) |
 | 1.2 | Light | Automations | 30.8% | 53.8% | 14 / 2 / 9 / 1 | [Pair](pairs/light-1.2/settings-automations-pair.png) |
 | 1.2 | Light | Command Line | 16.3% | 28.6% | 14 / 3 / 28 / 4 | [Pair](pairs/light-1.2/settings-command-line-pair.png) |
-| 1.2 | Light | File Manager | 14.5% | 25.5% | 14 / 1 / 27 / 13 | [Pair](pairs/light-1.2/settings-file-manager-pair.png) |
+| 1.2 | Light | File Manager | 14.5% | 27.3% | 15 / 1 / 26 / 13 | [Pair](pairs/light-1.2/settings-file-manager-pair.png) |
 | 1.2 | Light | Recently Deleted | 19.0% | 35.7% | 15 / 3 / 19 / 5 | [Pair](pairs/light-1.2/settings-recently-deleted-pair.png) |
 | 1.2 | Light | Shortcut Keys | 7.1% | 14.3% | 16 / 1 / 72 / 23 | [Pair](pairs/light-1.2/settings-shortcut-keys-pair.png) |
 | 1.2 | Light | About | 21.6% | 40.5% | 15 / 2 / 16 / 4 | [Pair](pairs/light-1.2/settings-about-pair.png) |

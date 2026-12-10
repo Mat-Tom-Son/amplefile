@@ -13,9 +13,9 @@
         "rust only": 128
       },
       "after": {
-        "within": 215,
+        "within": 216,
         "outside": 86,
-        "reference only": 416,
+        "reference only": 415,
         "rust only": 102
       }
     },
@@ -27,9 +27,9 @@
         "rust only": 112
       },
       "after": {
-        "within": 215,
+        "within": 216,
         "outside": 86,
-        "reference only": 416,
+        "reference only": 415,
         "rust only": 102
       }
     },
@@ -41,9 +41,9 @@
         "rust only": 111
       },
       "after": {
-        "within": 213,
+        "within": 214,
         "outside": 87,
-        "reference only": 416,
+        "reference only": 415,
         "rust only": 102
       }
     },
@@ -55,9 +55,9 @@
         "rust only": 111
       },
       "after": {
-        "within": 213,
+        "within": 214,
         "outside": 87,
-        "reference only": 416,
+        "reference only": 415,
         "rust only": 102
       }
     }
@@ -228,14 +228,14 @@
         "rust only": 13
       },
       "after": {
-        "within": 14,
+        "within": 15,
         "outside": 1,
-        "reference only": 27,
+        "reference only": 26,
         "rust only": 13
       },
-      "samePixels": 43.838,
-      "referenceCapture": "run-w4aqddhn",
-      "rustCapture": "run-w4aqddhn",
+      "samePixels": 46.139,
+      "referenceCapture": "run-vtl50qwg",
+      "rustCapture": "run-vtl50qwg",
       "beforeReferenceCapture": "run-gf69k9dh",
       "beforeRustCapture": "run-gf69k9dh"
     },
@@ -707,14 +707,14 @@
         "rust only": 13
       },
       "after": {
-        "within": 14,
+        "within": 15,
         "outside": 1,
-        "reference only": 27,
+        "reference only": 26,
         "rust only": 13
       },
-      "samePixels": 43.432,
-      "referenceCapture": "run-w4aqddhn",
-      "rustCapture": "run-w4aqddhn",
+      "samePixels": 45.756,
+      "referenceCapture": "run-vtl50qwg",
+      "rustCapture": "run-vtl50qwg",
       "beforeReferenceCapture": "run-gf69k9dh",
       "beforeRustCapture": "run-gf69k9dh"
     },
@@ -1186,14 +1186,14 @@
         "rust only": 13
       },
       "after": {
-        "within": 14,
+        "within": 15,
         "outside": 1,
-        "reference only": 27,
+        "reference only": 26,
         "rust only": 13
       },
-      "samePixels": 40.989,
-      "referenceCapture": "run-n8xafu5v",
-      "rustCapture": "run-n8xafu5v",
+      "samePixels": 44.968,
+      "referenceCapture": "run-_2f8n4dw",
+      "rustCapture": "run-_2f8n4dw",
       "beforeReferenceCapture": "run-zpk166bb",
       "beforeRustCapture": "run-zpk166bb"
     },
@@ -1665,14 +1665,14 @@
         "rust only": 13
       },
       "after": {
-        "within": 14,
+        "within": 15,
         "outside": 1,
-        "reference only": 27,
+        "reference only": 26,
         "rust only": 13
       },
-      "samePixels": 40.9,
-      "referenceCapture": "run-n8xafu5v",
-      "rustCapture": "run-n8xafu5v",
+      "samePixels": 44.623,
+      "referenceCapture": "run-_2f8n4dw",
+      "rustCapture": "run-_2f8n4dw",
       "beforeReferenceCapture": "run-zpk166bb",
       "beforeRustCapture": "run-zpk166bb"
     },

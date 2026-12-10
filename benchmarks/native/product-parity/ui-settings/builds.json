@@ -271,6 +271,28 @@
         "Rust amplefile-engine": "0cf450afbc9fc14c52ca6ad12a95004067778ada820e13dcd670bfb54816b566",
         "Rust amplefile": "4d642b8c22b967d5b46839b49e9fd99af139e331479956df0fb845cd94bcd16b"
       }
+    },
+    "run-vtl50qwg": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "b1245dc15179a7c1b5b236af9fec17f287c91825",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "1af7316c33d9de0401082acf0ec278d4403d3d4aa5d9e966e4d0e3240cd4c476",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "6edf5f5b6d3c62f7f5a31646901b19f459b62b913f254e2938fb78c42971453f",
+        "Rust amplefile": "8158637ef24d82d9ef791b97d1ea565f5e35e4a78aab5acf82fd7930e611e943"
+      }
+    },
+    "run-_2f8n4dw": {
+      "reference_source": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+      "rust_worktree": "b1245dc15179a7c1b5b236af9fec17f287c91825",
+      "executables_sha256": {
+        "0.4.1 executable": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+        "Rust desktop": "1af7316c33d9de0401082acf0ec278d4403d3d4aa5d9e966e4d0e3240cd4c476",
+        "0.4.1 app.asar": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+        "Rust amplefile-engine": "6edf5f5b6d3c62f7f5a31646901b19f459b62b913f254e2938fb78c42971453f",
+        "Rust amplefile": "8158637ef24d82d9ef791b97d1ea565f5e35e4a78aab5acf82fd7930e611e943"
+      }
     }
   }
 }
