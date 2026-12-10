@@ -91,8 +91,10 @@ export async function inspectRepository(root) {
   }
   for (const file of documents) {
     const source = await read(file);
-    const prose = withoutCode(source);
-    for (const href of markdownDestinations(prose)) await checkLink(file, href);
+    // Vendored Markdown can link to files in its upstream repository.
+    if (!file.startsWith("vendor/")) {
+      for (const href of markdownDestinations(withoutCode(source))) await checkLink(file, href);
+    }
     // Dated releases retain the commands that were true at publication time.
     if (file.startsWith("docs/releases/")) continue;
     let folder = dirname(file);

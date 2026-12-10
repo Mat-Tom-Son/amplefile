@@ -10,7 +10,7 @@ use crate::appearance::{rgb, theme::Color};
 use crate::controls::{ControlFeedback, text_button};
 use crate::places::{bytes, friendly_date, kind_label};
 use crate::semantics::Description;
-use crate::views::{BLUE, caption, column, row, styled_glyph};
+use crate::views::{BLUE, caption, column, row};
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
 use amplefile_core::EntryKind;
 use amplefile_desktop::ui::{ColumnHeader, EmptyFiles, FileTile, ResultColumns, Ui, icons, tokens};
@@ -142,7 +142,7 @@ fn link_badge(grid: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(icons::glyph("open", width - tokens::SPACE_3))
+        .child(icons::glyph("file-link", width - tokens::SPACE_3))
 }
 
 impl FileManager {

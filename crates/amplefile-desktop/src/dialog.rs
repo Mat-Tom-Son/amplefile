@@ -1,5 +1,4 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
-use crate::appearance::theme::Color;
 use crate::semantics::{self, Description};
 use crate::{
     controls::Button,
@@ -7,15 +6,15 @@ use crate::{
     tabs::FileTabs,
 };
 use accesskit::Role;
+use amplefile_desktop::ui::{ButtonSize, DialogFrame, IconButton, IconButtonSize, tokens::*};
 use gpui::{
     AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
-    MouseButton, PaintCapture, PaintSnapshot, Render, SharedString, Window, actions, div,
-    prelude::*, px, relative,
+    MouseButton, PaintCapture, PaintSnapshot, Pixels, Render, SharedString, Window, actions, div,
+    prelude::*,
 };
 use gpui_component::{
-    Disableable, IconName, Root, Sizable, StyledExt,
+    Disableable, Root,
     button::ButtonVariant,
-    h_flex,
     input::{InputState, SelectAll},
     v_flex,
 };
@@ -54,13 +53,13 @@ pub struct FileDialog {
     title_close: bool,
     on_close: Option<OnClose>,
     settings: Option<Entity<crate::settings::Settings>>,
-    surface: Option<(f32, Option<f32>)>,
+    surface: Option<(Pixels, Option<Pixels>)>,
     blocked: Option<Rc<dyn Fn() -> bool>>,
-    sheet_top: Option<f32>,
+    sheet_top: Option<Pixels>,
     motion: DialogMotion,
     on_dismiss: Option<DismissFn>,
     on_back: Option<DismissFn>,
-    width: f32,
+    width: Pixels,
 }
 
 impl FileDialog {
@@ -86,18 +85,22 @@ impl FileDialog {
             motion: DialogMotion::Modal,
             on_dismiss: None,
             on_back: None,
-            width: 480.,
+            width: DIALOG_WIDTH,
         }
     }
 
     pub fn message(title: impl Into<SharedString>, message: impl Into<SharedString>) -> Self {
         let message = message.into();
         Self::new(title, move || {
-            semantics::text("message", message.to_string(), div().child(message.clone()))
+            semantics::text(
+                "message",
+                message.to_string(),
+                DialogFrame::paragraph(crate::appearance::ui(), message.clone()),
+            )
         })
     }
 
-    pub fn width(mut self, width: f32) -> Self {
+    pub fn width(mut self, width: Pixels) -> Self {
         self.width = width;
         self
     }
@@ -143,17 +146,17 @@ impl FileDialog {
         self
     }
 
-    pub fn surface(mut self, width: f32, height: f32) -> Self {
+    pub fn surface(mut self, width: Pixels, height: Pixels) -> Self {
         self.surface = Some((width, Some(height)));
         self
     }
 
-    pub fn custom_sheet(mut self, width: f32) -> Self {
+    pub fn custom_sheet(mut self, width: Pixels) -> Self {
         self.surface = Some((width, None));
         self
     }
 
-    pub fn anchored_sheet(mut self, width: f32, top: f32) -> Self {
+    pub fn anchored_sheet(mut self, width: Pixels, top: Pixels) -> Self {
         self.surface = Some((width, None));
         self.sheet_top = Some(top);
         self.motion = DialogMotion::Sheet;
@@ -493,7 +496,7 @@ fn backdrop_paint(opacity: f32, motion: DialogMotion) -> gpui::Div {
     } else {
         crate::appearance::modal_backdrop()
     };
-    let radius = px(if review { 3. } else { 2. });
+    let radius = if review { SPACE_3 } else { SPACE_2 };
     div()
         .absolute()
         .inset_0()
@@ -597,11 +600,15 @@ impl Render for DialogLayer {
                         }
                     }),
                 );
-            let width = (w.viewport_size().width - px(48.))
-                .min(px(dialog.surface.map_or(dialog.width, |(width, _)| width)))
-                .max(px(1.));
-            let top = w.viewport_size().height / 10.;
-            let mut card = v_flex()
+            let ui = crate::appearance::ui();
+            let available = w.viewport_size();
+            let width = (available.width - DIALOG_VIEWPORT_INSET)
+                .min(dialog.surface.map_or(dialog.width, |(width, _)| width))
+                .max(SPACE_1);
+            let max_height = (available.height - DIALOG_VIEWPORT_INSET).max(SPACE_1);
+            let mut card = ui
+                .metrics
+                .text(v_flex(), Text::Settings)
                 .id(("dialog-card", i))
                 .key_context("FileDialog")
                 .track_focus(&entry.focus)
@@ -612,38 +619,37 @@ impl Render for DialogLayer {
                     dialog.motion,
                 ))
                 .opacity(fraction)
-                .when(!crate::appearance::reduce_motion(), |card| {
+                .when(!ui.reduce_motion, |card| {
                     card.capture_paint(entry.card_paint.clone())
                 })
                 .w(width)
-                .when_some(dialog.sheet_top, |card, top| card.mt(px(top)))
-                .when_some(dialog.surface, |card, (_, height)| {
-                    let maximum = w.viewport_size().height - px(48.);
-                    card.max_h(maximum)
-                        .when_some(height, |card, height| card.h(px(height).min(maximum)))
-                })
+                .max_h(max_height)
+                .when_some(dialog.sheet_top, |card, top| card.mt(top))
+                .when_some(
+                    dialog.surface.and_then(|(_, height)| height),
+                    |card, height| card.h(height.min(max_height)),
+                )
                 .when(dialog.surface.is_none(), |card| {
-                    card.max_h(w.viewport_size().height - top - px(16.))
-                        .min_h(px(96.))
-                        .px(px(20.))
-                        .pt(px(18.))
-                        .pb(px(20.))
-                        .gap(px(14.))
-                        .bg(crate::appearance::rgb(Color::Card))
-                        .border_1()
-                        .border_color(crate::appearance::rgb(Color::CardBorder))
-                        .child(
-                            div()
-                                .font_semibold()
-                                .line_height(relative(1.))
-                                .child(dialog.title.clone()),
-                        )
+                    let close = (dialog.title_close || dialog.confirm.is_none()).then(|| {
+                        let label = format!("Close {}", dialog.title);
+                        let control = IconButton::new(ui, "close", label.clone(), "close")
+                            .size(IconButtonSize::DialogClose)
+                            .build();
+                        Description::new("close", Role::Button, label)
+                            .press(control, |_, w, cx| dismiss(w, cx))
+                    });
+                    let title =
+                        Description::new("dialog-title", Role::Heading, dialog.title.to_string())
+                            .wrap(div().child(dialog.title.clone()));
+                    DialogFrame::chrome(ui, card).child(DialogFrame::header(
+                        ui,
+                        title,
+                        close,
+                        dialog.confirm.is_some() && !dialog.title_close,
+                    ))
                 })
-                .rounded(crate::appearance::theme::DIALOG_RADIUS)
+                .map(DialogFrame::shell)
                 .font_family(crate::appearance::interface_family())
-                .text_size(px(crate::appearance::text_size()))
-                .overflow_hidden()
-                .shadow_xl()
                 .on_action(cx.listener(|s, _: &NextControl, w, cx| {
                     s.focus_control(Window::focus_next, w, cx);
                     cx.stop_propagation();
@@ -703,11 +709,10 @@ impl Render for DialogLayer {
                         }
                     })
                     .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
+                        DialogFrame::footer()
                             .child(
                                 Button::new("cancel")
+                                    .design(ButtonSize::Dialog)
                                     .accessible()
                                     .key_context("DialogCancel")
                                     .label("Cancel")
@@ -716,27 +721,24 @@ impl Render for DialogLayer {
                             )
                             .child(
                                 Button::new("confirm")
+                                    .design(ButtonSize::Dialog)
                                     .accessible()
                                     .label(label.clone())
                                     .disabled(!enabled)
                                     .command_variant(*variant)
+                                    .when(danger && enabled, |button| {
+                                        use crate::appearance::{is_light, theme};
+                                        button
+                                            .bg(gpui::rgb(if is_light() {
+                                                theme::LIGHT_DIALOG_DANGER
+                                            } else {
+                                                theme::DARK_DIALOG_DANGER
+                                            }))
+                                            .text_color(gpui::rgb(theme::ON_ACCENT))
+                                    })
                                     .on_click(move |_, w, cx| submit(w, cx)),
                             ),
                     );
-            }
-            if dialog.surface.is_none() && (dialog.title_close || dialog.confirm.is_none()) {
-                card = card.child(
-                    Button::new("close")
-                        .absolute()
-                        .top(px(14.))
-                        .right(px(14.))
-                        .small()
-                        .ghost()
-                        .child(gpui_component::Icon::new(IconName::Close))
-                        .accessible_as(Role::Button, format!("Close {}", dialog.title))
-                        .tooltip(format!("Close {}", dialog.title))
-                        .on_click(|_, w, cx| dismiss(w, cx)),
-                );
             }
             let card = if i == last {
                 Description::new(("modal", i), Role::Dialog, dialog.title.to_string())

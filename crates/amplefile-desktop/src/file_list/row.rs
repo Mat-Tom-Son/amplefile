@@ -30,12 +30,7 @@ fn entry_glyph(
     match artwork {
         EntryIcon::Folder(id) => {
             let style = id.as_ref().and_then(|id| styles.get(id));
-            let folder = if style.is_some_and(|style| style.icon.is_some()) {
-                styled_glyph(true, true, style, f32::from(size) * 1.16)
-            } else {
-                crate::views::file_folder_art(style, size)
-            };
-            folder
+            crate::views::file_folder_art(id.is_some(), style, size)
                 .when(badge, |glyph| glyph.child(link_badge(false)))
                 .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
                 .into_any_element()

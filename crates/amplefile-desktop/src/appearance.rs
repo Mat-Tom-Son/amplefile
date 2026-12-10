@@ -200,10 +200,6 @@ pub fn overlay_ui() -> amplefile_desktop::ui::Ui {
     ui
 }
 
-pub fn row_height() -> f32 {
-    f32::from(geometry().list_row())
-}
-
 pub fn file_ui() -> amplefile_desktop::ui::Ui {
     let mut ui = ui();
     if settings().accent == Accent::System {

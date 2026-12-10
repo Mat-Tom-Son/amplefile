@@ -4,7 +4,7 @@ use crate::{
     folder_panel::FolderStyle,
     views::{caption, styled_glyph},
 };
-use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, ButtonVariant, icons, tokens};
+use amplefile_desktop::ui::{Button as DesignButton, ButtonVariant};
 use gpui::Focusable as _;
 use gpui_component::{
     Selectable as _,
@@ -47,13 +47,18 @@ impl Customize {
 
     pub(super) fn identity(&self, cx: &Context<Self>) -> gpui::Div {
         let style = self.folder_style();
-        h_flex()
-            .gap(px(16.))
-            .child(styled_glyph(true, true, Some(&style), 84.))
+        let ui = crate::appearance::ui();
+        CustomizePane::identity(ui)
+            .child(CustomizePane::folder_preview(styled_glyph(
+                true,
+                true,
+                Some(&style),
+                f32::from(CUSTOMIZE_FOLDER_GLYPH),
+            )))
             .child(
                 v_flex()
                     .flex_1()
-                    .gap(px(5.))
+                    .gap(SPACE_5)
                     .child(
                         h_flex()
                             .justify_between()
@@ -65,18 +70,23 @@ impl Customize {
                         format!("Connected Folder name for {}", self.folder.name),
                         &self.name,
                         cx,
-                        Input::new(&self.name).disabled(self.name_save == FieldSave::Saving),
+                        Field::input(
+                            ui,
+                            FieldKind::Customize,
+                            Input::new(&self.name).disabled(self.name_save == FieldSave::Saving),
+                        ),
                     ))
                     .children(self.name_error.as_ref().map(|error| {
-                        h_flex().gap(px(4.)).child(caption(error.clone())).child(
+                        h_flex().gap(SPACE_4).child(caption(error.clone())).child(
                             Button::new("retry-folder-name")
+                                .design(ButtonSize::Compact)
                                 .label("Try Again")
                                 .accessible()
                                 .compact()
                                 .on_click(cx.listener(|view, _, w, cx| view.save_name(w, cx))),
                         )
                     }))
-                    .child(self.appearance_options(cx)),
+                    .child(h_flex().child(self.appearance_options(cx))),
             )
     }
 
@@ -85,8 +95,12 @@ impl Customize {
         let undo = self.can_undo;
         let reset = !self.appearance.is_null();
         Button::new("appearance-options")
-            .compact()
+            .design(ButtonSize::Settings)
             .label("Appearance Options")
+            .child(amplefile_desktop::ui::icons::glyph(
+                "chevron-down",
+                SMALL_ICON,
+            ))
             .accessible()
             .disabled(self.busy)
             .dropdown_menu("Appearance Options", move |menu, _, _| {
@@ -120,9 +134,28 @@ impl Customize {
     }
 
     pub(super) fn color_section(&self, cx: &Context<Self>) -> gpui::Div {
-        let current = self.folder_style().color;
-        let hex = format!("#{current:06X}");
         let ui = crate::appearance::ui();
+        let current = self.folder_style().color;
+        let presets = CustomizePane::color_grid().children(COLORS.into_iter().enumerate().map(
+            |(i, (label, color))| {
+                let active = color == current;
+                CustomizePane::color_control(ui, Button::new(("color", i)).ghost(), active)
+                    .without_press_scale()
+                    .feedback_timing(120, crate::motion::ease)
+                    .accessible_as(accesskit::Role::Button, format!("Use {label} Color"))
+                    .accessible_properties(move |node| node.set_toggled(active.into()))
+                    .selected(active)
+                    .disabled(self.busy)
+                    .child(CustomizePane::color_option(
+                        ui,
+                        label,
+                        gpui::rgb(color),
+                        active,
+                    ))
+                    .on_click(cx.listener(move |view, _, w, cx| view.set_color(color, w, cx)))
+            },
+        ));
+        let hex = format!("#{current:06X}");
         let picker = ColorPicker::new(&self.color);
         let focus = picker.focus_handle(cx);
         let activate: crate::semantics::Click = std::rc::Rc::new({
@@ -157,7 +190,7 @@ impl Customize {
             h_flex()
                 .id("custom-color-trigger")
                 .key_context("Dialog")
-                .gap(tokens::SPACE_8)
+                .gap(SPACE_8)
                 .child(
                     DesignButton::new(ui, "custom-color-value", hex)
                         .variant(ButtonVariant::Tool)
@@ -168,46 +201,8 @@ impl Customize {
                 )
                 .child(picker),
         );
-        v_flex()
-            .gap(tokens::SPACE_8)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Color"))
-            .child(h_flex().flex_wrap().gap(tokens::SPACE_5).children(
-                COLORS.into_iter().enumerate().map(|(i, (label, color))| {
-                    let active = color == current;
-                    Button::new(("color", i))
-                        .compact()
-                        .without_press_scale()
-                        .feedback_timing(120, crate::motion::ease)
-                        .accessible_as(accesskit::Role::Button, format!("Use {label} Color"))
-                        .accessible_properties(move |node| node.set_toggled(active.into()))
-                        .selected(active)
-                        .disabled(self.busy)
-                        .child(
-                            h_flex()
-                                .gap(tokens::SPACE_5)
-                                .child(
-                                    div()
-                                        .size(tokens::ICON)
-                                        .rounded_full()
-                                        .bg(gpui::rgb(color))
-                                        .flex()
-                                        .justify_center()
-                                        .items_center()
-                                        .when(active, |dot| {
-                                            dot.child(icons::glyph("check", tokens::SPACE_12))
-                                        }),
-                                )
-                                .child(label),
-                        )
-                        .on_click(cx.listener(move |view, _, w, cx| view.set_color(color, w, cx)))
-                }),
-            ))
-            .child(
-                h_flex()
-                    .justify_between()
-                    .child("Custom Color")
-                    .child(trigger),
-            )
+        let custom = SettingsRow::render(ui, "Custom Color", None, trigger, true);
+        SettingsRow::section(ui, "Color", Card::render(ui, [presets, custom]))
     }
 
     pub(super) fn export(&mut self, w: &Window, cx: &mut Context<Self>) {

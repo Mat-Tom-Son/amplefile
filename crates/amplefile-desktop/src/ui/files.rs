@@ -197,7 +197,7 @@ impl PathBar {
             .border_color(gpui::transparent_black())
             .focus(move |button| button.border_color(ui.palette.link))
             .hover(move |button| button.bg(ui.palette.hover).text_color(ui.palette.text))
-            .child(super::icons::glyph("folder-open", PATH_GO_TO_ICON))
+            .child(super::icons::glyph("go-to-folder", PATH_GO_TO_ICON))
     }
 
     pub fn segment(

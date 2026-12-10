@@ -317,7 +317,8 @@ def compile_report(work, themes, only, tolerance_path, publish, settings, driver
     provenance_path = work / "provenance.json"
     meta = json.loads(provenance_path.read_text()) if provenance_path.is_file() else provenance(work, settings)
     scale_path = work / "text-scale.json"
-    text_scale = json.loads(scale_path.read_text())["text_scale"] if scale_path.is_file() else 1.0
+    scale = json.loads(scale_path.read_text()) if scale_path.is_file() else {}
+    text_scale = float(scale.get("text_scale", scale.get("scale", 1.0)))
     lines = [
         "# Linux visual comparison", "",
         "0.4.1 is on the left. Rust is on the right. Both main windows use 1440 × 900 root pixels "

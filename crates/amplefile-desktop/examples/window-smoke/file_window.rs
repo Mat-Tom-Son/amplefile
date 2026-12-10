@@ -193,7 +193,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         fs::write(budget.join(format!("budget-{i:05}.txt")), "")?;
     }
     search("budget")?;
-    // Search scope belongs to the tab. Switch back from All Connected Folders.
+    // Search scope belongs to the tab. Switch back to the folder's scope.
     accessibility.activate(atspi::Role::ToggleButton, "“Budget”")?;
     accessibility.find(atspi::Role::StatusBar, "10,000+ items")?;
     capture(&id, evidence, "search-paused.png")?;

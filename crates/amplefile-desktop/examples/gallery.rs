@@ -3,13 +3,14 @@ use amplefile_desktop::ui::{
     BestMatch, Button, ButtonSize, ButtonVariant, Card, Chip, ColumnHeader, CompletionList,
     DialogFrame, Field, FieldKind, FileRow, FileTile, FolderTabs, IconButton, IconButtonSize,
     InfoRow, ItemInfo, ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow, NavRowKind, NoticeCard,
-    Palette, PathBar, PopoverSurface, PreviewFrame, SearchAsk, SearchMatch, SearchScope,
-    SectionHeader, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind, TrashBar, Ui, UpdateRow,
-    chat_heading_label, icons, tokens::*,
+    NumberField, Palette, PathBar, PathSheetFrame, PopoverSurface, PresetSwatch, PreviewFrame,
+    ProviderChoice, SearchAsk, SearchMatch, SearchScope, SectionHeader, SegmentedControl, Select,
+    SettingsPane, SettingsRow, ShortcutRow, Toggle, ToolGroup, Tooltip, TourCard, TourCardKind,
+    TrashBar, Ui, UpdateRow, chat_heading_label, icons, tokens::*,
 };
 use gpui::{
-    App, Application, Bounds, Div, Render, Rgba, Window, WindowBounds, WindowOptions, div,
-    prelude::*, px, size,
+    App, Application, Bounds, Div, Render, Rgba, ScrollHandle, Window, WindowBounds, WindowOptions,
+    div, prelude::*, px, size,
 };
 use serde_json::Value;
 
@@ -235,7 +236,9 @@ impl Gallery {
             .child(NavRow::render(
                 ui,
                 "chat",
-                NavRowKind::Chat,
+                NavRowKind::Chat {
+                    reserve_action: false,
+                },
                 false,
                 icons::glyph("chat", ICON).text_color(ui.palette.link),
                 div()
@@ -414,17 +417,11 @@ impl Gallery {
                 IconButton::new(ui, "close-dialog", "Close", "close")
                     .size(IconButtonSize::DialogClose)
                     .build(),
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(SPACE_6)
-                    .child(ui.ellipsis("Name", Text::Compact))
-                    .child(Field::render(
-                        ui,
-                        FieldKind::Dialog,
-                        "Project Notes",
-                        None::<Div>,
-                    )),
+                DialogFrame::labeled_field(
+                    ui,
+                    "Name",
+                    Field::render(ui, FieldKind::Dialog, "Project Notes", None::<Div>),
+                ),
                 [
                     Button::new(ui, "cancel-dialog", "Cancel")
                         .size(ButtonSize::Dialog)
@@ -613,10 +610,174 @@ impl Gallery {
                     ),
             )
     }
+
+    fn settings(&self) -> impl IntoElement {
+        let ui = self.ui;
+        let scroll = ScrollHandle::new();
+        let close = || {
+            IconButton::new(ui, "close-settings", "Close Settings", "close")
+                .size(IconButtonSize::SettingsClose)
+                .build()
+        };
+        let select = Select::style(
+            ui,
+            div()
+                .flex()
+                .items_center()
+                .child(Select::label(ui, "Standard")),
+        )
+        .w(SETTINGS_SELECT_WIDTH);
+        let segments = SegmentedControl::layout(ui)
+            .child(SegmentedControl::segment(ui, div(), true).child("Light"))
+            .child(SegmentedControl::segment(ui, div(), false).child("Dark"));
+        let style_card = Card::render(
+            ui,
+            [
+                SettingsRow::render(ui, "Color Mode", None, segments, false),
+                SettingsRow::render(
+                    ui,
+                    "Text Size",
+                    Some("Interface text and controls".into()),
+                    select,
+                    true,
+                ),
+            ],
+        );
+        let style = SettingsRow::section(ui, "Interface", style_card);
+        let keys = ShortcutRow::render(ui, "Go to Folder", ShortcutRow::key(ui, "Ctrl"), false);
+        let retention = SettingsRow::render(
+            ui,
+            "Keep Deleted Items",
+            None,
+            NumberField::render(
+                ui,
+                NumberField::input(ui, div().flex().items_center().child("30")),
+                false,
+                |_, _, _| {},
+            ),
+            false,
+        );
+        let preset = PresetSwatch::layout(
+            ui,
+            "Original",
+            true,
+            PresetSwatch::control(ui, "preset-original", self.paper, true).child(
+                PresetSwatch::artwork(self.panel, ui.palette.accent, ui.palette.text),
+            ),
+        );
+        let body = SettingsPane::body(&scroll)
+            .child(style)
+            .child(SettingsRow::section(
+                ui,
+                "Other Apps",
+                SettingsRow::list_panel(
+                    ui,
+                    Card::render(
+                        ui,
+                        [SettingsRow::list_item(
+                            ui,
+                            "Show Files from Other Apps",
+                            SettingsRow::list_note(ui, "Off: Files shows them."),
+                            SettingsRow::list_actions().child("Off").child(
+                                Button::new(ui, "file-manager-action", "Turn On")
+                                    .size(ButtonSize::Settings)
+                                    .variant(ButtonVariant::Primary)
+                                    .build(),
+                            ),
+                            false,
+                        )],
+                    ),
+                ),
+            ))
+            .child(keys)
+            .child(retention)
+            .child(preset)
+            .child(Card::render(
+                ui,
+                [ProviderChoice::button(ui, "provider-choice", false, false)
+                    .child(ProviderChoice::label(
+                        ui,
+                        "Claude Code",
+                        "Not Installed",
+                        None,
+                    ))
+                    .child(icons::glyph("chevron", SMALL_ICON))],
+            ));
+        let pane = SettingsPane::frame(ui, false, self.panel)
+            .h(SETTINGS_HEIGHT)
+            .child(SettingsPane::rail(
+                ui,
+                false,
+                self.sidebar,
+                SettingsPane::tabs(&scroll, false)
+                    .child(SettingsPane::tab(
+                        ui,
+                        "appearance",
+                        "Appearance",
+                        "appearance",
+                        true,
+                        false,
+                    ))
+                    .child(SettingsPane::tab(
+                        ui,
+                        "models",
+                        "AI Models",
+                        "models",
+                        false,
+                        false,
+                    )),
+                close(),
+            ))
+            .child(SettingsPane::content(
+                ui,
+                "Appearance",
+                Some(close()),
+                body,
+                div(),
+            ));
+        div()
+            .id("settings-gallery")
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_y_scroll()
+            .p(SPACE_12)
+            .gap(SPACE_12)
+            .child(pane)
+            .child(
+                PathSheetFrame::layout(ui, SETTINGS_HEIGHT)
+                    .w(PATH_SHEET_WIDTH)
+                    .child(Field::render(
+                        ui,
+                        FieldKind::Path,
+                        ui.ellipsis("~/Documents", Text::Heading),
+                        Some(
+                            IconButton::new(ui, "clear", "Clear", "close")
+                                .size(IconButtonSize::PathClear)
+                                .build(),
+                        ),
+                    ))
+                    .child(PathSheetFrame::list("paths", &scroll, self.panel).child(
+                        PathSheetFrame::option(
+                            ui,
+                            "path",
+                            "Documents",
+                            "/home/sample/Documents",
+                            icons::glyph("folder", PathSheetFrame::icon_size(ui, true).width),
+                            true,
+                        ),
+                    ))
+                    .child(PathSheetFrame::message(
+                        ui,
+                        "Tab completes a name · Return opens it",
+                    )),
+            )
+    }
 }
 
 impl Render for Gallery {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = std::env::args().any(|argument| argument == "--settings");
         self.ui
             .metrics
             .text(
@@ -627,8 +788,11 @@ impl Render for Gallery {
                     .text_color(self.ui.palette.text),
                 Text::Body,
             )
-            .when(self.file_content, |root| root.child(self.files()))
-            .when(!self.file_content, |root| {
+            .when(settings, |root| root.child(self.settings()))
+            .when(!settings && self.file_content, |root| {
+                root.child(self.files())
+            })
+            .when(!settings && !self.file_content, |root| {
                 root.child(self.sidebar())
                     .child(self.commands())
                     .child(self.info())
@@ -646,7 +810,12 @@ fn main() {
         .with_assets(icons::Icons)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
-            let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
+            let height = if std::env::args().any(|argument| argument == "--settings") {
+                830.
+            } else {
+                720.
+            };
+            let bounds = Bounds::centered(None, size(px(1080.), px(height)), cx);
             if let Err(error) = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),

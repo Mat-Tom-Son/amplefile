@@ -1,5 +1,9 @@
 use super::*;
 use crate::appearance::theme::Color;
+use amplefile_desktop::ui::{
+    SettingsRow,
+    tokens::{SETTINGS_COMMAND_WIDTH, SPACE_12, SPACE_30},
+};
 use amplefile_platform::linux_file_manager::{
     LinuxFileManager, Setting, ShowFiles, ShowFilesState,
 };
@@ -170,86 +174,68 @@ fn show_files_row(
     let toggle = view
         .as_ref()
         .and_then(|(_, _, checked)| amplefile_core::identity::RELEASED_LINUX.then_some(!checked));
-    crate::semantics::Description::new("show-files-settings", accesskit::Role::Group, LABEL).wrap(
-        gpui::div()
-            .p_3()
-            .flex()
-            .gap_3()
-            .items_center()
-            .child(
-                gpui::div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .min_w_0()
-                    .flex_1()
-                    .child(
-                        gpui::div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(LABEL),
-                    )
-                    .child(crate::semantics::text(
-                        "show-files-description",
-                        DESCRIPTION,
-                        crate::settings::note(DESCRIPTION),
-                    ))
-                    .when_some(view, |row, (detail, warning, _)| {
-                        row.child(
-                            crate::semantics::Description::new(
-                                "show-files-detail",
-                                accesskit::Role::Status,
-                                detail.clone(),
-                            )
-                            .properties(|node| node.set_live(accesskit::Live::Polite))
-                            .wrap(
-                                crate::settings::note(detail).when(warning, |line| {
-                                    line.text_color(crate::appearance::rgb(Color::DangerText))
-                                }),
-                            ),
-                        )
-                    })
-                    .when_some(error, |row, error| {
-                        row.child(
-                            crate::semantics::Description::new(
-                                "show-files-error",
-                                accesskit::Role::Alert,
-                                error.to_owned(),
-                            )
-                            .properties(|node| node.set_live(accesskit::Live::Assertive))
-                            .wrap(
-                                crate::settings::note(error.to_owned())
-                                    .text_color(crate::appearance::rgb(Color::DangerText)),
-                            ),
-                        )
-                    })
-                    .when(!amplefile_core::identity::RELEASED_LINUX, |row| {
-                        row.child(crate::semantics::text(
-                            "show-files-release-note",
-                            release_note,
-                            crate::settings::note(release_note),
-                        ))
-                    }),
-            )
-            .child(crate::semantics::text(
-                "show-files-state",
-                state,
-                gpui::div().child(state),
-            ))
-            .when_some(toggle, |row, enabled| {
-                row.child(
-                    crate::settings::settings_action(
-                        "toggle-show-files",
-                        if enabled { "Turn On" } else { "Turn Off" },
-                    )
-                    .w(px(120.0))
-                    .flex_shrink_0()
-                    .disabled(busy)
-                    .on_click(
-                        cx.listener(move |s, _, _, cx| change(s, SHOW_FILES_INDEX, enabled, cx)),
-                    ),
+    let ui = crate::appearance::ui();
+    let details = SettingsRow::list_details()
+        .child(crate::semantics::text(
+            "show-files-description",
+            DESCRIPTION,
+            SettingsRow::list_note(ui, DESCRIPTION),
+        ))
+        .when_some(view, |row, (detail, warning, _)| {
+            row.child(
+                crate::semantics::Description::new(
+                    "show-files-detail",
+                    accesskit::Role::Status,
+                    detail.clone(),
                 )
-            }),
-    )
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(SettingsRow::list_note(ui, detail).when(warning, |line| {
+                    line.text_color(crate::appearance::rgb(Color::DangerText))
+                })),
+            )
+        })
+        .when_some(error, |row, error| {
+            row.child(
+                crate::semantics::Description::new(
+                    "show-files-error",
+                    accesskit::Role::Alert,
+                    error.to_owned(),
+                )
+                .properties(|node| node.set_live(accesskit::Live::Assertive))
+                .wrap(
+                    SettingsRow::list_note(ui, error.to_owned())
+                        .text_color(crate::appearance::rgb(Color::DangerText)),
+                ),
+            )
+        })
+        .when(!amplefile_core::identity::RELEASED_LINUX, |row| {
+            row.child(crate::semantics::text(
+                "show-files-release-note",
+                release_note,
+                SettingsRow::list_note(ui, release_note),
+            ))
+        });
+    let actions = SettingsRow::list_actions()
+        .child(crate::semantics::text(
+            "show-files-state",
+            state,
+            gpui::div().child(state),
+        ))
+        .when_some(toggle, |row, enabled| {
+            row.child(
+                crate::settings::settings_action(
+                    "toggle-show-files",
+                    if enabled { "Turn On" } else { "Turn Off" },
+                )
+                .when(enabled, |button| button.primary())
+                .w(SETTINGS_COMMAND_WIDTH)
+                .flex_shrink_0()
+                .disabled(busy)
+                .on_click(cx.listener(move |s, _, _, cx| change(s, SHOW_FILES_INDEX, enabled, cx))),
+            )
+        });
+    crate::semantics::Description::new("show-files-settings", accesskit::Role::Group, LABEL)
+        .wrap(SettingsRow::list_item(ui, LABEL, details, actions, false))
 }
 #[derive(Default)]
 pub(super) struct Feedback {
@@ -318,17 +304,13 @@ pub fn render(
 ) -> gpui::Div {
     use gpui::div;
     use gpui_component::Disableable;
+    let ui = crate::appearance::ui();
     let known = settings.data.is_object();
-    let mut block = div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(if amplefile_core::identity::RELEASED_LINUX {
-            "Choose how other apps can use AmpleFile."
-        } else {
-            "Choose how other apps can use this preview."
-        })
-        .child(crate::settings::settings_heading("Other Apps"));
+    let intro = if amplefile_core::identity::RELEASED_LINUX {
+        "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here."
+    } else {
+        "Choose how other apps can use this preview."
+    };
     let show_files = settings
         .data
         .get("showFiles")
@@ -372,21 +354,13 @@ pub fn render(
                     && settings.file_manager_feedback.picker_changed)
                     .then(|| "Your choice takes effect at your next sign-in.".into())
             });
-        let mut text = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .min_w_0()
-            .w_0()
-            .flex_1()
-            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
-            .child(crate::settings::note(description));
+        let mut text = SettingsRow::list_details().child(SettingsRow::list_note(ui, description));
         if let Some(d) = detail {
             let warning = row.disabled(&settings.data);
             text = text.child(crate::semantics::text(
                 ("file-manager-detail", index),
                 d.clone(),
-                crate::settings::note(d).when(warning, |line| {
+                SettingsRow::list_note(ui, d).when(warning, |line| {
                     line.text_color(crate::appearance::rgb(Color::DangerText))
                 }),
             ));
@@ -402,54 +376,61 @@ pub fn render(
                 )
                 .properties(|node| node.set_live(accesskit::Live::Assertive))
                 .wrap(
-                    crate::settings::note(error.clone())
+                    SettingsRow::list_note(ui, error.clone())
                         .text_color(crate::appearance::rgb(Color::DangerText)),
                 ),
             );
         }
-        card =
-            card.child(
-                crate::semantics::Description::new(
-                    ("file-manager-row", index),
-                    accesskit::Role::Group,
-                    format!("{label} settings"),
+        let actions = SettingsRow::list_actions()
+            .child(crate::semantics::text(
+                ("file-manager-state", index),
+                state,
+                div().child(state),
+            ))
+            .when(known, |row_view| {
+                row_view.child(
+                    crate::settings::settings_action(
+                        ("desktop-setting", index),
+                        if enabled { "Turn Off" } else { "Turn On" },
+                    )
+                    .when(
+                        !enabled && matches!(row.setting, Setting::OpenFolders),
+                        |button| button.primary(),
+                    )
+                    .w(SETTINGS_COMMAND_WIDTH)
+                    .flex_shrink_0()
+                    .disabled(settings.busy || row.disabled(&settings.data))
+                    .accessible_as(accesskit::Role::Switch, label)
+                    .accessible_properties(move |node| {
+                        node.set_toggled(enabled.into());
+                        node.set_description(description);
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx))),
                 )
-                .wrap(
-                    div()
-                        .p_3()
-                        .flex()
-                        .gap_3()
-                        .items_center()
-                        .child(text)
-                        .child(crate::semantics::text(
-                            ("file-manager-state", index),
-                            state,
-                            div().child(state),
-                        ))
-                        .when(known, |row_view| {
-                            row_view.child(
-                                crate::settings::settings_action(
-                                    ("desktop-setting", index),
-                                    if enabled { "Turn Off" } else { "Turn On" },
-                                )
-                                .w(px(120.))
-                                .flex_shrink_0()
-                                .disabled(settings.busy || row.disabled(&settings.data))
-                                .accessible_as(accesskit::Role::Switch, label)
-                                .accessible_properties(move |node| {
-                                    node.set_toggled(enabled.into());
-                                    node.set_description(description);
-                                })
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| change(this, index, !enabled, cx),
-                                )),
-                            )
-                        }),
-                ),
-            );
+            });
+        card = card.child(
+            crate::semantics::Description::new(
+                ("file-manager-row", index),
+                accesskit::Role::Group,
+                format!("{label} settings"),
+            )
+            .wrap(SettingsRow::list_item(ui, label, text, actions, true)),
+        );
     }
-    block = block.child(card);
-    block
+    div()
+        .flex()
+        .flex_col()
+        .gap(SPACE_30)
+        .child(crate::semantics::text(
+            "file-manager-intro",
+            intro,
+            crate::settings::note(intro).my(SPACE_12),
+        ))
+        .child(SettingsRow::section(
+            ui,
+            "Other Apps",
+            SettingsRow::list_panel(ui, card),
+        ))
 }
 pub(super) fn observe(version: u64, cx: &mut Context<crate::settings::Settings>) {
     let Ok(manager) = service(cx) else { return };

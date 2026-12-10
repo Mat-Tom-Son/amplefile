@@ -1,5 +1,4 @@
 use super::*;
-use crate::appearance::theme::Color;
 use crate::connected_folder_icons::{self as catalog, Icon, PAGE_SIZE};
 use amplefile_desktop::ui::{icons, tokens};
 use gpui::SharedString;
@@ -94,48 +93,66 @@ impl Picker {
         &self.results[start..(start + PAGE_SIZE).min(self.results.len())]
     }
 
-    pub fn render(&self, view: &Customize, cx: &Context<Customize>) -> gpui::Div {
-        let selected = view.selected_icon();
-        let mut grid = h_flex().flex_wrap().gap(px(4.));
+    pub fn render(
+        &self,
+        view: &Customize,
+        viewport: gpui::Pixels,
+        cx: &Context<Customize>,
+    ) -> gpui::Div {
+        let ui = crate::appearance::ui();
+        let selected = view.selected_icon().unwrap_or("folder");
+        let mut grid = CustomizePane::icon_grid(viewport);
         for &icon in self.visible() {
-            let active = selected == Some(icon.name.as_str());
+            let active = selected == icon.name.as_str();
             grid = grid.child(
-                Button::new(SharedString::from(icon.name.clone()))
-                    .size(px(32.))
-                    .accessible_as(accesskit::Role::Button, format!("Use {} Icon", icon.label))
-                    .accessible_properties(move |node| node.set_toggled(active.into()))
-                    .tooltip(icon.label.clone())
-                    .selected(active)
-                    .disabled(view.busy)
-                    .child(catalog::glyph(
-                        &icon.name,
-                        active,
-                        20.,
-                        crate::appearance::rgb(Color::Text),
-                    ))
-                    .on_click(cx.listener(move |view, _, w, cx| view.set_icon(&icon.name, w, cx))),
+                CustomizePane::icon_cell(
+                    Button::new(SharedString::from(icon.name.clone())).ghost(),
+                )
+                .accessible_as(accesskit::Role::Button, format!("Use {} Icon", icon.label))
+                .accessible_properties(move |node| node.set_toggled(active.into()))
+                .tooltip(icon.label.clone())
+                .selected(active)
+                .disabled(view.busy)
+                .child(catalog::glyph(
+                    &icon.name,
+                    active,
+                    f32::from(CUSTOMIZE_ICON_SIZE),
+                    if active {
+                        ui.palette.link
+                    } else {
+                        ui.palette.muted
+                    },
+                ))
+                .on_click(cx.listener(move |view, _, w, cx| view.set_icon(&icon.name, w, cx))),
             );
         }
         if self.visible().is_empty() {
             grid = grid.child(crate::views::caption("No Icons Found"));
         }
-        v_flex()
-            .gap(px(7.))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Icon"))
+        let content = v_flex()
+            .gap(SPACE_10)
+            .px(SPACE_14)
+            .py(SPACE_12)
             .child(crate::semantics::input(
                 "connected-folder-icon-search",
                 "Search Connected Folder icons",
                 &self.search,
                 cx,
-                Input::new(&self.search),
+                Field::input(
+                    ui,
+                    FieldKind::Customize,
+                    Input::new(&self.search)
+                        .prefix(icons::glyph("search", SMALL_ICON).text_color(ui.palette.subtle)),
+                ),
             ))
             .child(
                 h_flex()
                     .flex_wrap()
-                    .gap(px(4.))
+                    .gap(SPACE_4)
                     .children(catalog::groups().iter().map(|group| {
                         Button::new(SharedString::from(group.id.clone()))
-                            .compact()
+                            .ghost()
+                            .design(ButtonSize::Compact)
                             .label(group.label.clone())
                             .accessible()
                             .accessible_properties({
@@ -152,8 +169,8 @@ impl Picker {
             .when(self.pages() > 1, |body| {
                 body.child(
                     h_flex()
-                        .justify_end()
-                        .gap(px(6.))
+                        .justify_center()
+                        .gap(SPACE_8)
                         .child(
                             Button::new("previous-icon-page")
                                 .child(icons::glyph("back", tokens::SMALL_ICON))
@@ -182,7 +199,8 @@ impl Picker {
                                 })),
                         ),
                 )
-            })
+            });
+        SettingsRow::section(ui, "Icon", Card::render(ui, [content]))
     }
 
     pub fn next(&mut self) {

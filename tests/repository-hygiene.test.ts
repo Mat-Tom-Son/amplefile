@@ -24,10 +24,13 @@ async function fixture(t: TestContext) {
   await write("CONTRIBUTING.md", "[Docs](docs/README.md)\n");
   await write("docs/README.md", "# Docs\n");
   await write("package.json", JSON.stringify({ scripts: { check: "node check.mjs" } }));
+  await write("scripts/check-ui-geometry.py", await readFile(new URL("../scripts/check-ui-geometry.py", import.meta.url), "utf8"));
+  await write("scripts/ui-geometry-allowlist.json", "{}\n");
   await write(".agents/skills/alpha/SKILL.md", "---\nname: alpha\ndescription: Example workflow\n---\n# Alpha\n");
   await mkdir(join(root, ".claude/skills"), { recursive: true });
   await symlink("../../.agents/skills/alpha", join(root, ".claude/skills/alpha"));
   git("add", ".");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "Seed fixture");
   return { root, write, git, check: () => inspectRepository(root) };
 }
 
@@ -96,6 +99,19 @@ test("heading anchors follow GitHub slugs, including repeats, outside archived a
   for (const anchor of ["docs/guide.md#skills-extensions", "docs/guide.md#setup-2", "docs/guide.md#not-a-heading", "#missing"]) {
     assert.ok(problems.includes(`missing heading anchor ${anchor}`), `${anchor} should be reported:\n${problems}`);
   }
+});
+
+test("Markdown link checks skip vendored sources and still validate repository docs", async (t) => {
+  const f = await fixture(t);
+  await f.write("vendor/decoder/README.md", "# Decoder\n[Upstream CI](.github/workflows/check.yml)\n[Setup](#upstream-setup)\n");
+  await f.write("docs/README.md", "[Decoder](../vendor/decoder/README.md#decoder)\n");
+  assert.deepEqual((await f.check()).problems, []);
+
+  await f.write("docs/README.md", "[Missing](missing.md)\n[Decoder](../vendor/decoder/README.md#missing)\n");
+  assert.deepEqual((await f.check()).problems, [
+    "docs/README.md: missing repository link missing.md",
+    "docs/README.md: missing heading anchor vendor/decoder/README.md#missing",
+  ]);
 });
 
 test("documented npm commands respect package scope and retain dated release history", async (t) => {

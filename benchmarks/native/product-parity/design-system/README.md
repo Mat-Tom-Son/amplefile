@@ -7,6 +7,9 @@ The existing Appearance roles supply the app colors.
 The sidebar alignment round adds four pairs from a shared Research Atlas
 profile and a 2 px horizontal geometry gate. [Sidebar alignment](sidebar/README.md)
 
+The glyph and vertical rhythm round measures both axes and adds paired
+2× crops at both text sizes. [Glyph and layout evidence](glyphs/README.md)
+
 ## Release contract
 
 [Computed geometry](linux-0.4.1-geometry.json) records each matching element
@@ -113,6 +116,113 @@ The archive is [Microsoft Fluent UI React Icons 2.0.333](https://registry.npmjs.
 distributed under the [MIT license](../../../../crates/amplefile-desktop/assets/LICENSE).
 Its SHA-256 is
 `5e2b66658efed7583d84dd83930f99ee347590364b71f786f71380f336d5d1f8`.
+
+## Released glyphs
+
+The `linux-0.4.1` renderer uses both Fluent components and inline SVG.
+`components/chrome/icons.tsx` chooses the 16 px drawing for sizes of 16 px
+or smaller. A control that renders a named 20 px component into a 16 px
+box still uses that 20 px drawing. The table distinguishes the component
+variant from the size of its box.
+
+| Rust icon ID | 0.4.1 drawing or shared asset | Surface or provenance |
+| --- | --- | --- |
+| `agent-new-chat` | `Compose16Regular` | Popover New Chat via SquarePen |
+| `appearance` | `PaintBrush20Regular` |  |
+| `arrow-down` | `ArrowDown16Regular` |  |
+| `arrow-up` | `ArrowUp16Regular` |  |
+| `automations` | `Flash20Regular` |  |
+| `back` | `ChevronLeft16Regular` | Toolbar ChevronLeft size 16 |
+| `back-20` | `ChevronLeft20Regular` | Worker panel back |
+| `caret-right` | `FileManagerSidebar disclosure` | `FileManagerSidebar.tsx` |
+| `chat` | `Chat16Regular` |  |
+| `chat-archive` | `Archive16Regular` |  |
+| `check` | `Checkmark16Regular` |  |
+| `check-20` | `Checkmark20Regular` | Copied message and source text |
+| `check-circle` | `CheckmarkCircle16Filled` | Smart Search ready |
+| `checkbox-checked` | `CheckboxChecked16Regular` | Rust chooser and confirmation glyph |
+| `checkbox-unchecked` | `CheckboxUnchecked16Regular` | Rust chooser and confirmation glyph |
+| `chevron` | `ChevronRight16Regular` |  |
+| `chevron-down` | `ChevronDown16Regular` |  |
+| `chevron-up` | `ChevronUp16Regular` |  |
+| `clock` | `Clock16Filled` | Smart Search waiting |
+| `close` | `Dismiss16Regular` |  |
+| `close-12` | `Dismiss12Regular` | Tab close and Go to Folder clear |
+| `close-20` | `Dismiss20Regular` | Settings and Customize close |
+| `connect` | `PlugConnected20Regular` |  |
+| `copy` | `Copy20Regular` |  |
+| `desktop` | `Desktop20Regular` |  |
+| `dismiss-circle` | `DismissCircle16Filled` | Smart Search problem |
+| `documents` | `Document16Regular` |  |
+| `downloads` | `ArrowDownload16Regular` |  |
+| `drive` | `HardDrive16Regular` | Generic drive asset |
+| `eject` | `EjectGlyph` | `file-manager-glyphs.tsx` |
+| `file-link` | `EntryIcon` link arrow | `FileEntries.tsx` |
+| `folder` | `Folder16Regular` |  |
+| `folder-open` | `FolderOpen20Regular` | Settings File Manager page |
+| `forward` | `ChevronRight16Regular` | Toolbar ChevronRight size 16 and path separator |
+| `go-to-folder` | `FolderArrowRight16Regular` | File window path bar |
+| `grid` | `Grid20Regular` |  |
+| `history` | `History16Regular` |  |
+| `home` | `Home16Regular` |  |
+| `info` | `Info20Regular` |  |
+| `keyboard` | `Keyboard20Regular` |  |
+| `list` | `TextBulletListLtr20Regular` |  |
+| `message-send` | `FileManagerComposer send` | `FileManagerPanel.tsx` |
+| `model-arrows` | `ChevronUpDown16Regular` | GPUI toolkit compatibility alias |
+| `models` | `Sparkle20Regular` |  |
+| `more` | `MoreHorizontal20Regular` | Toolbar Action |
+| `more-16` | `MoreHorizontal16Regular` | WorkerChats row actions |
+| `notice-error` | `ErrorCircle16Filled` | Error toast |
+| `notice-info` | `Info16Filled` | Info toast |
+| `notice-success` | `CheckmarkCircle16Filled` | Success toast |
+| `open` | `Open16Regular` | Shared toolkit asset |
+| `options` | `Options16Regular` |  |
+| `panel` | `PanelRight20Regular` |  |
+| `pause-circle` | `PauseCircle16Filled` | Smart Search paused |
+| `pictures` | `Image16Regular` |  |
+| `place-desktop` | `StandardFolderGlyph(desktop)` | `file-manager-glyphs.tsx` |
+| `place-documents` | `StandardFolderGlyph(documents)` | `file-manager-glyphs.tsx` |
+| `place-downloads` | `StandardFolderGlyph(downloads)` | `file-manager-glyphs.tsx` |
+| `place-drive` | `DriveGlyph, fixed disk` | `file-manager-glyphs.tsx` |
+| `place-folder` | `StandardFolderGlyph(folder)` | `file-manager-glyphs.tsx` |
+| `place-home` | `StandardFolderGlyph(home)` | `file-manager-glyphs.tsx` |
+| `place-icloud` | `StandardFolderGlyph(icloud)` | `file-manager-glyphs.tsx` |
+| `place-pictures` | `StandardFolderGlyph(pictures)` | `file-manager-glyphs.tsx` |
+| `place-recents` | `RecentsGlyph` | `file-manager-glyphs.tsx` |
+| `place-removable-drive` | `DriveGlyph, removable disk` | `file-manager-glyphs.tsx` |
+| `place-settings` | `SettingsGlyph` | `file-manager-glyphs.tsx` |
+| `place-trash` | `TrashGlyph` | `file-manager-glyphs.tsx` |
+| `plus` | `Add16Regular` |  |
+| `providers` | `PlugConnected20Regular` |  |
+| `refresh` | `ArrowClockwise20Regular` |  |
+| `search` | `Search16Regular` | File window Search size 16 |
+| `search-20` | `Search20Regular` | Settings Search page |
+| `send` | `ArrowUp16Regular` | Standalone and Worker Chat Composer ArrowUp |
+| `settings` | `Settings16Regular` |  |
+| `sparkle` | `Sparkle16Regular` |  |
+| `spinner` | `SpinnerIos16Regular` | Loading via Loader2 at 16 px or smaller |
+| `stop` | `Square16Regular` | Chat Composer Square |
+| `subtract-circle` | `SubtractCircle16Filled` | Smart Search off |
+| `suggest-chat` | `FileManagerComposer suggestion bubble` | `FileManagerPanel.tsx` |
+| `sync-16` | `ArrowSync16Regular` | FileOperationsTray artwork |
+| `terminal` | `WindowConsole20Regular` |  |
+| `trash` | `Delete20Regular` |  |
+| `update-hide` | `HarnessUpdate` dismiss mark | `panes/HarnessUpdate.tsx` |
+| `warning` | `Warning16Filled` | Smart Search attention |
+| `window-close` | `WindowButtonIcon(close)` | `chrome/DesktopTitleBar.tsx` |
+| `window-maximize` | `WindowButtonIcon(maximize)` | `chrome/DesktopTitleBar.tsx` |
+| `window-minimize` | `WindowButtonIcon(minimize)` | `chrome/DesktopTitleBar.tsx` |
+| `window-restore` | `WindowButtonIcon(restore)` | `chrome/DesktopTitleBar.tsx` |
+
+The renderer audit also traced Connected Folder symbols to the
+filled and regular Fluent variants in `connected-folder-icons.ts`.
+File-type marks use the separate `vs:…` atlas in the file tree and CSS
+Finder-inspired drawings in `FileEntries.tsx`. They are independent of
+this control-icon catalog. The file list retains the file-icon lane’s
+artwork and classification.
+The [renderer inventory](glyphs/release-fluent-inventory.tsv) lists the exact
+Fluent import names by source file, including symbols offered in Customize.
 
 ## Pilot measurements
 

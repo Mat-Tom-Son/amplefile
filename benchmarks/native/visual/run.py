@@ -11,11 +11,12 @@ import sys
 import tempfile
 import time
 
-from fixture import HERE, STANDARD, prepare, seed_release, write_json
+from fixture import HERE, STANDARD, prepare, seed_file_manager, seed_release, write_json
 
 ROOT = HERE.parents[2]
 TARGET = ROOT / "target" / "visual"
 SCREEN = "-noreset -screen 0 1440x900x24 -dpi 96"
+COLD_STATES = {"first-launch", "connect-ai"}
 
 
 def environment(profile, tmp, settings):
@@ -100,7 +101,7 @@ def inner(theme, build, phase, profile, source, output, only, text_size):
                     row.showing and on_screen(row.box) for row in journey.rows()) >= 3,
                     seconds=max(18, startup_timeout))
                 if phase == "cold":
-                    journey.capture("first-launch", "Start Tour", focus=False)
+                    journey.run_cold()
                 elif phase == "states":
                     journey.run()
             except RuntimeError as error:
@@ -162,8 +163,8 @@ def compare_run(work, themes, only, args, settings, failed):
 
 
 def capture_states(profile, snapshot, source, theme, build, output, settings, only, states, text_size):
-    wanted = (only or set(states)) - {"first-launch"}
-    pending = only
+    wanted = (only or set(states)) - COLD_STATES
+    pending = only - COLD_STATES
     for attempt in range(3):
         shutil.rmtree(profile)
         shutil.copytree(snapshot, profile, symlinks=True)
@@ -183,8 +184,11 @@ def prepare_seed(profile, source, theme, output, settings, only, text_size):
     for attempt in range(3):
         prepare(profile, theme, seeded=True, text_size=text_size,
                 ranked_search=not only or "best-matches" in only)
+        if not only or "settings-file-manager" in only:
+            seed_file_manager(profile)
         try:
-            seed_release(profile, source, settings["VISUAL_NODE"], environment(profile, "/tmp", settings))
+            seed_release(profile, source, settings["VISUAL_NODE"],
+                         environment(profile, "/tmp", settings), only)
         except subprocess.TimeoutExpired:
             if attempt == 2:
                 raise
@@ -246,13 +250,13 @@ def main():
     try:
         for theme in themes:
             capture_root = work / "raw" / theme
-            if not only or "first-launch" in only:
+            if not only or only & COLD_STATES:
                 for build in ("release", "rust"):
                     prepare(profile, theme, seeded=False, text_size=text_size)
                     failures.append(session(profile, source, theme, build, "cold",
                                             capture_root / build, settings, only, text_size))
                     shutil.rmtree(profile)
-            if only == {"first-launch"}:
+            if only and only <= COLD_STATES:
                 continue
             failures.append(prepare_seed(profile, source, theme, capture_root / "release",
                                          settings, only, text_size))

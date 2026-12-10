@@ -90,8 +90,11 @@ on the left and Rust on the right.
 
 ### Local run reports
 
-- **Text scale 1.0** — [baseline](../../../../target/visual/run-hecdonjz/report.md), [merged candidate](../../../../target/visual/run-dqaxewuk/report.md).
-- **Text scale 1.2** — [baseline](../../../../target/visual/run-wd0v0agl/report.md), [merged candidate](../../../../target/visual/run-69ckgiha/report.md).
+These paths identify generated artifacts in the qualification checkout.
+The paired images and timing JSON linked in this README are checked in.
+
+- **Text scale 1.0** — baseline (`target/visual/run-hecdonjz/report.md`), merged candidate (`target/visual/run-dqaxewuk/report.md`).
+- **Text scale 1.2** — baseline (`target/visual/run-wd0v0agl/report.md`), merged candidate (`target/visual/run-69ckgiha/report.md`).
 
 ## Visual review
 
@@ -122,8 +125,8 @@ with the Rust images above, both light file grids are pixel-identical. Each
 dark grid has one antialiased edge pixel with a one-level RGB difference in
 an 891 × 164 px crop spanning the artwork and captions. All artwork pixels
 are identical.
-[Standard Icons recapture](../../../../target/visual/run-n09s2yt7/report.md) ·
-[Large Icons recapture](../../../../target/visual/run-swgiz0ht/report.md)
+Standard Icons recapture (`target/visual/run-n09s2yt7/report.md`) ·
+Large Icons recapture (`target/visual/run-swgiz0ht/report.md`)
 
 The clipped renderer in `a907908a` preserves the artwork. The entire
 891 × 768 px Icons viewport is pixel-identical in three appearances. Large
@@ -137,8 +140,8 @@ Folder in the sidebar, shifting its drive and Chat rows by 33–34 px.
 | 1.0 | [32.4%, 44 of 136](icons-scroll/1.0-dark-pair.png) | [32.4%, 44 of 136](icons-scroll/1.0-light-pair.png) |
 | 1.2 | [24.8%, 34 of 137](icons-scroll/1.2-dark-pair.png) | [24.8%, 34 of 137](icons-scroll/1.2-light-pair.png) |
 
-[Clipped-renderer Standard report](../../../../target/visual/run-zypcxrny/report.md) ·
-[Clipped-renderer Large report](../../../../target/visual/run-cyq4ts9b/report.md)
+Clipped-renderer Standard report (`target/visual/run-zypcxrny/report.md`) ·
+Clipped-renderer Large report (`target/visual/run-cyq4ts9b/report.md`)
 
 ## Release performance
 
@@ -218,7 +221,7 @@ build measured medians of 43.17 ms and 52.91 ms for the baseline and candidate.
 The GPUI draw stack appeared in 526 of 736 baseline CPU samples and 744
 of 1,048 candidate samples. The final pairs were run under lighter load.
 [Earlier paired samples](performance.json) ·
-[Local profile summary](../../../../target/ui-filelist-checks/scroll-profile-summary.log)
+Local profile summary (`target/ui-filelist-checks/scroll-profile-summary.log`)
 
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
@@ -271,22 +274,22 @@ All 27 AT-SPI walks passed across the sweep and the Request Work retry.
 The retry finds the running Chat’s action beside its row button in the Chats
 panel. The listing walk verified the table header and rows under the same
 table and checked the displayed cells, selection and caption clipping.
-[AT-SPI sweep](../../../../target/ui-filelist-checks/merged-accessibility-all.log) ·
-[Request Work retry](../../../../target/ui-filelist-checks/merged-accessibility-request-work.log)
+AT-SPI sweep (`target/ui-filelist-checks/merged-accessibility-all.log`) ·
+Request Work retry (`target/ui-filelist-checks/merged-accessibility-request-work.log`)
 
 The final sweep also passed all 27 walks. The first five passed before the
 runner exited during Settings Controls. The remaining 22 passed when resumed
 in fresh sessions. The dialogs walk verified that Preview leaves the file row
 and Path landmark accessible while the dialog is open.
-[Final AT-SPI start](../../../../target/ui-filelist-checks/final-accessibility-all.log) ·
-[Resumed AT-SPI walks](../../../../target/ui-filelist-checks/final-accessibility-resume.log)
+Final AT-SPI start (`target/ui-filelist-checks/final-accessibility-all.log`) ·
+Resumed AT-SPI walks (`target/ui-filelist-checks/final-accessibility-resume.log`)
 
 After the typed backend merge, the Window, Dialogs, Listing Details and
 Folder Tabs walks passed again.
-[Window](../../../../target/ui-filelist-checks/integrated-accessibility-window.log) ·
-[Dialogs](../../../../target/ui-filelist-checks/integrated-accessibility-dialogs.log) ·
-[Listing Details](../../../../target/ui-filelist-checks/integrated-accessibility-listing-details.log) ·
-[Folder Tabs](../../../../target/ui-filelist-checks/integrated-accessibility-folder-tabs.log)
+Window (`target/ui-filelist-checks/integrated-accessibility-window.log`) ·
+Dialogs (`target/ui-filelist-checks/integrated-accessibility-dialogs.log`) ·
+Listing Details (`target/ui-filelist-checks/integrated-accessibility-listing-details.log`) ·
+Folder Tabs (`target/ui-filelist-checks/integrated-accessibility-folder-tabs.log`)
 
 All 46 window journeys passed across the sweep and four focused retries.
 File Window exercised the relocated tab menu. File Navigation used the
@@ -294,22 +297,22 @@ listing’s Try Again control when Info offered a control with the same name.
 Transfer Jobs measured opacity using the accessible row bounds. Folder
 Actions verified the warning and the folder’s preserved contents after
 confirming in the named dialog. The separate accessibility smoke journey passed.
-[Window sweep](../../../../target/ui-filelist-checks/merged-windows-all.log) ·
-[File Window](../../../../target/ui-filelist-checks/merged-window-file-window-retry.log) ·
-[File Navigation](../../../../target/ui-filelist-checks/merged-window-file-navigation-table-retry.log) ·
-[Transfer Jobs](../../../../target/ui-filelist-checks/merged-window-transfer-jobs-final.log) ·
-[Folder Actions](../../../../target/ui-filelist-checks/merged-window-folder-actions-final.log) ·
-[Accessibility smoke](../../../../target/ui-filelist-checks/merged-accessibility-smoke.log)
+Window sweep (`target/ui-filelist-checks/merged-windows-all.log`) ·
+File Window (`target/ui-filelist-checks/merged-window-file-window-retry.log`) ·
+File Navigation (`target/ui-filelist-checks/merged-window-file-navigation-table-retry.log`) ·
+Transfer Jobs (`target/ui-filelist-checks/merged-window-transfer-jobs-final.log`) ·
+Folder Actions (`target/ui-filelist-checks/merged-window-folder-actions-final.log`) ·
+Accessibility smoke (`target/ui-filelist-checks/merged-accessibility-smoke.log`)
 
 After the typed backend merge, the scoped window reruns passed. File
 Navigation found the grouping command by its accessible name and checked the
 result count and selected count in the active file window.
-[Merged Window Smoke](../../../../target/ui-filelist-checks/integrated-window-smoke.log) ·
-[Final File Navigation retry](../../../../target/ui-filelist-checks/navigation-final-window-file-navigation.log) ·
-[Merged File Window](../../../../target/ui-filelist-checks/integrated-window-file-window.log) ·
-[Merged Background Menu](../../../../target/ui-filelist-checks/integrated-window-background-menu.log) ·
-[Merged Folder Actions](../../../../target/ui-filelist-checks/integrated-window-folder-actions.log) ·
-[Merged Pointer Feedback](../../../../target/ui-filelist-checks/integrated-window-pointer-feedback.log)
+Merged Window Smoke (`target/ui-filelist-checks/integrated-window-smoke.log`) ·
+Final File Navigation retry (`target/ui-filelist-checks/navigation-final-window-file-navigation.log`) ·
+Merged File Window (`target/ui-filelist-checks/integrated-window-file-window.log`) ·
+Merged Background Menu (`target/ui-filelist-checks/integrated-window-background-menu.log`) ·
+Merged Folder Actions (`target/ui-filelist-checks/integrated-window-folder-actions.log`) ·
+Merged Pointer Feedback (`target/ui-filelist-checks/integrated-window-pointer-feedback.log`)
 
 The workspace run completed all targets and reported two desktop failures.
 The appearance check found literal artwork colors outside a palette. The
@@ -322,37 +325,37 @@ both corrected checks. The next full workspace run passed 607 tests and
 34 Engine harness-protocol scenarios, with 21 tests ignored and no failures.
 Formatting, the all-target workspace check, the geometry lint and all six
 visual comparison unit tests passed.
-[Initial workspace log](../../../../target/ui-filelist-checks/merged-workspace-tests.log) ·
-[Desktop rerun](../../../../target/ui-filelist-checks/merged-desktop-tests.log) ·
-[Passing workspace log](../../../../target/ui-filelist-checks/final-clean-workspace-tests.log)
+Initial workspace log (`target/ui-filelist-checks/merged-workspace-tests.log`) ·
+Desktop rerun (`target/ui-filelist-checks/merged-desktop-tests.log`) ·
+Passing workspace log (`target/ui-filelist-checks/final-clean-workspace-tests.log`)
 
 The workspace run after the Path, Preview and Search changes passed 611
 tests and all 34 Engine harness-protocol scenarios, with 21 tests ignored.
 It included the 200,000-entry archive round trip and the Unicode Search
 highlight test. The lane then integrated the typed backend and shared AT-SPI
 test roles from `aa1a9a04` in `8e184e20`.
-[Workspace run before the typed backend merge](../../../../target/ui-filelist-checks/final-workspace-tests.log)
+Workspace run before the typed backend merge (`target/ui-filelist-checks/final-workspace-tests.log`)
 
 The merged workspace passed 612 tests and all 34 Engine harness-protocol
 scenarios, with 21 tests ignored and no failures. Formatting, the all-target
 workspace check, geometry lint and six visual comparison unit tests passed.
-[Merged workspace run](../../../../target/ui-filelist-checks/integrated-workspace-tests.log)
+Merged workspace run (`target/ui-filelist-checks/integrated-workspace-tests.log`)
 
 The clipped renderer passed the complete workspace suite with 612 passing
 tests, all 34 Engine harness-protocol scenarios and 21 ignored tests.
 With `CARGO_PROFILE_TEST_DEBUG` unset, the harness-protocol binary was
 95,311,744 bytes. The Listing Details walk and the File Window and Pointer
 Feedback journeys passed again.
-[Exit statuses](../../../../target/ui-filelist-checks/native-final-status) ·
-[Workspace log](../../../../target/ui-filelist-checks/native-final-workspace-tests.log) ·
-[Listing Details](../../../../target/ui-filelist-checks/native-final-listing-details.log) ·
-[File Window](../../../../target/ui-filelist-checks/native-final-window-file-window.log) ·
-[Pointer Feedback](../../../../target/ui-filelist-checks/native-final-pointer-feedback.log)
+Exit statuses (`target/ui-filelist-checks/native-final-status`) ·
+Workspace log (`target/ui-filelist-checks/native-final-workspace-tests.log`) ·
+Listing Details (`target/ui-filelist-checks/native-final-listing-details.log`) ·
+File Window (`target/ui-filelist-checks/native-final-window-file-window.log`) ·
+Pointer Feedback (`target/ui-filelist-checks/native-final-pointer-feedback.log`)
 
 The standalone vendored GPUI test command stopped during offline resolution
 because its pinned `backtrace` dependency was absent from the cache. The
 workspace and release window checks exercised the patched GPUI build.
-[Standalone GPUI log](../../../../target/ui-filelist-checks/native-final-gpui-standalone.log)
+Standalone GPUI log (`target/ui-filelist-checks/native-final-gpui-standalone.log`)
 
 ```sh
 cargo fmt --all

@@ -5,7 +5,7 @@ use crate::semantics::Description;
 use crate::views::{BLUE, icon, row, styled_glyph, with_separator};
 use accesskit::Role;
 use amplefile_desktop::ui::{Field, IconButton, IconButtonSize, Palette, ToolGroup, Ui, tokens::*};
-use gpui::{Div, FontWeight, Pixels};
+use gpui::{Div, FontWeight, Pixels, div, relative};
 use gpui_component::{Placement, tooltip::Tooltip};
 
 impl FileManager {
@@ -157,18 +157,48 @@ impl FileManager {
             .pr(SPACE_14)
             .map(|pane| with_separator(pane, Placement::Bottom))
             .child(self.toolbar_navigation(ui, cx));
-        let title = ui
-            .ellipsis(self.place_name(), Text::Title)
-            .flex_1()
-            .font_weight(FontWeight::SEMIBOLD);
+        let title = self.place_name();
+        let title_glyph = if self.special.is_some() {
+            icon(
+                if self.is_trash() {
+                    "place-trash"
+                } else {
+                    "place-recents"
+                },
+                f32::from(SPACE_18),
+                BLUE,
+            )
+            .into_any_element()
+        } else {
+            styled_glyph(
+                true,
+                self.folder.as_ref().is_some_and(|f| f.root == self.path),
+                self.folder
+                    .as_ref()
+                    .filter(|f| f.root == self.path)
+                    .and_then(|f| self.extras.styles.get(&f.id)),
+                f32::from(ui.metrics.toolbar_folder_icon()),
+            )
+            .into_any_element()
+        };
+        let toolbar = toolbar
+            .child(
+                Description::new("toolbar-title", Role::Heading, title.clone()).wrap(
+                    row()
+                        .ml(TOOLBAR_TITLE_OFFSET)
+                        .max_w(relative(0.42))
+                        .min_w_0()
+                        .gap(SPACE_8)
+                        .child(title_glyph)
+                        .child(
+                            ui.ellipsis(title, Text::Title)
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
+                ),
+            )
+            .child(div().flex_1().min_w_0());
         if self.special.is_some() {
             return toolbar
-                .child(icon(
-                    if self.is_trash() { "trash" } else { "history" },
-                    f32::from(SPACE_20),
-                    BLUE,
-                ))
-                .child(title)
                 .child(self.toolbar_search(ui, w, cx))
                 .child(self.toolbar_panel(ui, cx));
         }
@@ -180,16 +210,6 @@ impl FileManager {
             && (center > NARROW_TOOLBAR_WIDTH
                 || !self.search.toolbar_focus.contains_focused(w, cx));
         toolbar
-            .child(styled_glyph(
-                true,
-                self.folder.as_ref().is_some_and(|f| f.root == self.path),
-                self.folder
-                    .as_ref()
-                    .filter(|f| f.root == self.path)
-                    .and_then(|f| self.extras.styles.get(&f.id)),
-                f32::from(SPACE_20),
-            ))
-            .child(title)
             .when(show_view_switch, |toolbar| {
                 toolbar.child(
                     Description::new("folder-view", Role::Group, "View").wrap(ToolGroup::render(

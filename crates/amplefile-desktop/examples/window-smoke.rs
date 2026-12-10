@@ -452,7 +452,7 @@ fn attach_display(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     let composer = label_position(&id, evidence, &["Work", "in"], Some((977, 709, 1260, 754)))?;
     let file = label_position(&id, evidence, &["Proposal"], Some((235, 112, 500, 160)))?;
-    let chip_region = Some((970, 648, 1260, 714));
+    let chip_region = Some((970, 648, 1260, 732));
     capture(&id, evidence, "before-drag.png")?;
     let before = image_words(&evidence.join("before-drag.png"), chip_region)?;
     assert!(

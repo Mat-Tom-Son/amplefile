@@ -1135,7 +1135,7 @@ impl FileTabs {
                                     .text_color(rgb(Color::TextMuted))
                                     .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
                                     .transition_feedback(110, None)
-                                    .child(control_glyph("close", tokens::SPACE_10, 0.)),
+                                    .child(control_glyph("close-12", tokens::SPACE_10, 0.)),
                             ),
                         cx.listener(move |this, _, w, cx| {
                             cx.stop_propagation();

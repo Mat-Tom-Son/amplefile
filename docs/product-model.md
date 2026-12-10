@@ -643,8 +643,9 @@ other surface.
   A long path keeps the disk and its
   last four items whole with "…" between. The button at the bar's start, or
   ⇧⌘G, opens Go to Folder as Finder has it: a path field (a full path, "~/…",
-  or a name inside the folder shown) over the names that complete it; Tab
-  completes a suggestion, the arrow keys choose, and Return opens the chosen
+  or a name inside the folder shown) over the names that complete it, with
+  folders first and names in natural order. Tab completes a suggestion, the
+  arrow keys choose, and Return opens the chosen
   path. Escape dismisses the sheet even during a lookup. Editing the path
   discards its old suggestions and shows the result of the new lookup as it arrives. A file's path opens its
   folder with the file selected. It opens any folder or file on the

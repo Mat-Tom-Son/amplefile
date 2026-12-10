@@ -122,11 +122,15 @@ follows patch dependencies.
     inside the element and interpolate their thickness and color with resolved
     style transitions. Their paint leaves layout and hitboxes fixed.
 
-28. [Known uniform item size](patches/filelist-28-uniform-item-size.patch)
+28. [Explicit Taffy grid literal types](patches/vendor-hygiene-28-taffy-f32.patch)
+    keep repeated grid tracks at `minmax(0, 1fr)` without relying on Rust's
+    deprecated `f32` fallback for generic numeric arguments.
+
+29. [Known uniform item size](patches/filelist-28-uniform-item-size.patch)
     lets callers provide item dimensions directly. Icons already owns the row
     dimensions and skips constructing an extra row in layout and prepaint.
 
-29. [Clipped quad raster bounds](patches/filelist-29-clipped-quad-raster.patch)
+30. [Clipped quad raster bounds](patches/filelist-29-clipped-quad-raster.patch)
     bounds Blade rasterization by the clip rectangle and a one-pixel margin.
     The fragment shader still evaluates the original geometry and clip, so
     masked border strips skip rasterizing the rest of the element.

@@ -294,7 +294,7 @@ impl CompletionList {
             .rounded_full()
             .bg(ui.palette.subtle)
             .text_color(ui.palette.card)
-            .child(icons::glyph("close", SPACE_10))
+            .child(icons::glyph("close-12", SPACE_10))
     }
 
     pub fn layout(ui: Ui, id: impl Into<ElementId>) -> Stateful<Div> {

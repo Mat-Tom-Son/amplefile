@@ -109,7 +109,7 @@ impl FileManager {
                 } else {
                     "In the Trash".into()
                 },
-                icon("trash", f32::from(tokens::INFO_SPECIAL_ICON), MUTED).into_any_element(),
+                icon("place-trash", f32::from(tokens::INFO_PLACE_ICON), BLUE).into_any_element(),
                 false,
             ));
         };
@@ -154,7 +154,7 @@ impl FileManager {
         body().child(header(
             "Recents".into(),
             "Files changed in the last 30 days".into(),
-            icon("history", f32::from(tokens::INFO_SPECIAL_ICON), MUTED).into_any_element(),
+            icon("place-recents", f32::from(tokens::INFO_PLACE_ICON), BLUE).into_any_element(),
             false,
         ))
     }
@@ -812,16 +812,15 @@ impl FileManager {
 
     pub(super) fn inspector_tabs(
         &self,
-        width: f32,
+        width: Pixels,
         thumb: f32,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let width = Pixels::from(width);
         let segment = (width - tokens::SPACE_4) * 0.5;
         let tabs = row()
             .relative()
             .w(width)
-            .h(tokens::INSPECTOR_TAB_HEIGHT)
+            .h(tokens::INFO_TABS_HEIGHT)
             .bg(rgb(CONTROL))
             .rounded(tokens::SPACE_7)
             .p(tokens::SPACE_2)

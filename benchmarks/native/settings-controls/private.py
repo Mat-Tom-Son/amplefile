@@ -142,6 +142,7 @@ try:
     eventually(copied,"external GTK clipboard")
     capture(dialog,"command-line")
     press("Remove Codex Skill");gone(skill)
+    on("Add Codex Skill")
     press("Remove Terminal Command");gone(link)
     passed("Terminal command and Codex Skill installed, displayed, copied and independently removed in disposable HOME")
     def set_master_search(enabled):
@@ -164,9 +165,15 @@ try:
     set_master_search(True)
     passed("Smart Search persisted Off and On")
     # Start at the actual folder, enable its index from Info and return from Customize.
-    press("Close Settings");wait_closed("AmpleFile Settings")
+    press("Close Settings");wait_closed("Close Settings")
     call(build/"amplefile","connected-folders","register","--path",folder,"--json")
     call(xd,"windowfocus",win,"key","ctrl+r")
+    press(folder.name, scope=("Connected Folders", Atspi.Role.PANEL))
+    if node("Info", Atspi.Role.PAGE_TAB) is None:
+        press("Show or hide the panel")
+    info = eventually(lambda: node("Info", Atspi.Role.PAGE_TAB), "the Info tab")
+    if not info.get_state_set().contains(Atspi.StateType.SELECTED):
+        assert info.get_action_iface().do_action(0)
     def index_tile():
         for phase in ("Waiting to Start", "Reading Files", "Some Files Are Waiting",
                       "Paused", "Search Is Up to Date"):

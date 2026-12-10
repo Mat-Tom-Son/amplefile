@@ -11,7 +11,7 @@ use crate::controls::{Button, ControlFeedback, text_button};
 use crate::semantics::Description;
 use accesskit::Role;
 use amplefile_core::EntryKind;
-use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, tokens};
+use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, Chip, Field, Toggle, tokens};
 use gpui::{ClickEvent, Div, FontWeight, Pixels, SharedString, div, uniform_list};
 use gpui_component::Placement;
 
@@ -115,7 +115,7 @@ pub(super) fn entry_glyph(path: &Path, folder: bool, size: f32) -> Div {
 
 pub(super) fn file_glyph(path: &Path, folder: bool, size: f32) -> Div {
     if folder {
-        file_folder_art(None, Pixels::from(size))
+        file_folder_art(false, None, Pixels::from(size))
     } else {
         amplefile_desktop::ui::FileArtwork::from_path(path)
             .render(Pixels::from(size), Pixels::from(size) > tokens::ICON_GUTTER)
@@ -123,23 +123,32 @@ pub(super) fn file_glyph(path: &Path, folder: bool, size: f32) -> Div {
 }
 
 pub(super) fn file_folder_art(
+    connected: bool,
     style: Option<&crate::folder_panel::FolderStyle>,
     size: Pixels,
 ) -> Div {
-    use amplefile_desktop::ui::FileArtwork;
-    style.map_or_else(
-        || FileArtwork::plain_folder(size),
-        |style| {
-            let white = crate::appearance::theme::ON_ACCENT;
-            FileArtwork::folder(
-                size,
-                gpui::rgb(tint(style.color, white, 20)),
-                gpui::rgb(tint(style.color, white, 38)),
-            )
-        },
-    )
+    if style.is_some_and(|style| style.icon.is_some()) {
+        return styled_glyph(true, connected, style, f32::from(size * 1.16));
+    }
+    let (tab, front) = folder_fills(connected, style);
+    amplefile_desktop::ui::FileArtwork::folder(size, gpui::rgb(tab), gpui::rgb(front))
 }
 
+fn folder_fills(connected: bool, style: Option<&crate::folder_panel::FolderStyle>) -> (u32, u32) {
+    use crate::appearance::{Accent, selection_color, settings, theme};
+    let base = match style {
+        Some(style) => Some(style.color),
+        None if connected => Some(theme::CONNECTED_FOLDER_ART),
+        None if settings().accent != Accent::System => Some(selection_color(true)),
+        None => None,
+    };
+    base.map_or(theme::FOLDER_ART, |color| {
+        (
+            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.80),
+            amplefile_core::mix_color(color, theme::ON_ACCENT, 0.62),
+        )
+    })
+}
 pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {
     styled_glyph(folder, connected, None, n)
 }
@@ -149,74 +158,65 @@ pub(super) fn styled_glyph(
     style: Option<&crate::folder_panel::FolderStyle>,
     n: f32,
 ) -> Div {
-    let shell = div()
-        .relative()
-        .w(Pixels::from(n))
-        .h(Pixels::from(n * 0.82))
-        .flex_shrink_0();
+    let width = Pixels::from(n);
+    let shell = div().relative().w(width).flex_shrink_0();
     if !folder {
-        return shell.flex().justify_center().child(
+        return shell.h(width * 0.82).flex().justify_center().child(
             div()
-                .w(Pixels::from(n * 0.60))
-                .h(Pixels::from(n * 0.8))
-                .rounded(Pixels::from(n * 0.06))
+                .w(width * 0.60)
+                .h(width * 0.8)
+                .rounded(width * 0.06)
                 .bg(rgb(Color::DocumentPaper))
                 .flex()
                 .flex_col()
                 .justify_end()
-                .gap(Pixels::from(n * 0.08))
-                .p(Pixels::from(n * 0.08))
-                .child(
-                    div()
-                        .h(Pixels::from(n * 0.045))
-                        .bg(rgb(Color::DocumentRule)),
-                )
-                .child(div().h(Pixels::from(n * 0.09)).bg(rgb(Color::DocumentInk))),
+                .gap(width * 0.08)
+                .p(width * 0.08)
+                .child(div().h(width * 0.045).bg(rgb(Color::DocumentRule)))
+                .child(div().h(width * 0.09).bg(rgb(Color::DocumentInk))),
         );
     }
-    let (back, edge, front) = if let Some(s) = style {
-        (
-            s.color,
-            tint(s.color, crate::appearance::theme::ON_ACCENT, 68),
-            tint(s.color, crate::appearance::theme::ON_ACCENT, 23),
-        )
-    } else if connected {
-        crate::appearance::theme::CONNECTED_FOLDER_ART
-    } else {
-        crate::appearance::theme::FOLDER_ART
-    };
+    let (tab, front) = folder_fills(connected, style);
+    // The released .fm-ic-folder is 1.16em wide with a tab
+    // extending 0.10em above the body and a front inset by 0.13em.
+    let em = width / 1.16;
     shell
+        .h(em * 0.94)
         .child(
             div()
                 .absolute()
                 .top_0()
                 .left_0()
-                .w(Pixels::from(n * 0.38))
-                .h(Pixels::from(n * 0.26))
-                .rounded(Pixels::from(n * 0.05))
-                .bg(gpui::rgb(back)),
+                .w(em * 0.44)
+                .h(em * 0.16)
+                .rounded_tl(em * 0.07)
+                .rounded_tr(em * 0.07)
+                .bg(gpui::rgb(tab)),
         )
         .child(
             div()
                 .absolute()
-                .top(Pixels::from(n * 0.08))
+                .top(em * 0.10)
                 .left_0()
+                .bottom_0()
                 .w_full()
-                .h(Pixels::from(n * 0.62))
-                .rounded(Pixels::from(n * 0.065))
-                .bg(gpui::rgb(back)),
+                .rounded(em * 0.08)
+                .bg(gpui::rgb(tab)),
         )
         .child(
             div()
                 .absolute()
+                .top(em * 0.23)
                 .bottom_0()
                 .left_0()
                 .w_full()
-                .h(Pixels::from(n * 0.62))
-                .rounded(Pixels::from(n * 0.065))
+                .rounded(em * 0.08)
                 .bg(gpui::rgb(front))
-                .border_t(Pixels::from((n * 0.026).max(1.)))
-                .border_color(gpui::rgb(edge))
+                .border_t(em * 0.03)
+                .border_color(gpui::Rgba {
+                    a: 0.35,
+                    ..gpui::rgb(crate::appearance::theme::ON_ACCENT)
+                })
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
                     d.flex().items_center().justify_center().child(
                         crate::connected_folder_icons::glyph(
@@ -288,33 +288,34 @@ impl FileManager {
             .filter(|_| connected)
             .and_then(|f| self.extras.styles.get(&f.id));
         let name = self.place_name();
+        let ui = crate::appearance::ui();
         let mut content = column()
             .w_full()
             .items_center()
             .px(tokens::SPACE_16)
-            .pt(tokens::SPACE_6)
-            .child(amplefile_desktop::ui::ItemInfo::thumbnail(if connected {
-                styled_glyph(true, true, style, f32::from(tokens::INFO_FOLDER_ART))
-            } else {
-                file_folder_art(None, tokens::INFO_FOLDER_ART)
-            }))
+            .pt(tokens::SPACE_6 + tokens::BORDER)
+            .child(amplefile_desktop::ui::ItemInfo::thumbnail(file_folder_art(
+                connected,
+                style,
+                tokens::INFO_FOLDER_ART,
+            )))
             .child(
-                Description::new("folder-info-heading", Role::Heading, name.clone()).wrap(
-                    amplefile_desktop::ui::ItemInfo::title(crate::appearance::ui(), name, true),
-                ),
+                Description::new("folder-info-heading", Role::Heading, name.clone())
+                    .wrap(amplefile_desktop::ui::ItemInfo::title(ui, name, true)),
             )
             .child(
-                row()
-                    .gap(tokens::SPACE_6)
+                ui.metrics
+                    .text(row(), tokens::Text::Compact)
+                    .gap(tokens::SPACE_8)
                     .mt(tokens::SPACE_3)
                     .mb(tokens::SPACE_16)
                     .justify_center()
-                    .child(caption(places::item_count(self.entries.len())))
-                    .child(caption("·"))
+                    .text_color(ui.palette.muted)
+                    .child(places::item_count(self.entries.len()))
+                    .child("·")
                     .child(self.size_value(&self.path, cx)),
             );
         if connected {
-            let ui = crate::appearance::ui();
             let mut controls = row().w_full().gap(tokens::SPACE_8).justify_center();
             if self
                 .smart
@@ -352,27 +353,37 @@ impl FileManager {
             let templates = self.suggested_automations();
             if !templates.is_empty() {
                 let expanded = !self.extras.templates_collapsed;
-                let automations = column().w_full().mt(tokens::SPACE_10).child(
+                let automations = column().w_full().mt(tokens::SPACE_20).child(
                     Description::new("info-automations", Role::Button, "Automations")
                         .properties(|node| node.set_expanded(expanded))
                         .press(
-                            row()
+                            ui.metrics
+                                .text(row(), tokens::Text::Compact)
                                 .id("automation-disclosure")
+                                .w_full()
+                                .h(ui.metrics.automation_heading())
+                                .pl(tokens::SPACE_4)
+                                .pr(tokens::SPACE_6)
+                                .rounded(tokens::RADIUS_COMPACT)
                                 .justify_between()
                                 .control_feedback()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("Automations")
                                 .child(crate::motion::disclosure_chevron(disclosure)),
                             cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
-                        ),
+                        )
+                        .inset_focus(),
                 );
-                let total_height = crate::appearance::ui()
-                    .metrics
-                    .info_row()
-                    .max(tokens::SWITCH_HEIGHT)
-                    * templates.len()
-                    + tokens::SPACE_5;
-                let mut body = column().w_full().pt(tokens::SPACE_5);
+                let row_height = ui.metrics.info_row();
+                let total_height =
+                    row_height * templates.len() + tokens::SPACE_4 + tokens::BORDER * 2.;
+                let mut body = column()
+                    .w_full()
+                    .mt(tokens::SPACE_4)
+                    .rounded(tokens::RADIUS_CARD)
+                    .border(tokens::BORDER)
+                    .border_color(ui.palette.card_border)
+                    .bg(ui.palette.card);
                 for (i, t) in templates.into_iter().enumerate() {
                     if disclosure == 0. {
                         break;
@@ -380,21 +391,21 @@ impl FileManager {
                     let template = t.clone();
                     let enabled = t["enabled"].as_bool().unwrap_or(false);
                     let title = t["title"].as_str().unwrap_or("Automation").to_string();
-                    let control = amplefile_desktop::ui::Toggle::render(
-                        ui,
-                        title.clone(),
-                        amplefile_desktop::ui::Toggle::track(ui, enabled),
-                    )
-                    .id(("template", i))
-                    .control_feedback()
-                    .when_some(
-                        t["description"].as_str().map(str::to_owned),
-                        |row, description| {
-                            row.tooltip(move |_, cx| {
-                                crate::controls::tooltip(description.clone(), cx)
-                            })
-                        },
-                    );
+                    let control = Toggle::render(ui, title.clone(), Toggle::track(ui, enabled))
+                        .id(("template", i))
+                        .h(row_height)
+                        .py(Pixels::ZERO)
+                        .border_b(Pixels::ZERO)
+                        .rounded(tokens::RADIUS_CARD)
+                        .control_feedback()
+                        .when_some(
+                            t["description"].as_str().map(str::to_owned),
+                            |row, description| {
+                                row.tooltip(move |_, cx| {
+                                    crate::controls::tooltip(description.clone(), cx)
+                                })
+                            },
+                        );
                     body = if expanded {
                         body.child(
                             Description::new(("info-automation", i), Role::Switch, title)
@@ -458,7 +469,9 @@ impl FileManager {
         );
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
-        let tab_width = (self.panel_width(window) - 28.).clamp(4., 240.);
+        let tab_width =
+            (Pixels::from(self.panel_width(window)) - tokens::SPACE_16 * 2. - tokens::BORDER)
+                .clamp(tokens::SPACE_4, tokens::INFO_TABS_WIDTH);
         let composer_bounds = self.chat.models.panel_bounds.clone();
         let menus_open = self.chat.models.open || self.chat.models.context_open;
         let owner = cx.entity_id();
@@ -492,8 +505,9 @@ impl FileManager {
                         div()
                             .w_full()
                             .flex()
+                            .items_center()
                             .justify_center()
-                            .p(tokens::SPACE_14)
+                            .h(tokens::TOOLBAR_HEIGHT)
                             .child(self.inspector_tabs(tab_width, frame.thumb, cx)),
                     )
                 },

@@ -11,6 +11,7 @@ build=${AMPLEFILE_JOURNEY_BUILD:-"$root/target/debug"}
 smoke="$build/examples/window-smoke"
 release=${AMPLEFILE_JOURNEY_RELEASE:-/opt/AmpleFile/amplefile-desktop}
 window_reference=${AMPLEFILE_JOURNEY_RELEASE_DESKTOP:-$release}
+export AMPLEFILE_JOURNEY_RELEASE_DESKTOP="$window_reference"
 release_cli=${AMPLEFILE_JOURNEY_RELEASE_CLI:-/opt/AmpleFile/bin/amplefile}
 filter=${1:-'*'}
 child_entry=${AMPLEFILE_JOURNEY_CHILD:-0}

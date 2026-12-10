@@ -181,7 +181,19 @@ impl AddedFolders {
 }
 
 fn place_icon(name: &'static str) -> impl IntoElement {
-    icons::glyph(name, tokens::ICON).text_color(rgb(BLUE))
+    let glyph = match name {
+        "desktop" => "place-desktop",
+        "documents" => "place-documents",
+        "downloads" => "place-downloads",
+        "pictures" => "place-pictures",
+        "home" => "place-home",
+        "folder" => "place-folder",
+        "history" => "place-recents",
+        "trash" => "place-trash",
+        "settings" => "place-settings",
+        _ => name,
+    };
+    icons::glyph(glyph, tokens::ICON).text_color(rgb(BLUE))
 }
 
 #[derive(Clone, Copy)]

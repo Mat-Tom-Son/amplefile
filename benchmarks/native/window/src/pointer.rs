@@ -71,7 +71,8 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
     d.point_at(window, 959, 490)?;
     wait(|| Ok(d.cursor_image()? != neutral), "resize cursor")?;
     let resize = d.cursor_image()?;
-    d.point_at(window, 1050, 731)?;
+    let (x, y) = d.control_center(window, "entry", "Work on this file")?;
+    d.point_at(window, x, y)?;
     wait(
         || {
             let shape = d.cursor_image()?;
