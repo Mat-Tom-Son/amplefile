@@ -406,7 +406,16 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         command.args(["3s", "wl-paste", "--type", "text", "--no-newline"]);
         String::from_utf8(run(command)?.stdout)?
     } else {
-        clipboard::Clipboard::open()?.read(b"UTF8_STRING")?
+        let clipboard = clipboard::Clipboard::open()?;
+        let mut copied = String::new();
+        wait_until(
+            || {
+                copied = clipboard.read(b"UTF8_STRING").unwrap_or_default();
+                !copied.is_empty()
+            },
+            "the Copy Paths selection on the clipboard",
+        )?;
+        copied
     };
     let expected: BTreeSet<_> = ["Broken shortcut", "File shortcut", "Plain.txt"]
         .into_iter()
