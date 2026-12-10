@@ -593,7 +593,7 @@ impl FileManager {
         }
         match tab {
             PanelTab::Info => {
-                let mut info = amplefile_desktop::ui::ItemInfo::scroll(connected).id("folder-info");
+                let mut info = amplefile_desktop::ui::ItemInfo::scroll("folder-info", connected);
                 if self.extras.setup_offer && self.folder.is_some() && !self.agent {
                     info = info.child(self.setup_offer_card(cx));
                 }

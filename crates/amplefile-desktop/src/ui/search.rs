@@ -1,5 +1,5 @@
 use super::{Ui, row, tokens::*};
-use gpui::{Div, ElementId, Pixels, Rgba, Stateful, div, prelude::*};
+use gpui::{Div, ElementId, Hsla, Rgba, Stateful, div, prelude::*};
 
 /// .fm-scope and .fm-pill, immediately above the search results.
 pub struct SearchScope;
@@ -42,6 +42,7 @@ impl SearchAsk {
         id: impl Into<ElementId>,
         label: impl Into<gpui::SharedString>,
     ) -> Stateful<Div> {
+        let accent = Hsla::from(ui.palette.accent);
         row()
             .id(id)
             .tab_index(0)
@@ -52,8 +53,8 @@ impl SearchAsk {
             .px(SPACE_10)
             .gap(SPACE_8)
             .rounded(RADIUS_CONTROL)
-            .bg(ui.palette.accent.opacity(0.14))
-            .hover(move |button| button.bg(ui.palette.accent.opacity(0.22)))
+            .bg(accent.opacity(0.14))
+            .hover(move |button| button.bg(accent.opacity(0.22)))
             .text_color(ui.palette.link)
             .child(super::icons::glyph("sparkle", ICON))
             .child(ui.ellipsis(label, Text::Body).flex_1())

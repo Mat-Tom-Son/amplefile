@@ -1,5 +1,5 @@
 use super::{Ui, row, tokens::*};
-use gpui::{Div, Pixels, Rgba, div, prelude::*};
+use gpui::{Div, ElementId, Pixels, Rgba, Stateful, div, prelude::*};
 
 /// .fm-preview and its fixed header, body, and text styles.
 pub struct PreviewFrame;
@@ -125,8 +125,9 @@ impl TrashBar {
 pub struct ItemInfo;
 
 impl ItemInfo {
-    pub fn scroll(has_tabs: bool) -> Div {
+    pub fn scroll(id: impl Into<ElementId>, has_tabs: bool) -> Stateful<Div> {
         super::column()
+            .id(id)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
