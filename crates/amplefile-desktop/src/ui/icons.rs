@@ -106,6 +106,7 @@ pub fn asset(path: &str) -> Option<&'static [u8]> {
         "downloads" => include_bytes!("../../assets/fluent/downloads.svg"),
         "drive" => include_bytes!("../../assets/fluent/drive.svg"),
         "eject" => include_bytes!("../../assets/fluent/eject.svg"),
+        "file-link" => include_bytes!("../../assets/fluent/file-link.svg"),
         "folder-open" => include_bytes!("../../assets/fluent/folder-open.svg"),
         "folder" => include_bytes!("../../assets/fluent/folder.svg"),
         "forward" => include_bytes!("../../assets/fluent/forward.svg"),

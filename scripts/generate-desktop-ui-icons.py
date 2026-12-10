@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract monochrome Fluent glyphs from the React Icons archive pinned by 0.4.1."""
+"""Bundle Fluent and inline icon drawings from the Linux 0.4.1 renderer."""
 import argparse
 import hashlib
 import json
@@ -87,7 +87,7 @@ HAND_DRAWN = {
     "place-pictures": ("file-manager-glyphs.tsx", 'if (id === "pictures")'),
     "place-home": ("file-manager-glyphs.tsx", 'if (id === "home")'),
     "place-icloud": ("file-manager-glyphs.tsx", 'if (id === "icloud")'),
-    "place-folder": ("file-manager-glyphs.tsx", "return <svg {...common}"),
+    "place-folder": ("file-manager-glyphs.tsx", '<path d="M1.75 4.25a'),
     "place-recents": ("file-manager-glyphs.tsx", "function RecentsGlyph"),
     "place-trash": ("file-manager-glyphs.tsx", "function TrashGlyph"),
     "place-settings": ("file-manager-glyphs.tsx", "function SettingsGlyph"),
@@ -95,6 +95,7 @@ HAND_DRAWN = {
     "place-removable-drive": ("file-manager-glyphs.tsx", "function DriveGlyph"),
     "eject": ("file-manager-glyphs.tsx", "function EjectGlyph"),
     "caret-right": ("FileManagerSidebar.tsx", "is-open"),
+    "file-link": ("FileEntries.tsx", 'className="fm-link-badge"'),
     "suggest-chat": ("FileManagerPanel.tsx", 'strokeWidth="1.4" strokeLinejoin="round"'),
     "window-close": ("../chrome/DesktopTitleBar.tsx", "function WindowButtonIcon", 1),
     "window-minimize": ("../chrome/DesktopTitleBar.tsx", "function WindowButtonIcon"),
@@ -108,18 +109,24 @@ def release_artwork():
     source = {}
     for key, (filename, marker, *which) in HAND_DRAWN.items():
         if filename not in source:
+            base = PurePosixPath(FILES)
+            path = base.parent / filename[3:] if filename.startswith("../") else base / filename
             source[filename] = subprocess.check_output(
-                ["git", "show", f"{RELEASE}:{PurePosixPath(FILES).parent / filename[3:] if filename.startswith('../') else FILES + '/' + filename}"], text=True,
+                ["git", "show", f"{RELEASE}:{path}"], text=True,
             )
-        text = source[filename].split(marker, 1)[1]
-        if marker.startswith("return <svg"):
-            text = "<svg {...common}" + text.rsplit("return <svg {...common}", 1)[-1]
-        elif marker.startswith("strokeWidth"):
-            text = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" ' + marker + text
-        svg = re.findall(r"<svg\b.*?</svg>", text, re.S)[which[0] if which else 0]
+        text = source[filename]
+        start = text.index(marker)
+        if marker.startswith(("<path", "strokeWidth", "className=")):
+            start = text.rindex("<svg", 0, start)
+        svg = re.findall(r"<svg\b.*?</svg>", text[start:], re.S)[which[0] if which else 0]
         svg = re.sub(r"\{\.\.\.(?:common|lineGlyph)\}",
                      'viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" '
                      'strokeLinecap="round" strokeLinejoin="round"', svg)
+        if key == "file-link":
+            # The native badge owns the surrounding rect and its theme fill.
+            path = re.search(r"<path\b[^>]+/>", svg)[0]
+            svg = ('<svg viewBox="2 2 8 8" fill="none" stroke="currentColor" strokeWidth="1.2" '
+                   'strokeLinecap="round" strokeLinejoin="round">' + path + "</svg>")
         if key.startswith("window-"):
             svg = svg.replace("<svg ", '<svg fill="none" stroke="currentColor" strokeWidth="1.5" '
                               'strokeLinecap="round" strokeLinejoin="round" ', 1)
@@ -130,18 +137,15 @@ def release_artwork():
         yield key, svg
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", type=Path)
-    args = parser.parse_args()
-    with args.archive.open("rb") as source:
+def release_drawings(archive_path):
+    with archive_path.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
     if digest != SHA256:
-        parser.error("expected the pinned @fluentui/react-icons 2.0.333 archive")
+        raise ValueError("expected the pinned @fluentui/react-icons 2.0.333 archive")
     wanted = set(ICONS.values())
     icons = {}
     definitions = re.compile(r'createFluentIcon\(\'(\w+)\', "(\d+)", (\[.*?\])(?:, \{[^\n]*\})?\)\)')
-    with tarfile.open(args.archive) as archive:
+    with tarfile.open(archive_path) as archive:
         for entry in archive:
             if not entry.name.startswith("package/lib/atoms/svg/") or not entry.name.endswith(".js"):
                 continue
@@ -149,16 +153,35 @@ def main():
                 if name in wanted:
                     icons[name] = (size, json.loads(paths))
     if missing := wanted - icons.keys():
-        parser.error(f"unavailable glyphs: {', '.join(sorted(missing))}")
-    ASSETS.mkdir(parents=True, exist_ok=True)
+        raise ValueError(f"unavailable glyphs: {', '.join(sorted(missing))}")
+    drawings = dict(release_artwork())
     for key, name in ICONS.items():
         size, paths = icons[name]
         svg = "".join(f'<path d="{path}"/>' for path in paths)
-        (ASSETS / f"{key}.svg").write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">{svg}</svg>\n'
-        )
-    for key, svg in release_artwork():
-        (ASSETS / f"{key}.svg").write_text(svg + "\n")
+        drawings[key] = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">{svg}</svg>'
+    return drawings
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--check", action="store_true", help="Check the bundled SVGs against the release")
+    args = parser.parse_args()
+    try:
+        drawings = release_drawings(args.archive)
+    except ValueError as error:
+        parser.error(str(error))
+    if not args.check:
+        ASSETS.mkdir(parents=True, exist_ok=True)
+    for key, svg in drawings.items():
+        path = ASSETS / f"{key}.svg"
+        if args.check:
+            if not path.is_file() or path.read_text() != svg + "\n":
+                parser.error(f"{path.name} differs from the released drawing")
+        else:
+            path.write_text(svg + "\n")
+    if args.check:
+        print(f"{len(drawings)} bundled glyphs match their release drawing.")
 
 
 if __name__ == "__main__":
