@@ -59,7 +59,7 @@ try {
     const timer = setTimeout(() => {
       pending.delete(request);
       reject(Error(`DevTools timed out in ${method}`));
-    }, 5000);
+    }, 12000);
     pending.set(request, message => {
       clearTimeout(timer);
       pending.delete(request);
@@ -128,6 +128,10 @@ try {
       ".fm-tour-content > p", ".fm-tour footer", ".fm-tour-dots", ".fm-tour-dots i", ".fm-tour footer button"],
     tourIntro: [".fm-tour-card", ".fm-tour-content", ".fm-tour h2", ".fm-tour-content > p",
       ".fm-tour footer", ".fm-tour footer button"],
+    tourModel: [".fm-tour-card", ".fm-tour-model", ".fm-tour-app-list", ".fm-tour .provider-row",
+      ".model-catalog-trigger", ".model-catalog-popover", ".model-catalog-search",
+      ".model-catalog-list", ".model-catalog-vendor", ".model-catalog-option"],
+    infoTip: [".info-tip-button", ".info-tip-note"],
     contextUsage: [".composer-context-menu", ".composer-command-menu-heading",
       ".composer-context-body", ".composer-context-summary", ".composer-context-detail", ".composer-context-compact"],
     composerModels: [".composer-model-menu", ".composer-model-options", ".composer-model-provider",
@@ -261,6 +265,13 @@ try {
       await collect(sample, "contextMenu", ".fm-menu-i");
       await click(".fm-menu-i", "Copy File Path");
       await collect(sample, "notices", ".toast");
+      await click(".fm-toolbar button[aria-label='Action']");
+      await click(".fm-menu-i", "Customize Connected Folder");
+      await wait("#folder-appearance-section-worker");
+      await evalJs(() => document.querySelector("#folder-appearance-section-worker").scrollIntoView());
+      await click(".info-tip-button", "About Instructions");
+      await collect(sample, "infoTip", ".info-tip-note");
+      await click('button[aria-label="Close Customize Connected Folder"]');
       await click(".fm-heading-add", "Add a Connected Folder");
       await click(".fm-menu-i", "New Connected Folder…");
       await collect(sample, "connect", ".text-input-modal-footer");
@@ -289,6 +300,13 @@ try {
       await collect(sample, "welcome", ".fm-tour-card");
       await click(".fm-tour footer button", "Start Tour");
       await collect(sample, "tourIntro", ".fm-tour-card");
+      await click(".fm-tour footer .is-primary", "Next");
+      await wait('.fm-tour[data-step="folders"]');
+      await click(".fm-tour footer .is-primary", "Next");
+      await wait(".fm-tour .model-catalog-trigger");
+      await click(".fm-tour .model-catalog-trigger");
+      await collect(sample, "tourModel", ".model-catalog-popover");
+      await escape();
       await escape();
     }
   }
