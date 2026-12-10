@@ -670,11 +670,12 @@ fn provider_row_layout(
                         ui.metrics
                             .text(div(), Text::Description)
                             .flex_shrink_0()
-                            .text_color(rgb(if ready {
-                                Color::SuccessText
+                            .text_color(if ready {
+                                ui.palette.link
                             } else {
-                                Color::TextMuted
-                            }))
+                                ui.palette.muted
+                            })
+                            .when(ready, |status| status.font_weight(FontWeight::SEMIBOLD))
                             .child(status),
                     ))
                     .child(actions.min_w(PROVIDER_ACTION_MIN_WIDTH).justify_end()),
@@ -706,9 +707,10 @@ fn provider_row_layout(
                 .child(crate::semantics::text(
                     status_id,
                     summary,
-                    note(status)
-                        .flex_shrink_0()
-                        .when(ready, |v| v.text_color(rgb(Color::SuccessText))),
+                    note(status).flex_shrink_0().when(ready, |v| {
+                        v.text_color(ui.palette.link)
+                            .font_weight(FontWeight::SEMIBOLD)
+                    }),
                 ))
                 .child(
                     actions
