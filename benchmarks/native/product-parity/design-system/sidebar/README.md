@@ -38,6 +38,8 @@ glyph, the glyph on hover, an open menu from both the glyph and right-click,
 and closing and reopening Field Studies through the caret. Chats shows its
 chevron after its label. The Rust preview's Filter Chats action is an
 icon-only command available on heading hover or keyboard focus.
+The hover captures show the release fading the trailing title. The Rust row
+keeps its title ellipsis visible.
 
 ## Reproduce
 
@@ -58,3 +60,29 @@ three interaction checks. The final gate rechecked that capture along with
 the other three variants. The Large run completed with its disposable
 profile in a small temporary directory in memory after a host filesystem
 stall. [Executable hashes](binaries.json)
+
+## Verification
+
+Formatting, the workspace check, strict workspace Clippy, and the geometry
+lint passed. The desktop suite reported 141 passing tests and one ignored
+test. Four isolated AT-SPI walks passed after Cargo exited. The geometry
+allowlist fell from 1,205 calls across 91 files to 1,162 calls across 87 files.
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked --offline -j 1
+cargo clippy --workspace --all-targets --locked --offline -j 1 -- -D warnings
+RUST_TEST_THREADS=1 cargo test --locked --offline -j 1 -p amplefile-desktop --no-fail-fast
+python3 scripts/check-ui-geometry.py
+/usr/bin/python3 -B benchmarks/native/visual/test_compare.py
+for walk in nested-folders chats-filter app-updates drives; do
+  benchmarks/native/accessibility/run-parity.sh "$PWD/target/debug/amplefile-desktop" "$walk"
+done
+git diff --check
+```
+
+`node scripts/check-repository.mjs` still reports seven existing broken
+links in the CLI and Settings parity notes and the vendored rav1d README.
+[CLI parity notes](../../cli3.md),
+[Settings parity notes](../../settings/README.md),
+[rav1d README](../../../../../vendor/rav1d/README.md)
