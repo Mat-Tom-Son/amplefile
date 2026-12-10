@@ -779,7 +779,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     assert_eq!(first["first"], "appearance");
     assert_eq!(first["count"], 11);
     wait_until(
-        || sample_color(&id, 848, 781, [30, 30, 33]),
+        || sample_color(&id, 848, 781, [30, 30, 33], 0),
         "painted file manager",
     )?;
     capture(&id, evidence, "ordinary.png")?;
