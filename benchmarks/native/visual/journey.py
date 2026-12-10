@@ -288,6 +288,8 @@ class Journey:
         self.click(r"Customize Connected Folder.*", "menu item|button")
 
     def suggestions(self):
+        # A historical Chat can leave Research Atlas open with its Chat pane.
+        self.standard()
         self.connected()
         self.find(r"Change the model saved for Research Atlas\. Selected model: Field Notes Model",
                   "button", (1000, 1440), seconds=35)
