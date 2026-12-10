@@ -5,6 +5,7 @@ use super::{
     Sync,
     content::{Chunk, MAX_CHUNKS, chunks, clear_chunks, finish_content, insert_chunks},
 };
+use crate::error::SearchRefreshProblem;
 
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_EXPORT: u64 = 128 * 1024 * 1024;
@@ -603,9 +604,7 @@ impl IndexDb {
             fs::Mode::from_raw_mode(0o600),
         )?;
         self.lease.has_scratch = true;
-        let index = self
-            .path()
-            .ok_or_else(|| invalid("Missing Smart Search path."))?;
+        let index = self.path().ok_or(SearchRefreshProblem::MissingPath)?;
         let scratch = Path::new(index).with_file_name(SCAN_DB);
         self.execute("ATTACH DATABASE ? AS scan", [path_text(&scratch)?])
             .map_err(sql)?;

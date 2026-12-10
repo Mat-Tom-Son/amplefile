@@ -7,6 +7,7 @@ mod files;
 mod tests;
 
 use super::*;
+use crate::error::SearchRefreshProblem;
 use rusqlite::{Transaction, TransactionBehavior};
 
 const GARBAGE_SLICE: u32 = 100;
@@ -27,10 +28,7 @@ struct Sync<'a, 's> {
 impl Sync<'_, '_> {
     fn check_running(&self) -> crate::CoreResult<()> {
         if (self.cancelled)() {
-            return Err(crate::CoreError::with_kind(
-                io::ErrorKind::Interrupted,
-                "Indexing stopped.",
-            ));
+            return Err(SearchRefreshProblem::Stopped.into());
         }
         Ok(())
     }
@@ -39,10 +37,7 @@ impl Sync<'_, '_> {
         self.check_running()?;
         self.policy.scope.verify_root()?;
         if mode(self.policy.scope)? != "on" {
-            return Err(crate::CoreError::with_kind(
-                io::ErrorKind::Interrupted,
-                "Smart Search is paused.",
-            ));
+            return Err(SearchRefreshProblem::PausedDuringRefresh.into());
         }
         Ok(())
     }
@@ -188,18 +183,18 @@ fn refresh_scope(
     cancelled: &dyn Fn() -> bool,
 ) -> crate::CoreResult<(SmartSearchStatus, bool)> {
     if mode(scope)? != "on" {
-        return Err(invalid("Enable Smart Search before indexing this Connected Folder.").into());
+        return Err(SearchRefreshProblem::EnableBeforeIndex.into());
     }
     let record = scope
         .folder_state
         .as_ref()
-        .ok_or_else(|| invalid("Missing Smart Search state."))?;
+        .ok_or(SearchRefreshProblem::MissingState)?;
     let root = scope.state_lease()?;
     let is_stopped = || cancelled() || !settings::enabled_at(root).unwrap_or(false);
     let cancelled: &dyn Fn() -> bool = &is_stopped;
     let lease = settings::RefreshLease::acquire(record, cancelled)?;
     if mode(scope)? != "on" {
-        return Err(invalid("Smart Search is paused.").into());
+        return Err(SearchRefreshProblem::Paused.into());
     }
     let mut progress = progress::Pass::start(record);
     let result = match run_pass(scope, state, monitor, cancelled, &mut progress) {
@@ -229,8 +224,7 @@ fn run_pass(
     cancelled: &dyn Fn() -> bool,
     progress: &mut progress::Pass<'_>,
 ) -> crate::CoreResult<bool> {
-    let mut db =
-        open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
+    let mut db = open_db(scope, state, true)?.ok_or(SearchRefreshProblem::MissingIndex)?;
     if !scope.agent_chats {
         db.attach_file_scan()?;
     }

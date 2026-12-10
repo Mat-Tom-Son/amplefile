@@ -2,6 +2,7 @@
 
 use super::super::*;
 use super::{Sync, content::put_content};
+use crate::error::SearchRefreshProblem;
 use std::io::BufRead;
 
 const CHAT_BYTES: u64 = 16 * 1024 * 1024;
@@ -93,7 +94,7 @@ impl Sync<'_, '_> {
                     }
                 }
                 if identity(&file.metadata()?) != version {
-                    return Err(invalid("Chat changed during indexing. Retry the refresh.").into());
+                    return Err(SearchRefreshProblem::ChatChanged.into());
                 }
                 if let Some(s) = summary.finish() {
                     self.db.execute("INSERT INTO conversations(conversation_id,identity,truncated,title) VALUES(?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET identity=excluded.identity,truncated=excluded.truncated,title=excluded.title",params![id,version,partial,s.title]).map_err(sql)?;

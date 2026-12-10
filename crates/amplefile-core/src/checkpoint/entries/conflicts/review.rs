@@ -2,6 +2,7 @@
 
 use super::super::{transfer::Endpoint, *};
 use super::{ConflictItemSummary, TransferConflict, TransferReview, archive, pins::*};
+use crate::error::TransferProblem;
 use crate::portable::directory_identity as dir_pin;
 use std::collections::BTreeSet;
 
@@ -90,7 +91,7 @@ pub fn review_transfer(
     cut: bool,
 ) -> crate::CoreResult<TransferReview> {
     if sources.is_empty() || sources.len() > 5_000 {
-        return Err(invalid("Choose items to copy or move.").into());
+        return Err(TransferProblem::MissingSelection.into());
     }
     let lease = root_dir(state)?;
     fs::flock(&lease, FlockOperation::LockShared)?;
@@ -115,10 +116,10 @@ pub fn review_transfer(
         src.check()?;
         let pin = Pin::get(&src.dir, &src.name)?;
         if pin.kind() == "folder" && dest.starts_with(&src.path) {
-            return Err(invalid("Choose a destination outside the source.").into());
+            return Err(TransferProblem::DestinationInsideSource.into());
         }
         if !seen.insert(src.path.clone()) {
-            return Err(invalid("Select each source only once.").into());
+            return Err(TransferProblem::DuplicateSource.into());
         }
         let file = src.name.to_str().map_err(io::Error::other)?;
         let written = destination.join(file);
@@ -181,7 +182,7 @@ pub fn review_transfer(
             .skip(1)
             .any(|ancestor| seen.contains(ancestor))
         {
-            return Err(invalid("Select a folder or its contents, not both.").into());
+            return Err(TransferProblem::OverlappingSources.into());
         }
     }
     Ok(TransferReview {

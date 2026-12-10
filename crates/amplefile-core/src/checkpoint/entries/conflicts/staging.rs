@@ -7,6 +7,7 @@ use super::{
     recovery_notes::Note,
 };
 use crate::DeletedEntry;
+use crate::error::TransferProblem;
 use serde_json::{Value, json};
 use std::ffi::CString;
 
@@ -51,7 +52,7 @@ impl Staged {
                 state,
                 dest.path
                     .parent()
-                    .ok_or_else(|| invalid("Invalid transfer destination parent."))?,
+                    .ok_or(TransferProblem::InvalidDestinationParent)?,
                 &dest.dir,
             )?
         } else {
@@ -60,7 +61,7 @@ impl Staged {
         let path = dest
             .path
             .parent()
-            .ok_or_else(|| invalid("Invalid transfer destination parent."))?
+            .ok_or(TransferProblem::InvalidDestinationParent)?
             .join(&stage.name)
             .join("item");
         let mut journal = if cut && !generated {
@@ -101,7 +102,7 @@ impl Staged {
                 },
                 (progress, false, |side, stamp| match &mut journal {
                     Some(note) => note.cross(side, stamp).map_err(Into::into),
-                    None => Err(invalid("The archive cannot be placed across a mount.")),
+                    None => Err(io::Error::from(TransferProblem::ArchiveAcrossMount)),
                 }),
             ) {
                 Ok(v) => Some(v),
@@ -159,16 +160,14 @@ impl Staged {
         }
         if fingerprint(&self.stage.dir, c"item")? != self.stamp {
             self.stage.preserve = true;
-            return Err(invalid("A staged item changed during rollback.").into());
+            return Err(TransferProblem::RollbackItemChanged.into());
         }
         if let Some(e) = &self.moved {
             if !e.original_removed {
                 // A partially removed original still needs the complete staged copy.
                 if e.partly_removed {
                     self.stage.preserve = true;
-                    return Err(
-                        invalid("The staged copy preserves a partly removed source.").into(),
-                    );
+                    return Err(TransferProblem::SourcePartlyRemoved.into());
                 }
                 self.stage.preserve = false;
                 if let Some(note) = &self.journal {
@@ -184,7 +183,7 @@ impl Staged {
                 check_dir(&src.dir, self.unit.source_parent)?;
                 check_dir(&dest.dir, self.unit.target_parent)?;
                 if fingerprint(&self.stage.dir, c"item")? != self.stamp {
-                    return Err(invalid("The staged item changed."));
+                    return Err(io::Error::from(TransferProblem::StagedItemChanged));
                 }
                 Ok(())
             };
@@ -201,7 +200,7 @@ impl Staged {
                 },
             )?;
             if !back.original_removed {
-                return Err(invalid("The staged copy is still needed.").into());
+                return Err(TransferProblem::StagedCopyNeeded.into());
             }
         }
         self.stage.preserve = false;
@@ -222,12 +221,12 @@ impl Staged {
         let dest = Endpoint::new(state, reg, &self.unit.target, self.unit.existing.is_some())?;
         dest.check()?;
         if fingerprint(&self.stage.dir, c"item")? != self.stamp {
-            return Err(invalid("A staged item changed before it could be placed.").into());
+            return Err(TransferProblem::StagedPlacementChanged.into());
         }
         check_dir(&dest.dir, self.unit.target_parent)?;
         if let Some(pin) = self.unit.existing {
             if self.unit.target_tree.as_ref() != Some(&fingerprint(&dest.dir, &dest.name)?) {
-                return Err(invalid("The item being replaced changed during staging.").into());
+                return Err(TransferProblem::ReplacementChanged.into());
             }
             pin.same_entry(&dest.dir, &dest.name)?;
             let record = if let Some(scope) = &dest.scope {
@@ -255,9 +254,7 @@ impl Staged {
                         "safetyCheckpointId": row.safety_checkpoint_id,
                         "recovery": row.recovery,
                     })),
-                    Ok(_) => Err(invalid(
-                        "The prior item was only partly moved to Recently Deleted.",
-                    )),
+                    Ok(_) => Err(io::Error::from(TransferProblem::ReplacementPartlyDeleted)),
                     Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
                 };
                 let settled = answer.settle_departure(
@@ -280,19 +277,14 @@ impl Staged {
                 );
                 if !r.deleted {
                     answer.replaced.push(record);
-                    return Err(invalid(
-                        "The prior item was only partly moved to Recently Deleted.",
-                    )
-                    .into());
+                    return Err(TransferProblem::ReplacementPartlyDeleted.into());
                 }
                 settled?;
                 record
             } else {
                 let recovery = dispose(&dest.path, pin.device, pin.inode)?;
                 if !matches!(recovery.as_str(), "trash" | "gone") {
-                    return Err(
-                        invalid("The system Trash returned an unknown disposal outcome.").into(),
-                    );
+                    return Err(TransferProblem::UnknownTrashOutcome.into());
                 }
                 json!({"path":dest.path,"recovery":recovery})
             };
@@ -302,7 +294,7 @@ impl Staged {
         let folder = dest
             .path
             .parent()
-            .ok_or_else(|| invalid("Invalid transfer destination parent."))?;
+            .ok_or(TransferProblem::InvalidDestinationParent)?;
         let original = dest.name.to_str().map_err(io::Error::other)?;
         let mut written = None;
         for _ in 0..128 {
@@ -311,7 +303,7 @@ impl Staged {
             match rename_exclusive(state, &self.stage.dir, c"item", &dest.dir, &leaf, || {
                 dest.check()?;
                 if fingerprint(&self.stage.dir, c"item")? != self.stamp {
-                    return Err(invalid("A staged item changed before it could be placed."));
+                    return Err(io::Error::from(TransferProblem::StagedPlacementChanged));
                 }
                 Ok(())
             }) {
@@ -323,7 +315,7 @@ impl Staged {
                 Err(error) => return Err(error),
             }
         }
-        let written = written.ok_or_else(|| invalid("The destination kept changing."))?;
+        let written = written.ok_or(TransferProblem::DestinationChanging)?;
         self.placed = true;
         self.landed = Some(written.clone());
         self.stage.preserve = false;
@@ -456,9 +448,7 @@ impl Staged {
             check_dir(&destination.dir, self.unit.target_parent)?;
             copy_pin.same_entry(&destination.dir, &destination.name)?;
             if fingerprint(&destination.dir, &destination.name)? != self.stamp {
-                return Err(invalid(
-                    "The destination copy changed. The original stays where it was.",
-                ));
+                return Err(io::Error::from(TransferProblem::DestinationCopyChanged));
             }
             Ok(())
         };
@@ -473,9 +463,9 @@ impl Staged {
         let owner = source
             .scope
             .as_ref()
-            .ok_or_else(|| invalid("The source Connected Folder changed."))?;
+            .ok_or(TransferProblem::SourceOwnerChanged)?;
         if self.unit.source_owner.as_deref() != Some(&owner.id) {
-            return Err(invalid("The source Connected Folder changed.").into());
+            return Err(TransferProblem::SourceOwnerChanged.into());
         }
         let path = owner.physical_relative(&source.path)?;
         let pin = self.unit.source_pin;

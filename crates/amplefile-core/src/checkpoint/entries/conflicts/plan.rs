@@ -3,6 +3,7 @@
 use super::super::{transfer::Endpoint, *};
 use super::archive;
 use super::{ConflictChoice, ConflictPolicy, DepartureJournal, TransferReview, pins::*};
+use crate::error::TransferProblem;
 use crate::portable::directory_identity as dir_pin;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,19 +83,17 @@ impl Planner<'_> {
     ) -> crate::CoreResult<()> {
         self.plan.count += 1;
         if depth > 128 || self.plan.count > 200_000 {
-            return Err(invalid("The transfer exceeds the folder walk limit.").into());
+            return Err(TransferProblem::WalkLimit.into());
         }
         let src = Endpoint::new(self.state, self.registry, source, self.cut)?;
         src.check()?;
         let pin = Pin::get(&src.dir, &src.name)?;
-        let parent = target
-            .parent()
-            .ok_or_else(|| invalid("Choose a target folder."))?;
+        let parent = target.parent().ok_or(TransferProblem::MissingTarget)?;
         let to_dir = crate::portable::root_dir_no_link(&parent.canonicalize()?)?;
         let base = target
             .file_name()
             .and_then(|n| n.to_str())
-            .ok_or_else(|| invalid("Invalid destination name."))?;
+            .ok_or(TransferProblem::InvalidDestinationName)?;
         let n = name(base)?;
         let (existing, mut action) = (child_pin(&to_dir, &n)?, choice);
         let same = existing.is_some_and(|p| p.same(pin));
@@ -209,7 +208,7 @@ pub(super) fn plan_transfer(
     for p in &live.sources {
         let parent = p
             .parent()
-            .ok_or_else(|| invalid("Choose a source."))?
+            .ok_or(TransferProblem::MissingSource)?
             .canonicalize()?;
         origins.insert(reg.context(&parent).map(|f| f.id.clone()));
     }
@@ -240,7 +239,7 @@ pub(super) fn plan_transfer(
             &live.destination.join(
                 source
                     .file_name()
-                    .ok_or_else(|| invalid("Invalid transfer source filename."))?,
+                    .ok_or(TransferProblem::InvalidSourceName)?,
             ),
             choice,
             inside,

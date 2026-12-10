@@ -6,6 +6,7 @@ use super::{
     plan::{Placement, Planner, Unit},
     staging::Staged,
 };
+use crate::error::TransferProblem;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -97,7 +98,7 @@ pub(super) fn finish_arrivals(
             let Some(owner) = reg.context(
                 landed
                     .parent()
-                    .ok_or_else(|| invalid("Invalid published item parent."))?,
+                    .ok_or(TransferProblem::InvalidPublishedParent)?,
             ) else {
                 continue;
             };
@@ -176,12 +177,12 @@ pub fn move_back(
         .plan
         .units
         .pop()
-        .ok_or_else(|| invalid("The original location is occupied."))?;
+        .ok_or(TransferProblem::UndoDestinationOccupied)?;
     if u.target != target
         || u.existing.is_some()
         || (u.source_pin.device, u.source_pin.inode) != identity
     {
-        return Err(invalid("The moved item or its destination changed.").into());
+        return Err(TransferProblem::UndoDestinationChanged.into());
     }
     let mut answer = TransferAnswer {
         mode: "move".into(),

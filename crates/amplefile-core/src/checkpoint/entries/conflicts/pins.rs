@@ -1,6 +1,7 @@
 //! Descriptor-relative identity checks and bounded directory reads.
 
 use super::super::*;
+use crate::error::TransferProblem;
 use crate::portable::directory_identity as dir_pin;
 use std::ffi::CString;
 
@@ -48,7 +49,7 @@ impl Pin {
     }
     pub(super) fn same_entry(self, dir: &OwnedFd, name: &CStr) -> crate::CoreResult<()> {
         if Self::get(dir, name)? != self {
-            return Err(invalid("A selected item changed. Review the transfer again.").into());
+            return Err(TransferProblem::SelectionChanged.into());
         }
         Ok(())
     }
@@ -63,7 +64,7 @@ pub(super) fn bounded_names(dir: &OwnedFd, limit: usize) -> crate::CoreResult<Ve
         let n = e.file_name().to_str().map_err(io::Error::other)?;
         if !matches!(n, "." | "..") {
             if out.len() >= limit {
-                return Err(invalid("Too many entries to count in this folder.").into());
+                return Err(TransferProblem::FolderEntryLimit.into());
             }
             out.push(n.into());
         }
@@ -79,13 +80,13 @@ pub(super) fn name(s: &str) -> crate::CoreResult<CString> {
 pub(super) fn directory(parent: &OwnedFd, n: &CStr) -> crate::CoreResult<OwnedFd> {
     let d = real_child(parent, n)?;
     if !crate::portable::same_mount(parent, &d)? {
-        return Err(invalid("A mounted subtree cannot be merged or replaced.").into());
+        return Err(TransferProblem::MountedSubtree.into());
     }
     Ok(d)
 }
 pub(super) fn check_dir(dir: &OwnedFd, expected: (u64, u64)) -> crate::CoreResult<()> {
     if dir_pin(dir)? != expected {
-        return Err(invalid("The transfer's parent folder changed.").into());
+        return Err(TransferProblem::ParentChanged.into());
     }
     Ok(())
 }

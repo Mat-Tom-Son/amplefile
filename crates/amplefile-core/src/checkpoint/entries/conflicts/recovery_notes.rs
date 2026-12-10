@@ -2,6 +2,7 @@ use super::{
     pins::{check_dir, names},
     *,
 };
+use crate::error::TransferProblem;
 use std::ffi::CString;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,7 +105,7 @@ fn validated(dir: &OwnedFd, side: &Side) -> crate::CoreResult<Option<OwnedFd>> {
         .strip_prefix(".amplefile-copy-")
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
     {
-        return Err(invalid("Unrecognized transfer staging directory.").into());
+        return Err(TransferProblem::UnknownStagingDirectory.into());
     }
     let Some(fd) = optional(child_dir(dir, &side.name))? else {
         return Ok(None);
@@ -114,7 +115,7 @@ fn validated(dir: &OwnedFd, side: &Side) -> crate::CoreResult<Option<OwnedFd>> {
 }
 fn empty_directory(dir: &OwnedFd, side: &Side, fd: &OwnedFd) -> crate::CoreResult<()> {
     if !names(fd)?.is_empty() {
-        return Err(invalid("A staging directory has additional material.").into());
+        return Err(TransferProblem::UnexpectedStagedMaterial.into());
     }
     if validated(dir, side)?.is_none() {
         return Ok(());
@@ -129,7 +130,7 @@ fn recover(
     r: &Record,
 ) -> crate::CoreResult<(&'static str, Option<PathBuf>)> {
     if r.version != 1 || r.original_stamp.len() != 32 {
-        return Err(invalid("Unrecognized transfer recovery record.").into());
+        return Err(TransferProblem::UnknownRecoveryRecord.into());
     }
     let src = Endpoint::new(state, reg, &r.source, true)?;
     let dest = Endpoint::new(state, reg, &r.target, false)?;
@@ -141,9 +142,7 @@ fn recover(
         if src.scope.as_ref().map(|s| &s.id) != r.source_owner.as_ref()
             || dest.scope.as_ref().map(|s| &s.id) != r.target_owner.as_ref()
         {
-            return Err(invalid(
-                "A Connected Folder changed ownership during transfer recovery.",
-            ));
+            return Err(io::Error::from(TransferProblem::RecoveryOwnerChanged));
         }
         Ok(())
     };
@@ -167,7 +166,7 @@ fn recover(
     let staged = child_pin(&stage, c"item")?.is_some();
     let staged_stamp = r.verified_copy.as_ref().unwrap_or(&r.original_stamp);
     if staged && fingerprint(&stage, c"item")? != *staged_stamp {
-        return Err(invalid("The staged material changed and was preserved.").into());
+        return Err(TransferProblem::RecoveryMaterialChanged.into());
     }
     let hidden_intact = if let Some(side) = &hidden {
         child_pin(side, &src.name)?.is_some() && fingerprint(side, &src.name)? == r.original_stamp
@@ -184,7 +183,7 @@ fn recover(
             (
                 hidden
                     .as_ref()
-                    .ok_or_else(|| invalid("The reserved source folder is missing."))?,
+                    .ok_or(TransferProblem::ReservedSourceMissing)?,
                 src.name.as_c_str(),
                 &r.original_stamp,
             )
@@ -194,18 +193,18 @@ fn recover(
         let before = || {
             check()?;
             if fingerprint(parent, item)? != *stamp {
-                return Err(invalid("The staged copy changed."));
+                return Err(io::Error::from(TransferProblem::StagedCopyChanged));
             }
             Ok(())
         };
         let restored = move_checked(state, parent, item, &src.dir, &free_c, before, check)?;
         if !restored.original_removed {
-            return Err(invalid("The complete staged material was retained for recovery.").into());
+            return Err(TransferProblem::RecoveryMaterialRetained.into());
         }
         written = Some(
             src.path
                 .parent()
-                .ok_or_else(|| invalid("Invalid transfer source parent."))?
+                .ok_or(TransferProblem::InvalidSourceParent)?
                 .join(free),
         );
     }

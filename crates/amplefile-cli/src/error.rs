@@ -7,6 +7,7 @@ pub(crate) type CliResult<T> = Result<T, CliError>;
 pub(crate) enum CliError {
     Usage(String),
     UsageWithHint(String),
+    Argument(ArgumentProblem),
     InvalidTransportTimeout,
     AppClosed,
     UnrecognizedTaskStatus,
@@ -24,6 +25,7 @@ impl fmt::Display for CliError {
             Self::UsageWithHint(message) => {
                 write!(f, "{message}{}", amplefile_core::identity::USAGE_HINT)
             }
+            Self::Argument(problem) => problem.fmt(f),
             Self::InvalidTransportTimeout => {
                 f.write_str("AMPLEFILE_CLI_TIMEOUT_MS must be an integer of at least 100.")
             }
@@ -88,9 +90,10 @@ impl From<amplefile_host::HostError> for CliError {
 impl CliError {
     pub(crate) fn failure(&self) -> CommandFailure {
         match self {
-            Self::Usage(_) | Self::UsageWithHint(_) | Self::InvalidTransportTimeout => {
-                CommandFailure::Usage
-            }
+            Self::Usage(_)
+            | Self::UsageWithHint(_)
+            | Self::Argument(_)
+            | Self::InvalidTransportTimeout => CommandFailure::Usage,
             Self::AppClosed => CommandFailure::Unavailable,
             Self::UnrecognizedTaskStatus => CommandFailure::Protocol,
             Self::WaitTimeout { .. } => CommandFailure::Timeout,
@@ -160,5 +163,60 @@ impl CommandFailure {
             Self::Protocol => ("protocolError", 8),
             Self::Failure => ("failure", 1),
         }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum ArgumentProblem {
+    ParentTaskUnavailable(&'static str),
+    RolePurpose,
+    RoleEntryCount(&'static str),
+    RoleEntryText(&'static str),
+    RoleMissing,
+    AbsoluteFolder,
+    MissingConnectedFolder,
+    ConflictingRequestIds,
+    OptionWithoutValue(String),
+    UnknownOption(String),
+    UnknownCommand(String),
+    DuplicateOption(String),
+    InvalidValue(String),
+    InvalidArguments(String),
+    RequiredOptions(String),
+    Required(String),
+    OptionUnavailable { option: String, command: String },
+    ConflictingOptions { first: String, second: String },
+}
+
+impl fmt::Display for ArgumentProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use ArgumentProblem::*;
+        match self {
+            ParentTaskUnavailable(command) => return write!(f, "--parent-task cannot be used with '{}'.", command.replace('.', " ")),
+            RolePurpose => return f.write_str("--purpose must be at most 280 characters and one line."),
+            RoleEntryCount(flag) => return write!(f, "{flag} can be given at most 8 times."),
+            RoleEntryText(flag) => return write!(f, "{flag} entries must each be at most 140 characters and one line."),
+            RoleMissing => return f.write_str("Provide at least one of --purpose <text>, --ask-for <text>, --produces <text>, --accepts <text>. Use 'connected-folders role clear' to remove the Role."),
+            AbsoluteFolder => return f.write_str("Provide an absolute folder path."),
+            MissingConnectedFolder => return f.write_str("Provide --connected-folder."),
+            ConflictingRequestIds => f.write_str("--id must differ from --request-id.")?,
+            OptionWithoutValue(flag) => write!(f, "{flag} requires a value.")?,
+            UnknownOption(flag) => write!(f, "Unknown option: {flag}")?,
+            UnknownCommand(command) => write!(f, "Unknown command: {command}")?,
+            DuplicateOption(flag) => write!(f, "{flag} may be provided only once.")?,
+            InvalidValue(flag) => write!(f, "{flag} has an invalid value.")?,
+            InvalidArguments(command) => write!(f, "Invalid arguments for '{command}'.")?,
+            RequiredOptions(command) => write!(f, "Provide the required options for '{command}'.")?,
+            Required(label) => write!(f, "Provide {label}.")?,
+            OptionUnavailable { option, command } => write!(f, "{option} cannot be used with '{command}'.")?,
+            ConflictingOptions { first, second } => write!(f, "Use either {first} or {second}, not both.")?,
+        }
+        f.write_str(amplefile_core::identity::USAGE_HINT)
+    }
+}
+
+impl From<ArgumentProblem> for CliError {
+    fn from(problem: ArgumentProblem) -> Self {
+        Self::Argument(problem)
     }
 }

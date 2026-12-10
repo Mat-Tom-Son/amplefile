@@ -5,6 +5,7 @@ use super::{
     ConflictPolicy, DepartureJournal, FileOperation, TransferAnswer, TransferReview, history::*,
     pins::*, plan::*, review_transfer, staging::Staged,
 };
+use crate::error::TransferProblem;
 use serde_json::json;
 use std::ffi::CString;
 
@@ -121,10 +122,7 @@ fn execute_transfer_plan(
     fs::flock(&lease, FlockOperation::LockShared)?;
     let live = review_transfer(state, &review.sources, &review.destination, review.cut)?;
     if live.token != review.token {
-        return Err(invalid(
-            "The selected files or destination changed. Review the transfer again.",
-        )
-        .into());
+        return Err(TransferProblem::ReviewChanged.into());
     }
     let reg = Registry::load(state)?;
     let (plan, cut) = plan_transfer(state, &reg, &live, policy)?;
@@ -140,7 +138,7 @@ fn execute_transfer_plan(
         }
     }
     if generated.is_some() && units.iter().any(|u| !u.same_mount) {
-        return Err(invalid("A mounted folder prevents safe archive placement.").into());
+        return Err(TransferProblem::ArchiveMountedFolder.into());
     }
     let mut answer = TransferAnswer {
         mode: generated
@@ -212,7 +210,7 @@ fn execute_transfer_plan(
                             let path = to
                                 .path
                                 .parent()
-                                .ok_or_else(|| invalid("Invalid transfer destination parent."))?
+                                .ok_or(TransferProblem::InvalidDestinationParent)?
                                 .join(available);
                             arrivals.push(Arrival::from_unit(u, &path, true));
                             answer.written.push(path.clone());
@@ -224,7 +222,7 @@ fn execute_transfer_plan(
                         Err(e) => return Err(e.into()),
                     }
                 }
-                Err(invalid("The destination kept changing."))
+                Err(io::Error::from(TransferProblem::DestinationChanging))
             })();
             let result =
                 result.map(|_| {
@@ -370,9 +368,7 @@ fn publish_staged(
                     e.check()?;
                     check_dir(&e.dir, s.unit.target_parent)?;
                     if s.unit.target_tree.as_ref() != Some(&fingerprint(&e.dir, &e.name)?) {
-                        return Err(
-                            invalid("The item being replaced changed during staging.").into()
-                        );
+                        return Err(TransferProblem::ReplacementChanged.into());
                     }
                     pin.same_entry(&e.dir, &e.name)
                 });
