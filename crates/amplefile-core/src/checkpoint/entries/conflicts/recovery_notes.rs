@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    pins::{check_dir, names},
+    *,
+};
+use std::ffi::CString;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Side {
