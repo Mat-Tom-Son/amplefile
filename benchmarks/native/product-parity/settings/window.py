@@ -68,7 +68,8 @@ def terminate(app, window=None):
 def observe_release():
     with (WORK / "release.log").open("w") as log:
         app = subprocess.Popen(
-            ["/opt/AmpleFile/amplefile-desktop", "--disable-gpu"],
+            [os.environ.get("AMPLEFILE_RELEASE_DESKTOP", "/opt/AmpleFile/amplefile-desktop"),
+             "--disable-gpu"],
             start_new_session=True, stdout=log, stderr=subprocess.STDOUT,
         )
         try:
@@ -466,10 +467,10 @@ def exercise_native():
             "The tab shortcut changed the file window behind Settings"
         )
         pages(win, "native")
-        click(465, 453)
+        accessible_control("--activate", "push button", "Icon Credits")
         time.sleep(.35)
         capture(win, "native-icon-credits")
-        click(286, 278)
+        accessible_control("--activate", "page tab", "Automations")
 
         def select_automation(title):
             bounds = accessible_control("--bounds", "list item", title)
@@ -511,7 +512,7 @@ def exercise_native():
         enter_path("Inbox/")
         time.sleep(0.5)
         capture(win, "native-go-to-folder-resolved")
-        click(897, 98)
+        accessible_control("--activate", "push button", "Clear")
         keys("Return")
         assert showing(scratch), "Clear opened a destination"
         capture(win, "native-go-to-folder-cleared")
@@ -787,7 +788,7 @@ def exercise_connect():
         front(win)
         time.sleep(1)
         capture(win, "native-ready-ai")
-        click(490, 532)
+        accessible_control("--activate", "push button", "Use Pi")
         saved = STATE / "engine/harness-choices.json"
         settle(saved.exists, "Connect Your AI did not save a Worker Model")
         assert json.loads(saved.read_text())["default"] == {"id": "pi", "model": "fixture/chat-fixture"}
