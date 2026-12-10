@@ -44,9 +44,20 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &id])?;
     wait_for_first_paint(&id)?;
-    let click = |words: &[&str]| click_label(&id, evidence, words, None);
     let open_background =
         |folder: &str| open_file_list_background(&accessibility, &format!("{folder} contents"));
+    let click_entry = |label: &str, button: &str| -> Result<()> {
+        let (x, y, width, height) =
+            accessibility.bounds_when(atspi::Role::TableRow, label, atspi::in_active_window)?;
+        xd(&[
+            "mousemove",
+            &(x + width.min(100) / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            button,
+        ])?;
+        Ok(())
+    };
     let menu_position = |label| -> Result<i32> {
         let item = accessibility.find(atspi::Role::MenuItem, label)?;
         let (_, y, _, _) = item.screen_bounds(&accessibility.bus)?;
@@ -74,39 +85,18 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     }
     capture(&id, evidence, "empty-clipboard.png")?;
     xd(&["key", "Escape"])?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Ordinary", "Folder"],
-        None,
-        Some((230, 119, 510, 204)),
-        "1",
-    )?;
+    click_entry("Ordinary Folder", "1")?;
     xd(&["key", "ctrl+Down"])?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
     xd(&["key", "ctrl+v"])?;
     label_position(&id, evidence, &["before", "pasting"], None)?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
     xd(&["key", "ctrl+bracketleft"])?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Source.txt"],
-        None,
-        Some((230, 119, 510, 204)),
-        "3",
-    )?;
-    click(&["Get", "Info"])?;
+    click_entry("Source.txt", "3")?;
+    accessibility.activate(atspi::Role::MenuItem, "Get Info")?;
     label_position(&id, evidence, &["Source.txt"], Some((950, 45, 1260, 280)))?;
     xd(&["key", "ctrl+c"])?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Ordinary", "Folder"],
-        None,
-        Some((230, 119, 510, 204)),
-        "1",
-    )?;
+    click_entry("Ordinary Folder", "1")?;
     xd(&["key", "ctrl+Down"])?;
     window_place(&id, evidence, "Ordinary Folder")?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
@@ -161,14 +151,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     menu_position("New Folder Here…")?;
     capture(&id, evidence, "connected.png")?;
     xd(&["key", "Escape"])?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Created"],
-        None,
-        Some((230, 119, 510, 210)),
-        "1",
-    )?;
+    click_entry("Created", "1")?;
     xd(&["key", "ctrl+Down"])?;
     window_place(&id, evidence, "Created")?;
     open_background("Created")?;
