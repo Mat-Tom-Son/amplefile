@@ -39,6 +39,7 @@ impl ChatHeader {
         id: impl Into<ElementId>,
         title: impl Into<SharedString>,
         open: bool,
+        caret: impl IntoElement,
     ) -> Stateful<Div> {
         feedback(
             row()
@@ -50,10 +51,7 @@ impl ChatHeader {
                 .gap(SPACE_4)
                 .rounded(RADIUS_SMALL)
                 .child(Self::title(ui, title))
-                .child(icons::glyph(
-                    if open { "chevron-up" } else { "chevron-down" },
-                    SPACE_12,
-                )),
+                .child(caret),
             ui,
             open.then_some(ui.palette.capsule),
             false,

@@ -288,16 +288,20 @@ impl FileManager {
     }
     pub fn read_templates(&mut self, force: bool, cx: &mut Context<Self>) {
         let scope = self.folder.as_ref().map(|f| f.id.clone());
-        if !force && self.extras.template_scope == scope {
+        let scope_changed = self.extras.template_scope != scope;
+        if !force && !scope_changed {
             return;
+        }
+        // Keep this folder's switches mounted while refreshing their state.
+        if scope_changed {
+            self.extras.templates.clear();
+            self.extras.changing = false;
         }
         self.extras.template_scope = scope.clone();
         self.extras.template_read += 1;
         let ticket = self.extras.template_read;
         self.extras.templates_loading = scope.is_some();
         self.extras.templates_error = None;
-        self.extras.templates.clear();
-        self.extras.changing = false;
         let Some(scope) = scope else { return };
         let state = self.state.clone();
         let id = scope.clone();
@@ -333,7 +337,10 @@ impl FileManager {
         let Some(folder) = self.folder.as_ref().map(|f| f.id.clone()) else {
             return;
         };
-        if self.extras.changing {
+        if self.extras.changing
+            || self.extras.templates_loading
+            || self.extras.templates_error.is_some()
+        {
             return;
         }
         let act = if row["existing"] == true {

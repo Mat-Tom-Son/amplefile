@@ -446,7 +446,7 @@ impl FileManager {
                                 }),
                             )
                             .id("fold-sidebar-chats")
-                            .control_feedback(),
+                            .file_manager_feedback(None),
                             cx.listener(|v, _, _, cx| v.toggle_sidebar_chats(cx)),
                         )
                         .inset_focus(),

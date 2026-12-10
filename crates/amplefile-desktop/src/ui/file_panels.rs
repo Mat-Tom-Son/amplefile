@@ -167,7 +167,12 @@ impl ItemInfo {
             ui,
             div()
                 .absolute()
-                .left(SPACE_2 + width * position)
+                .left(SPACE_2)
+                .paint_transform(gpui::PaintTransform::new(
+                    1.,
+                    gpui::point(width * position, Pixels::ZERO),
+                    gpui::point(0., 0.),
+                ))
                 .top(SPACE_2)
                 .bottom(SPACE_2)
                 .w(width)

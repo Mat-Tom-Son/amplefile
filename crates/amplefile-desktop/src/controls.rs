@@ -4,18 +4,19 @@ mod button;
 mod disclosure;
 mod scrollbar;
 pub(crate) use button::Button;
-pub(crate) use disclosure::{Chevron, Disclosure};
+pub(crate) use disclosure::{Chevron, Disclosure, DisclosureBody, disclosure_caret};
 pub(crate) use scrollbar::scrollbar;
 
 use crate::appearance;
 use crate::appearance::theme::Color;
-use amplefile_desktop::ui::tokens::{
-    RADIUS_CONTROL, SPACE_12, SWITCH_HEIGHT, SWITCH_KNOB, SWITCH_KNOB_INSET, SWITCH_WIDTH,
-    TOOL_GROUP_HEIGHT,
+use amplefile_desktop::ui::motion::control_transition;
+pub(crate) use amplefile_desktop::ui::motion::{CONTROL_PRESS_SCALE, FILE_MANAGER_PRESS_SCALE};
+use amplefile_desktop::ui::{
+    Toggle, Ui,
+    tokens::{RADIUS_CONTROL, SPACE_12, TOOL_GROUP_HEIGHT},
 };
 use gpui::{
-    Div, ElementId, Pixels, PressTransition, Rgba, SharedString, Stateful, StyleTransition, div,
-    prelude::*, svg,
+    Div, ElementId, Pixels, Rgba, SharedString, Stateful, StyleTransition, div, prelude::*, svg,
 };
 use std::time::Duration;
 
@@ -74,21 +75,8 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
 }
 impl ControlFeedback for Stateful<Div> {}
 
-pub(crate) const FILE_MANAGER_PRESS_SCALE: f32 = 0.95;
-pub(crate) const CONTROL_PRESS_SCALE: f32 = 0.96;
-
 pub(super) fn transition(millis: u64, press: Option<f32>) -> StyleTransition {
-    StyleTransition {
-        duration: Duration::from_millis(millis),
-        easing: crate::motion::ease_out,
-        press: press.map(|scale| PressTransition {
-            scale,
-            down: Duration::from_millis(70),
-            up: Duration::from_millis(160),
-            easing: crate::motion::smooth,
-        }),
-        reduced: appearance::reduce_motion(),
-    }
+    control_transition(appearance::reduce_motion(), millis, press)
 }
 
 pub(crate) fn focus_ring(color: impl Into<gpui::Hsla>, spread: f32) -> gpui::BoxShadow {
@@ -190,45 +178,46 @@ impl RenderOnce for ToggleSwitch {
             disabled,
             change,
         } = self;
-        let motion = window.use_keyed_state(id, cx, |_, _| crate::motion::Track::default());
-        let offset = motion.update(cx, |motion, _| motion.switch(checked, window));
+        let progress = switch_progress(id.into(), checked, window, cx);
         let theme = cx.theme();
-        let mut track = div()
-            .id(id)
-            .relative()
-            .w(SWITCH_WIDTH)
-            .h(SWITCH_HEIGHT)
-            .rounded_full()
-            .bg(if checked { theme.primary } else { theme.switch })
-            .when(disabled, |track| track.opacity(0.6))
-            .when(!disabled, |track| {
-                track.on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
-                    cx.stop_propagation();
-                    change(&!checked, w, cx);
-                })
+        Toggle::track(
+            theme.switch.into(),
+            theme.primary.into(),
+            theme.switch_thumb.into(),
+            progress,
+        )
+        .id(id)
+        .when(disabled, |track| track.opacity(0.6))
+        .when(!disabled, |track| {
+            track.on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
+                cx.stop_propagation();
+                change(&!checked, w, cx);
             })
-            .child(
-                div()
-                    .absolute()
-                    .left(SWITCH_KNOB_INSET)
-                    .top(SWITCH_KNOB_INSET)
-                    .size(SWITCH_KNOB)
-                    .rounded_full()
-                    .shadow_sm()
-                    .bg(theme.switch_thumb)
-                    .paint_transform(gpui::PaintTransform::new(
-                        1.,
-                        gpui::point(
-                            (SWITCH_WIDTH - SWITCH_KNOB - SWITCH_KNOB_INSET * 2.) * offset,
-                            Pixels::ZERO,
-                        ),
-                        gpui::point(0., 0.),
-                    )),
-            );
-        track.interactivity().set_style_transition(StyleTransition {
-            easing: crate::motion::ease,
-            ..transition(200, None)
-        });
-        track
+        })
     }
+}
+
+/// The Info switch is painted inside the row that handles activation.
+#[derive(IntoElement)]
+pub(crate) struct AutomationSwitch {
+    pub ui: Ui,
+    pub checked: bool,
+}
+
+impl RenderOnce for AutomationSwitch {
+    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        let progress = switch_progress("automation-switch".into(), self.checked, window, cx);
+        let p = self.ui.palette;
+        Toggle::track(p.selected, p.switch_on, p.switch_thumb, progress)
+    }
+}
+
+fn switch_progress(
+    id: ElementId,
+    checked: bool,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> f32 {
+    let motion = window.use_keyed_state(id, cx, |_, _| crate::motion::Track::default());
+    motion.update(cx, |motion, _| motion.switch(checked, window))
 }

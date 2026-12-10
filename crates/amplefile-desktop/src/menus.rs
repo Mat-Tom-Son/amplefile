@@ -423,6 +423,7 @@ impl RenderOnce for Dropdown {
             self.id.clone(),
             self.label.clone(),
             open,
+            crate::controls::Chevron::chat_menu("chat-menu-caret", open),
         )
         .relative()
         .children(popup.map(|menu| anchor_dropdown(menu, cx)));

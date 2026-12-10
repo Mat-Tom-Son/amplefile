@@ -1,10 +1,12 @@
-use super::Tooltip;
+use super::{
+    Tooltip,
+    motion::{CONTROL_PRESS_SCALE, FILE_MANAGER_PRESS_SCALE, control_transition},
+};
 use super::{Ui, icons, row, tokens::*};
 use gpui::{
-    Div, ElementId, FontWeight, IntoElement, Pixels, PressTransition, Rgba, SharedString, Stateful,
-    StyleTransition, Styled, prelude::*,
+    Div, ElementId, FontWeight, IntoElement, Pixels, Rgba, SharedString, Stateful, Styled,
+    prelude::*,
 };
-use std::time::Duration;
 
 pub fn secondary_outline<S: Styled + FluentBuilder>(ui: Ui, control: S) -> S {
     control.when(ui.palette.secondary_outline.a > 0., |control| {
@@ -233,7 +235,14 @@ impl Button {
             .when_some(self.tooltip, |button, label| {
                 button.tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx))
             });
-        feedback(button, self.ui, fill, self.disabled, Some(0.95)).when(
+        if tile {
+            return tile_feedback(button, ui, fill, self.disabled);
+        }
+        let scale = match self.size {
+            ButtonSize::Compact | ButtonSize::Standard => FILE_MANAGER_PRESS_SCALE,
+            _ => CONTROL_PRESS_SCALE,
+        };
+        feedback(button, ui, fill, self.disabled, Some(scale)).when(
             self.disabled && matches!(self.size, ButtonSize::WorkAnswer),
             |button| button.opacity(WORK_ANSWER_DISABLED_OPACITY),
         )
@@ -364,7 +373,13 @@ impl IconButton {
             .text_color(foreground)
             .child(icons::glyph(self.glyph, icon))
             .tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx));
-        feedback(button, self.ui, fill, self.disabled, Some(0.95))
+        let scale = match self.size {
+            IconButtonSize::Send | IconButtonSize::NoticeClose | IconButtonSize::SettingsClose => {
+                CONTROL_PRESS_SCALE
+            }
+            _ => FILE_MANAGER_PRESS_SCALE,
+        };
+        feedback(button, ui, fill, self.disabled, Some(scale))
             .when(matches!(self.size, IconButtonSize::Send), |button| {
                 button.opacity(1.)
             })
@@ -387,14 +402,12 @@ impl ToolGroup {
     }
 }
 
-pub(super) fn feedback(
+fn tile_feedback(
     mut element: Stateful<Div>,
     ui: Ui,
     fill: Option<Rgba>,
     disabled: bool,
-    press: Option<f32>,
 ) -> Stateful<Div> {
-    let p = ui.palette;
     if let Some(fill) = fill {
         element = element.bg(fill);
     }
@@ -402,28 +415,40 @@ pub(super) fn feedback(
         return element.opacity(0.35);
     }
 
-    fn ease_out(t: f32) -> f32 {
-        1. - (1. - t).powi(3)
+    let mut transition = control_transition(ui.reduce_motion, 110, Some(0.97));
+    if let Some(press) = &mut transition.press {
+        press.down = press.up;
+    }
+    element.interactivity().set_style_transition(transition);
+    element.hover(|style| style.bg(tint(ui, fill, 0.06)))
+}
+
+fn tint(ui: Ui, fill: Option<Rgba>, alpha: f32) -> Rgba {
+    let overlay = Rgba {
+        a: alpha,
+        ..ui.palette.text
+    };
+    fill.map_or(overlay, |fill| fill.blend(overlay))
+}
+
+pub(super) fn feedback(
+    mut element: Stateful<Div>,
+    ui: Ui,
+    fill: Option<Rgba>,
+    disabled: bool,
+    press: Option<f32>,
+) -> Stateful<Div> {
+    if let Some(fill) = fill {
+        element = element.bg(fill);
+    }
+    if disabled {
+        return element.opacity(0.35);
     }
 
-    let tint = |alpha| {
-        let overlay = Rgba { a: alpha, ..p.text };
-        fill.map_or(overlay, |fill| fill.blend(overlay))
-    };
     element
         .interactivity()
-        .set_style_transition(StyleTransition {
-            duration: Duration::from_millis(110),
-            easing: ease_out,
-            press: press.map(|scale| PressTransition {
-                scale,
-                down: Duration::from_millis(70),
-                up: Duration::from_millis(160),
-                easing: ease_out,
-            }),
-            reduced: ui.reduce_motion,
-        });
+        .set_style_transition(control_transition(ui.reduce_motion, 110, press));
     element
-        .hover(|style| style.bg(tint(0.10)))
-        .active(|style| style.bg(tint(0.19)))
+        .hover(|style| style.bg(tint(ui, fill, 0.10)))
+        .active(|style| style.bg(tint(ui, fill, 0.19)))
 }

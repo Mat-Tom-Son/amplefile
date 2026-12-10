@@ -456,12 +456,12 @@ show how to regenerate the release fixture and compare rendered controls.
 Run the gallery with `--settings` to see the Settings and path-sheet controls.
 The [Chat parity evidence](../benchmarks/native/product-parity/ui-chat/README.md)
 records the paired Chat states and the gallery's `--chat` entry.
-Run `python3 scripts/check-ui-geometry.py` to check the remaining legacy
-geometry counts.
+Run `python3 -I scripts/check-ui-geometry.py` to verify that desktop geometry
+comes from the UI components and tokens.
 
 The [motion module](../crates/amplefile-desktop/src/motion.rs) owns timing and Reduce Motion behavior for the file window and Chat. The vendored GPUI patches provide paint-only transforms, inert exit replay, resolved control transitions, and Blade backdrop blur. Resolved control paint includes shadow geometry and color and brightness for vector paint and glyphs. Ordinary dialog motion shows an intermediate state in the first draw. Delayed panel draws preserve intermediate thumb positions, and Reduce Motion settles the first draw. Dialog and menu dismissal restore focus as the live controls leave. Composer popovers place and animate from the edge with more room inside their panel. Settings page motion keeps the controls at their final layout coordinates. The Tour moves the spotlight opening to its new target immediately and dissolves the outgoing content over the new step. Check interactive changes at normal and constrained widths, including the painted result, action, and accessible state. [Motion inventory and probes](../benchmarks/native/product-parity/motion/README.md)
 
-Folder tabs and nested sidebar folders retain a shrinking paint slot as they close. The live controls leave the accessibility tree immediately. Switching List and Icons, Recents, or search results uses a 3 px rise. Folder navigation uses the directional slide. File operation meters retarget from the visible width and shorten an interrupted reversal. The file-window probes use X11 damage events to compare presented geometry and color with the tagged timing curves.
+Folder tabs, nested sidebar folders and disclosures retain a shrinking paint slot as they close. The live controls leave the accessibility tree immediately. The Info panel uses the same disclosure motion as Settings. An Automation switch moves its knob and changes its fill from the same 200 ms track. The Info and History thumb translates over the tab strip without moving either tab's hitbox. Switching List and Icons, Recents, or search results uses a 3 px rise. Folder navigation uses the directional slide. File operation meters retarget from the visible width and shorten an interrupted reversal. The file-window probes use X11 damage events to compare presented geometry and color with the tagged timing curves.
 
 ## Qualification
 

@@ -2,6 +2,7 @@
 //! State lives with the panel so updates to its contents do not replay its entry.
 use crate::appearance::theme::Color;
 use crate::{appearance, chat::PanelTab};
+use amplefile_desktop::ui::motion::bezier;
 use amplefile_desktop::ui::tokens::{
     COPIED_CHECK_ICON, DISCLOSURE_CHEVRON, SPACE_2, SPACE_3, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
     SPACE_14, SPACE_16, SPACE_32,
@@ -14,6 +15,7 @@ pub(crate) mod chat;
 mod composer;
 mod folder_sidebar;
 mod tab_strip;
+pub(crate) use amplefile_desktop::ui::motion::{ease_out, smooth};
 pub(crate) use composer::{ComposerMotion, InlineCatalog, MotionPopover, SendMotion};
 pub(crate) use folder_sidebar::FolderSidebarMotion;
 pub(crate) use tab_strip::{ClosingTab, TabChrome, TabEntry};
@@ -29,19 +31,6 @@ pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
         return 0.;
     }
     1. - ease_out(elapsed.as_secs_f32() / DIALOG_EXIT.as_secs_f32())
-}
-
-/// CSS cubic-bezier(.2, 0, 0, 1). Solve x(t) for the elapsed fraction before
-/// evaluating y(t). Only intermediate frames need this calculation.
-pub(crate) fn smooth(x: f32) -> f32 {
-    if x <= 0. || x >= 1. {
-        return x.clamp(0., 1.);
-    }
-    bezier(x, (0.2, 0.), (0., 1.))
-}
-
-pub(crate) fn ease_out(t: f32) -> f32 {
-    bezier(t, (0., 0.), (0.58, 1.))
 }
 
 pub(crate) fn ease(t: f32) -> f32 {
@@ -95,26 +84,6 @@ fn work_step_frame(time: f32) -> (PaintTransform, f32) {
         ),
         progress,
     )
-}
-
-fn bezier(x: f32, first: (f32, f32), second: (f32, f32)) -> f32 {
-    if x <= 0. || x >= 1. {
-        return x.clamp(0., 1.);
-    }
-    let component = |t: f32, a, b| {
-        let remaining = 1. - t;
-        3. * remaining * remaining * t * a + 3. * remaining * t * t * b + t * t * t
-    };
-    let (mut low, mut high) = (0., 1.);
-    for _ in 0..12 {
-        let t = (low + high) / 2.;
-        if component(t, first.0, second.0) < x {
-            low = t;
-        } else {
-            high = t;
-        }
-    }
-    component((low + high) / 2., first.1, second.1)
 }
 
 pub fn fraction(started: Instant, millis: u64, window: &Window) -> f32 {
@@ -895,7 +864,6 @@ impl EntryFrame {
 #[derive(Default, Clone, Copy)]
 pub struct PanelFrame {
     pub thumb: f32,
-    pub disclosure: f32,
     pub page: EntryFrame,
     pub arrival: EntryFrame,
 }
@@ -905,13 +873,12 @@ pub struct PanelMotion {
     initialized: bool,
     page: Option<PanelTab>,
     thumb: Track,
-    disclosure: Track,
     entry: Option<Travel>,
     arriving: Option<Travel>,
 }
 
 impl PanelMotion {
-    pub fn sample(&mut self, tab: Option<PanelTab>, expanded: bool, window: &Window) -> PanelFrame {
+    pub fn sample(&mut self, tab: Option<PanelTab>, window: &Window) -> PanelFrame {
         let now = Instant::now();
         let animate = !appearance::reduce_motion() && self.initialized;
         if !animate || tab.is_none() {
@@ -941,12 +908,6 @@ impl PanelMotion {
         let thumb =
             self.thumb
                 .sample_thumb(tab == Some(PanelTab::History), now, animate && between_tabs);
-        let disclosure = self.disclosure.sample(
-            expanded,
-            BASE,
-            now,
-            animate && self.page == Some(PanelTab::Info) && self.page == tab,
-        );
         self.page = tab;
         self.initialized = true;
         let frame = |entry: &mut Option<Travel>| {
@@ -964,15 +925,10 @@ impl PanelMotion {
         };
         let result = PanelFrame {
             thumb,
-            disclosure,
             page: frame(&mut self.entry),
             arrival: frame(&mut self.arriving),
         };
-        if self.entry.is_some()
-            || self.arriving.is_some()
-            || self.thumb.travel.is_some()
-            || self.disclosure.travel.is_some()
-        {
+        if self.entry.is_some() || self.arriving.is_some() || self.thumb.travel.is_some() {
             window.request_animation_frame();
         }
         result

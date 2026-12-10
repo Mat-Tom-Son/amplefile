@@ -192,6 +192,9 @@ def sidebar_frames(window, args, dispatch):
                        for (col, row), value in zip(offsets, template))
         return min(range(-3, 65), key=error)
 
+    caret_rect = (caret[0] - 6, caret[1] - 6, 12, 12)
+    hover = capture(window, caret_rect, lambda: x11.move(*caret), 120, dispatch)
+
     opening = capture(window, rect, lambda: click(*caret), 240, dispatch)
     assert 53 <= shift(opening[-1][1]) <= 60
     extent("Nested Project", "button", sidebar)
@@ -222,6 +225,11 @@ def sidebar_frames(window, args, dispatch):
         )
 
     report = {}
+    from dialog_lane import assert_progress, caret_opacity
+    comparison(report, "caretHover", lambda: assert_progress(
+        caret_opacity(hover, caret_rect[2]), 120, EASE_OUT, args.reduced, max_rms=.10,
+        distinguish_linear=True,
+    ))
     comparison(report, "arrivalHeight", verify_arrival)
     comparison(report, "departureHeight", lambda: verify_curve(
         measured(closing, shift), 180, lambda t: css_bezier(t, *SMOOTH),

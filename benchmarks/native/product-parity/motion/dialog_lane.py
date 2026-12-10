@@ -573,6 +573,9 @@ def capture_component(probe):
 def capture_components(window, at, reduced, binary, folder, group="all"):
     report = {}
 
+    if group == "panels":
+        from panel_capture import inspect_panels
+        return inspect_panels(window, at, reduced)
     if group == "picture":
         return {"pictureToolbar": capture_component(lambda: picture_toolbar(window, at, reduced))}
     if group == "menus":

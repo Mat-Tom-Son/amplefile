@@ -1,4 +1,9 @@
-use super::{Ui, column, icons, row, tokens::*};
+use super::{
+    Ui, column, icons,
+    motion::{CONTROL_PRESS_SCALE, control_transition},
+    row,
+    tokens::*,
+};
 use gpui::{
     AnyView, App, AppContext, BoxShadow, Div, ElementId, FontWeight, IntoElement, Pixels, Render,
     Rgba, SharedString, Stateful, Styled, canvas, div, point, prelude::*, px, relative,
@@ -183,7 +188,7 @@ impl ModelCatalog {
         label: impl Into<SharedString>,
         chevron: impl IntoElement,
     ) -> Stateful<Div> {
-        row()
+        let mut trigger = row()
             .id(id)
             .flex_1()
             .min_w_0()
@@ -197,7 +202,15 @@ impl ModelCatalog {
             .bg(ui.palette.field)
             .hover(|style| style.bg(ui.palette.hover))
             .child(ui.ellipsis(label, Text::Body).flex_1())
-            .child(chevron)
+            .child(chevron);
+        trigger
+            .interactivity()
+            .set_style_transition(control_transition(
+                ui.reduce_motion,
+                110,
+                Some(CONTROL_PRESS_SCALE),
+            ));
+        trigger
     }
 
     pub fn popup(ui: Ui) -> Div {

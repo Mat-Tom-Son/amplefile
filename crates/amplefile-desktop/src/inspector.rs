@@ -67,7 +67,7 @@ fn value(label: &'static str, text: String) -> impl IntoElement {
 
 impl FileManager {
     pub(super) fn automation_read_notice(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
-        if self.extras.templates_loading {
+        if self.extras.templates_loading && self.extras.templates.is_empty() {
             return Some(
                 Description::new("automation-load", Role::Status, "Loading Automations…")
                     .wrap(caption("Loading Automations…"))
@@ -844,16 +844,10 @@ impl FileManager {
                                 .h_full()
                                 .justify_center()
                                 .rounded(tokens::SPACE_5)
-                                .map(|tab| {
-                                    if selected {
-                                        tab.transition_feedback(
-                                            110,
-                                            Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
-                                        )
-                                    } else {
-                                        tab.file_manager_feedback(None)
-                                    }
+                                .when(!selected, |tab| {
+                                    tab.hover(|style| style.bg(ui.palette.hover))
                                 })
+                                .transition_feedback(120, None)
                                 .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
                                 .children(
                                     history

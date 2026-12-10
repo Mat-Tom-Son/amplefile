@@ -279,14 +279,20 @@ def menu_trial(window, warm, pointer=(610, 365)):
     }
 
 
-def button_trial(window, at, file_manager):
+def button_trial(window, at, file_manager, reduced):
+    from dialog_lane import EASE_OUT, assert_progress, frames, paint_progress
     target = at.named("New Folder…", "button")
     if not file_manager:
         at.activate(target)
         target = at.named("Cancel", "button")
     x, y, width, height = target.queryComponent().getExtents(at.at.DESKTOP_COORDS)
     assert width > 30 and height > 16, (x, y, width, height)
-    x11.move(x + width // 2, y + height // 2)
+    x11.move(x - 16, y - 16)
+    time.sleep(.25)
+    hover_frames = frames(window, (x + 7, y + height // 2 - 2, 4, 5),
+                          lambda: x11.move(x + width // 2, y + height // 2))
+    hover = assert_progress(paint_progress(hover_frames), 110, EASE_OUT, reduced,
+                            max_rms=.10, distinguish_linear=True)
 
     def extent():
         strip = pixels(window, x - 5, y + height // 2, width + 10, 1)
@@ -324,7 +330,12 @@ def button_trial(window, at, file_manager):
         held_width = held[1] - held[0] + 1
         scale = 0.95 if file_manager else 0.96
         assert abs(held_width - scale * unpressed_width) <= 1., (rest, held, changes)
-        assert held[1] < width - 1, (held, width)
+        if reduced:
+            assert all(change["extent"] in (rest, held) for change in changes), changes
+        else:
+            assert held[1] < rest[1], (held, rest)
+            assert next(change["ms"] for change in changes
+                        if change["extent"] == held) <= 115., changes
         x11.move(x + width - 1, y + height // 2)
     finally:
         x11.button(x11.display, 1, 0, 0)
@@ -332,7 +343,8 @@ def button_trial(window, at, file_manager):
     at.eventually("Release in the original hitbox reached the button",
                   lambda: any(node.getRoleName() == "dialog" for node in at.tree()) == file_manager)
     return {"rest": rest, "held": held, "accessibleWidth": width,
-            "referenceScale": scale, "releasedFromStableHitbox": True, "samples": changes}
+            "referenceScale": scale, "reduced": reduced, "hover": hover,
+            "releasedFromStableHitbox": True, "samples": changes}
 
 
 def paint_primitive_trial(binary, output, reduced=False):
@@ -581,7 +593,7 @@ def main():
     parser.add_argument("--reduced", action="store_true")
     parser.add_argument("--system-reduced", action="store_true")
     parser.add_argument("--dialog-components", action="store_true")
-    parser.add_argument("--dialog-group", choices=("all", "settings", "menus", "picture"), default="all")
+    parser.add_argument("--dialog-group", choices=("all", "settings", "menus", "picture", "panels"), default="all")
     parser.add_argument("--dialog-size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")
@@ -679,7 +691,7 @@ def main():
                 print(json.dumps(result))
                 return
             if args.press or args.file_manager_press:
-                result = button_trial(window, at, args.file_manager_press)
+                result = button_trial(window, at, args.file_manager_press, reduced)
                 (args.output / "button-frames.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result))
                 return
