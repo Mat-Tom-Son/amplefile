@@ -1,10 +1,9 @@
 use super::*;
-use crate::appearance::theme::Color;
-use crate::controls::ControlFeedback;
 use crate::path_entry::{self, Completion};
 use crate::semantics::{self, Click, Description};
 use accesskit::{Live, NodeId, Role};
-use gpui::{Div, KeyBinding, ScrollHandle, WeakEntity, div};
+use amplefile_desktop::ui::{CompletionList, tokens::Text};
+use gpui::{Div, KeyBinding, ScrollHandle, WeakEntity};
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::rc::Rc;
 use std::time::Duration;
@@ -87,7 +86,10 @@ impl FileManager {
         let closing = sheet.downgrade();
         let input = sheet.read(cx).input.clone();
         crate::dialog::FileDialog::new("Go to Folder", move || sheet.clone())
-            .anchored_sheet(560., 72.)
+            .anchored_sheet(
+                CompletionList::SHEET_WIDTH.into(),
+                CompletionList::SHEET_TOP.into(),
+            )
             .select_input(input)
             .on_close(move |cx| {
                 let _ = closing.update(cx, |v, _| {
@@ -222,14 +224,8 @@ fn completion_id(path: &std::path::Path) -> NodeId {
 
 impl Render for PathSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = div()
-            .id("path-completions")
-            .max_h(px(285.))
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .flex()
-            .flex_col()
-            .gap(px(2.));
+        let ui = crate::appearance::ui();
+        let mut list = CompletionList::layout(ui, "path-completions").track_scroll(&self.scroll);
         for (i, item) in self.rows.iter().enumerate() {
             let path = item.path.to_string_lossy().into_owned();
             let candidate = item.path.clone();
@@ -244,62 +240,26 @@ impl Render for PathSheet {
             list = list.child(
                 Description::new(("complete-path", key.0), Role::ListBoxOption, label.clone())
                     .identified_by(key)
-                    .properties(|node| node.set_selected(selected))
+                    .properties(|node| {
+                        node.set_selected(selected);
+                        node.set_description(path.clone());
+                    })
                     .click(click.clone())
                     .wrap(
-                        div()
-                            .id(("complete-path-row", key.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .min_h(px(29.))
-                            .px(px(7.))
-                            .rounded(px(5.))
-                            .map(|d| {
-                                if selected {
-                                    d.filled_feedback(crate::appearance::rgb(
-                                        Color::ActiveSelection,
-                                    ))
-                                } else {
-                                    d.control_feedback()
-                                }
-                            })
-                            .child(
-                                gpui::svg()
-                                    .path(if item.folder { "folder" } else { "documents" })
-                                    .size(px(15.))
-                                    .text_color(crate::appearance::rgb(Color::AccentText))
-                                    .flex_shrink_0(),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .max_w(gpui::relative(0.55))
-                                    .truncate()
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(crate::appearance::rgb(Color::TextMuted))
-                                    .child(path),
-                            )
-                            .on_click(move |event, w, cx| click(event, w, cx)),
+                        CompletionList::option(
+                            ui,
+                            ("complete-path-row", key.0),
+                            label,
+                            path,
+                            item.folder,
+                            selected,
+                        )
+                        .on_click(move |event, w, cx| click(event, w, cx)),
                     ),
             );
         }
         let completions = crate::accessibility::id("go-to-folder-completions");
-        let body: Div = div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .p(px(10.))
-            .bg(crate::appearance::rgb(Color::Card))
-            .border_1()
-            .border_color(crate::appearance::rgb(Color::Border))
-            .rounded(px(12.))
+        let body: Div = CompletionList::frame(ui)
             .key_context("PathSheet")
             .on_action(cx.listener(|s, _: &CompletePath, w, cx| s.complete(w, cx)))
             .on_action(cx.listener(|s, _: &ChoosePath, w, cx| s.choose(w, cx)))
@@ -307,10 +267,7 @@ impl Render for PathSheet {
             .on_action(cx.listener(|s, _: &PreviousPath, _, cx| s.step(false, cx)))
             .on_action(cx.listener(|s, _: &DismissPath, w, cx| s.dismiss(w, cx)))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
+                CompletionList::field(ui)
                     .child(
                         semantics::input(
                             "path-entry",
@@ -318,8 +275,12 @@ impl Render for PathSheet {
                             &self.input,
                             cx,
                             Input::new(&self.input)
-                                .bg(crate::appearance::rgb(Color::Field))
-                                .w_full(),
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .px_0()
+                                .appearance(false)
+                                .text_size(ui.metrics.font(Text::Heading)),
                         )
                         .properties(|node| {
                             node.set_role(Role::EditableComboBox);
@@ -337,14 +298,7 @@ impl Render for PathSheet {
                     )
                     .when(!self.input.read(cx).value().is_empty(), |field| {
                         field.child(Description::new("clear", Role::Button, "Clear").press(
-                            crate::controls::icon_button(
-                                "clear-path",
-                                "Clear",
-                                "close",
-                                false,
-                                true,
-                                None,
-                            ),
+                            CompletionList::clear(ui, "clear-path"),
                             cx.listener(|s, _, w, cx| {
                                 s.input.update(cx, |input, cx| {
                                     input.set_value("", w, cx);
@@ -374,12 +328,7 @@ impl Render for PathSheet {
                     d.child(
                         Description::new("path-status", Role::Status, msg.clone())
                             .properties(|node| node.set_live(Live::Polite))
-                            .wrap(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(crate::appearance::rgb(Color::TextMuted))
-                                    .child(msg),
-                            ),
+                            .wrap(CompletionList::message(ui, msg)),
                     )
                 },
             );

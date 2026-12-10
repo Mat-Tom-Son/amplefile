@@ -378,9 +378,7 @@ impl FileManager {
                                 .flex_shrink_0()
                                 .child(format!("{} · Open File", file.connected_folder_name)),
                         )
-                        .tooltip(move |w, cx| {
-                            gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(w, cx)
-                        }),
+                        .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx)),
                     cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
                 )
             })),

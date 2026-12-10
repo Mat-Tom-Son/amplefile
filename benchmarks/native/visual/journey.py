@@ -6,11 +6,12 @@ import re
 import subprocess
 import time
 
+from gi.repository import GLib
 from PIL import Image
 
 from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
 from fixture import PARENT, STANDARD, write_json
-from feature_states import FEATURE_STATES, feature_states
+from feature_states import FEATURE_STATES, activate, feature_states
 from peer import FOLLOW_UP, QUESTION, REFRESHED_SUGGESTION, SUGGESTION_MARKER
 from x11 import expose, maximize
 
@@ -22,14 +23,16 @@ STATES = (
     "info-file", "info-folder", "info-connected", "info-standard", "history", "customize",
     "worker-chat", "message-suggestions", "model-picker", "context-control",
     *SETTINGS_STATES, "rename", "new-folder", "delete", "go-to-folder", "context-menu",
-    "action-menu", "search", "agent-popover", "trash", "recents", "tour",
+    "action-menu", "folder-menu", "drive-menu", "chat-menu", "path-completions", "notice", "tooltip",
+    "search", "agent-popover", "agent-model-picker", "trash", "recents", "tour", "tour-intro", "tour-model",
     *FEATURE_STATES,
 )
 
 
 class Journey:
-    def __init__(self, pid, build, profile, output, only):
+    def __init__(self, pid, build, profile, output, only, text_size):
         self.pid, self.build, self.profile, self.output, self.only = pid, build, profile, output, only
+        self.text_size = text_size
         self.fixture = {}
         if (profile / "fixture.json").is_file():
             self.fixture = json.loads((profile / "fixture.json").read_text())
@@ -97,7 +100,7 @@ class Journey:
         if self.only and state not in self.only:
             return
         for pattern in expected:
-            self.find(pattern)
+            self.find(pattern, seconds=12)
         if focus:
             self.xdo("mousemove", 0, HEIGHT - 1)
         time.sleep(0.35)
@@ -134,16 +137,16 @@ class Journey:
             write_json(self.output / f"{state}.diagnostic.json", [row.record() for row in self.rows()])
             subprocess.run(["import", "-window", "root", self.output / f"{state}.diagnostic.png"],
                            check=True, timeout=10)
-        except (RuntimeError, OSError, subprocess.SubprocessError):
+        except (RuntimeError, OSError, subprocess.SubprocessError, GLib.Error):
             pass
 
-    def stage(self, state, navigation, *expected):
+    def stage(self, state, navigation, *expected, focus=True):
         if self.only and state not in self.only:
             return
         try:
             navigation()
-            self.capture(state, *expected)
-        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            self.capture(state, *expected, focus=focus)
+        except (RuntimeError, OSError, subprocess.SubprocessError, GLib.Error) as error:
             self.failure(state, error)
 
     def place(self, name):
@@ -151,12 +154,12 @@ class Journey:
 
     def standard(self):
         self.place("Project Notes")
-        self.find(r"Field Brief\.pdf", x=(220, 1120))
+        self.find(r"Field Brief\.pdf", x=(220, 1120), seconds=18)
 
     def connected(self):
         if not get(self.rows(), r"Field notes\.txt", x=(220, 1120)):
             self.place("Research Atlas(?: Working)?")
-        self.find(r"Field notes\.txt", x=(220, 1120))
+        self.find(r"Field notes\.txt", x=(220, 1120), seconds=18)
 
     def view(self, label):
         self.click(label, "button|toggle button", (220, 1400))
@@ -179,6 +182,13 @@ class Journey:
     def open_action(self):
         self.connected()
         self.click("Action", "button|toggle button", (220, 1400))
+
+    def action_tooltip(self):
+        self.connected()
+        action = self.find("Action", "button|toggle button", (220, 1400))
+        x, y, width, height = action.box
+        self.xdo("mousemove", x + width // 2, y + height // 2)
+        time.sleep(1.3)
 
     def sidebar(self):
         self.standard()
@@ -244,8 +254,31 @@ class Journey:
     def context_menu(self):
         self.standard()
         self.view("List")
-        self.click(r"Meeting Notes\.txt", r"table row|table cell|list item|button|static",
-                   (220, 1100), button=3)
+        name = self.find(r"Meeting Notes\.txt", r"table row|table cell|list item|button|static",
+                         (220, 1100))
+        # Use a point shared by the two Name cells in the fixture. Deriving
+        # the point separately from each AT-SPI box moves the menu by the
+        # difference in cell margins before its geometry can be compared.
+        left, top, width, height = name.box
+        x, y = 270, 263 if self.text_size == "large" else 241
+        if not (left <= x < left + width and top <= y < top + height):
+            raise RuntimeError(f"Meeting Notes.txt does not cover the fixture pointer at {(x, y)}: {name.box}")
+        self.click_at(x, y, button=3)
+
+    def path_completions(self):
+        self.standard()
+        self.key("ctrl+shift+g", "ctrl+a")
+        self.type("~/Documents/Pro")
+        self.find(r"Project Notes(?:\s.*)?", "list item|list box option", x=(400, 1050))
+
+    def copied_path_notice(self):
+        self.context_menu()
+        self.click("Copy File Path", "menu item")
+
+    def chat_menu(self):
+        self.connected()
+        self.click(r"(?!Actions for).*Review the Field Notes and Prepare a Long Summary.*",
+                   "button|list item|tree item", (0, 228), button=3)
 
     def search(self):
         self.standard()
@@ -347,7 +380,18 @@ class Journey:
             marker.unlink()
 
     def open_model(self):
-        self.click(r".*(Field Notes Model|visual-model).*", "button|toggle button", (1000, 1440))
+        self.connected()
+        model = r".*(Field Notes Model|visual-model).*"
+        roles = "button|toggle button"
+        if not get(self.rows(), model, roles, (1000, 1440)):
+            panel = get(self.rows(), "Show Panel|Show or hide the panel", roles)
+            info = get(self.rows(), "Info", "page tab|button|toggle button|radio button", (1000, 1440))
+            if panel and not info:
+                self.click(panel[0].name, roles)
+            if get(self.rows(), "Info", "page tab|button|toggle button|radio button", (1000, 1440)):
+                self.click("Info", "page tab|button|toggle button|radio button", (1000, 1440))
+        model_button = self.find(model, roles, (1000, 1440), seconds=20)
+        activate(model_button)
 
     def open_context(self):
         self.click(r"Context\..*", "button|toggle button", (1000, 1440))
@@ -436,6 +480,11 @@ class Journey:
         self.stage("info-standard", standard_info, "Connect This Folder", "Calculate Size")
         self.stage("sidebar", self.sidebar)
 
+        self.stage("context-menu", self.context_menu, "Rename.*")
+        self.key("Escape")
+        self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
+        self.key("Escape")
+
         def connected_info():
             self.connected()
             self.key("Escape")
@@ -447,7 +496,7 @@ class Journey:
             self.refresh_warm_suggestions()
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             self.failure("warm-suggestions", error)
-        self.stage("model-picker", lambda: (connected_info(), self.open_model()), "Model for Next Message")
+        self.stage("model-picker", self.open_model, "Model for Next Message")
         self.key("Escape")
 
         def history():
@@ -464,9 +513,17 @@ class Journey:
         self.key("Escape")
         self.stage("go-to-folder", lambda: self.key("ctrl+shift+g"), "Go to Folder")
         self.key("Escape")
-        self.stage("context-menu", self.context_menu, "Rename.*")
+        self.stage("path-completions", self.path_completions, "Go to Folder")
         self.key("Escape")
-        self.stage("action-menu", self.open_action, "Customize Connected Folder.*")
+        self.stage("tooltip", self.action_tooltip, "Action", focus=False)
+        self.stage("folder-menu", lambda: (self.standard(), self.click(
+            "Project Notes", "button|list item|tree item", (0, 228), button=3)),
+            "Open in New Tab")
+        self.key("Escape")
+        self.stage("drive-menu", lambda: self.click("File System", "button", (0, 228), button=3),
+                   "Open in New Tab", "Open in New Window")
+        self.key("Escape")
+        self.stage("chat-menu", self.chat_menu, "Rename…")
         self.key("Escape")
 
         def context():
@@ -499,9 +556,17 @@ class Journey:
             wait("the mapped Agent popover", lambda: "AmpleFile Agent" in self.xdo(
                 "getactivewindow", "getwindowname"))
         self.stage("agent-popover", agent, "AmpleFile Agent", "Message AmpleFile Agent")
+        def agent_model():
+            if "AmpleFile Agent" not in self.xdo("getactivewindow", "getwindowname"):
+                agent()
+            self.click(r"Change the model saved for (the )?AmpleFile Agent\..*", "button|toggle button")
+        self.stage("agent-model-picker", agent_model, "Model for Next Message")
+        if not self.only or "agent-model-picker" in self.only:
+            self.key("Escape")
         self.key("Escape")
 
-        settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour"))
+        settings_requested = not self.only or self.only.intersection(
+            (*SETTINGS_STATES, "tour", "tour-intro", "tour-model"))
         if settings_requested:
             self.standard()
             self.click("Settings", "button|list item", (0, 228))
@@ -524,3 +589,17 @@ class Journey:
                 self.click("About", "page tab|button|list item|radio button|toggle button")
                 self.click("Take the Tour", "button")
             self.stage("tour", tour, "Start Tour|Connect Any Folder")
+            def intro():
+                if not get(self.rows(), "Start Tour", "button"):
+                    tour()
+                self.click("Start Tour", "button")
+            self.stage("tour-intro", intro, "Connect Any Folder")
+            def tour_model():
+                if not get(self.rows(), "Connect Any Folder", "dialog"):
+                    intro()
+                activate(self.find("Next", "button"))
+                self.find("Connected Folders", "dialog")
+                activate(self.find("Next", "button"))
+            self.stage("tour-model", tour_model, "AI Agent Apps")
+            self.key("Escape")
+        self.stage("notice", self.copied_path_notice, "Path copied")

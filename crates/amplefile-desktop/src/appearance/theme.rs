@@ -9,6 +9,12 @@ pub const SETTINGS_WIDTH: f32 = 880.;
 pub const SETTINGS_HEIGHT: f32 = 640.;
 pub const SUGGESTED_PROMPT_ACCENT: u32 = 0x7aa7c7;
 pub const TOUR_OUTLINE_TINT: u32 = 0xffffff;
+pub const MENU_SHADOW: u32 = 0x00000038;
+pub const POPOVER_SHADOW: u32 = 0x00000029;
+pub const CATALOG_SHADOW: u32 = 0x0f172a29;
+pub const NOTICE_SHADOW: u32 = 0x00000033;
+pub const TOOLTIP_FILL: u32 = 0x000000;
+pub const TOOLTIP_INK: u32 = 0xffffff;
 const REVIEW_BACKDROP_LIGHT: u32 = 0x17202f57;
 const REVIEW_BACKDROP_DARK: u32 = 0x020617ad;
 

@@ -70,6 +70,7 @@ pub const SWITCH_KNOB: Pixels = px(16.);
 pub const DIALOG_WIDTH: Pixels = px(420.);
 pub const DIALOG_BUTTON_WIDTH: Pixels = px(84.);
 pub const SEND_SIZE: Pixels = px(28.);
+pub const NOTICE_CLOSE: Pixels = px(22.);
 pub const TAB_WIDTH: Pixels = px(200.);
 pub const TAB_HEIGHT: Pixels = px(28.);
 pub const TAB_GAP: Pixels = SPACE_2;
@@ -131,6 +132,8 @@ pub enum Text {
     Emphasis,
     Title,
     Heading,
+    TourTitle,
+    TourBody,
     Settings,
 }
 
@@ -139,15 +142,16 @@ impl Text {
         match self {
             Self::Caption => 11.,
             Self::Compact => 12.,
-            Self::Body | Self::Emphasis | Self::Settings => 13.,
+            Self::Body | Self::Emphasis | Self::Settings | Self::TourBody => 13.,
             Self::Title => 15.,
-            Self::Heading => 17.,
+            Self::Heading | Self::TourTitle => 17.,
         }
     }
 
     const fn leading(self) -> f32 {
         match self {
-            Self::Title => TITLE_LEADING,
+            Self::Title | Self::TourTitle => TITLE_LEADING,
+            Self::TourBody => 1.48,
             Self::Settings => SETTINGS_LEADING,
             _ => BODY_LEADING,
         }
@@ -183,7 +187,7 @@ impl Metrics {
         (self.scaled(standard) * self.density.factor()).max(self.line(Text::Body))
     }
 
-    fn control(self, standard: f32, style: Text) -> Pixels {
+    pub(super) fn control(self, standard: f32, style: Text) -> Pixels {
         px(standard).max(self.line(style) + SPACE_2)
     }
 

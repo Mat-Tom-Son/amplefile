@@ -9,7 +9,6 @@ use crate::menus::PopupMenuItem;
 use crate::semantics::Description;
 use accesskit::{Action, Role};
 use gpui::{ClickEvent, ClipboardItem, SharedString, div, svg};
-use gpui_component::tooltip::Tooltip;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -153,7 +152,7 @@ impl FileManager {
                     .size(px(15.))
                     .text_color(rgb(Color::TextMuted)),
             )
-            .tooltip(|w, cx| Tooltip::new("Go to Folder…").build(w, cx));
+            .tooltip(|_, cx| crate::controls::tooltip("Go to Folder…", cx));
         let start = Description::new("path-open", Role::Button, "Go to Folder")
             .press(start, cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)));
         let mut trail = div()
@@ -224,7 +223,7 @@ impl FileManager {
                 .truncate()
                 .control_feedback()
                 .child(segment.label.clone())
-                .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx))
                 .on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if e.click_count() == 1 {
                         v.copy_path_segment(&copy, cx)
