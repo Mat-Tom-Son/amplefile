@@ -176,7 +176,7 @@ The aggregate scores use scenes with a before and after capture. Both update mea
 
 The release-identity File Manager fixture matched the three enabled Turn On buttons within 2 px in every capture. Both builds show the released introduction and a neutral selected tab. The first selected Appearance tab also has no blue outline on entry. Keyboard navigation retains its visible focus indicator.
 
-The full window sweep passed 44 of 46 on the first run. Isolated retries passed Attachment and Pointer Feedback after the drivers read the full chip label and targeted the current composer bounds. The six Settings journeys and all 27 AT-SPI walks passed. The workspace suite passed with test debug info unset, and the desktop suite passed again after the final shared Settings change.
+The full window sweep passed 44 of 46 on the first run. Isolated retries passed Attachment and Pointer Feedback after the drivers read the full chip label and targeted the current composer bounds. The six Settings journeys and all 27 AT-SPI walks passed. Dialogs, Settings Controls and Chooser passed their final targeted reruns. The separate accessibility smoke passed with focus diagnostics enabled after two startup focus timeouts. The workspace suite passed with test debug info unset, and the desktop suite passed again after the final shared Settings change.
 
 ```sh
 cargo fmt --all
@@ -186,6 +186,7 @@ cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings
 env -u CARGO_PROFILE_TEST_DEBUG cargo test --workspace --locked --offline -j 4 --no-fail-fast
 benchmarks/native/run-all-journeys.sh 'settings-*'
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop all
+benchmarks/native/run-all-journeys.sh accessibility-smoke
 benchmarks/native/run-all-journeys.sh 'window-*'
 benchmarks/native/run-all-journeys.sh window-attach
 benchmarks/native/run-all-journeys.sh window-pointer-feedback
