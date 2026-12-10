@@ -72,8 +72,9 @@ def main():
                 source = scratch / "source"
                 export_reference(source)
                 release = run / "release"
-                failed = session(profile, source, theme, size, "release", "child-chat", release,
-                                 settings, {"child-chat-question"})
+                failed = session(profile, source, theme, build="release", phase="child-chat",
+                                 output=release, settings=settings, only={"child-chat-question"},
+                                 text_size=size)
                 if failed:
                     raise RuntimeError(f"Released Child Chat capture failed. See {release}")
                 rust = run / "rust"
