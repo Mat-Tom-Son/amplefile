@@ -188,7 +188,7 @@ impl Element for Ellipsis {
         _: &mut App,
     ) -> (LayoutId, LabelLayout) {
         let label = LabelLayout::new(&self.text, self.mark.clone(), window);
-        let width = label.line.width.ceil();
+        let width = intrinsic_width(label.line.width, window.scale_factor());
         let line_height = label.line_height;
         let layout = window.request_measured_layout(
             Style {
@@ -395,6 +395,41 @@ impl Element for TileLabel {
                 origin.y += state.label.line_height * index as f32;
                 if let Err(error) = line.paint(origin, state.label.line_height, window, cx) {
                     eprintln!("Could not paint a file caption: {error}");
+                }
+            }
+        }
+    }
+}
+
+/// Reserve one physical pixel for Taffy's independent origin/extent rounding so
+/// an unconstrained single-line label never spuriously ellipsizes at fractional
+/// display scales such as 1.25x or 1.5x.
+fn intrinsic_width(shaped: Pixels, scale_factor: f32) -> Pixels {
+    let scale = scale_factor.max(1.);
+    gpui::px(((f32::from(shaped) * scale).ceil() + 1.) / scale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::intrinsic_width;
+    use gpui::px;
+
+    #[test]
+    fn intrinsic_width_survives_taffy_rounding_at_fractional_scales() {
+        for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+            for tenths in [100, 405, 813, 816, 819, 1201] {
+                let shaped = px(tenths as f32 / 10.0);
+                let requested = intrinsic_width(shaped, scale);
+                let requested_phys = f32::from(requested) * scale;
+                // Worst-case Taffy physical rounding for any fractional origin.
+                for origin_hundredths in 0..100 {
+                    let origin = origin_hundredths as f32 / 100.0;
+                    let laid_out_phys = (origin + requested_phys).round() - origin.round();
+                    let laid_out_logical = laid_out_phys / scale;
+                    assert!(
+                        laid_out_logical >= f32::from(shaped),
+                        "scale={scale} shaped={shaped:?} requested={requested:?} origin={origin} laid_out={laid_out_logical}"
+                    );
                 }
             }
         }

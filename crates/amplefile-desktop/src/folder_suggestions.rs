@@ -141,17 +141,32 @@ impl FileManager {
                 })
                 .await;
             let _ = manager.update(cx, |view, cx| {
-                if let Some(read) = view.inspector.folder_panel.suggestion_read.as_mut()
-                    && Arc::ptr_eq(&cancel, &read.cancel)
-                    && let Ok(answer) = result
-                    && (!answer.suggestions.is_empty() || answer.template_ids.is_some())
-                {
-                    cx.default_global::<CompletedSuggestions>()
-                        .store(read.location.clone(), answer.clone());
-                    if read.answer != answer {
-                        read.answer = answer;
-                        cx.notify();
+                let matches = view
+                    .inspector
+                    .folder_panel
+                    .suggestion_read
+                    .as_ref()
+                    .is_some_and(|read| Arc::ptr_eq(&cancel, &read.cancel));
+                if !matches {
+                    return;
+                }
+                match result {
+                    Ok(answer)
+                        if !answer.suggestions.is_empty() || answer.template_ids.is_some() =>
+                    {
+                        if let Some(read) = view.inspector.folder_panel.suggestion_read.as_mut() {
+                            cx.default_global::<CompletedSuggestions>()
+                                .store(read.location.clone(), answer.clone());
+                            if read.answer != answer {
+                                read.answer = answer;
+                                cx.notify();
+                            }
+                        }
                     }
+                    Err(_) => {
+                        view.inspector.folder_panel.suggestion_read = None;
+                    }
+                    Ok(_) => {}
                 }
             });
         })

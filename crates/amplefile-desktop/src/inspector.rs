@@ -717,56 +717,69 @@ impl FileManager {
             "Set up an AI agent app to message Workers."
         };
         Some(
-            card()
-                .mx(tokens::SPACE_16)
-                .p(tokens::SPACE_12)
-                .gap(tokens::SPACE_10)
-                .items_center()
-                .child(semantics::text(
-                    "connect-folder-explanation",
-                    explanation,
-                    caption(explanation)
-                        .text_center()
-                        .max_w(tokens::INSPECTOR_EMPTY_WIDTH),
-                ))
+            column()
+                .w_full()
+                .min_w_0()
+                .flex_shrink_0()
+                .px(tokens::SPACE_16)
+                .pb(tokens::SPACE_18)
                 .child(
-                    row()
-                        .justify_center()
-                        .flex_wrap()
-                        .gap(tokens::SPACE_7)
-                        .when(connectable, |row| {
-                            row.child(
-                                Button::file_manager("connect")
-                                    .label("Connect This Folder")
-                                    .accessible()
-                                    .when(
-                                        self.visible_tour() == Some(tour::Step::Connect),
-                                        |button| button.accessible_parent(tour::dialog_id()),
+                    card()
+                        .p(tokens::SPACE_12)
+                        .gap(tokens::SPACE_10)
+                        .items_center()
+                        .child(semantics::text(
+                            "connect-folder-explanation",
+                            explanation,
+                            caption(explanation)
+                                .text_center()
+                                .max_w(tokens::INSPECTOR_EMPTY_WIDTH),
+                        ))
+                        .child(
+                            row()
+                                .justify_center()
+                                .flex_wrap()
+                                .gap(tokens::SPACE_7)
+                                .when(connectable, |row| {
+                                    row.child(
+                                        Button::file_manager("connect")
+                                            .label("Connect This Folder")
+                                            .accessible()
+                                            .when(
+                                                self.visible_tour() == Some(tour::Step::Connect),
+                                                |button| {
+                                                    button.accessible_parent(tour::dialog_id())
+                                                },
+                                            )
+                                            .compact()
+                                            .primary()
+                                            .relative()
+                                            .children(
+                                                self.chrome.tour.mark(tour::Step::Connect, cx),
+                                            )
+                                            .on_click(
+                                                cx.listener(|view, _, w, cx| view.connect(w, cx)),
+                                            ),
                                     )
-                                    .compact()
-                                    .primary()
-                                    .relative()
-                                    .children(self.chrome.tour.mark(tour::Step::Connect, cx))
-                                    .on_click(cx.listener(|view, _, w, cx| view.connect(w, cx))),
-                            )
-                        })
-                        .when(setup, |row| {
-                            row.child(
-                                Button::file_manager("setup-unconnected-ai")
-                                    .label("Set Up AI…")
-                                    .accessible()
-                                    .compact()
-                                    .on_click(cx.listener(|view, _, w, cx| {
-                                        view.open_panel_ai_setup(w, cx)
-                                    })),
-                            )
-                        }),
+                                })
+                                .when(setup, |row| {
+                                    row.child(
+                                        Button::file_manager("setup-unconnected-ai")
+                                            .label("Set Up AI…")
+                                            .accessible()
+                                            .compact()
+                                            .on_click(cx.listener(|view, _, w, cx| {
+                                                view.open_panel_ai_setup(w, cx)
+                                            })),
+                                    )
+                                }),
+                        ),
                 ),
         )
     }
 
     pub(super) fn setup_offer_card(&self, cx: &Context<Self>) -> Div {
-        div()
+        column()
             .w_full()
             .min_w_0()
             .flex_shrink_0()

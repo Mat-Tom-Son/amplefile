@@ -25,6 +25,18 @@ pub struct FolderSuggestions {
     pub template_ids: Option<Vec<String>>,
 }
 
+fn unwrap_json_fence(answer: &str) -> &str {
+    let trimmed = answer.trim();
+    let Some(rest) = trimmed.strip_prefix("```") else {
+        return trimmed;
+    };
+    let Some(newline) = rest.find('\n') else {
+        return trimmed;
+    };
+    let body = &rest[newline + 1..];
+    body.strip_suffix("```").map(str::trim).unwrap_or(trimmed)
+}
+
 fn parse(answer: &str) -> Option<FolderSuggestions> {
     static INVALID: OnceLock<regex::Regex> = OnceLock::new();
     let invalid = INVALID.get_or_init(|| {
@@ -33,7 +45,7 @@ fn parse(answer: &str) -> Option<FolderSuggestions> {
         )
         .expect("The suggestion label pattern is a valid static regex")
     });
-    let value: Value = serde_json::from_str(answer.trim()).ok()?;
+    let value: Value = serde_json::from_str(unwrap_json_fence(answer)).ok()?;
     let mut suggestions = Vec::new();
     let mut seen = HashSet::new();
     for s in value["suggestions"]
@@ -260,6 +272,12 @@ mod tests {
             parse(r#"{"templateIds":[]}"#).unwrap().template_ids,
             Some(vec![])
         );
+        let fenced = parse(
+            "```json\n{\"suggestions\":[\"Sort new downloads\"],\"templateIds\":[\"organize-new-files\"]}\n```",
+        )
+        .unwrap();
+        assert_eq!(fenced.suggestions, ["Sort new downloads"]);
+        assert_eq!(fenced.template_ids.unwrap(), ["organize-new-files"]);
         assert!(parse("this is not JSON").is_none());
     }
 

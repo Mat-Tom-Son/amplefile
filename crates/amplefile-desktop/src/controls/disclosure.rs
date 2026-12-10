@@ -149,6 +149,8 @@ impl RenderOnce for Disclosure {
             .id(id.clone())
             .flex()
             .flex_col()
+            .w_full()
+            .min_w_0()
             .items_start()
             .child(toggle)
             .child(DisclosureBody::new(id, self.body.filter(|_| open)))
@@ -219,7 +221,10 @@ impl RenderOnce for DisclosureBody {
         let measure_body = measure.clone();
         let mut content = div()
             .id("disclosure-slot")
+            .flex()
+            .flex_col()
             .w_full()
+            .min_w_0()
             .relative()
             .overflow_hidden();
         if height < 1. {
@@ -227,8 +232,11 @@ impl RenderOnce for DisclosureBody {
         }
         if let Some(body) = self.body {
             let live = div()
+                .flex()
+                .flex_col()
                 .relative()
                 .w_full()
+                .min_w_0()
                 .flex_shrink_0()
                 .when(!appearance::reduce_motion(), |body| {
                     body.capture_paint(capture)

@@ -184,6 +184,8 @@ impl ItemInfo {
     pub fn scroll(id: impl Into<ElementId>, has_tabs: bool) -> Stateful<Div> {
         super::column()
             .id(id)
+            .w_full()
+            .min_w_0()
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

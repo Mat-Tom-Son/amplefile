@@ -328,7 +328,11 @@ impl FileManager {
                     .child(self.size_value(&self.nav.path, cx)),
             );
         if connected {
-            let mut controls = row().w_full().gap(tokens::SPACE_8).justify_center();
+            let mut controls = row()
+                .w_full()
+                .min_w_0()
+                .gap(tokens::SPACE_8)
+                .justify_center();
             if self
                 .search
                 .smart
@@ -398,6 +402,7 @@ impl FileManager {
                 let body = expanded.then(|| {
                     let card = column()
                         .w_full()
+                        .min_w_0()
                         .rounded(tokens::RADIUS_CARD)
                         .border(tokens::BORDER)
                         .border_color(ui.palette.card_border)
@@ -447,6 +452,7 @@ impl FileManager {
                         }));
                     column()
                         .w_full()
+                        .min_w_0()
                         .pt(tokens::SPACE_4)
                         .child(card)
                         .into_any_element()
@@ -454,6 +460,7 @@ impl FileManager {
                 content = content.child(
                     column()
                         .w_full()
+                        .min_w_0()
                         .mt(tokens::SPACE_20)
                         .child(heading)
                         .child(DisclosureBody::new("automation-body", body)),
