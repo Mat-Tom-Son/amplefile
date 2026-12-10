@@ -234,7 +234,9 @@ def main(activate_work_control=None, select_work_chat=None):
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
-                pattern = re.compile(r"\b" + re.escape(label).replace(r"\.", r"\.\s*").replace("'", "['’]") + r"\b", re.IGNORECASE)
+                # Tesseract can read the capital I in Inter as a vertical bar.
+                literal = re.escape(label).replace(r"\ I\ ", r"\ [I|]\ ")
+                pattern = re.compile(r"\b" + literal.replace(r"\.", r"\.\s*").replace("'", "['’]") + r"\b", re.IGNORECASE)
                 for content, words in sorted(lines, key=lambda row: len(row[0])):
                     match = pattern.search(content)
                     if match:
