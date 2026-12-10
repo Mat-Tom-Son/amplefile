@@ -196,12 +196,16 @@ def assert_dialog_entrance(geometry):
         assert abs(x - expected_x) <= 2.5 and abs(y - expected_y) <= 3.5, row
 
 
-def menu_trial(window, warm):
-    x, y = 610, 365
-    width, height = 320, 330
+def menu_trial(window, warm, pointer=(610, 365)):
+    x, y = pointer
+    geometry = x11.attributes(window)
+    left = min(x - 12, geometry.width - 420)
+    top = min(y - 12, geometry.height - 580)
+    width = min(420, geometry.width - left)
+    height = min(580, geometry.height - top)
 
     def image():
-        return pixels(window, x - 12, y - 12, width, height)
+        return pixels(window, left, top, width, height)
 
     x11.move(x, y)
     time.sleep(0.2)
@@ -220,17 +224,22 @@ def menu_trial(window, warm):
         closed = image()
 
     def sequence(send):
+        recorder = DamageRecorder(window)
+        changes = [(0., image())]
         started = time.monotonic()
-        send()
-        prior = None
-        changes = []
-        while time.monotonic() - started < 0.75:
-            frame = image()
-            if frame != prior:
-                changes.append(((time.monotonic() - started) * 1000, frame))
-                prior = frame
-            time.sleep(0.005)
-        return changes
+        try:
+            send()
+            while recorder.next(started + .55):
+                elapsed = (time.monotonic() - started) * 1000.
+                frame = image()
+                if frame != changes[-1][1]:
+                    changes.append((elapsed, frame))
+            changes.append(((time.monotonic() - started) * 1000., image()))
+            return changes
+        finally:
+            recorder.close()
+
+    offset_x = left - x
 
     def relative_signal(samples, settled):
         # Compare the direction of each pixel change to the fully painted menu.
@@ -249,7 +258,7 @@ def menu_trial(window, warm):
             if mask:
                 left = min(i % width for i in mask)
                 right = max(i % width for i in mask)
-                box = [left - 12, mask[0] // width - 12, right - left + 1,
+                box = [left + offset_x, mask[0] // width + top - y, right - left + 1,
                        (mask[-1] // width) - (mask[0] // width) + 1]
             described.append({
                 "ms": round(at, 1), "signal": round(len(mask) / len(reference), 3),
@@ -270,14 +279,26 @@ def menu_trial(window, warm):
     }
 
 
-def button_trial(window, at, file_manager):
+def button_trial(window, at, file_manager, reduced):
+    from dialog_lane import EASE_OUT, assert_progress, frames, paint_progress
     target = at.named("New Folder…", "button")
+    x, y, width, height = target.queryComponent().getExtents(at.at.DESKTOP_COORDS)
+    # Sample the hover fill before opening a dialog. The backdrop blur can
+    # exceed the virtual display's frame budget during the 110 ms trace.
+    x11.move(x - 16, y - 16)
+    time.sleep(.3)
+    hover_frames = frames(window, (x + 7, y + height // 2 - 2, 4, 5),
+                          lambda: x11.move(x + width // 2, y + height // 2))
+    hover = assert_progress(paint_progress(hover_frames), 110, EASE_OUT, reduced,
+                            max_rms=.10, distinguish_linear=True)
+
     if not file_manager:
         at.activate(target)
         target = at.named("Cancel", "button")
-    x, y, width, height = target.queryComponent().getExtents(at.at.DESKTOP_COORDS)
+        x, y, width, height = target.queryComponent().getExtents(at.at.DESKTOP_COORDS)
+        x11.move(x + width // 2, y + height // 2)
+        time.sleep(.55)
     assert width > 30 and height > 16, (x, y, width, height)
-    x11.move(x + width // 2, y + height // 2)
 
     def extent():
         strip = pixels(window, x - 5, y + height // 2, width + 10, 1)
@@ -315,7 +336,12 @@ def button_trial(window, at, file_manager):
         held_width = held[1] - held[0] + 1
         scale = 0.95 if file_manager else 0.96
         assert abs(held_width - scale * unpressed_width) <= 1., (rest, held, changes)
-        assert held[1] < width - 1, (held, width)
+        if reduced:
+            assert all(change["extent"] in (rest, held) for change in changes), changes
+        else:
+            assert held[1] < rest[1], (held, rest)
+            assert next(change["ms"] for change in changes
+                        if change["extent"] == held) <= 115., changes
         x11.move(x + width - 1, y + height // 2)
     finally:
         x11.button(x11.display, 1, 0, 0)
@@ -323,7 +349,9 @@ def button_trial(window, at, file_manager):
     at.eventually("Release in the original hitbox reached the button",
                   lambda: any(node.getRoleName() == "dialog" for node in at.tree()) == file_manager)
     return {"rest": rest, "held": held, "accessibleWidth": width,
-            "referenceScale": scale, "releasedFromStableHitbox": True, "samples": changes}
+            "referenceScale": scale, "reduced": reduced, "hover": hover,
+            "hoverControl": "New Folder…", "pressedControl": "New Folder…" if file_manager else "Cancel",
+            "releasedFromStableHitbox": True, "samples": changes}
 
 
 def paint_primitive_trial(binary, output, reduced=False):
@@ -473,23 +501,39 @@ def rapid_pointer_trial(window, at):
 
 def assert_menu_frames(result, reduced):
     settled = result["opening"][-1]["box"]
-    assert settled is not None, result
+    assert settled is not None and result["closing"][-1]["box"] is None, result
     for phase, samples in result.items():
         intermediate = [sample for sample in samples if 0.06 < sample["paintProgress"] < 0.94]
         if reduced:
             assert not intermediate, (phase, intermediate)
             continue
-        measured = [sample for sample in intermediate if sample["box"] and sample["paintProgress"] >= 0.25]
+        assert intermediate, (phase, samples)
+        duration = 150 if phase == "opening" else 110
+        final = 1. if phase == "opening" else 0.
+        settled_at = next(sample["ms"] for sample in samples
+                          if sample["ms"] > intermediate[-1]["ms"]
+                          and abs(sample["paintProgress"] - final) <= .04)
+        assert settled_at - intermediate[0]["ms"] <= duration + 25, (phase, samples)
+        if phase == "closing":
+            # At low opacity the panel rim drops out of the thresholded mask
+            # before the menu text does. Check the fade and removal directly.
+            assert all(sample["paintProgress"] <= previous["paintProgress"] + .025
+                       for previous, sample in zip(samples, samples[1:])), samples
+            continue
+        # Below half opacity the soft shadow and round rim fall out of the
+        # thresholded mask at different times. Use the established rim to
+        # measure scale and its pointer anchor in the remaining moving frames.
+        measured = [sample for sample in intermediate
+                    if sample["box"] and sample["paintProgress"] >= .55]
         assert measured, (phase, samples)
-        # Thresholded text and rounded edges allow a few pixels of error.
-        # The dense portion of the card stays near its top-left trigger and
-        # approaches the reference's scale at the measured paint progress.
         for sample in measured:
             x, y, width, height = sample["box"]
             progress = sample["paintProgress"]
-            minimum = 0.96 if phase == "opening" else 0.97
-            scale = minimum + (1. - minimum) * progress
-            assert abs(x - settled[0]) <= 6 and abs(y - settled[1]) <= 6, (phase, sample)
+            scale = 0.96 + 0.04 * progress
+            expected_x = settled[0] + max(0, -settled[0]) * (1. - scale)
+            expected_y = settled[1] + max(0, -settled[1]) * (1. - scale)
+            expected_y -= 4. * (1. - progress)
+            assert abs(x - expected_x) <= 6 and abs(y - expected_y) <= 6, (phase, sample)
             assert abs(width / settled[2] - scale) <= 0.035, (phase, sample)
             assert abs(height / settled[3] - scale) <= 0.035, (phase, sample)
         assert any(sample["box"][2:] != settled[2:] for sample in measured), (phase, measured)
@@ -562,10 +606,13 @@ def main():
     parser.add_argument("--reduced", action="store_true")
     parser.add_argument("--system-reduced", action="store_true")
     parser.add_argument("--dialog-components", action="store_true")
-    parser.add_argument("--dialog-group", choices=("all", "settings", "menus", "picture"), default="all")
+    parser.add_argument("--dialog-group", choices=("all", "settings", "menus", "composer", "picture", "panels"),
+                        default="all")
     parser.add_argument("--dialog-size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--performance", action="store_true")
     parser.add_argument("--menu", action="store_true")
+    parser.add_argument("--clamped-menu", action="store_true",
+                        help="open a file menu beside the window's right edge")
     parser.add_argument("--press", action="store_true")
     parser.add_argument("--file-manager-press", action="store_true")
     parser.add_argument("--paint-primitives", action="store_true")
@@ -573,8 +620,10 @@ def main():
     parser.add_argument("--rapid-pointer", action="store_true")
     parser.add_argument("--warm", action="store_true", help="open and close the surface once before sampling")
     args = parser.parse_args()
-    if args.dialog_size and not args.dialog_components:
-        parser.error("--dialog-size needs --dialog-components")
+    if args.clamped_menu and (not args.menu or args.release):
+        parser.error("--clamped-menu requires the native --menu probe")
+    if args.dialog_size and not (args.dialog_components or args.press):
+        parser.error("--dialog-size needs --dialog-components or --press")
     if args.dialog_group != "all" and not args.dialog_components:
         parser.error("--dialog-group needs --dialog-components")
     state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
@@ -590,6 +639,7 @@ def main():
         flags.append("--force-prefers-reduced-motion")
     accessibility = nullcontext()
     if (args.press or args.file_manager_press or args.menu_dialog or args.rapid_pointer
+            or (args.menu and not args.release)
             or args.dialog_components or (args.system_reduced and not args.release)):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
         import parity as at
@@ -618,7 +668,8 @@ def main():
         preferences.mkdir(exist_ok=True)
         (preferences / "tour-done.json").write_text("true")
         (preferences / "appearance.json").write_text(json.dumps({
-            "version": 1, "mode": "light", "motion": "reduce" if args.reduced else "system",
+            "version": 1, "mode": "dark" if args.dialog_group == "panels" else "light",
+            "motion": "reduce" if args.reduced else "system",
         }))
     with accessibility, (args.output / "desktop.log").open("w") as log:
         app = subprocess.Popen(
@@ -655,7 +706,7 @@ def main():
                 print(json.dumps(result))
                 return
             if args.press or args.file_manager_press:
-                result = button_trial(window, at, args.file_manager_press)
+                result = button_trial(window, at, args.file_manager_press, reduced)
                 (args.output / "button-frames.json").write_text(json.dumps(result, indent=2) + "\n")
                 print(json.dumps(result))
                 return
@@ -672,9 +723,38 @@ def main():
                 assert all(color == result["rest"] for color in result["released"]), result
                 return
             if args.menu:
-                result = menu_trial(window, args.warm)
-                (args.output / "menu-frames.json").write_text(json.dumps(result, indent=2) + "\n")
+                if args.release:
+                    pointer = (610, 365)
+                else:
+                    target = at.named("Reference.txt", "table row")
+                    at.activate(target)
+                    at.eventually("selected Reference.txt", lambda: at.selected(target))
+                    def row_bounds():
+                        return tuple(target.queryComponent().getExtents(at.at.DESKTOP_COORDS))
+
+                    panel = at.named("Show or hide the panel", "toggle button")
+                    if args.clamped_menu:
+                        at.activate(panel)
+                        edge = x11.attributes(window).width - 20
+                        def spans_window():
+                            x, _, width, _ = row_bounds()
+                            return x + width >= edge
+                        at.eventually("file row reaches the window edge", spans_window)
+                    # Keep the file selected but move focus away from its row.
+                    # The active-to-inactive selection color would otherwise
+                    # obscure the edge of the menu over the first file row.
+                    assert panel.queryComponent().grabFocus()
+                    at.eventually("the toolbar has focus", lambda: at.focused(panel))
+                    x, y, width, height = row_bounds()
+                    pointer = (x + (width - 8 if args.clamped_menu else min(width // 2, 100)),
+                               y + height // 2)
+                    time.sleep(.3)
+                result = menu_trial(window, args.warm, pointer)
+                evidence = {"pointer": pointer, "reduced": reduced, **result}
+                (args.output / "menu-frames.json").write_text(json.dumps(evidence, indent=2) + "\n")
                 assert_menu_frames(result, reduced)
+                if args.clamped_menu:
+                    assert result["opening"][-1]["box"][0] < -40, evidence
                 for kind, samples in result.items():
                     print(f"menu {kind}: {len(samples)} paint samples")
                 return

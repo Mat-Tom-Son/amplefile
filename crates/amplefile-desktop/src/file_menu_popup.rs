@@ -34,6 +34,7 @@ impl FileMenuPopup {
             *slot(this) = Self::default();
             cx.notify();
         });
+        menu.read(cx).anchor_position().set(Some(position));
         menu.read(cx).focus_first(window);
         self.popup = Some((position, menu, dismiss));
         cx.notify();

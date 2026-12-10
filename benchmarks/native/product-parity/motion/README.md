@@ -196,9 +196,116 @@ Review verification repeated the workspace, desktop, benchmark and vendor checks
 
 After the pointer-cancellation fix, the workspace check, 133 desktop tests and both vendor checks passed again. All 27 AT-SPI walks passed across the sweep and a fresh Chooser rerun after its original AT-SPI session disappeared. The full review sweep passed 44 window journeys on its first run. Window Smoke passed its fresh session after a Settings focus timeout, and Pointer Feedback passed after the cancellation fix. Targeted rechecks on the final code also passed Dialog Motion, Panel Motion, Mutter and Niri. File Navigation missed its keyboard selection checkpoint in two debug runs and passed the same journey on both frozen release builds.
 
+## Motion parity register
+
+The context menu opened on a real file both in the center of the file list and
+at a clamped window edge. The presented menu grew from its anchor and faded
+back to a clean file list with Escape. App and system Reduce Motion both showed
+the endpoints. The Cancel button painted 84 of its 88 resting pixels while
+held. Pointer release in its original hitbox still closed the dialog. The
+New Folder hover captured six intermediate fills and fit 110 ms Ease Out.
+[Frame readings](lane-frames.json)
+
+At 900 × 540, the composer's Model and Context popovers opened above their triggers.
+Both popovers' moving edges matched the entrance and exit transforms. Context
+shared its right edge with the trigger, and its pill fill fit 110 ms CSS Ease.
+App and system Reduce Motion both presented the endpoints for Model and
+Context. [Composer frames](lane-frames.json)
+
+The Info captures used a disposable Connected Folder and enabled its first
+Automation through the real switch. The track and the 14 px knob slide fit
+200 ms CSS Ease. Collapsing Automations removed its switches from AT-SPI
+and replayed the narrowing layout and its fade. The panel captures also
+qualified the heading hover, caret, inactive History tab hover and
+Customize tile press. [Info and sidebar readings](lane-frames.json)
+The segmented thumb qualified at 240 px and 237 px and returned from an
+interrupted slide without jumping to the far end. Panel Motion presented
+zero idle frames during each 1.6-second settled sample. Its probe reads
+the thumb and trough colors from the app's current appearance.
+
+```sh
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --menu --warm
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --menu --clamped-menu --warm
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --press --dialog-size 900 600
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --dialog-components --dialog-group panels
+bash benchmarks/native/product-parity/motion/capture.sh "$candidate" --dialog-components --dialog-group composer --dialog-size 900 540
+```
+
+Repeat the menu and panel captures with `--reduced` and `--system-reduced`
+for the two independent preferences.
+
+### Release performance
+
+Five interleaved pairs compared optimized builds of `4e037b61` and
+`e98d857c` against the same 100,000 files. Xvfb used lavapipe with four
+threads. The idle samples lasted 30 seconds after the pointer settled.
+The Engine binary was identical in both builds. [Pair records](lane-performance.json)
+
+| Workload | Baseline | Candidate | Median paired change |
+| --- | ---: | ---: | ---: |
+| List wheel to changed filename pixels | 24.952 ms | 25.373 ms | +0.069 ms |
+| Icons wheel to changed filename pixels | 24.832 ms | 24.876 ms | +0.045 ms |
+| Stationary desktop CPU | 0.367% | 0.400% | 0.000 percentage points |
+| Stationary Engine CPU | 0.033% | 0.033% | 0.000 percentage points |
+
+The wheel shifts were below the probe's 8 ms polling interval. The pooled
+95th-percentile readings were 33.365 → 33.148 ms for List and
+33.143 → 33.193 ms for Icons. The stationary CPU measurements fluctuated
+by individual process ticks between pairs.
+
+```sh
+LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
+  "$baseline" "$candidate" target/motion-release-pairs \
+  --mode list --mode icons --pairs 5 --seconds 30
+```
+
+Three confirmation pairs on `af4a64a3` used the same baseline and 15-second
+idle samples. List measured 24.842 → 24.877 ms (−0.032 ms median paired change)
+and Icons measured 24.873 → 25.605 ms (+0.731 ms). Stationary desktop CPU was
+0.400% in both builds. The median paired CPU change rounded to zero for both
+Desktop and Engine. [Confirmation pairs](lane-performance.json)
+
+A final 30-second pair on `9033a7ad` measured 24.941 → 24.857 ms for List
+and 24.879 → 24.983 ms for Icons. The Desktop used 12 CPU ticks in both
+builds and the Engine used two. [Final pair](lane-performance.json)
+
+### Lane checks
+
+Formatting, geometry, vendor drift, repository checks, workspace type checking,
+Clippy and the full workspace test suite passed. The geometry check reported
+zero legacy calls across zero files. Workspace tests ran with a disposable
+profile, `GVFS_DISABLE_FUSE=1`, and the cached reader models via
+`AMPLEFILE_READER_MODEL_CACHE`. The standard harnesses reported 663 passed and
+21 ignored. The 95,311,744-byte `harness_protocols` executable passed all its
+checks.
+
+```sh
+cargo fmt --all --check
+python3 -I scripts/check-ui-geometry.py
+python3 -I scripts/check-gpui-vendor.py
+node scripts/check-repository.mjs
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --locked --offline -j 2 --all-targets --workspace -- -D warnings
+unset CARGO_PROFILE_TEST_DEBUG
+dbus-run-session -- cargo test --locked --offline -j 2 --no-fail-fast --workspace
+```
+
+Dialog Motion, Panel Motion and Pointer Feedback passed. The File Window,
+Dialogs, Settings Controls, Drive Menu, Nested Folders, Chats Filter and
+Domain Controls AT-SPI journeys passed against the optimized release.
+
+```sh
+for journey in window-dialog-motion window-panel-motion window-pointer-feedback; do
+  GVFS_DISABLE_FUSE=1 bash benchmarks/native/run-all-journeys.sh "$journey"
+done
+for journey in window dialogs settings-controls drive-menu nested-folders chats-filter domain-controls; do
+  GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local bash benchmarks/native/accessibility/run-parity.sh "$candidate" "$journey"
+done
+```
+
 ## Remaining parity
 
-The inventory records 21 matched, 39 partial, 57 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
+The inventory records 69 matched, 46 partial, 2 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
 
 - Folder tabs and nested sidebar folders now shrink their layout slots while their captured paint leaves. Several other row and card departures still remove their layout slots immediately. [File-window qualification](window-qualification.md)
 - Chat swaps and transcript entry still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent on those surfaces.

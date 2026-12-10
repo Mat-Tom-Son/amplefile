@@ -1,4 +1,4 @@
-use super::{Ui, button::feedback, icons, row, tokens::*};
+use super::{Ui, button::feedback, colors::interpolate_rgba, icons, row, tokens::*};
 use gpui::{Div, ElementId, FontWeight, Pixels, SharedString, Stateful, div, prelude::*};
 
 /// .fm-sidebar-heading, including a slot for the .fm-heading-add action.
@@ -368,24 +368,38 @@ impl Toggle {
             .child(switch)
     }
 
-    pub fn track(ui: Ui, checked: bool) -> Div {
+    pub fn track(ui: Ui, progress: f32) -> Div {
+        let p = ui.palette;
+        Self::track_with_colors(p.selected, p.switch_on, p.switch_thumb, progress)
+    }
+
+    pub fn track_with_colors(
+        off: gpui::Rgba,
+        on: gpui::Rgba,
+        thumb: gpui::Rgba,
+        progress: f32,
+    ) -> Div {
         row()
             .w(SWITCH_WIDTH)
             .h(SWITCH_HEIGHT)
             .flex_shrink_0()
-            .px(SPACE_2)
+            .px(SWITCH_KNOB_INSET)
             .rounded(RADIUS_CAPSULE)
-            .bg(if checked {
-                ui.palette.switch_on
-            } else {
-                ui.palette.selected
-            })
-            .when(checked, |track| track.justify_end())
+            .bg(interpolate_rgba(off, on, progress))
             .child(
                 div()
                     .size(SWITCH_KNOB)
                     .rounded_full()
-                    .bg(ui.palette.switch_thumb),
+                    .shadow_sm()
+                    .bg(thumb)
+                    .paint_transform(gpui::PaintTransform::new(
+                        1.,
+                        gpui::point(
+                            (SWITCH_WIDTH - SWITCH_KNOB - SWITCH_KNOB_INSET * 2.) * progress,
+                            Pixels::ZERO,
+                        ),
+                        gpui::point(0., 0.),
+                    )),
             )
     }
 }

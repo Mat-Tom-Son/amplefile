@@ -241,7 +241,7 @@ pub(super) fn caption(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 impl FileManager {
-    fn info(&mut self, disclosure: f32, cx: &mut Context<Self>) -> Div {
+    fn info(&mut self, cx: &mut Context<Self>) -> Div {
         if self.is_trash() {
             return self.trash_info();
         }
@@ -354,84 +354,98 @@ impl FileManager {
             content = content.children(self.automation_read_notice(cx));
             let templates = self.suggested_automations();
             if !templates.is_empty() {
+                use crate::controls::{AutomationSwitch, DisclosureBody, disclosure_caret};
+                use amplefile_desktop::ui::motion::DISCLOSURE_HOVER_MS;
+
                 let expanded = !self.extras.templates_collapsed;
-                let automations = column().w_full().mt(tokens::SPACE_20).child(
-                    Description::new("info-automations", Role::Button, "Automations")
-                        .properties(|node| node.set_expanded(expanded))
-                        .press(
-                            ui.metrics
-                                .text(row(), tokens::Text::Compact)
-                                .id("automation-disclosure")
-                                .w_full()
-                                .h(ui.metrics.automation_heading())
-                                .pl(tokens::SPACE_4)
-                                .pr(tokens::SPACE_6)
-                                .rounded(tokens::RADIUS_COMPACT)
-                                .justify_between()
-                                .control_feedback()
-                                .font_family(crate::appearance::interface_semibold_family())
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Automations")
-                                .child(crate::motion::disclosure_chevron(disclosure)),
-                            cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
-                        )
-                        .inset_focus(),
-                );
-                let row_height = ui.metrics.info_row();
-                let total_height =
-                    row_height * templates.len() + tokens::SPACE_4 + tokens::BORDER * 2.;
-                let mut body = column()
-                    .w_full()
-                    .mt(tokens::SPACE_4)
-                    .rounded(tokens::RADIUS_CARD)
-                    .border(tokens::BORDER)
-                    .border_color(ui.palette.card_border)
-                    .bg(ui.palette.card);
-                for (i, t) in templates.into_iter().enumerate() {
-                    if disclosure == 0. {
-                        break;
-                    }
-                    let template = t.clone();
-                    let enabled = t["enabled"].as_bool().unwrap_or(false);
-                    let title = t["title"].as_str().unwrap_or("Automation").to_string();
-                    let control = Toggle::render(ui, title.clone(), Toggle::track(ui, enabled))
-                        .id(("template", i))
-                        .h(row_height)
-                        .py(Pixels::ZERO)
-                        .border_b(Pixels::ZERO)
+                let group = SharedString::from("automation-disclosure");
+                let heading = Description::new("info-automations", Role::Button, "Automations")
+                    .properties(|node| node.set_expanded(expanded))
+                    .press(
+                        ui.metrics
+                            .text(row(), tokens::Text::Compact)
+                            .id("automation-disclosure")
+                            .group(group.clone())
+                            .w_full()
+                            .h(ui.metrics.automation_heading())
+                            .pl(tokens::SPACE_4)
+                            .pr(tokens::SPACE_6)
+                            .rounded(tokens::RADIUS_COMPACT)
+                            .justify_between()
+                            .hover(|style| style.bg(ui.palette.hover))
+                            .transition_feedback(DISCLOSURE_HOVER_MS, None)
+                            .font_family(crate::appearance::interface_semibold_family())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Automations")
+                            .child(disclosure_caret(group, expanded)),
+                        cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
+                    )
+                    .inset_focus();
+                let switches_busy = self.extras.changing
+                    || self.extras.templates_loading
+                    || self.extras.templates_error.is_some();
+                let body = expanded.then(|| {
+                    let card = column()
+                        .w_full()
                         .rounded(tokens::RADIUS_CARD)
-                        .control_feedback()
-                        .when_some(
-                            t["description"].as_str().map(str::to_owned),
-                            |row, description| {
-                                row.tooltip(move |_, cx| {
-                                    crate::controls::tooltip(description.clone(), cx)
+                        .border(tokens::BORDER)
+                        .border_color(ui.palette.card_border)
+                        .bg(ui.palette.card)
+                        .children(templates.into_iter().enumerate().map(|(i, t)| {
+                            let template = t.clone();
+                            let enabled = t["enabled"].as_bool().unwrap_or(false);
+                            let title = t["title"].as_str().unwrap_or("Automation").to_string();
+                            // Enabling a suggestion can move it ahead of other
+                            // suggestions. Keep its motion and focus with the Automation.
+                            let id: gpui::ElementId = t["automationId"].as_str().map_or_else(
+                                || ("template", i).into(),
+                                |id| (gpui::ElementId::from("automation"), id.to_owned()).into(),
+                            );
+                            let switch = AutomationSwitch {
+                                ui,
+                                checked: enabled,
+                            };
+                            let control = Toggle::render(ui, title.clone(), switch)
+                                .id(id.clone())
+                                .h(ui.metrics.info_row())
+                                .py(Pixels::ZERO)
+                                .border_b(Pixels::ZERO)
+                                .rounded(tokens::RADIUS_CARD)
+                                .control_feedback()
+                                .when_some(
+                                    t["description"].as_str().map(str::to_owned),
+                                    |row, description| {
+                                        row.tooltip(move |_, cx| {
+                                            crate::controls::tooltip(description.clone(), cx)
+                                        })
+                                    },
+                                );
+                            Description::new(id, Role::Switch, title)
+                                .properties(|node| {
+                                    node.set_toggled(enabled.into());
+                                    if switches_busy {
+                                        node.set_disabled();
+                                    }
                                 })
-                            },
-                        );
-                    body = if expanded {
-                        body.child(
-                            Description::new(("info-automation", i), Role::Switch, title)
-                                .properties(|node| node.set_toggled(enabled.into()))
                                 .press(
                                     control,
                                     cx.listener(move |this, _, _, cx| {
                                         this.toggle_template(template.clone(), !enabled, cx)
                                     }),
-                                ),
-                        )
-                    } else {
-                        body.child(control)
-                    };
-                }
+                                )
+                        }));
+                    column()
+                        .w_full()
+                        .pt(tokens::SPACE_4)
+                        .child(card)
+                        .into_any_element()
+                });
                 content = content.child(
-                    automations.child(
-                        div()
-                            .w_full()
-                            .overflow_hidden()
-                            .h(total_height * disclosure)
-                            .child(body.opacity(disclosure)),
-                    ),
+                    column()
+                        .w_full()
+                        .mt(tokens::SPACE_20)
+                        .child(heading)
+                        .child(DisclosureBody::new("automation-body", body)),
                 );
             }
         }
@@ -465,11 +479,7 @@ impl FileManager {
                 .input
                 .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
         }
-        let frame = self.panel_motion.sample(
-            Some(self.chat.tab),
-            !self.extras.templates_collapsed,
-            window,
-        );
+        let frame = self.panel_motion.sample(Some(self.chat.tab), window);
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
         let tab_width =
@@ -621,7 +631,7 @@ impl FileManager {
                 if self.extras.setup_offer && self.folder.is_some() && !self.agent {
                     info = info.child(self.setup_offer_card(cx));
                 }
-                let content = self.info(frame.disclosure, cx);
+                let content = self.info(cx);
                 let connect = self.connect_card(cx);
                 view = view.child(frame.page.apply(info.child(content).children(connect)));
             }
@@ -716,8 +726,7 @@ impl Render for FileManager {
         }
         let tour = self.tour_overlay(window, cx);
         if !self.panel {
-            self.panel_motion
-                .sample(None, !self.extras.templates_collapsed, window);
+            self.panel_motion.sample(None, window);
         }
         let panel = self.panel.then(|| self.inspector(window, cx));
         let preview = self.preview_overlay(window, cx);

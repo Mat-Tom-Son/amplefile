@@ -1246,7 +1246,7 @@ impl FileTabs {
                 } else {
                     tokens::TAB_INACTIVE_MIN
                 };
-                let (tab, width) = entry.apply(tab, f32::from(minimum), window);
+                let (tab, width) = entry.apply(tab, minimum, window);
                 preferred_width += width + f32::from(TAB_GAP);
                 strip = strip.child(tab);
             }

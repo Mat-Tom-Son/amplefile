@@ -63,7 +63,7 @@ def seed_picture(folder, state):
     chat.write_text("\n".join(map(json.dumps, records)) + "\n")
 
 
-def frames(window, region, action, seconds=.42, *, keep_baseline=False):
+def frames(window, region, action, seconds=.42, *, keep_baseline=False, followup=None):
     geometry = x11.attributes(window)
     x, y, width, height = region
     assert (0 <= x < x + width <= geometry.width
@@ -77,7 +77,15 @@ def frames(window, region, action, seconds=.42, *, keep_baseline=False):
     try:
         action()
         result = [(0., baseline)]
-        while recorder.next(started + seconds):
+        deadline = started + seconds
+        while time.monotonic() < deadline:
+            next_input = started + followup[0] if followup else deadline
+            if not recorder.next(min(deadline, next_input)):
+                if followup is None:
+                    break
+                followup[1]()
+                followup = None
+                continue
             elapsed = (time.monotonic() - started) * 1000.
             frame = read()
             if frame != result[-1][1] or (keep_baseline and len(result) == 1):
@@ -99,19 +107,6 @@ def paint_progress(samples, offsets=None):
     return [(round(elapsed, 2), round(sum((frame[i] - first[i]) * change
                                       for i, change in deltas) / energy, 4))
             for elapsed, frame in samples]
-
-
-def flat_progress(samples, width, height):
-    # Sample uniform patches on both endpoints. Text and borders can move
-    # through a fixed pixel as the composer scales about its bottom edge.
-    stride = width * 4
-    neighbors = [dy * stride + dx * 4 for dy in (-8, 0, 8) for dx in (-5, 0, 5)]
-    ends = (samples[0][1], samples[-1][1])
-    offsets = (y * stride + x * 4 + channel for y in range(8, height - 8)
-               for x in range(5, width - 5) for channel in range(3))
-    flat = [i for i in offsets if all(abs(frame[i] - frame[i + offset]) <= 2
-                                    for frame in ends for offset in neighbors)]
-    return paint_progress(samples, flat)
 
 
 def crop_frames(samples, full, region):
@@ -318,10 +313,11 @@ def review_dialog(window, at, reduced, binary, folder):
 
 
 def menu_geometry(samples, opacity, width, height, content_edge, content_top, content_bottom,
-                  anchor_x, *, right_aligned=False, shrink=.04, rise=4):
+                  anchor_x, *, right_aligned=False, outset=12, shrink=.04, rise=4):
     baseline = samples[0][1]
     side = -1 if right_aligned else 1
-    search_x = sorted((content_edge + 19 * side, content_edge - 5 * side))
+    search_x = (max(1, content_edge + outset * side - 14),
+                min(width, content_edge + outset * side + 14))
     assert 0 < search_x[0] < search_x[1] <= width and content_bottom + 1 < height, (
         "menu edges exceed the sample", width, height, content_edge, content_bottom,
     )
@@ -339,14 +335,15 @@ def menu_geometry(samples, opacity, width, height, content_edge, content_top, co
         # Measure the edge opposite the horizontal anchor and the top edge,
         # which both move as the popover expands from its bottom corner.
         side_edge = strongest_edge(raw, range(*search_x), range(44, 52), True)
-        top = strongest_edge(raw, range(44, 100), range(2, content_top + 4), False)
-        bottom = strongest_edge(raw, range(38, 78), range(content_bottom + 1, height), False)
+        top = strongest_edge(raw, range(44, 100), range(2, content_top + 12), False)
+        bottom = strongest_edge(raw, range(38, 78),
+                                range(content_bottom + outset - 8, height), False)
         return side_edge, top, bottom
 
     settled_edge, settled_top, settled_bottom = edges(samples[-1][1])
-    assert 7 <= side * (settled_edge - content_edge) <= 15, settled_edge
-    assert content_top - 15 <= settled_top <= content_top - 7, settled_top
-    assert content_bottom + 7 <= settled_bottom <= content_bottom + 15, settled_bottom
+    assert abs(side * (settled_edge - content_edge) - outset) <= 8, ("side", settled_edge, content_edge)
+    assert abs(settled_top - (content_top - outset)) <= 8, ("top", settled_top, content_top)
+    assert abs(settled_bottom - (content_bottom + outset)) <= 8, ("bottom", settled_bottom, content_bottom)
     observed = []
     for (ms, raw), (_, alpha) in zip(samples, opacity, strict=True):
         if not .18 < alpha < .72:
@@ -374,8 +371,9 @@ def composer_model(window, at, reduced):
     x, y, width, height = extents(at, at.named("Chat Models", "list box"))
     assert width > 20 and height > 20 and y + height < trigger_y, (x, y, width, height, trigger_y)
     geometry = x11.attributes(window)
-    region = (x - geometry.x + 6, y - geometry.y + 4, min(140, width - 6), min(40, height - 4))
-    exit_region = (x - geometry.x - 16, y - geometry.y + 48, 12, 40)
+    # Probe the side that stays beside the trigger. The solid fill and rim
+    # have stable pixels here while the model names move inside the menu.
+    region = (x - geometry.x - 16, y - geometry.y + 48, 12, 40)
     _, heading_y, _, _ = extents(at, at.named("Model for Next Message", "heading"))
     _, settings_y, _, settings_height = extents(at, at.named("Model Settings", "button"))
     close = lambda: x11.keys("Escape", delay=0)
@@ -386,10 +384,10 @@ def composer_model(window, at, reduced):
     time.sleep(.4)
     opening = frames(window, region, click, .7)
     at.named("Chat Models", "list box")
-    closing = frames(window, exit_region, close, .55)
+    closing = frames(window, region, close, .55)
     result = {"menuBottom": y + height, "triggerTop": trigger_y}
     result["enter"] = capture_component(lambda: assert_progress(
-        flat_progress(opening, *region[2:]), 150, SMOOTH, reduced,
+        paint_progress(opening), 150, SMOOTH, reduced,
         max_rms=.045, distinguish_linear=True,
     ))
     result["exit"] = capture_component(lambda: assert_progress(
@@ -401,14 +399,15 @@ def composer_model(window, at, reduced):
             result.setdefault("failure", result[phase]["failure"])
     if not reduced:
         x0, y0 = x - 17, heading_y - 18
-        full = (x0 - geometry.x, y0 - geometry.y, width + 38, trigger_y - y0)
+        full = (x0 - geometry.x, y0 - geometry.y,
+                min(width + 38, geometry.x + geometry.width - x0), trigger_y - y0)
         try:
             large = frames(window, full, click, .7)
             departing = frames(window, full, close, .55)
             for name, screenshots, options, opacity in (
-                ("geometry", large, {}, flat_progress(crop_frames(large, full, region), *region[2:])),
+                ("geometry", large, {}, paint_progress(crop_frames(large, full, region))),
                 ("exitGeometry", departing[::-1], {"shrink": .03, "rise": 0},
-                 paint_progress(crop_frames(departing[::-1], full, exit_region))),
+                 paint_progress(crop_frames(departing[::-1], full, region))),
             ):
                 result[name] = capture_component(lambda: menu_geometry(
                     screenshots, opacity, *full[2:], x + width - x0, heading_y - y0,
@@ -428,14 +427,14 @@ def composer_context(window, at, reduced):
         node for node in at.tree() if node.name.startswith("Context.")
         and node.getRoleName() == "button"
     ), None))
-    tx, ty, tw, _ = extents(at, trigger)
+    tx, ty, tw, th = extents(at, trigger)
     click = press(at, trigger)
     geometry = x11.attributes(window)
     pointer_away = (geometry.x + 25, geometry.y + 60)
     x11.move(*pointer_away)
     time.sleep(.25)
-    trigger_region = (tx - geometry.x + 8, ty - geometry.y + 3, 12, 4)
-    trigger_paint = frames(window, trigger_region, lambda: x11.move(tx + tw // 2, ty + 9),
+    trigger_region = (tx - geometry.x + 7, ty - geometry.y + th - 6, tw - 14, 4)
+    trigger_paint = frames(window, trigger_region, lambda: x11.move(tx + tw // 2, ty + th // 2),
                            keep_baseline=True)
     meter = capture_component(lambda: assert_progress(
         paint_progress(trigger_paint), 110, EASE, reduced, max_rms=.05, distinguish_linear=True,
@@ -443,12 +442,12 @@ def composer_context(window, at, reduced):
     click()
     details = at.named("Context", "dialog")
     x, y, width, height = extents(at, details)
-    assert y + height + 12 <= ty and abs((x + width + 12) - (tx + tw)) <= 3, (
+    assert y + height < ty and abs((x + width) - (tx + tw)) <= 3, (
         "Context panel must anchor above the right edge", (x, y, width, height), (tx, ty, tw),
     )
     # The right edge is at the transform origin. Sample the painted border
     # there so moving text does not bias the opacity fit.
-    region = (x + width + 6 - geometry.x, y + height // 4 - geometry.y, 12, min(40, height // 2))
+    region = (x + width - 5 - geometry.x, y + height // 4 - geometry.y, 12, min(40, height // 2))
     point = (geometry.x + geometry.width // 2, geometry.y + geometry.height // 2)
 
     def dismiss():
@@ -468,8 +467,8 @@ def composer_context(window, at, reduced):
     opening = frames(window, region, click, .65)
     at.named("Context", "dialog")
     closing = frames(window, region, dismiss, .55)
-    result = {"panelBottom": y + height + 12, "triggerTop": ty,
-              "panelRight": x + width + 12, "triggerRight": tx + tw, "triggerFill": meter}
+    result = {"panelBottom": y + height, "triggerTop": ty,
+              "panelRight": x + width, "triggerRight": tx + tw, "triggerFill": meter}
     if "failure" in meter:
         result["failure"] = meter["failure"]
     for phase, samples, duration, curve in (
@@ -494,7 +493,7 @@ def composer_context(window, at, reduced):
             result[name] = capture_component(lambda: menu_geometry(
                 screenshots, paint_progress(crop_frames(screenshots, full, region)),
                 *full[2:], x - x0, y - y0, y + height - y0,
-                tx + tw - x0, right_aligned=True, **options,
+                tx + tw - x0, right_aligned=True, outset=0, **options,
             ))
             if "failure" in result[name]:
                 result.setdefault("failure", result[name]["failure"])
@@ -573,11 +572,15 @@ def capture_component(probe):
 def capture_components(window, at, reduced, binary, folder, group="all"):
     report = {}
 
+    if group == "panels":
+        from panel_capture import inspect_panels
+        return inspect_panels(window, at, reduced)
     if group == "picture":
         return {"pictureToolbar": capture_component(lambda: picture_toolbar(window, at, reduced))}
-    if group == "menus":
-        report["customizeSwatch"] = capture_component(lambda: customize_swatch(window, at, reduced))
-        x11.keys("Escape")
+    if group in ("menus", "composer"):
+        if group == "menus":
+            report["customizeSwatch"] = capture_component(lambda: customize_swatch(window, at, reduced))
+            x11.keys("Escape")
         report["composerModelAbove"] = capture_component(lambda: composer_model(window, at, reduced))
         x11.keys("Escape")
         report["composerContextAbove"] = capture_component(lambda: composer_context(window, at, reduced))

@@ -1,6 +1,6 @@
 use super::{BASE, appearance, ease_out, replay_in_slot, smooth};
 use amplefile_desktop::ui::tokens::{TAB_GAP, TAB_HEIGHT, TAB_WIDTH};
-use gpui::{AnyElement, Bounds, PaintSnapshot, Pixels, Window, div, prelude::*, px};
+use gpui::{AnyElement, Bounds, PaintSnapshot, Pixels, Window, div, prelude::*};
 use std::time::{Duration, Instant};
 
 const CLOSE_DURATION: Duration = Duration::from_millis(170);
@@ -121,7 +121,7 @@ pub(crate) struct TabEntry {
 }
 
 impl TabEntry {
-    pub fn apply<T: Styled>(&mut self, tab: T, minimum: f32, window: &Window) -> (T, f32) {
+    pub fn apply<T: Styled>(&mut self, tab: T, minimum: Pixels, window: &Window) -> (T, f32) {
         if self.settled {
             return (tab, f32::from(TAB_WIDTH));
         }
@@ -136,7 +136,7 @@ impl TabEntry {
             (
                 tab.flex_basis(width)
                     .w(width)
-                    .min_w(px(minimum * t))
+                    .min_w(minimum * t)
                     .max_w(width)
                     .overflow_hidden()
                     .opacity(t),

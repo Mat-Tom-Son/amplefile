@@ -11,6 +11,7 @@ mod file_panels;
 mod files;
 pub mod icons;
 mod menu;
+pub mod motion;
 mod overlays;
 mod rows;
 mod search;

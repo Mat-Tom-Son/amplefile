@@ -19,3 +19,21 @@ pub(super) const MEDIA_ARTWORK: u32 = 0xa98bd8;
 pub(super) const PACKAGE_ARTWORK: u32 = 0xd8c29a;
 pub(super) const PACKAGE_TAPE: u32 = 0xbd9d61;
 pub(super) const SEARCH_MATCH: u32 = 0xffc400;
+
+// Interpolate premultiplied channels so a translucent endpoint can become
+// opaque without a visible jump when the transition lands.
+pub(super) fn interpolate_rgba(off: gpui::Rgba, on: gpui::Rgba, progress: f32) -> gpui::Rgba {
+    let from = off.a * (1. - progress);
+    let to = on.a * progress;
+    let alpha = from + to;
+    if alpha == 0. {
+        return gpui::Rgba::default();
+    }
+    let channel = |off, on| (off * from + on * to) / alpha;
+    gpui::Rgba {
+        r: channel(off.r, on.r),
+        g: channel(off.g, on.g),
+        b: channel(off.b, on.b),
+        a: alpha,
+    }
+}

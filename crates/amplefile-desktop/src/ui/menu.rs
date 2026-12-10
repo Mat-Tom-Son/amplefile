@@ -1,4 +1,9 @@
-use super::{Ui, column, icons, row, tokens::*};
+use super::{
+    Ui, column, icons,
+    motion::{FILE_MANAGER_PRESS_SCALE, control_transition},
+    row,
+    tokens::*,
+};
 use gpui::{
     BoxShadow, Div, ElementId, Pixels, SharedString, Stateful, Styled, div, point, prelude::*, px,
 };
@@ -89,7 +94,8 @@ impl MenuSurface {
         expanded: bool,
         select: bool,
     ) -> Stateful<Div> {
-        ui.metrics
+        let mut trigger = ui
+            .metrics
             .text(row(), Text::Body)
             .id(id)
             .gap(SPACE_4)
@@ -104,6 +110,14 @@ impl MenuSurface {
                     .child(icons::glyph("chevron-down", SPACE_12))
             })
             .when(expanded, |trigger| trigger.bg(ui.palette.hover))
-            .hover(|style| style.bg(ui.palette.hover))
+            .hover(|style| style.bg(ui.palette.hover));
+        trigger
+            .interactivity()
+            .set_style_transition(control_transition(
+                ui.reduce_motion,
+                110,
+                select.then_some(FILE_MANAGER_PRESS_SCALE),
+            ));
+        trigger
     }
 }

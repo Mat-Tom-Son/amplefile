@@ -322,8 +322,8 @@ impl Gallery {
             .child(Card::render(
                 ui,
                 [
-                    Toggle::render(ui, "Organize New Files", Toggle::track(ui, true)),
-                    Toggle::render(ui, "Weekly Tidy", Toggle::track(ui, false)),
+                    Toggle::render(ui, "Organize New Files", Toggle::track(ui, 1.)),
+                    Toggle::render(ui, "Weekly Tidy", Toggle::track(ui, 0.)),
                     InfoRow::render(ui, "Where", "/Documents/Home projects/Bathroom remodel"),
                 ],
             ))
@@ -479,7 +479,13 @@ impl Gallery {
                 ChatHeader::Worker
                     .layout(ui)
                     .child(IconButton::new(ui, "back", "Back", "back").build())
-                    .child(ChatHeader::menu_button(ui, "title", "Field Notes", false)),
+                    .child(ChatHeader::menu_button(
+                        ui,
+                        "title",
+                        "Field Notes",
+                        false,
+                        icons::glyph("chevron-down", SPACE_12),
+                    )),
             )
             .child(
                 Transcript::line(AGENT_WIDTH, false)
@@ -563,6 +569,7 @@ impl Gallery {
                                 "Context",
                                 ComposerMeta::meter(ui, Some(38.), ui.palette.muted),
                                 false,
+                                ui.palette.hover,
                             )),
                     )),
             );

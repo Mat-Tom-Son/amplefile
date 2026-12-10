@@ -1,9 +1,14 @@
 use super::{
-    Button, ButtonSize, ButtonVariant, Tooltip, Ui, button::feedback, column, icons, row, tokens::*,
+    Button, ButtonSize, ButtonVariant, Tooltip, Ui,
+    button::feedback,
+    column, icons,
+    motion::{control_transition, ease},
+    row,
+    tokens::*,
 };
 use gpui::{
-    BoxShadow, Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, Styled, div,
-    point, prelude::*, relative,
+    BoxShadow, Div, ElementId, FontWeight, Pixels, Rgba, SharedString, Stateful, StyleTransition,
+    Styled, div, point, prelude::*, relative,
 };
 
 /// The file-window .fm-ph and the standalone .popover-header.
@@ -39,6 +44,7 @@ impl ChatHeader {
         id: impl Into<ElementId>,
         title: impl Into<SharedString>,
         open: bool,
+        caret: impl IntoElement,
     ) -> Stateful<Div> {
         feedback(
             row()
@@ -50,10 +56,7 @@ impl ChatHeader {
                 .gap(SPACE_4)
                 .rounded(RADIUS_SMALL)
                 .child(Self::title(ui, title))
-                .child(icons::glyph(
-                    if open { "chevron-up" } else { "chevron-down" },
-                    SPACE_12,
-                )),
+                .child(caret),
             ui,
             open.then_some(ui.palette.capsule),
             false,
@@ -341,24 +344,28 @@ impl ComposerMeta {
         label: &'static str,
         meter: impl IntoElement,
         open: bool,
+        hover: Rgba,
     ) -> Stateful<Div> {
-        feedback(
-            row()
-                .id(id)
-                .h(HEADING_ACTION)
-                .px(SPACE_3)
-                .gap(SPACE_4)
-                .flex_shrink_0()
-                .rounded(RADIUS_CAPSULE)
-                .text_color(ui.palette.muted)
-                .font_weight(FontWeight::MEDIUM)
-                .child(ui.ellipsis(label, Text::Caption))
-                .child(meter),
-            ui,
-            open.then_some(ui.palette.hover),
-            false,
-            None,
-        )
+        let mut trigger = row()
+            .id(id)
+            .h(HEADING_ACTION)
+            .px(SPACE_3)
+            .gap(SPACE_4)
+            .flex_shrink_0()
+            .rounded(RADIUS_CAPSULE)
+            .text_color(ui.palette.muted)
+            .font_weight(FontWeight::MEDIUM)
+            .child(ui.ellipsis(label, Text::Caption))
+            .child(meter)
+            .when(open, |trigger| trigger.bg(hover))
+            .hover(|style| style.bg(hover));
+        trigger
+            .interactivity()
+            .set_style_transition(StyleTransition {
+                easing: ease,
+                ..control_transition(ui.reduce_motion, 110, None)
+            });
+        trigger
     }
 
     /// .conversation-context-meter svg, a track and the filled fraction of context.
