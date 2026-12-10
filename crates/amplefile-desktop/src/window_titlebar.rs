@@ -91,7 +91,7 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
                 .size(px(14.))
                 .text_color(appearance::rgb(Color::ChromeText)),
         )
-        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(name).build(w, cx));
+        .tooltip(move |_, cx| crate::controls::tooltip(name, cx));
     crate::semantics::Description::new(name, accesskit::Role::Button, name).press(
         control,
         move |_, w, cx| {

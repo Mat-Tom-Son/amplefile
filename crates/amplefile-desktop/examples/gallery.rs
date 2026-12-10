@@ -1,8 +1,9 @@
 //! Inspect the file-window components at both qualified text sizes and themes.
 use amplefile_desktop::ui::{
-    Button, ButtonSize, ButtonVariant, Card, Chip, DialogFrame, Field, FieldKind, IconButton,
-    IconButtonSize, InfoRow, ListRow, MenuRow, NavRow, NavRowKind, Palette, SectionHeader, Toggle,
-    ToolGroup, Ui, UpdateRow, chat_heading_label, icons, tokens::*,
+    Button, ButtonSize, ButtonVariant, Card, Chip, CompletionList, DialogFrame, Field, FieldKind,
+    IconButton, IconButtonSize, InfoRow, ListRow, MenuRow, MenuSurface, ModelCatalog, NavRow,
+    NavRowKind, NoticeCard, Palette, PopoverSurface, SectionHeader, Toggle, ToolGroup, Tooltip,
+    TourCard, TourCardKind, Ui, UpdateRow, chat_heading_label, icons, tokens::*,
 };
 use gpui::{
     App, Application, Bounds, Div, Render, Rgba, Window, WindowBounds, WindowOptions, div,
@@ -68,6 +69,15 @@ impl Gallery {
                     link: color("link"),
                     on_accent: color("on_accent"),
                     danger: color("danger"),
+                    window: color("window"),
+                    panel: color("panel"),
+                    line: color("card_border"),
+                    menu_shadow: gpui::rgba(0x00000038),
+                    popover_shadow: gpui::rgba(0x00000029),
+                    catalog_shadow: gpui::rgba(0x0f172a29),
+                    notice_shadow: gpui::rgba(0x00000033),
+                    tooltip_fill: gpui::rgb(0x000000),
+                    tooltip_ink: gpui::rgb(0xffffff),
                     card: color("card"),
                     card_border: color("card_border"),
                     field: color("field"),
@@ -81,6 +91,89 @@ impl Gallery {
             sidebar: color("sidebar"),
             panel: color("panel"),
         }
+    }
+
+    fn overlays(&self) -> Div {
+        let ui = self.ui;
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_16)
+            .items_start()
+            .child(
+                CompletionList::frame(ui)
+                    .w(CompletionList::SHEET_WIDTH)
+                    .max_w_full()
+                    .child(CompletionList::layout(ui, "completions").child(
+                        CompletionList::option(
+                            ui,
+                            "drafts",
+                            "Drafts",
+                            "~/Documents/Drafts",
+                            true,
+                            true,
+                        ),
+                    )),
+            )
+            .child(
+                ModelCatalog::popup(ui)
+                    .w(PopoverSurface::MODEL_WIDTH)
+                    .child(ModelCatalog::option(
+                        ui,
+                        "worker-model",
+                        "Field Notes Model",
+                        true,
+                    )),
+            )
+            .child(
+                PopoverSurface::frame(div(), ui, px(320.))
+                    .w(PopoverSurface::CONTEXT_WIDTH)
+                    .child(
+                        PopoverSurface::context_body()
+                            .child("12K tokens processed in this Chat")
+                            .child(PopoverSurface::context_bar(ui, 28., ui.palette.accent)),
+                    ),
+            )
+            .child(Tooltip::surface(ui, "Go to Folder…"))
+            .child(NoticeCard::layout(
+                ui,
+                "path-copied",
+                "notice-info",
+                ui.palette.link,
+                false,
+                "Path copied",
+            ))
+            .child(
+                TourCard::frame(
+                    div(),
+                    ui,
+                    TourCard::width(TourCardKind::Intro, px(560.)),
+                    px(300.),
+                )
+                .child(
+                    TourCard::content(ui)
+                        .child(TourCard::title(ui, "Connect Any Folder"))
+                        .child(TourCard::paragraph(
+                            ui,
+                            "Give an ordinary folder a Worker and keep its files where they are.",
+                        ))
+                        .child(
+                            TourCard::footer()
+                                .child(TourCard::progress(ui, 12, 1).flex_1())
+                                .child(
+                                    Button::new(ui, "tour-skip", "Skip")
+                                        .size(ButtonSize::Link)
+                                        .variant(ButtonVariant::Link)
+                                        .build(),
+                                )
+                                .child(
+                                    Button::new(ui, "tour-next", "Next")
+                                        .variant(ButtonVariant::Primary)
+                                        .build(),
+                                ),
+                        ),
+                ),
+            )
     }
 
     fn sidebar(&self) -> Div {
@@ -283,13 +376,23 @@ impl Gallery {
                     variants.map(|(label, variant)| button((label, index), label, variant, size)),
                 )
             }))
-            .child(Card::render(
-                ui,
-                [
-                    MenuRow::render(ui, "customize-menu", "Customize Connected Folder", true),
-                    MenuRow::render(ui, "organize-menu", "Organize", false),
-                ],
-            ))
+            .child(
+                div().flex().items_start().child(
+                    MenuSurface::frame(div(), ui).child(
+                        MenuSurface::items(ui, "quick-menu", px(800.), false, false)
+                            .child(MenuRow::render(
+                                ui,
+                                "customize-menu",
+                                "Customize Connected Folder",
+                                true,
+                            ))
+                            .child(MenuRow::render(ui, "organize-menu", "Organize", false))
+                            .child(MenuSurface::separator(ui))
+                            .child(MenuRow::render(ui, "disconnect-menu", "Disconnect…", true)),
+                    ),
+                ),
+            )
+            .child(self.overlays())
             .child(
                 ListRow::render(ui, true, false)
                     .child(ui.ellipsis("weekend checklist.md", Text::Body)),

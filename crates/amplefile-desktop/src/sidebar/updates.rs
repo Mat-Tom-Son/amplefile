@@ -241,7 +241,7 @@ fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
                     .map(|value| div().text_color(ui.palette.muted).child(value.clone())),
             ),
     )
-    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx));
+    .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
     let announcement = version.as_ref().map(|version| {
         Description::new(
             "installed-update-announcement",
@@ -328,7 +328,7 @@ pub(super) fn footer(
             Update::Available(version) => {
                 let version = version.clone();
                 let tooltip = format!("Version {version} is available.");
-                let main = main.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx));
+                let main = main.tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx));
                 let description = Description::new(id, Role::Button, label);
                 let main = if disabled {
                     description

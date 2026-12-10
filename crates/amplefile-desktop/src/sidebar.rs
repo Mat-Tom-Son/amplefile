@@ -19,7 +19,7 @@ use amplefile_desktop::ui::{
 pub(super) use folder_tree::FolderTree;
 use folder_tree::VisibleFolder;
 use gpui::{ClickEvent, Div, MouseButton, Stateful, WeakEntity, div};
-use gpui_component::{Placement, tooltip::Tooltip};
+use gpui_component::Placement;
 use std::io;
 use std::rc::Rc;
 pub(crate) use updates::UpdateCards;
@@ -611,7 +611,7 @@ impl FileManager {
                         std::f32::consts::FRAC_PI_2
                             * self.sidebar_motion.caret(&f.id, open, sidebar_time),
                     ))
-                    .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                    .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                         if let Some(next) = disclosure_key(
                             &event.keystroke.key,

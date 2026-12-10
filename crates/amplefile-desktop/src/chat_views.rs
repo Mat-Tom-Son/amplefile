@@ -10,7 +10,7 @@ use crate::{
 use accesskit::{Action, ActionData, ActionRequest, Live, Role};
 use amplefile_desktop::ui::{Field, FieldKind, IconButton, IconButtonSize, tokens};
 use gpui::{Animation, AnimationExt, Div, FontWeight, SharedString, Stateful, div};
-use gpui_component::{Disableable, Sizable, input::Input, tooltip::Tooltip};
+use gpui_component::{Disableable, Sizable, input::Input};
 use std::rc::Rc;
 
 #[path = "chat_announcement.rs"]
@@ -53,7 +53,7 @@ impl FileManager {
             .id("chat-harness")
             .flex_shrink_0()
             .child(icon(asset, 14., MUTED))
-            .tooltip(move |w, cx| Tooltip::new(harness.label()).build(w, cx));
+            .tooltip(move |_, cx| crate::controls::tooltip(harness.label(), cx));
         let mark = if crate::appearance::reduce_motion() {
             mark.into_any_element()
         } else {
@@ -610,7 +610,7 @@ impl FileManager {
                             if self.agent { 100 } else { 110 },
                             (!self.agent).then_some(crate::controls::CONTROL_PRESS_SCALE),
                         )
-                        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                        .tooltip(move |_, cx| crate::controls::tooltip(label, cx))
                         .child(copied_at.map_or_else(
                             || crate::motion::chat::control_icon("copy", 13.).into_any_element(),
                             |started| {
@@ -779,7 +779,7 @@ impl FileManager {
                     .transition_feedback_with(160, None, crate::motion::smooth)
                     .hover(highlight)
                     .in_focus(highlight)
-                    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                    .tooltip(move |_, cx| crate::controls::tooltip(tooltip.clone(), cx))
                     .child(div().truncate().text_size(px(12.)).child(prompt.clone())),
                 cx.listener(move |view, _, w, cx| {
                     if !view.blocks_new_message() {
@@ -819,7 +819,7 @@ impl FileManager {
                         .justify_center()
                         .rounded_full()
                         .control_feedback()
-                        .tooltip(move |w, cx| Tooltip::new(back_label).build(w, cx))
+                        .tooltip(move |_, cx| crate::controls::tooltip(back_label, cx))
                         .child(icon("back-20", 16., MUTED)),
                     cx.listener(|v, _, w, cx| v.show_folder_panel(v.chat.return_to_history, w, cx)),
                 ),
@@ -1220,7 +1220,13 @@ impl FileManager {
                 )
                 .replaced_by_menu(picker.context_open)
                 .track_focus(&picker.focus)
-                .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
+                .when(picker.open, |popover| {
+                    popover.child(
+                        self.model_picker(cx)
+                            .w(amplefile_desktop::ui::PopoverSurface::MODEL_WIDTH
+                                - tokens::SPACE_6 * 2.),
+                    )
+                }),
             )
             .when(
                 !self.agent && self.chat.tab == PanelTab::Chat && picker.selected.is_some(),

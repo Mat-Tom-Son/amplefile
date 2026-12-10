@@ -14,7 +14,7 @@ use amplefile_desktop::ui::{
     IconButton, IconButtonSize, NavRow, NavRowKind, SectionHeader, chat_heading_label, tokens,
 };
 use gpui::{Div, SharedString, Stateful, div};
-use gpui_component::{Disableable, tooltip::Tooltip};
+use gpui_component::Disableable;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -592,7 +592,7 @@ impl FileManager {
                 lines,
             )
             .in_focus(|row| row.bg(rgb(ACTIVE)))
-            .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx));
+            .tooltip(move |_, cx| crate::controls::tooltip(label.clone(), cx));
             let actions = MenuButton::popup(
                 SharedString::from(format!("chat-actions-{key}")),
                 format!("Actions for {} in {}", record.chat.title, folder.name),

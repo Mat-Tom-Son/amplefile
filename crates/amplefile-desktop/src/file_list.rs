@@ -15,7 +15,7 @@ use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, Sor
 use amplefile_core::EntryKind;
 use amplefile_desktop::ui::{ListHeader, Ui, icons, tokens};
 use gpui::{ClickEvent, Div, Pixels, ScrollStrategy, SharedString, div, uniform_list};
-use gpui_component::{Placement, tooltip::Tooltip};
+use gpui_component::Placement;
 use std::rc::Rc;
 
 pub(super) fn boot_loading(progress: f32) -> Div {
@@ -100,7 +100,7 @@ fn worker_change_dot(path: &Path, selected: bool) -> gpui::AnyElement {
         } else {
             rgb(BLUE)
         })
-        .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx));
+        .tooltip(|_, cx| crate::controls::tooltip("Changed by the Worker", cx));
     if crate::appearance::reduce_motion() {
         return dot.into_any_element();
     }
@@ -464,7 +464,7 @@ impl FileManager {
                         .accessibility
                         .file_menu_position(&entry.path, w)
                         .unwrap_or_else(|| gpui::point(px(this.side_width(w) + 16.), px(92.)));
-                    this.open_item_menu(index, position, w, cx);
+                    this.open_item_menu(index, position, true, w, cx);
                     cx.stop_propagation();
                     w.prevent_default();
                 }
