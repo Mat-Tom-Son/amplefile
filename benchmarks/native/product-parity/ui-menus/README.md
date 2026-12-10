@@ -136,7 +136,7 @@ The full AT-SPI sweep reported 16 passes and nine failures. The dialog recheck p
 
 The full window sweep reported 27 passes, 18 failures and one blocked case. The tour, dialog motion, panel motion, pointer feedback and Agent popover journeys passed. The blocked Wayland terminal-drop case requires `foot`. The background and Open With journeys were initially using the old file-list roles, then switched to the merged table roles in `65b69f03`. The [file navigation](../../../../crates/amplefile-desktop/examples/window-smoke/file_navigation.rs#L113) and [setup](../../../../crates/amplefile-desktop/examples/window-smoke/setup.rs#L75) journeys still query the old list roles. [Window journey inventory](../../run-all-journeys.sh)
 
-On the merged build, Open With and Tour passed. Window Smoke failed its `Contains` OCR assertion. The background-menu journey reached the open menu and then failed to locate Ordinary Folder through OCR. Commit `a1e8003e` drives that selection through the actual file-row bounds.
+On the merged build, Open With, Background Menu and Tour passed. Window Smoke failed its `Contains` OCR assertion. The background-menu recheck in `target/j.2z0Rmp` drives pointer input through the actual file-row bounds and checks the empty state, clipboard notice and Info through AT-SPI. It also verifies the pasted file bytes and the resulting Connected Folder records.
 
 ```sh
 python3 scripts/check-ui-geometry.py
