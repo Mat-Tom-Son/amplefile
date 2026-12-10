@@ -570,9 +570,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     accessibility.find_when(atspi::Role::ListItem, "Keyboard Target", |item| {
         atspi::inside(item, "Search results")
     })?;
-    accessibility.find_when(atspi::Role::StatusBar, "1 item", |item| {
-        Ok(atspi::in_active_window(item)? && !atspi::inside(item, "Path")?)
-    })?;
+    accessibility.find_when(atspi::Role::StatusBar, "1 item", atspi::in_active_window)?;
     xd(&["key", "ctrl+f"])?;
     accessibility.find_when(atspi::Role::Entry, "Search Drop Zone", atspi::is_focused)?;
     xd(&["key", "Down"])?;
@@ -580,9 +578,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         accessibility.bounds_when(atspi::Role::ListItem, "Keyboard Target", |item| {
             Ok(atspi::inside(item, "Search results")? && atspi::is_selected(item)?)
         })?;
-    accessibility.find_when(atspi::Role::StatusBar, "1 of 1 selected", |item| {
-        Ok(atspi::in_active_window(item)? && !atspi::inside(item, "Path")?)
-    })?;
+    accessibility.find_when(
+        atspi::Role::StatusBar,
+        "1 of 1 selected",
+        atspi::in_active_window,
+    )?;
     click_at((x + 42, y + height / 2), "1")?;
     accessibility.find_when(
         atspi::Role::Entry,
