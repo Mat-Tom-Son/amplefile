@@ -68,6 +68,7 @@ pub(crate) struct MenuButton {
     glyph: Option<(&'static str, IconButtonSize)>,
     dropdowns: Option<Dropdowns>,
     preserve_command_focus: bool,
+    reveal: Option<(&'static str, FocusHandle)>,
 }
 
 impl MenuButton {
@@ -85,6 +86,7 @@ impl MenuButton {
             glyph: Some(("more", IconButtonSize::Tool)),
             dropdowns: None,
             preserve_command_focus: false,
+            reveal: None,
         }
     }
 
@@ -105,6 +107,7 @@ impl MenuButton {
             glyph: None,
             dropdowns: None,
             preserve_command_focus: false,
+            reveal: None,
         }
     }
 
@@ -126,6 +129,7 @@ impl MenuButton {
             glyph: None,
             dropdowns: None,
             preserve_command_focus: false,
+            reveal: None,
         }
     }
 
@@ -144,6 +148,7 @@ impl MenuButton {
             glyph: None,
             dropdowns: None,
             preserve_command_focus: false,
+            reveal: None,
         }
     }
 
@@ -160,6 +165,11 @@ impl MenuButton {
     pub(crate) fn icon(mut self, glyph: &'static str, size: IconButtonSize) -> Self {
         self.caption = None;
         self.glyph = Some((glyph, size));
+        self
+    }
+
+    pub(crate) fn reveal_in(mut self, group: &'static str, row: FocusHandle) -> Self {
+        self.reveal = Some((group, row));
         self
     }
 }
@@ -232,9 +242,16 @@ impl RenderOnce for MenuButton {
                     ))
                 })
         };
+        let inset_focus = self.reveal.is_some();
         let button = button
             .relative()
             .track_focus(&trigger)
+            .when_some(self.reveal, |button, (group, row)| {
+                button
+                    .when(!open && !row.is_focused(w), |button| button.opacity(0.))
+                    .group_hover(group, |style| style.opacity(1.))
+                    .in_focus(|style| style.opacity(1.))
+            })
             .when(self.preserve_command_focus, |button| {
                 button.capture_any_mouse_down(|event, w, _| {
                     if event.button == MouseButton::Left {
@@ -242,10 +259,13 @@ impl RenderOnce for MenuButton {
                     }
                 })
             })
-            .focus(|style| {
-                style.border_1().border_color(crate::appearance::rgb(
-                    crate::appearance::theme::Color::AccentText,
-                ))
+            .focus(move |style| {
+                let accent = crate::appearance::rgb(crate::appearance::theme::Color::AccentText);
+                if inset_focus {
+                    style.inset_outline(tokens::BORDER, accent)
+                } else {
+                    style.border_1().border_color(accent)
+                }
             })
             .on_click(move |e, w, cx| click(e, w, cx))
             .children(popup.map(|menu| anchor_dropdown(menu, px(25.))));

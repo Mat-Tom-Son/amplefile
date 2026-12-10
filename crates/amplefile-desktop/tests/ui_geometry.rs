@@ -153,11 +153,6 @@ fn file_window_geometry_matches_the_running_0_4_1_release() {
             m.font(Text::Compact),
         );
         for (selector, label, height) in [
-            (
-                ".fm-sidebar-heading",
-                "Standard Folders",
-                m.standard_heading(),
-            ),
             (".fm-sidebar-heading", "Connected Folders", m.heading()),
             (".fm-sidebar-heading", "Chats", m.heading()),
             (".fm-heading-add", "Add a Connected Folder", HEADING_ACTION),

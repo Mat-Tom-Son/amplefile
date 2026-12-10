@@ -1,10 +1,11 @@
 //! The sidebar shows the Engine's offers and operations. Dismissals belong to the preview profile.
 use super::*;
-use crate::controls::Button;
+use crate::views::row;
 use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, ButtonVariant, UpdateRow, tokens};
+#[cfg(target_os = "linux")]
+use amplefile_desktop::ui::{NavRow, NavRowKind};
 use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
 use amplefile_host::HostClient;
-use gpui_component::{Disableable, Sizable};
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
@@ -193,7 +194,6 @@ fn request(view: &mut FileManager, harness: Harness, row: Update, cx: &mut Conte
 
 #[cfg(target_os = "linux")]
 fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
-    use crate::appearance::{rgb, theme::Color};
     use crate::installed_updates::{InstalledUpdate, Status};
     let (label, version, accessible_name, tooltip) = match InstalledUpdate::status(cx) {
         Status::Unavailable | Status::Enrolled => return None,
@@ -220,40 +220,53 @@ fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
             "AmpleFile is restarting to install the update.".into(),
         ),
     };
-    Some(
-        row().mx(px(11.)).mb(px(4.)).children(version.as_ref().map(|version| {
-            Description::new(
-                "installed-update-announcement",
-                Role::Status,
-                format!("AmpleFile {version} was installed. Restart to Update is at the bottom of the sidebar."),
-            )
-            .properties(|node| node.set_live(accesskit::Live::Polite))
-            .wrap(div().size_0())
-        })).child(
-            Button::new("sidebar-installed-update")
-                .small()
-                .ghost()
-                .w_full()
-                .disabled(version.is_none())
-                .accessible_as(Role::Button, accessible_name)
-                .tooltip(tooltip)
-                .child(
-                    row()
-                        .gap(px(6.))
-                        .items_center()
-                        .w_full()
-                        .child(div().size(px(6.)).rounded_full().bg(rgb(Color::AccentText)))
-                        .child(div().flex_1().child(label))
-                        .children(
-                            version
-                                .map(|value| div().text_color(rgb(Color::TextMuted)).child(value)),
-                        ),
-                )
-                .on_click(cx.listener(|view, _, window, cx| {
-                    crate::installed_updates::confirm(&view.state, window, cx)
-                })),
-        ),
+    let ui = crate::appearance::ui();
+    let description = Description::new("sidebar-installed-update", Role::Button, accessible_name);
+    let button = NavRow::render(
+        ui,
+        "sidebar-installed-update",
+        NavRowKind::Footer,
+        false,
+        div()
+            .size(tokens::UPDATE_DOT)
+            .rounded_full()
+            .bg(ui.palette.link),
+        row()
+            .gap(tokens::SPACE_6)
+            .child(ui.ellipsis(label, tokens::Text::Body).flex_1())
+            .children(
+                version
+                    .as_ref()
+                    .map(|value| div().text_color(ui.palette.muted).child(value.clone())),
+            ),
     )
+    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx));
+    let announcement = version.as_ref().map(|version| {
+        Description::new(
+            "installed-update-announcement",
+            Role::Status,
+            format!("AmpleFile {version} was installed. Restart to Update is at the bottom of the sidebar."),
+        )
+        .properties(|node| node.set_live(accesskit::Live::Polite))
+        .wrap(div().size_0())
+    });
+    let button = if version.is_some() {
+        description
+            .press(
+                button,
+                cx.listener(|view, _, window, cx| {
+                    crate::installed_updates::confirm(&view.state, window, cx)
+                }),
+            )
+            .inset_focus()
+            .into_any_element()
+    } else {
+        description
+            .properties(|node| node.set_disabled())
+            .wrap(button)
+            .into_any_element()
+    };
+    Some(column().children(announcement).child(button))
 }
 
 pub(super) fn footer(
@@ -316,7 +329,10 @@ pub(super) fn footer(
                         .wrap(main)
                         .into_any_element()
                 } else {
-                    description.press(main, run).into_any_element()
+                    description
+                        .press(main, run)
+                        .inset_focus()
+                        .into_any_element()
                 };
                 let hide_label = format!("Hide {app} Update");
                 let hide = Description::new(
@@ -371,7 +387,6 @@ pub(super) fn footer(
             row()
                 .w_full()
                 .flex_none()
-                .px(tokens::SPACE_10)
                 .child(line.track_focus(&card.focus))
                 .when_some(card.motion.mounted(), |slot, paint| {
                     slot.capture_paint(paint)
