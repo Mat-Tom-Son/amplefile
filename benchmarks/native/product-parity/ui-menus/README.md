@@ -68,14 +68,14 @@ The renderer measurement uses the same extracted binary.
 
 ## Full-window scores
 
-The baseline is the frozen Rust Development binary from `d59fbe5e`. Standard migration captures use the desktop built from `9d0f057e` and earlier captures from `4befde79` for folder, drive, Chat, Worker model, Context and notices. The Large matrix uses `4befde79`. Each score shows the number of named elements within tolerance over the number paired or found on only one side. A dash marks an unavailable capture.
+The baseline is the frozen Rust Development binary from `d59fbe5e`. Standard migration captures use the desktop built from `9d0f057e` and earlier captures from `4befde79` for folder, drive, Chat, Worker model, Context and notices. The Large refresh also uses `9d0f057e`. Each score shows the number of named elements within tolerance over the number paired or found on only one side. A dash marks an unavailable capture.
 
 | State | Text Size | Dark before | Dark after | Light before | Light after |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | context-menu | 1.0 | 8.4% (18/214) | 13.9% (30/216) | 13.6% (29/213) | 19.1% (41/215) |
-| context-menu | 1.2 | 13.1% (28/213) | 18.6% (40/215) | 7.9% (17/214) | 18.6% (40/215) |
+| context-menu | 1.2 | 13.1% (28/213) | 13.4% (29/216) | 7.9% (17/214) | 18.6% (40/215) |
 | action-menu | 1.0 | 21.0% (33/157) | 22.2% (35/158) | 21.7% (34/157) | 23.4% (37/158) |
-| action-menu | 1.2 | 21.0% (33/157) | 23.4% (37/158) | 22.3% (35/157) | 22.2% (35/158) |
+| action-menu | 1.2 | 21.0% (33/157) | 16.0% (26/162) | 22.3% (35/157) | 22.2% (35/158) |
 | first-launch | 1.0 | 0.8% (1/118) | 3.4% (4/118) | 0.8% (1/118) | 3.4% (4/118) |
 | first-launch | 1.2 | 0.8% (1/118) | 3.4% (4/118) | 0.8% (1/118) | 3.4% (4/118) |
 | tour | 1.0 | 0.6% (1/168) | 2.4% (4/168) | 0.6% (1/168) | 2.4% (4/168) |
@@ -86,9 +86,9 @@ The strict gate failed at both sizes. These totals sum the named violations for 
 | Text Size | Before within tolerance | After within tolerance | Before violations | After violations |
 | --- | ---: | ---: | ---: | ---: |
 | 1.0 | 9.0% (118/1,313) | 12.1% (159/1,319) | 1,195 | 1,160 |
-| 1.2 | 8.9% (117/1,311) | 12.7% (168/1,318) | 1,194 | 1,150 |
+| 1.2 | 8.9% (117/1,311) | 11.0% (146/1,323) | 1,194 | 1,177 |
 
-The Standard refresh that included supplemental states reported 2,614 violations. The matched required states use runs `run-f55mhc0y` and `run-_adnfczn` for the Standard baseline, `run-w9w5ljd0` and `run-_6zvfpme` for the Large baseline, `run-xoorn7zg` for Standard after and `run-c644n2vt` for Large after. Raw reports and screenshots live under `target/visual`.
+The Standard refresh that included supplemental states reported 2,614 violations. The matched required states use runs `run-f55mhc0y` and `run-_adnfczn` for the Standard baseline, `run-w9w5ljd0` and `run-_6zvfpme` for the Large baseline, `run-xoorn7zg` for Standard after and `run-rjmrs0cl` for Large after. The preceding Large run `run-c644n2vt` reported 1,150 violations. Raw reports and screenshots live under `target/visual`.
 
 In the Large captures, both context-menu surfaces measure 255 × 272 px at the same pointer position. Their ten 245 × 24 px rows have matching bounds. The Action menus measure 244 × 93 px with three 234 × 24 px rows. The Action trigger is 44 px farther right in Rust in the toolbar without Browser, and the menu follows its trigger. At Standard Text Size, Action measures 228 × 93 px. The Large welcome and returning tour cards measure 356 × 226 px. Their buttons differ by at most 1 px in size. The full-window gate also counts file-table columns and the accessibility nodes behind the modal.
 
@@ -105,7 +105,7 @@ Each link opens a pair with 0.4.1 on the left and Rust on the right. The label i
 | action-menu | 1.0 | [73.4%](evidence/standard/dark/action-menu-pair.png) | [86.8%](evidence/standard/light/action-menu-pair.png) |
 | action-menu | 1.2 | [72.1%](evidence/large/dark/action-menu-pair.png) | [85.2%](evidence/large/light/action-menu-pair.png) |
 | first-launch | 1.0 | [23.7%](evidence/standard/dark/first-launch-pair.png) | [48.2%](evidence/standard/light/first-launch-pair.png) |
-| first-launch | 1.2 | [22.8%](evidence/large/dark/first-launch-pair.png) | [47.0%](evidence/large/light/first-launch-pair.png) |
+| first-launch | 1.2 | [22.8%](evidence/large/dark/first-launch-pair.png) | [47.1%](evidence/large/light/first-launch-pair.png) |
 | tour | 1.0 | [23.4%](evidence/standard/dark/tour-pair.png) | [45.3%](evidence/standard/light/tour-pair.png) |
 | tour | 1.2 | [23.0%](evidence/large/dark/tour-pair.png) | [44.5%](evidence/large/light/tour-pair.png) |
 | agent-model-picker | 1.0 | [53.8%](evidence/standard/dark/agent-model-picker-pair.png) | [70.2%](evidence/standard/light/agent-model-picker-pair.png) |
