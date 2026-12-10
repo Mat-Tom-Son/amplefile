@@ -294,13 +294,6 @@ pub fn tour_backdrop(light: bool) -> Rgba {
     }
 }
 
-pub fn quick_look_backdrop() -> Rgba {
-    Rgba {
-        a: 112. / 255.,
-        ..rgb(0)
-    }
-}
-
 pub const FOLDER_COLOR_PRESETS: [(&str, u32); 24] = [
     ("Slate", 0x64748b),
     ("Stone", 0xa8a29e),

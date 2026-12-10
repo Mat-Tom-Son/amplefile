@@ -55,6 +55,12 @@ pub const SWITCH_KNOB: Pixels = px(16.);
 pub const DIALOG_WIDTH: Pixels = px(420.);
 pub const DIALOG_BUTTON_WIDTH: Pixels = px(84.);
 pub const SEND_SIZE: Pixels = px(28.);
+pub const TAB_BAR_HEIGHT: Pixels = px(38.);
+pub const TAB_ACTIVE_MIN: Pixels = px(132.);
+pub const TAB_INACTIVE_MIN: Pixels = px(38.);
+pub const TAB_COMPACT_MAX: Pixels = px(72.);
+pub const TAB_CLOSE_SIZE: Pixels = px(18.);
+pub const TAB_ADD_SIZE: Pixels = px(26.);
 pub const TAB_WIDTH: Pixels = px(200.);
 pub const TAB_HEIGHT: Pixels = px(28.);
 pub const TAB_GAP: Pixels = SPACE_2;
@@ -62,6 +68,69 @@ pub const FILE_WINDOW_LOCKUP_WIDTH: Pixels = px(216.85);
 pub const FILE_WINDOW_LOCKUP_HEIGHT: Pixels = px(40.);
 pub const SEARCH_FIELD_HEIGHT: Pixels = px(32.);
 pub const DROP_TARGET_OUTLINE: Pixels = px(1.5);
+// FileEntries, FileResultList, and the file-window footer.
+pub const FILE_HEADER_HEIGHT: Pixels = px(28.);
+pub const FILE_SIZE_INSET: Pixels = px(22.);
+pub const FILE_SORT_ICON: Pixels = px(10.);
+pub const FILE_ROW_ICON_SLOT: Pixels = px(22.);
+pub const FILE_ROW_ICON: Pixels = px(18.);
+pub const FILE_TILE_COLUMN: Pixels = px(110.);
+pub const FILE_TILE_HEIGHT: Pixels = px(122.);
+pub const FILE_TILE_STRIDE: Pixels = px(134.);
+pub const FILE_TILE_ART_WIDTH: Pixels = px(80.);
+pub const FILE_TILE_ART_HEIGHT: Pixels = px(74.);
+pub const FILE_TILE_ICON: Pixels = px(56.);
+pub const FILE_MODIFIED_COLUMN: Pixels = px(196.);
+pub const FILE_SIZE_COLUMN: Pixels = px(96.);
+pub const FILE_KIND_COLUMN: Pixels = px(172.);
+pub const FILE_NARROW_SIZE_COLUMN: Pixels = px(76.);
+pub const FILE_COMPACT_MODIFIED_COLUMN: Pixels = px(150.);
+pub const FILE_COMPACT_WIDTH: Pixels = px(560.);
+pub const FILE_NARROW_WIDTH: Pixels = px(760.);
+pub const RESULT_WHERE_COLUMN: Pixels = px(160.);
+pub const PATH_BAR_HEIGHT: Pixels = px(28.);
+pub const PATH_GO_TO_SIZE: Pixels = px(22.);
+pub const PATH_GO_TO_ICON: Pixels = px(15.);
+pub const PATH_SEGMENT_NARROW: Pixels = px(48.);
+pub const PATH_SEGMENT_MEDIUM: Pixels = px(100.);
+pub const PATH_SEGMENT_WIDE: Pixels = px(220.);
+pub const SELECTION_SCROLL_EDGE: Pixels = px(28.);
+pub const SELECTION_SCROLL_MAX: Pixels = px(40.);
+pub const X11_WHEEL_LINE: Pixels = px(40.);
+
+pub const SEARCH_OPEN_WIDTH: Pixels = px(236.);
+pub const SEARCH_SCOPE_HEIGHT: Pixels = px(34.);
+pub const SEARCH_SCOPE_MAX: Pixels = px(220.);
+pub const SEARCH_LIST_OVERDRAW: Pixels = px(160.);
+pub const PREVIEW_WIDTH: Pixels = px(760.);
+pub const PREVIEW_HEIGHT: Pixels = px(620.);
+pub const PREVIEW_SIDE_CLEARANCE: Pixels = px(48.);
+pub const PREVIEW_VERTICAL_CLEARANCE: Pixels = px(96.);
+pub const PREVIEW_HEADER_HEIGHT: Pixels = px(40.);
+pub const PREVIEW_SHADOW_OFFSET: Pixels = px(24.);
+pub const PREVIEW_SHADOW_BLUR: Pixels = px(60.);
+pub const PREVIEW_CARD_ICON: Pixels = px(120.);
+pub const PDF_VIEWPORT_FALLBACK_WIDTH: Pixels = px(100.);
+pub const PDF_VIEWPORT_FALLBACK_SIDE: Pixels = px(134.);
+pub const PDF_VIEWPORT_FALLBACK_VERTICAL: Pixels = px(150.);
+pub const PDF_PAGE_HEIGHT_LIMIT: Pixels = px(1060.);
+pub const TRASH_NOTE_BASIS: Pixels = px(260.);
+pub const TRASH_DATE_COLUMN: Pixels = px(170.);
+pub const TRASH_SIZE_COLUMN: Pixels = px(84.);
+pub const TRASH_NARROW_WIDTH: Pixels = px(620.);
+pub const TRASH_COMPACT_WIDTH: Pixels = px(460.);
+pub const TRASH_COMPACT_DATE: Pixels = px(140.);
+pub const INFO_THUMBNAIL_FRAME: Pixels = px(124.);
+pub const INFO_THUMBNAIL_HEIGHT: Pixels = px(120.);
+pub const INFO_FOLDER_ART: Pixels = px(92.);
+pub const INSPECTOR_TAB_HEIGHT: Pixels = px(28.);
+pub const INSPECTOR_EMPTY_WIDTH: Pixels = px(175.);
+pub const HISTORY_CHANGE_HEIGHT: Pixels = px(23.);
+pub const SEARCH_PILL_HEIGHT: Pixels = px(22.);
+pub const PATH_SEPARATOR_ICON: Pixels = px(10.);
+pub const FILE_EMPTY_INSET: Pixels = px(48.);
+pub const FILE_THUMBNAIL_WIDTH: Pixels = px(72.);
+pub const FILE_THUMBNAIL_HEIGHT: Pixels = px(68.);
 pub const MESSAGE_LINES: usize = 4;
 
 const BODY_LEADING: f32 = 1.35;
@@ -215,6 +284,10 @@ impl Metrics {
     pub fn child_chat_row(self) -> Pixels {
         self.scaled(37.)
             .max(self.line(Text::Body) + self.line(Text::Caption) + SPACE_1)
+    }
+
+    pub fn file_icon(self) -> Pixels {
+        self.scaled(18.)
     }
 
     pub fn list_row(self) -> Pixels {

@@ -120,7 +120,7 @@ fn text_scale() -> amplefile_desktop::ui::tokens::TextScale {
     }
 }
 
-fn geometry() -> amplefile_desktop::ui::tokens::Metrics {
+pub(crate) fn geometry() -> amplefile_desktop::ui::tokens::Metrics {
     use amplefile_desktop::ui::tokens::{Density as RowDensity, Metrics};
     Metrics {
         text_scale: text_scale(),

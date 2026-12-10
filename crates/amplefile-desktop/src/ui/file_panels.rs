@@ -1,0 +1,163 @@
+use super::{Ui, row, tokens::*};
+use gpui::{Div, Pixels, Rgba, div, prelude::*};
+
+/// .fm-preview and its fixed header, body, and text styles.
+pub struct PreviewFrame;
+
+impl PreviewFrame {
+    pub fn overlay() -> Div {
+        row().absolute().inset_0().justify_center()
+    }
+
+    pub fn layout(ui: Ui, viewport: gpui::Size<Pixels>, line: Rgba) -> Div {
+        super::column()
+            .w(PREVIEW_WIDTH.min(viewport.width - PREVIEW_SIDE_CLEARANCE))
+            .h(PREVIEW_HEIGHT.min(viewport.height - PREVIEW_VERTICAL_CLEARANCE))
+            .overflow_hidden()
+            .rounded(RADIUS_SHEET)
+            .border(BORDER)
+            .border_color(line)
+            .bg(ui.palette.card)
+            .shadow(vec![gpui::BoxShadow {
+                color: gpui::black().opacity(0.28),
+                offset: gpui::point(Pixels::ZERO, PREVIEW_SHADOW_OFFSET),
+                blur_radius: PREVIEW_SHADOW_BLUR,
+                spread_radius: Pixels::ZERO,
+            }])
+    }
+
+    pub fn heading(ui: Ui, title: String, line: Rgba) -> Div {
+        row()
+            .w_full()
+            .h(PREVIEW_HEADER_HEIGHT)
+            .flex_shrink_0()
+            .gap(SPACE_8)
+            .pl(SPACE_16)
+            .pr(SPACE_8)
+            .border_b(BORDER)
+            .border_color(line)
+            .child(
+                ui.ellipsis(title, Text::Body)
+                    .flex_1()
+                    .font_weight(gpui::FontWeight::SEMIBOLD),
+            )
+    }
+
+    pub fn body(background: Rgba) -> Div {
+        super::column().flex_1().min_h_0().bg(background)
+    }
+
+    pub fn text_line(ui: Ui, text: impl Into<gpui::SharedString>) -> Div {
+        let font_size = ui.metrics.font(Text::Compact);
+        let leading = font_size * 1.5;
+        div()
+            .h(leading)
+            .px(SPACE_18)
+            .text_size(font_size)
+            .line_height(leading)
+            .child(text.into())
+    }
+}
+
+/// .fm-trash-bar and .fm-trash-actions, above the Trash's file table.
+pub struct TrashBar;
+
+impl TrashBar {
+    pub fn layout() -> Div {
+        row()
+            .w_full()
+            .flex_wrap()
+            .gap(SPACE_8)
+            .map(|mut bar| {
+                bar.style().gap.width = Some(SPACE_16.into());
+                bar
+            })
+            .px(SPACE_16)
+            .pt(SPACE_10)
+            .pb(SPACE_8)
+    }
+
+    pub fn actions() -> Div {
+        row().flex_shrink_0().gap(SPACE_6)
+    }
+
+    pub fn note(ui: Ui, label: &'static str) -> Div {
+        ui.metrics
+            .text(div(), Text::Compact)
+            .line_height(ui.metrics.font(Text::Compact) * 1.4)
+            .min_w_0()
+            .flex_grow()
+            .flex_basis(TRASH_NOTE_BASIS)
+            .whitespace_normal()
+            .text_color(ui.palette.subtle)
+            .child(label)
+    }
+
+    pub fn columns(width: Pixels) -> [Pixels; 4] {
+        let inside = (width - SPACE_16 * 2.).max(Pixels::ZERO);
+        if width <= TRASH_COMPACT_WIDTH {
+            [
+                inside - TRASH_COMPACT_DATE,
+                Pixels::ZERO,
+                TRASH_COMPACT_DATE,
+                Pixels::ZERO,
+            ]
+        } else if width <= TRASH_NARROW_WIDTH {
+            [
+                inside - FILE_COMPACT_MODIFIED_COLUMN - FILE_TILE_ART_HEIGHT,
+                Pixels::ZERO,
+                FILE_COMPACT_MODIFIED_COLUMN,
+                FILE_TILE_ART_HEIGHT,
+            ]
+        } else {
+            let flexible = (inside - TRASH_DATE_COLUMN - TRASH_SIZE_COLUMN).max(Pixels::ZERO);
+            [
+                flexible * 0.52,
+                flexible * 0.48,
+                TRASH_DATE_COLUMN,
+                TRASH_SIZE_COLUMN,
+            ]
+        }
+    }
+}
+
+/// .fm-panel-scroll, .fm-info-header, and the selected item's .fm-hd.
+pub struct ItemInfo;
+
+impl ItemInfo {
+    pub fn body() -> Div {
+        super::column()
+            .w_full()
+            .px(SPACE_16)
+            .pt(SPACE_6)
+            .pb(SPACE_18)
+    }
+
+    pub fn header(preview: bool) -> Div {
+        row()
+            .w_full()
+            .min_w_0()
+            .when(preview, |header| header.flex_col())
+            .when(!preview, |header| {
+                header.px(SPACE_4).py(SPACE_10).gap(SPACE_12)
+            })
+    }
+
+    pub fn thumbnail(image: impl gpui::IntoElement) -> Div {
+        row()
+            .w_full()
+            .h(INFO_THUMBNAIL_FRAME)
+            .justify_center()
+            .child(image)
+    }
+
+    pub fn title(ui: Ui, label: impl Into<gpui::SharedString>, preview: bool) -> Div {
+        ui.metrics
+            .text(div(), Text::Title)
+            .w_full()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .when(preview, |title| title.mt(SPACE_8).text_center().truncate())
+            .when(!preview, |title| title.whitespace_normal())
+            .child(label.into())
+    }
+}

@@ -4,9 +4,10 @@ use super::{
     Document, render_image,
     worker::{Cancellation, MAX_SIDE, Worker},
 };
+use amplefile_desktop::ui::tokens;
 use gpui::{
     Context, Div, ListAlignment, ListOffset, ListState, Pixels, Render, RenderImage, Task, Window,
-    div, img, list, prelude::*, px,
+    div, img, list, prelude::*,
 };
 use std::{
     collections::VecDeque,
@@ -115,20 +116,22 @@ impl Layout {
     pub(in crate::preview) fn for_window(window: &Window) -> Self {
         let viewport = window.viewport_size();
         Self {
-            width: (viewport.width - px(134.)).clamp(px(100.), px(760.)),
+            width: (viewport.width - tokens::PDF_VIEWPORT_FALLBACK_SIDE)
+                .clamp(tokens::PDF_VIEWPORT_FALLBACK_WIDTH, tokens::PREVIEW_WIDTH),
             min_row: viewport.height / (CACHED_PAGES - 3) as f32,
             scale: window.scale_factor(),
-            default_height: (viewport.height - px(150.)).max(px(1.)),
+            default_height: (viewport.height - tokens::PDF_VIEWPORT_FALLBACK_VERTICAL)
+                .max(tokens::BORDER),
         }
     }
 
     fn size(self, ratio: f32) -> (Pixels, Pixels) {
-        let width = self.width.min(px(1060.) / ratio);
+        let width = self.width.min(tokens::PDF_PAGE_HEIGHT_LIMIT / ratio);
         (width, width * ratio)
     }
 
     fn row_height(self, ratio: f32) -> Pixels {
-        (self.size(ratio).1 + px(12.)).max(self.min_row)
+        (self.size(ratio).1 + tokens::SPACE_12).max(self.min_row)
     }
 
     fn first_quality(self, ratio: f32) -> u16 {
@@ -175,13 +178,17 @@ impl PdfPreview {
         .detach();
         let mut preview = Self {
             file: Arc::new(document.file),
-            list: ListState::new(document.ratios.len(), ListAlignment::Top, px(40.)),
+            list: ListState::new(
+                document.ratios.len(),
+                ListAlignment::Top,
+                tokens::PREVIEW_HEADER_HEIGHT,
+            ),
             pages: PageCache::new(document.ratios.len()),
             ratios: document.ratios,
             idle: Some(document.worker),
             active: None,
             layout,
-            position: (0, px(0.)),
+            position: (0, Pixels::ZERO),
             forward: true,
             speculate_after: Instant::now() + SCROLL_SETTLE,
             wake: None,
@@ -245,15 +252,15 @@ impl PdfPreview {
         cx: &mut Context<Self>,
     ) {
         let measured = self.list.viewport_bounds().size.height;
-        let height = if measured > px(0.) {
+        let height = if measured > Pixels::ZERO {
             measured
         } else {
             self.layout.default_height
         };
         let step = if page {
-            (height - px(40.)).max(px(40.))
+            (height - tokens::PREVIEW_HEADER_HEIGHT).max(tokens::PREVIEW_HEADER_HEIGHT)
         } else {
-            px(40.)
+            tokens::PREVIEW_HEADER_HEIGHT
         };
         let row_height = |index: usize| self.layout.row_height(self.ratios[index]);
         let top = shift_rows(
@@ -265,7 +272,7 @@ impl PdfPreview {
         let bottom = shift_rows(
             ListOffset {
                 item_ix: self.ratios.len(),
-                offset_in_item: px(0.),
+                offset_in_item: Pixels::ZERO,
             },
             -height,
             self.ratios.len(),
@@ -360,7 +367,7 @@ impl PdfPreview {
     fn schedule_for_viewport(&mut self, cx: &mut Context<Self>) {
         let layout = self.layout;
         let measured = self.list.viewport_bounds().size.height;
-        let height = if measured > px(0.) {
+        let height = if measured > Pixels::ZERO {
             measured
         } else {
             layout.default_height
@@ -403,7 +410,7 @@ fn shift_rows(
 ) -> ListOffset {
     let mut item_ix = top.item_ix.min(count);
     let mut offset = top.offset_in_item + delta;
-    while offset < px(0.) && item_ix > 0 {
+    while offset < Pixels::ZERO && item_ix > 0 {
         item_ix -= 1;
         offset += height(item_ix);
     }
@@ -414,9 +421,9 @@ fn shift_rows(
     ListOffset {
         item_ix,
         offset_in_item: if item_ix == count {
-            px(0.)
+            Pixels::ZERO
         } else {
-            offset.max(px(0.))
+            offset.max(Pixels::ZERO)
         },
     }
 }
@@ -523,23 +530,23 @@ mod tests {
 
     #[test]
     fn page_keys_cover_unmeasured_rows_in_both_directions() {
-        let heights = [px(120.), px(310.), px(135.)];
+        let heights = [Pixels::from(120.), Pixels::from(310.), Pixels::from(135.)];
         let shift = |item_ix, offset, delta| {
             let moved = shift_rows(
                 ListOffset {
                     item_ix,
-                    offset_in_item: px(offset),
+                    offset_in_item: Pixels::from(offset),
                 },
-                px(delta),
+                Pixels::from(delta),
                 heights.len(),
                 |i| heights[i],
             );
             (moved.item_ix, moved.offset_in_item)
         };
-        assert_eq!(shift(0, 20., 165.), (1, px(65.)));
-        assert_eq!(shift(1, 65., -165.), (0, px(20.)));
-        assert_eq!(shift(0, 10., -40.), (0, px(0.)));
-        assert_eq!(shift(3, 0., -200.), (1, px(245.)));
-        assert_eq!(shift(2, 120., 40.), (3, px(0.)));
+        assert_eq!(shift(0, 20., 165.), (1, Pixels::from(65.)));
+        assert_eq!(shift(1, 65., -165.), (0, Pixels::from(20.)));
+        assert_eq!(shift(0, 10., -40.), (0, Pixels::ZERO));
+        assert_eq!(shift(3, 0., -200.), (1, Pixels::from(245.)));
+        assert_eq!(shift(2, 120., 40.), (3, Pixels::ZERO));
     }
 }

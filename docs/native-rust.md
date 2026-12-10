@@ -42,6 +42,9 @@ An outside agent can pass `--parent-task` to attribute a supported command to a 
 
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
 
+The file window keeps folder tabs immediately below its toolbar. Opening
+Search expands the toolbar field, with scope controls above the results.
+
 Click a segment in the path bar to copy its absolute path. Double-click a folder to open it, or right-click to open it in another tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) opens a path field. The arrow keys select a completion, Tab fills it in, and Return opens it. Opening a file path selects the file in its containing folder.
 
 ### Linux accessibility and the file chooser
@@ -419,7 +422,8 @@ GPUI builds the window from Rust elements. The [appearance module](../crates/amp
 The desktop [UI components](../crates/amplefile-desktop/src/ui/) use geometry
 measured from the running Linux 0.4.1 renderer at Standard and Large Text
 Size. Geometry lives in the UI tokens and colors come from Appearance. The
-sidebar, file toolbar and Info composer pilot use these components. The
+sidebar, file toolbar, Info composer, file views, Search, Trash, Recents,
+Preview, and folder tabs use these components. The
 [component gallery and pilot evidence](../benchmarks/native/product-parity/design-system/README.md)
 show how to regenerate the release fixture and compare rendered controls.
 Run `python3 scripts/check-ui-geometry.py` to check the remaining legacy

@@ -3,112 +3,58 @@ use super::*;
 use crate::item_info::Measurement;
 use crate::semantics::{self, Click, Description};
 use accesskit::Role;
+use amplefile_desktop::ui::{Card, InfoRow, ItemInfo};
+use gpui::Pixels;
 use std::rc::Rc;
 
 fn body() -> Div {
-    column().w_full().px(px(16.)).pt(px(12.)).pb(px(16.))
+    ItemInfo::body()
 }
 
 fn card() -> Div {
-    column()
-        .w_full()
-        .rounded(px(10.))
-        .bg(rgb(SIDE))
-        .border_1()
-        .border_color(rgb(LINE))
-        .overflow_hidden()
+    Card::render(crate::appearance::ui(), std::iter::empty::<Div>()).w_full()
 }
 
 fn card_row(divider: bool) -> Div {
-    let vertical_padding = 5.;
-    row()
-        .w_full()
+    let ui = crate::appearance::ui();
+    InfoRow::layout(ui)
         .min_w_0()
-        .min_h(px(34.))
-        .px(px(10.))
-        .py(px(vertical_padding))
-        .gap(px(8.))
-        .when(divider, |r| {
-            with_separator(r, Placement::Top).pt(px(vertical_padding + 1.))
-        })
+        .border_b(Pixels::ZERO)
+        .when(divider, |row| row.border_t(tokens::HAIRLINE))
 }
 
 fn heading(title: impl Into<SharedString>) -> Div {
     div()
-        .px(px(4.))
-        .mb(px(6.))
+        .px(tokens::SPACE_4)
+        .mb(tokens::SPACE_6)
         .font_weight(FontWeight::SEMIBOLD)
         .child(title.into())
 }
 
 fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) -> Div {
-    let mut labels = column().min_w_0().gap(px(2.));
-    let title = div()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(15.))
-        .child(name.clone());
-    let summary = caption(detail.clone());
-    let title_description = Description::new("info-heading", Role::Heading, name);
-
-    if preview {
-        labels = labels
-            .w_full()
-            .child(
-                row()
-                    .w_full()
-                    .justify_center()
-                    .overflow_hidden()
-                    .child(title_description.wrap(title)),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .justify_center()
-                    .overflow_hidden()
-                    .child(semantics::text("info-summary", detail, summary)),
-            );
-    } else {
-        labels = labels
-            .flex_1()
-            .child(title_description.wrap(title.w_full().truncate()))
-            .child(semantics::text(
-                "info-summary",
-                detail,
-                summary.w_full().truncate(),
-            ));
-    }
-    row()
-        .w_full()
+    let ui = crate::appearance::ui();
+    let title = ItemInfo::title(ui, name.clone(), preview);
+    let summary = caption(detail.clone()).when(preview, |summary| summary.text_center());
+    let labels = column()
         .min_w_0()
-        .px(px(4.))
-        .py(px(8.))
-        .gap(px(10.))
-        .when(preview, |v| v.flex_col())
-        .child(image)
-        .child(labels)
+        .when(preview, |labels| labels.w_full())
+        .when(!preview, |labels| labels.flex_1())
+        .child(Description::new("info-heading", Role::Heading, name).wrap(title))
+        .child(semantics::text("info-summary", detail, summary));
+    ItemInfo::header(preview).child(image).child(labels)
 }
 
-fn value(label: &'static str, text: String, width: f32, cx: &App) -> impl IntoElement {
-    // A right-aligned unbroken path can be laid out at its intrinsic width.
-    // Shape the visible prefix at the column width before aligning it.
-    let width = px((width - 145.).max(24.));
-    let visible = cx
-        .text_system()
-        .line_wrapper(
-            gpui::font(crate::appearance::interface_family()),
-            px(crate::appearance::text_size()),
-        )
-        .truncate_line(text.clone().into(), width, "…", &mut Vec::new());
+fn value(label: &'static str, text: String) -> impl IntoElement {
+    let ui = crate::appearance::ui();
+    let visible = ui
+        .ellipsis(text.clone(), tokens::Text::Body)
+        .text_right()
+        .flex_1();
     semantics::text(
         label,
         format!("{label}, {text}"),
-        div()
+        visible
             .id(label)
-            .w(width)
-            .flex_shrink_0()
-            .text_right()
-            .truncate()
-            .child(visible)
             .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx)),
     )
 }
@@ -127,7 +73,7 @@ impl FileManager {
         Some(
             column()
                 .w_full()
-                .gap(px(5.))
+                .gap(tokens::SPACE_5)
                 .child(
                     Description::new("automation-load-error", Role::Alert, error.clone())
                         .wrap(caption(error)),
@@ -143,7 +89,7 @@ impl FileManager {
         )
     }
 
-    pub(super) fn trash_info(&self, width: f32, cx: &App) -> Div {
+    pub(super) fn trash_info(&self) -> Div {
         let count = self.trash.saved.selected.len();
         let item = self.trash.chosen().next().filter(|_| count == 1);
         let Some(item) = item else {
@@ -163,29 +109,26 @@ impl FileManager {
             ));
         };
         let mut details = card();
-        for (i, (label, text)) in [
+        for (label, text) in [
             ("Was in", trash::location_text(item)),
             ("Deleted", trash::deleted_text(item)),
             ("Size", trash::size_text(item)),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ] {
             if label == "Deleted" && item.deleted_at.is_none() {
                 continue;
             }
             details = details.child(
-                card_row(i > 0)
-                    .child(caption(label).flex_1())
-                    .child(value(label, text, width, cx)),
+                card_row(label != "Was in")
+                    .child(div().text_color(rgb(MUTED)).child(label))
+                    .child(value(label, text)),
             );
         }
         body()
-            .gap(px(12.))
+            .gap(tokens::SPACE_12)
             .child(header(
                 item.name.clone(),
                 "In the Trash".into(),
-                super::views::entry_glyph(Path::new(&item.name), item.directory, 36.)
+                super::views::file_glyph(Path::new(&item.name), item.directory, 36.)
                     .into_any_element(),
                 false,
             ))
@@ -219,7 +162,7 @@ impl FileManager {
         for (i, entry) in items.into_iter().enumerate() {
             list = list.child(
                 card_row(i > 0)
-                    .child(super::views::entry_glyph(
+                    .child(super::views::file_glyph(
                         &entry.path,
                         entry.kind == EntryKind::Folder,
                         18.,
@@ -249,12 +192,7 @@ impl FileManager {
             .child(list)
     }
 
-    pub(super) fn entry_info(
-        &mut self,
-        entry: &FileEntry,
-        width: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(super) fn entry_info(&mut self, entry: &FileEntry, cx: &mut Context<Self>) -> Div {
         let is_folder = entry.kind == EntryKind::Folder;
         let detail = if let Some(kind) = self.item_info.kind.as_ref() {
             kind.clone()
@@ -268,18 +206,20 @@ impl FileManager {
         let thumbnail = self.thumbs.get(&self.state, entry, cx);
         let preview = thumbnail.is_some();
         let image = thumbnail.map_or_else(
-            || super::views::entry_glyph(&entry.path, is_folder, 38.).into_any_element(),
+            || super::views::file_glyph(&entry.path, is_folder, 38.).into_any_element(),
             |image| {
-                gpui::img(image)
-                    .w_full()
-                    .h(px(120.))
-                    .object_fit(gpui::ObjectFit::Contain)
-                    .into_any_element()
+                ItemInfo::thumbnail(
+                    gpui::img(image)
+                        .w_full()
+                        .h(tokens::INFO_THUMBNAIL_HEIGHT)
+                        .object_fit(gpui::ObjectFit::Contain),
+                )
+                .into_any_element()
             },
         );
         let mut content =
             body()
-                .gap(px(12.))
+                .gap(tokens::SPACE_12)
                 .child(header(entry.name.clone(), detail, image, preview));
         let mut rows = card();
         let mut count = 0;
@@ -289,11 +229,19 @@ impl FileManager {
             .iter()
             .filter(|(label, _)| !matches!(*label, "Permissions" | "Owner" | "Group"))
         {
+            let text = if *label == "Where"
+                && self.special.is_none()
+                && entry.path.parent() == Some(self.path.as_path())
+            {
+                self.place_name()
+            } else {
+                text.clone()
+            };
             rows = rows.child(
                 card_row(count > 0)
                     .justify_between()
-                    .child(caption(*label).flex_shrink_0())
-                    .child(value(label, text.clone(), width, cx)),
+                    .child(div().flex_shrink_0().text_color(rgb(MUTED)).child(*label))
+                    .child(value(label, text)),
             );
             count += 1;
         }
@@ -301,7 +249,7 @@ impl FileManager {
             rows = rows.child(
                 card_row(count > 0)
                     .justify_between()
-                    .child(caption("Size"))
+                    .child(div().text_color(rgb(MUTED)).child("Size"))
                     .child(self.size_value(&entry.path, cx)),
             );
             count += 1;
@@ -309,7 +257,7 @@ impl FileManager {
                 rows = rows.child(
                     card_row(true)
                         .justify_between()
-                        .child(caption("Contains"))
+                        .child(div().text_color(rgb(MUTED)).child("Contains"))
                         .child(value(
                             "Contains",
                             format!(
@@ -317,8 +265,6 @@ impl FileManager {
                                 if size.complete { "" } else { "More than " },
                                 places::item_count(size.items as usize)
                             ),
-                            width,
-                            cx,
                         )),
                 );
             }
@@ -332,8 +278,8 @@ impl FileManager {
             rows = rows.child(
                 card_row(count > 0)
                     .justify_between()
-                    .child(caption(*label).flex_shrink_0())
-                    .child(value(label, text.clone(), width, cx)),
+                    .child(div().flex_shrink_0().text_color(rgb(MUTED)).child(*label))
+                    .child(value(label, text.clone())),
             );
             count += 1;
         }
@@ -355,7 +301,7 @@ impl FileManager {
                             card_row(i > 0)
                                 .id(("related-file", i))
                                 .control_feedback()
-                                .child(super::views::entry_glyph(path, false, 18.))
+                                .child(super::views::file_glyph(path, false, 18.))
                                 .child(
                                     column()
                                         .flex_1()
@@ -432,7 +378,7 @@ impl FileManager {
         };
         let path = path.to_owned();
         row()
-            .gap(px(5.))
+            .gap(tokens::SPACE_5)
             .children(tip.is_some().then(|| {
                 semantics::text(
                     "folder-size",
@@ -445,7 +391,7 @@ impl FileManager {
                     div()
                         .id("measure-folder")
                         .control_feedback()
-                        .rounded(px(4.))
+                        .rounded(tokens::SPACE_4)
                         .text_color(rgb(BLUE))
                         .child(label)
                         .when_some(tip, |v, msg| {
@@ -470,7 +416,7 @@ impl FileManager {
         let receipt = self.visible_worker_receipt().map(|receipt| {
             let count = receipt.count();
             let title = format!("The Worker changed {}", places::item_count(count));
-            let mut receipt_card = card().mb(px(16.)).child(
+            let mut receipt_card = card().mb(tokens::SPACE_16).child(
                 card_row(false).child(
                     column()
                         .flex_1()
@@ -548,7 +494,8 @@ impl FileManager {
                     .justify_end()
                     .child(
                         Description::new("receipt-undo", Role::Button, "Undo").press(
-                            text_button("undo-worker-turn", "Undo").h(px(24.)),
+                            text_button("undo-worker-turn", "Undo")
+                                .h(crate::appearance::ui().metrics.compact_button()),
                             cx.listener(move |v, _, w, cx| {
                                 if v.visible_worker_receipt()
                                     .is_some_and(|receipt| receipt.before_checkpoint_id == undo)
@@ -560,7 +507,8 @@ impl FileManager {
                     )
                     .child(
                         Description::new("receipt-done", Role::Button, "Done").press(
-                            text_button("dismiss-worker-turn", "Done").h(px(24.)),
+                            text_button("dismiss-worker-turn", "Done")
+                                .h(crate::appearance::ui().metrics.compact_button()),
                             cx.listener(move |v, _, _, cx| {
                                 if v.visible_worker_receipt()
                                     .is_some_and(|receipt| receipt.before_checkpoint_id == done)
@@ -611,7 +559,7 @@ impl FileManager {
             return list.child(semantics::text(
                 "history-empty",
                 empty,
-                caption(empty).px(px(4.)),
+                caption(empty).px(tokens::SPACE_4),
             ));
         }
         let mut rows = card();
@@ -641,8 +589,8 @@ impl FileManager {
                     ));
             if let Some(restore) = item.restore.clone() {
                 let action = text_button(("restore-history", i), item.label)
-                    .h(px(23.))
-                    .px(px(7.))
+                    .h(tokens::HISTORY_CHANGE_HEIGHT)
+                    .px(tokens::SPACE_7)
                     .flex_shrink_0();
                 let mut name = format!("{} {}", item.label, item.title);
                 if item.label == "Undo" && !item.date.is_empty() {
@@ -666,8 +614,8 @@ impl FileManager {
                 line = line.child(
                     caption(item.label)
                         .flex_shrink_0()
-                        .px(px(6.))
-                        .rounded(px(4.))
+                        .px(tokens::SPACE_6)
+                        .rounded(tokens::SPACE_4)
                         .bg(rgb(CONTROL)),
                 );
             }
@@ -759,20 +707,22 @@ impl FileManager {
         };
         Some(
             card()
-                .mx(px(16.))
-                .p(px(12.))
-                .gap(px(10.))
+                .mx(tokens::SPACE_16)
+                .p(tokens::SPACE_12)
+                .gap(tokens::SPACE_10)
                 .items_center()
                 .child(semantics::text(
                     "connect-folder-explanation",
                     explanation,
-                    caption(explanation).text_center().max_w(px(175.)),
+                    caption(explanation)
+                        .text_center()
+                        .max_w(tokens::INSPECTOR_EMPTY_WIDTH),
                 ))
                 .child(
                     row()
                         .justify_center()
                         .flex_wrap()
-                        .gap(px(7.))
+                        .gap(tokens::SPACE_7)
                         .when(connectable, |row| {
                             row.child(
                                 Button::file_manager("connect")
@@ -809,19 +759,19 @@ impl FileManager {
             .w_full()
             .min_w_0()
             .flex_shrink_0()
-            .px(px(12.))
-            .mt(px(12.))
+            .px(tokens::SPACE_12)
+            .mt(tokens::SPACE_12)
             .child(
                 card()
-                    .p(px(12.))
-                    .gap(px(8.))
+                    .p(tokens::SPACE_12)
+                    .gap(tokens::SPACE_8)
                     .child("Set Up This Folder")
                     .child(caption(
                         "Your Worker can look this folder over, organize it, and give it a look that fits.",
                     ))
                     .child(
                         row()
-                            .gap(px(8.))
+                            .gap(tokens::SPACE_8)
                             .child(
                                 Button::file_manager("setup-worker")
                                     .compact()
@@ -871,22 +821,23 @@ impl FileManager {
         thumb: f32,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let segment = (width - 4.) * 0.5;
+        let width = Pixels::from(width);
+        let segment = (width - tokens::SPACE_4) * 0.5;
         let tabs = row()
             .relative()
-            .w(px(width))
-            .h(px(29.))
+            .w(width)
+            .h(tokens::INSPECTOR_TAB_HEIGHT)
             .bg(rgb(CONTROL))
-            .rounded(px(7.))
-            .p(px(2.))
+            .rounded(tokens::SPACE_7)
+            .p(tokens::SPACE_2)
             .child(
                 div()
                     .absolute()
-                    .left(px(2. + segment * thumb))
-                    .top(px(2.))
-                    .bottom(px(2.))
-                    .w(px(segment))
-                    .rounded(px(5.))
+                    .left(tokens::SPACE_2 + segment * thumb)
+                    .top(tokens::SPACE_2)
+                    .bottom(tokens::SPACE_2)
+                    .w(segment)
+                    .rounded(tokens::SPACE_5)
                     .bg(rgb(ACTIVE)),
             );
         let tabs = [("Info", false), ("History", true)].into_iter().fold(
@@ -911,7 +862,7 @@ impl FileManager {
                                 .flex_1()
                                 .h_full()
                                 .justify_center()
-                                .rounded(px(5.))
+                                .rounded(tokens::SPACE_5)
                                 .map(|tab| {
                                     if selected {
                                         tab.transition_feedback(

@@ -108,6 +108,47 @@ fn file_window_geometry_matches_the_running_0_4_1_release() {
             text_scale,
             density: Density::Standard,
         };
+        run.height("fileList", ".fm-list-head", "", FILE_HEADER_HEIGHT);
+        run.height("fileList", ".fm-row.is-selected", "", m.list_row());
+        run.height("fileList", ".fm-pathbar", "", PATH_BAR_HEIGHT);
+        run.width("fileList", ".fm-goto-button", "", PATH_GO_TO_SIZE);
+        run.style(
+            "fileList",
+            ".fm-crumb",
+            "",
+            "fontSize",
+            m.font(Text::Caption),
+        );
+        let grid_width = Pixels::from(run.element("fileIcons", ".fm-grid", "").rect[2]);
+        let columns = amplefile_desktop::ui::FileTile::columns(grid_width);
+        run.width(
+            "fileIcons",
+            ".fm-tile",
+            "",
+            amplefile_desktop::ui::FileTile::stride(grid_width, columns) - SPACE_6,
+        );
+        run.height("fileIcons", ".fm-tile", "", FILE_TILE_HEIGHT);
+        run.width("fileIcons", ".fm-tile-icon", "", FILE_TILE_ART_WIDTH);
+        run.height("fileIcons", ".fm-tile-icon", "", FILE_TILE_ART_HEIGHT);
+        run.style(
+            "fileIcons",
+            ".fm-tile-name",
+            "",
+            "fontSize",
+            m.font(Text::Compact),
+        );
+        run.style("fileIcons", ".fm-tile-name", "", "lineHeight", SPACE_16);
+        run.height("search", ".fm-scope", "", SEARCH_SCOPE_HEIGHT);
+        run.height("search", ".fm-pill", "", SEARCH_PILL_HEIGHT);
+        run.width("search", ".fm-col", "Connected Folder", RESULT_WHERE_COLUMN);
+        run.height("trash", ".fm-row", "", m.list_row());
+        run.height("recents", ".fm-row", "", m.list_row());
+        run.height("folderTabs", ".fm-tab-bar", "", TAB_BAR_HEIGHT);
+        run.width("folderTabs", ".fm-tab", "", TAB_WIDTH);
+        run.height("folderTabs", ".fm-tab", "", TAB_HEIGHT);
+        run.height("preview", ".fm-preview", "", PREVIEW_HEIGHT);
+        run.width("preview", ".fm-preview", "", PREVIEW_WIDTH);
+        run.height("preview", ".fm-preview-bar", "", PREVIEW_HEADER_HEIGHT);
         assert_eq!(m.text_scale.factor(), run.scale);
         for (selector, size) in [
             (".fm-sidebar-heading", Text::Caption),

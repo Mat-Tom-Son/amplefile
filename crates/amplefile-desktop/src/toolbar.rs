@@ -69,17 +69,22 @@ impl FileManager {
         )
     }
 
-    fn toolbar_search(&self, ui: Ui, cx: &Context<Self>) -> impl IntoElement {
-        Description::new("toolbar-search", Role::Button, "Search").press(
-            IconButton::new(ui, "find", "Search", "search")
-                .size(IconButtonSize::Search)
-                .selected(self.search.open)
-                .build(),
-            cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
-        )
+    fn toolbar_search(&mut self, ui: Ui, window: &Window, cx: &Context<Self>) -> gpui::AnyElement {
+        if self.search.open {
+            return self.toolbar_search_field(window, cx).into_any_element();
+        }
+        Description::new("toolbar-search", Role::Button, "Search")
+            .press(
+                IconButton::new(ui, "find", "Search", "search")
+                    .size(IconButtonSize::Search)
+                    .selected(self.search.open)
+                    .build(),
+                cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
+            )
+            .into_any_element()
     }
 
-    pub(super) fn toolbar(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn toolbar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let ui = crate::appearance::ui();
         let toolbar = row()
             .w_full()
@@ -102,7 +107,7 @@ impl FileManager {
                     BLUE,
                 ))
                 .child(title)
-                .child(self.toolbar_search(ui, cx))
+                .child(self.toolbar_search(ui, window, cx))
                 .child(self.toolbar_panel(ui, cx));
         }
         let view = cx.weak_entity();
@@ -157,7 +162,7 @@ impl FileManager {
                     })],
                 ))
             })
-            .child(self.toolbar_search(ui, cx))
+            .child(self.toolbar_search(ui, window, cx))
             .child(self.toolbar_panel(ui, cx))
     }
 }

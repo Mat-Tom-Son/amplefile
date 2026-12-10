@@ -2,17 +2,27 @@
 
 mod button;
 mod ellipsis;
+mod file_artwork;
+mod file_panels;
+mod files;
 pub mod icons;
 mod rows;
+mod search;
 mod surfaces;
+mod tabs;
 pub mod tokens;
 
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize, ToolGroup};
+pub use file_artwork::FileArtwork;
+pub use file_panels::{ItemInfo, PreviewFrame, TrashBar};
+pub use files::{ColumnHeader, EmptyFiles, FileRow, FileTile, PathBar, ResultColumns};
 pub use rows::{
     InfoRow, ListRow, MenuRow, NavRow, NavRowKind, SectionHeader, SectionKind, Toggle, UpdateRow,
     chat_heading_label,
 };
+pub use search::{BestMatch, SearchField, SearchScope};
 pub use surfaces::{Card, Chip, DialogFrame, Field, FieldKind};
+pub use tabs::FolderTabs;
 
 use gpui::{Div, Rgba, SharedString, div, prelude::*};
 use tokens::{Metrics, Text};

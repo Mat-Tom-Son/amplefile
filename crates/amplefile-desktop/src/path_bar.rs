@@ -3,12 +3,12 @@
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
-use crate::controls::ControlFeedback;
 use crate::menus::ContextMenuExt;
 use crate::menus::PopupMenuItem;
 use crate::semantics::Description;
 use accesskit::{Action, Role};
-use gpui::{ClickEvent, ClipboardItem, SharedString, div, svg};
+use amplefile_desktop::ui::{PathBar, tokens};
+use gpui::{ClickEvent, ClipboardItem, SharedString, div};
 use gpui_component::tooltip::Tooltip;
 use std::path::Path;
 use std::rc::Rc;
@@ -134,36 +134,12 @@ impl FileManager {
 
     pub(crate) fn path_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let width = self.path_bar_width(window);
-        let start = div()
-            .id("go-to-path")
-            .tab_index(0)
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .focus(|s| s.border_color(rgb(Color::AccentText)))
-            .size(px(22.))
-            .flex_shrink_0()
-            .rounded(px(4.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .control_feedback()
-            .child(
-                svg()
-                    .path("folder-open")
-                    .size(px(15.))
-                    .text_color(rgb(Color::TextMuted)),
-            )
+        let ui = crate::appearance::ui();
+        let start = PathBar::go_to(ui, "go-to-path")
             .tooltip(|w, cx| Tooltip::new("Go to Folder…").build(w, cx));
         let start = Description::new("path-open", Role::Button, "Go to Folder")
             .press(start, cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)));
-        let mut trail = div()
-            .id("path-segments")
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .gap(px(3.))
-            .overflow_x_scroll();
+        let mut trail = PathBar::trail().id("path-segments");
         let pieces = self.path_segments(window, cx);
         let count = pieces.len();
         if pieces.is_empty() {
@@ -177,7 +153,7 @@ impl FileManager {
             trail = trail.child(
                 Description::new("path-location", Role::Button, label.clone())
                     .properties(|node| node.set_disabled())
-                    .wrap(div().child(label)),
+                    .wrap(PathBar::label(ui, label)),
             );
         }
         for (i, segment) in pieces.into_iter().enumerate() {
@@ -197,33 +173,16 @@ impl FileManager {
             )
             .into();
             if i > 0 {
-                trail = trail.child(
-                    svg()
-                        .path("forward")
-                        .size(px(9.))
-                        .flex_shrink_0()
-                        .text_color(rgb(Color::TextMuted)),
-                );
+                trail = trail.child(PathBar::separator());
             }
-            let crumb = div()
-                .id(("crumb", i))
-                .tab_index(0)
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .focus(|s| s.border_color(rgb(Color::AccentText)))
-                .rounded(px(3.))
-                .px(px(3.))
-                .max_w(px(if width < 360. && i + 1 < count {
-                    48.
-                } else if width < 540. {
-                    100.
-                } else {
-                    220.
-                }))
-                .min_w_0()
-                .truncate()
-                .control_feedback()
-                .child(segment.label.clone())
+            let limit = if width < 360. && i + 1 < count {
+                tokens::PATH_SEGMENT_NARROW
+            } else if width < 540. {
+                tokens::PATH_SEGMENT_MEDIUM
+            } else {
+                tokens::PATH_SEGMENT_WIDE
+            };
+            let crumb = PathBar::segment(ui, ("crumb", i), segment.label.clone(), limit)
                 .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                 .on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if e.click_count() == 1 {
@@ -273,17 +232,7 @@ impl FileManager {
             );
         }
         let status = self.search.has_query.then(|| self.search.status());
-        let bar = div()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .h(px(28.))
-            .w_full()
-            .gap(px(2.))
-            .px(px(6.))
-            .map(|bar| crate::views::with_separator(bar, gpui_component::Placement::Top))
-            .text_size(px(11.))
-            .text_color(rgb(Color::TextMuted))
+        let bar = PathBar::layout(ui, rgb(Color::Border))
             .child(start)
             .child(trail)
             .when_some(
@@ -294,6 +243,7 @@ impl FileManager {
                             div()
                                 .min_w_0()
                                 .max_w(gpui::relative(0.38))
+                                .pl(tokens::SPACE_12)
                                 .truncate()
                                 .child(status),
                         ),

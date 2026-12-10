@@ -1,32 +1,37 @@
 //! Paint one visible file and route its pointer and accessibility actions.
 use super::*;
 use crate::file_icons::EntryIcon;
+use amplefile_desktop::ui::{FileRow, ResultColumns};
 
 fn entry_glyph(
     artwork: &EntryIcon,
     styles: &HashMap<String, crate::folder_panel::FolderStyle>,
-    size: f32,
+    size: Pixels,
+    show_label: bool,
     opacity: Option<f32>,
     badge: bool,
 ) -> gpui::AnyElement {
     match artwork {
-        EntryIcon::Folder(id) => styled_glyph(
-            true,
-            id.is_some(),
-            id.as_ref().and_then(|id| styles.get(id)),
-            size,
-        )
-        .when(badge, |glyph| glyph.child(link_badge(false)))
-        .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
-        .into_any_element(),
+        EntryIcon::Folder(id) => {
+            let style = id.as_ref().and_then(|id| styles.get(id));
+            let folder = if style.is_some_and(|style| style.icon.is_some()) {
+                styled_glyph(true, true, style, f32::from(size) * 1.16)
+            } else {
+                crate::views::file_folder_art(style, size)
+            };
+            folder
+                .when(badge, |glyph| glyph.child(link_badge(false)))
+                .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
+                .into_any_element()
+        }
         EntryIcon::File(icon) => {
             let image = icon
-                .draw(size)
+                .render(size, show_label)
                 .when_some(opacity, |glyph, opacity| glyph.opacity(opacity));
             if badge {
                 div()
                     .relative()
-                    .size(px(size))
+                    .size(size)
                     .flex_shrink_0()
                     .child(image)
                     .child(link_badge(false))
@@ -62,7 +67,8 @@ impl FileManager {
             focused,
             grid,
             accessible,
-            compact,
+            tile_stride,
+            ui,
             column_widths: [date_width, size_width, kind_width],
             ..
         } = *layout;
@@ -71,7 +77,7 @@ impl FileManager {
         let icon_opacity = (link == Some("Broken Link"))
             .then_some(0.5)
             .or(name_opacity);
-        let mut kind = (accessible || !grid && !compact && self.special.is_none())
+        let mut kind = (accessible || !grid && kind_width > Pixels::ZERO && self.special.is_none())
             .then(|| link.map_or_else(|| kind_label(file), str::to_owned));
         let mut modified = file
             .modified
@@ -92,8 +98,16 @@ impl FileManager {
             .then(|| self.thumbs.get(&self.state, file, cx))
             .flatten();
         let artwork = self.entry_icons.get(file);
-        let glyph =
-            |size, badge| entry_glyph(artwork, &self.extras.styles, size, icon_opacity, badge);
+        let glyph = |size, badge| {
+            entry_glyph(
+                artwork,
+                &self.extras.styles,
+                size,
+                grid,
+                icon_opacity,
+                badge,
+            )
+        };
         let name_text: SharedString = file.name.clone().into();
         // Accessible descriptions share the displayed metadata. When no
         // description is needed, give each value directly to its cell.
@@ -105,28 +119,17 @@ impl FileManager {
             };
             value.map_or_else(|| empty.into(), Into::into)
         };
-        let mut out = div()
+        let out = if grid {
+            FileTile::layout(tile_stride)
+        } else {
+            FileRow::render(ui, i % 2 == 1, selected, focused)
+        };
+        let mut out = out
             .id(("entry", i))
             .when(selected && spotlighted, |d| {
                 d.relative().children(self.tour.mark(tour::Step::Open, cx))
             })
-            .when(selected && focused, |d| {
-                d.text_color(gpui::rgb(crate::appearance::selection_text()))
-            })
-            .flex()
-            .min_w_0()
-            .items_center()
-            .rounded(px(5.))
-            .when(!grid, |d| {
-                let fill = if selected {
-                    Some(gpui::rgb(crate::appearance::selection_color(focused)))
-                } else {
-                    (i % 2 == 1).then(|| rgb(Color::Stripe))
-                };
-                d.overflow_hidden()
-                    .when_some(fill, |d, color| d.bg(color))
-                    .transition_feedback(110, None)
-            })
+            .when(!grid, |d| d.transition_feedback(110, None))
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 let mods = event.modifiers();
                 this.select(i, mods.shift, mods.control || mods.platform, w, cx);
@@ -147,99 +150,38 @@ impl FileManager {
                 }
             }));
         if grid {
-            const GLYPH: f32 = 46.;
-            const ART_WIDTH: f32 = 74.;
-            const ART_HEIGHT: f32 = 55.;
-            const ART_TOP: f32 = 4.;
-            let artwork = if picture.is_none()
-                && !selected
-                && !is_link
-                && !folder
-                && let EntryIcon::File(icon) = artwork
-            {
-                icon.draw(GLYPH)
-                    .absolute()
-                    .top(px(ART_TOP + (ART_HEIGHT - GLYPH) / 2.))
-                    .left(px((selection_rectangle::GRID_WIDTH - GLYPH) / 2.))
+            let art = match picture {
+                Some(pic) => gpui::img(pic)
+                    .w(tokens::FILE_THUMBNAIL_WIDTH)
+                    .h(tokens::FILE_THUMBNAIL_HEIGHT)
+                    .rounded(tokens::SPACE_3)
+                    .object_fit(gpui::ObjectFit::Contain)
                     .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
-                    .into_any_element()
-            } else {
-                let art = match picture {
-                    Some(pic) => gpui::img(pic)
-                        .w(px(ART_WIDTH))
-                        .h(px(48.))
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
-                        .into_any_element(),
-                    None => glyph(GLYPH, false),
-                };
-                row()
-                    .justify_center()
-                    .w(px(ART_WIDTH))
-                    .h(px(ART_HEIGHT))
-                    .mt(px(ART_TOP))
-                    .when(selected, |art| {
-                        art.rounded(px(10.)).bg(rgb(Color::ControlSelected))
-                    })
-                    .child(art)
-                    .when(is_link, |icon| icon.relative().child(link_badge(true)))
-                    .into_any_element()
+                    .into_any_element(),
+                None => glyph(tokens::FILE_TILE_ICON, false),
             };
-            let name = div()
-                .min_w_0()
-                .max_w_full()
-                .text_center()
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .px(px(4.))
-                .py(px(1.))
-                .whitespace_normal()
-                .when(!selected, |d| d.line_clamp(2).text_ellipsis())
-                .when(selected, |d| {
-                    d.rounded(px(4.))
-                        .bg(gpui::rgb(crate::appearance::selection_color(focused)))
-                })
+            let artwork = FileTile::artwork(ui, selected)
+                .child(art)
+                .when(is_link, |icon| icon.relative().child(link_badge(true)));
+            let name = FileTile::caption(ui, selected, focused)
                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                 .when(changed, |name| {
                     name.child(worker_change_dot(&file.path, selected && focused))
                 })
                 .child(name_text);
-            let name = if selected {
-                icon_caption::deferred(
-                    row()
-                        .absolute()
-                        .top(px(61.))
-                        .left(px(3.))
-                        .right(px(3.))
-                        .justify_center()
-                        .child(name),
-                )
+            let caption = FileTile::caption_position().child(name);
+            let caption = if selected {
+                icon_caption::deferred(caption)
             } else {
-                name.absolute()
-                    .top(px(61.))
-                    .left(px(3.))
-                    .right(px(3.))
-                    .into_any_element()
+                caption.into_any_element()
             };
-            out = out
-                .relative()
-                .w(px(selection_rectangle::GRID_WIDTH))
-                .h(px(selection_rectangle::GRID_HEIGHT))
-                .flex_col()
-                .child(artwork)
-                .child(name);
+            out = out.child(artwork).child(caption);
         } else if self.special == Some(SpecialPlace::Recents) {
             out = out
-                .h(px(crate::appearance::row_height()))
-                .w_full()
-                .px(px(8.))
-                .gap(px(8.))
                 .child(
-                    row()
-                        .w(gpui::relative(0.38))
-                        .gap(px(7.))
-                        .min_w_0()
-                        .child(glyph(19., false))
+                    FileRow::name()
+                        .flex_1()
+                        .child(FileRow::icon().child(glyph(ui.metrics.file_icon(), false)))
                         .child(
                             div()
                                 .truncate()
@@ -247,26 +189,27 @@ impl FileManager {
                                 .child(name_text),
                         ),
                 )
-                .child(caption(cell_text(&mut modified, "")).flex_1().truncate())
                 .child(
-                    caption(self.recent_location(&file.path))
-                        .w(gpui::relative(0.26))
-                        .truncate(),
+                    ResultColumns::detail(FileRow::detail(ui, selected && focused))
+                        .child(cell_text(&mut modified, "--")),
+                )
+                .child(
+                    ResultColumns::location(FileRow::detail(ui, selected && focused))
+                        .child(self.recent_location(&file.path)),
                 );
         } else {
-            let mut name = row()
+            let mut name = FileRow::name()
                 .id(("entry-name", i))
                 .max_w_full()
                 .min_w_0()
-                .mr(px(8.))
-                .gap(px(7.))
+                .pr(tokens::SPACE_10)
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         this.finish_rectangle(cx);
                     }),
                 )
-                .child(glyph(19., is_link))
+                .child(FileRow::icon().child(glyph(ui.metrics.file_icon(), is_link)))
                 .child(
                     div()
                         .min_w_0()
@@ -281,50 +224,26 @@ impl FileManager {
                 let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
                 name = name.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
             }
-            out = out
-                .h(px(crate::appearance::row_height()))
-                .w_full()
-                .px(px(8.))
-                .child(name);
-            // The first detail column takes up unused width. Keep that space
-            // out of the name hitbox so a drag there starts the rectangle.
-            if !compact {
-                out = out.child(
-                    caption(cell_text(&mut modified, ""))
-                        .ml_auto()
-                        .when(selected && focused, |d| {
-                            d.text_color(gpui::rgb(crate::appearance::selection_text()))
-                        })
-                        .w(px(date_width))
-                        .when(hidden, |cell| cell.opacity(0.55))
-                        .flex_shrink_0()
-                        .truncate(),
-                );
-            }
-            out = out.child(
-                caption(cell_text(&mut size, "–"))
-                    .when(compact, |d| d.ml_auto())
-                    .when(selected && focused, |d| {
-                        d.text_color(gpui::rgb(crate::appearance::selection_text()))
-                    })
-                    .w(px(size_width))
-                    .when(hidden, |cell| cell.opacity(0.55))
-                    .flex_shrink_0()
-                    .pr(px(14.))
-                    .text_right()
-                    .truncate(),
-            );
-            if !compact {
-                out = out.child(
-                    caption(cell_text(&mut kind, ""))
-                        .when(selected && focused, |d| {
-                            d.text_color(gpui::rgb(crate::appearance::selection_text()))
-                        })
-                        .w(px(kind_width))
-                        .when(hidden, |cell| cell.opacity(0.55))
-                        .flex_shrink_0()
-                        .truncate(),
-                );
+            out = out.child(name);
+            // Keep unused name-column space out of the drag hitbox.
+            for (width, text, trailing) in [
+                (date_width, cell_text(&mut modified, "--"), false),
+                (size_width, cell_text(&mut size, "--"), true),
+                (kind_width, cell_text(&mut kind, ""), false),
+            ] {
+                if width > Pixels::ZERO {
+                    out = out.child(
+                        FileRow::detail(ui, selected && focused)
+                            .when(width == date_width, |cell| cell.ml_auto())
+                            .w(width)
+                            .flex_shrink_0()
+                            .when(hidden, |cell| cell.opacity(0.55))
+                            .when(trailing, |cell| {
+                                cell.pr(tokens::FILE_SIZE_INSET).text_right()
+                            })
+                            .child(text),
+                    );
+                }
             }
         }
         if (grid || self.special.is_some()) && draggable {

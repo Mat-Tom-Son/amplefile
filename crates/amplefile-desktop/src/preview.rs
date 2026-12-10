@@ -7,6 +7,8 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use crate::views::caption;
+use amplefile_desktop::ui::{Button as DesignButton, ButtonSize, IconButton, PreviewFrame, tokens};
 use gpui::{Div, Image, ImageFormat, ObjectFit, SharedString, div, img, uniform_list};
 use rustix::fs::{Mode, OFlags};
 use std::{
@@ -357,39 +359,45 @@ impl Thumbnails {
 }
 
 impl FileManager {
-    pub fn preview_overlay(&self, cx: &Context<Self>) -> Option<Div> {
+    pub fn preview_overlay(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let p = self.preview.as_ref()?;
         let path = p.key.path.clone();
         let title = format!("Preview of {}", places::folder_name(&path));
-        let bar = div()
-            .flex()
-            .w_full()
-            .gap(px(6.))
-            .items_center()
+        let ui = crate::appearance::ui();
+        let line = rgb(Color::Border);
+        let open_path = path.clone();
+        let bar = PreviewFrame::heading(ui, places::folder_name(&path), line)
+            .when(p.kind == amplefile_core::EntryKind::File, |bar| {
+                bar.child(
+                    crate::semantics::Description::new(
+                        "open-preview-file",
+                        accesskit::Role::Button,
+                        "Open",
+                    )
+                    .press(
+                        DesignButton::new(ui, "open-preview-file", "Open")
+                            .size(ButtonSize::Compact)
+                            .build(),
+                        move |_, _, cx| cx.open_with_system(&open_path),
+                    ),
+                )
+            })
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(places::folder_name(&path)),
-            )
-            .child(
-                Button::file_manager("open-preview-file")
-                    .accessible()
-                    .label("Open")
-                    .on_click(move |_, _, cx| cx.open_with_system(&path)),
-            )
-            .child(
-                Button::file_manager("close-preview")
-                    .accessible_as(accesskit::Role::Button, "Close Preview")
-                    .label("Close")
-                    .on_click(cx.listener(|this, _, w, cx| {
+                crate::semantics::Description::new(
+                    "close-preview",
+                    accesskit::Role::Button,
+                    "Close Preview",
+                )
+                .press(
+                    IconButton::new(ui, "close-preview", "Close Preview", "close").build(),
+                    cx.listener(|this, _, w, cx| {
                         this.preview = None;
                         this.focus.focus(w);
                         cx.notify()
-                    })),
+                    }),
+                ),
             );
-        let mut panel = div()
+        let panel = PreviewFrame::layout(ui, window.viewport_size(), line)
             .id("preview-body")
             .track_focus(&p.focus)
             .key_context(if ext(&p.key.path) == "pdf" {
@@ -397,17 +405,6 @@ impl FileManager {
             } else {
                 "FilePreview"
             })
-            .absolute()
-            .inset_0()
-            .m(px(38.))
-            .p(px(16.))
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(rgb(Color::ScrollbarThumb))
-            .bg(rgb(Color::Window))
             .occlude()
             .on_action(cx.listener(|this, _: &ClosePreview, w, cx| {
                 this.preview = None;
@@ -421,37 +418,39 @@ impl FileManager {
             .on_action(cx.listener(|this, _: &NextPreview, w, cx| this.show_preview(1, w, cx)))
             .on_action(cx.listener(|this, _: &PreviousPreview, w, cx| this.show_preview(-1, w, cx)))
             .child(bar);
+        let mut body = PreviewFrame::body(rgb(Color::Window));
         match &p.body {
-            Body::Loading => panel = panel.child("Loading…"),
+            Body::Loading => body = body.child("Loading…"),
             Body::Picture(pic) => {
-                panel = panel.child(
+                body = body.child(
                     div()
                         .flex_1()
                         .min_h_0()
+                        .p(tokens::SPACE_16)
                         .child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain)),
                 )
             }
-            Body::Pdf(view) => panel = panel.child(view.clone()),
+            Body::Pdf(view) => body = body.child(view.clone()),
             Body::Unsupported => {
-                panel = panel.child(
+                body = body.child(
                     div()
                         .flex_1()
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .gap_3()
-                        .child(crate::views::entry_glyph(
+                        .gap(tokens::SPACE_4)
+                        .child(crate::views::file_glyph(
                             &p.key.path,
                             p.kind == amplefile_core::EntryKind::Folder,
-                            76.,
+                            f32::from(tokens::PREVIEW_CARD_ICON),
                         ))
                         .child(p.kind_label.clone())
                         .children(p.key.size.map(places::bytes)),
                 )
             }
             Body::Message(message) => {
-                panel = panel.child(message.clone()).child(
+                body = body.child(message.clone()).child(
                     Button::file_manager("retry-preview")
                         .accessible()
                         .label("Try Again")
@@ -459,11 +458,11 @@ impl FileManager {
                 )
             }
             Body::Text(lines, truncated) => {
-                panel = panel.child(
+                body = body.child(
                     uniform_list(
                         "preview-lines",
                         lines.len(),
-                        cx.processor(|this, range: std::ops::Range<usize>, _, _| {
+                        cx.processor(move |this, range: std::ops::Range<usize>, _, _| {
                             let Some(Preview {
                                 body: Body::Text(lines, _),
                                 ..
@@ -474,38 +473,35 @@ impl FileManager {
                             range
                                 .filter_map(|i| lines.get(i))
                                 .map(|s| {
-                                    div()
-                                        .h(px(20.))
-                                        .font_family("monospace")
-                                        .text_size(px(13.))
-                                        .child(s.clone())
+                                    PreviewFrame::text_line(ui, s.clone())
+                                        .font_family(crate::appearance::code_family())
                                 })
                                 .collect()
                         }),
                     )
-                    .flex_1(),
+                    .flex_1()
+                    .py(tokens::SPACE_14),
                 );
                 if *truncated {
-                    panel = panel.child("Showing the first 256 KB")
+                    body = body.child(
+                        caption("Preview stops at 256 KB.")
+                            .px(tokens::SPACE_18)
+                            .pb(tokens::SPACE_14),
+                    )
                 }
             }
         }
         Some(
-            div()
-                .absolute()
-                .inset_0()
-                .bg(crate::appearance::theme::quick_look_backdrop())
-                .occlude()
-                .child(
-                    crate::semantics::Description::new(
-                        "preview-dialog",
-                        accesskit::Role::Dialog,
-                        title,
-                    )
-                    .focused_with(p.focus.clone())
-                    .modal()
-                    .wrap(panel),
-                ),
+            PreviewFrame::overlay().child(
+                crate::semantics::Description::new(
+                    "preview-dialog",
+                    accesskit::Role::Dialog,
+                    title,
+                )
+                .focused_with(p.focus.clone())
+                .modal()
+                .wrap(panel.child(body)),
+            ),
         )
     }
 }
