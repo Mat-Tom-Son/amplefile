@@ -91,9 +91,9 @@ The Agent frame was 400 × 560 at screen position (1028, 46) in both apps.
 The Standard dark Agent entry measured 322 × 28 in 0.4.1 and 321 × 28 in
 Rust. The Context **Compact Chat** button was 220 × 30 at (1185, 821)
 in both apps, and the context dialog still differed by 12 px in width
-and 14 px in height. The model picker still lacked the released fixture's
-**Pi default** row. The media pair shows a 24 px vertical difference for
-the generated picture and different bounds for the connected file link.
+and 14 px in height in this sweep. The model picker lacked the released
+fixture's **Pi default** row. The media pair shows a 24 px vertical difference
+for the generated picture and different bounds for the connected file link.
 
 Each app relayed both answers and continued the original question turn in
 both themes. Rust also recorded both answers on the originating Engine turn.
@@ -140,6 +140,23 @@ of Child Chat captures remains open.
 [Rust native child result](child-chats/provider-child.png) ·
 [Delegation receipt](child-chats/child-journey.json) · [Provider projection](child-chats/provider-child.json)
 
+## Final product refinements
+
+Revision `63dad68b` restores the generated-picture step and exposes the
+full Context surface to AT-SPI. The Standard dark Context dialog has the
+released x position and 248 px width. Its y position and height differ by
+2 px, which is within tolerance. The picture step is visible in both apps,
+and the remaining vertical picture offset is 12 px. The refreshed Light
+model-picker capture timed out in the release.
+
+| Size | Theme | State | Within tolerance | Same pixels | Evidence |
+| --- | --- | --- | ---: | ---: | --- |
+| Standard | dark | worker-chat-media | 24.1% | 77.8% | [Pair](refined/standard/dark/worker-chat-media-pair.png) · [Geometry](refined/standard/dark/worker-chat-media.tsv) |
+| Standard | dark | model-picker | 24.6% | 72.5% | [Pair](refined/standard/dark/model-picker-pair.png) · [Geometry](refined/standard/dark/model-picker.tsv) |
+| Standard | dark | context-control | 26.2% | 76.2% | [Pair](refined/standard/dark/context-control-pair.png) · [Geometry](refined/standard/dark/context-control.tsv) |
+| Standard | light | worker-chat-media | 24.1% | 92.6% | [Pair](refined/standard/light/worker-chat-media-pair.png) · [Geometry](refined/standard/light/worker-chat-media.tsv) |
+| Standard | light | context-control | 26.2% | 90.4% | [Pair](refined/standard/light/context-control-pair.png) · [Geometry](refined/standard/light/context-control.tsv) |
+
 ## Component mapping
 
 | Shared component | Released classes |
@@ -177,10 +194,37 @@ done
 alongside its raw captures. The geometry comparison still uses the checked-in
 tolerances and AT-SPI bounds.
 
+## Qualification
+
+The latest workspace check, geometry lint, and GPUI patch drift check passed.
+The isolated Engine protocol executable passed after the first workspace run
+exceeded its 15-minute isolation limit. The complete Desktop, Host, and
+Platform crate suites passed against the final product revision `63dad68b`.
+
+The X11 Agent frame was 400 × 560 at (1028, 46) in all four appearance
+combinations. Escape dismissed it in the native window journey. Child Chats,
+Chat focus, the 2,000-message transcript, pointer and accessible questions,
+and Worker model customization passed their focused journeys. The transcript
+navigation retry passed. The separate Settings Controls AT-SPI retry passed
+attachment removal, model selection, context disclosure, and recorded steps.
+The final Picture and Request Work Steps journeys passed. The rich-link
+journey followed the linked files and reached its code-copy assertion, where
+the **Copied** label remained unverified. The Worker fixture timed out looking
+for its 1280 × 800 client window. Accessibility Smoke still expects the old
+**Search** name after the toolbar moved the field in place.
+
+The full AT-SPI sweep had 19 passes and six failures on the first attempt.
+The Settings Controls retry recovered one. File-list and window assertions
+remain open in Dialogs, Folder Tabs, Listing Details, and New Window Position.
+Request Work also remains open after its retry could not find the fixture Chat.
+
 ## Downloads
 
 All packages were downloaded directly and extracted under the lane's
 `target/` directory. [AmpleFile release RPM](https://github.com/Mat-Tom-Son/amplefile/releases/download/linux-0.4.1/AmpleFile-0.4.1-1-linux-x86_64.rpm) · [Fluent UI Icons archive](https://registry.npmjs.org/@fluentui/react-icons/-/react-icons-2.0.333.tgz) · [Fedora 44 package mirror](https://nnenix.mm.fcix.net/fedora/linux/releases/44/Everything/x86_64/os/Packages/)
+
+The rich-link OCR journey used the extracted Fedora Tesseract executable.
+[Fedora Tesseract package](https://packages.fedoraproject.org/pkgs/tesseract/tesseract/fedora-44-updates-testing.html) · [Downloaded RPM](https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/t/tesseract-5.5.4-1.fc44.x86_64.rpm)
 
 | Package and version | License | SHA-256 |
 | --- | --- | --- |
@@ -193,3 +237,4 @@ All packages were downloaded directly and extracted under the lane's
 | imlib2 1.12.5-2.fc44 | Imlib2 | `a014abd7682ffa7d49d047b10537eff151ce1bb82db00662259845c84fecb42a` |
 | libXmu 1.2.1-5.fc44 | MIT-open-group AND SMLNJ AND X11 AND ISC | `2810116564da08ab75c8ff275ee2ffba2d20a200ac674a5e90bfdb85c39d0510` |
 | startup-notification 0.12-33.fc44 | LGPL-2.0-or-later AND MIT | `6d099369affd42841472df5280d3e63027f85e2ef7b58a6a20cc222461ab960b` |
+| Tesseract 5.5.4-1.fc44 | Apache-2.0 | `8b23290fbe9683dd87ec0239bfa5c4322081da4c52c64a6a4b31102db0b2e0c7` |
