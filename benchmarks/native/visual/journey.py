@@ -390,8 +390,8 @@ class Journey:
                 self.click(panel[0].name, roles)
             if get(self.rows(), "Info", "page tab|button|toggle button|radio button", (1000, 1440)):
                 self.click("Info", "page tab|button|toggle button|radio button", (1000, 1440))
-        self.find(model, roles, (1000, 1440), seconds=20)
-        self.click(model, roles, (1000, 1440))
+        model_button = self.find(model, roles, (1000, 1440), seconds=20)
+        activate(model_button)
 
     def open_context(self):
         self.click(r"Context\..*", "button|toggle button", (1000, 1440))
