@@ -1,9 +1,9 @@
 //! The installed CLI and the harness tool server use these same task-scoped verbs.
+use crate::error::CliResult;
 use super::{Output, ReceiptId, client, invalid};
 use amplefile_engine::{EngineOperation as Op, WorktreeAction};
 use clap::{Args, Subcommand, ValueEnum};
 use std::{
-    io,
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -120,10 +120,10 @@ pub struct Checklist {
     #[arg(long)]
     items: String,
 }
-fn run(root: &Path, scope: Scope, op: Op) -> io::Result<Output> {
+fn run(root: &Path, scope: Scope, op: Op) -> CliResult<Output> {
     run_for(root, scope, op, None)
 }
-fn run_for(root: &Path, scope: Scope, op: Op, parent: Option<String>) -> io::Result<Output> {
+fn run_for(root: &Path, scope: Scope, op: Op, parent: Option<String>) -> CliResult<Output> {
     let id = scope.receipt.get();
     let name = op.name();
     let data = client(root)?.with_parent(parent).engine_operation(
@@ -133,7 +133,7 @@ fn run_for(root: &Path, scope: Scope, op: Op, parent: Option<String>) -> io::Res
     )?;
     Ok(Output::act(name, id, data))
 }
-pub fn checklist(root: &Path, value: Checklist) -> io::Result<Output> {
+pub fn checklist(root: &Path, value: Checklist) -> CliResult<Output> {
     run(
         root,
         value.scope,
@@ -143,7 +143,7 @@ pub fn checklist(root: &Path, value: Checklist) -> io::Result<Output> {
         },
     )
 }
-pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
+pub fn jobs(root: &Path, action: Jobs) -> CliResult<Output> {
     let parent = match &action {
         Jobs::Start { parent_task, .. } | Jobs::Stop { parent_task, .. } => parent_task.clone(),
         _ => None,
@@ -236,7 +236,7 @@ pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
     };
     run_for(root, scope, op, parent)
 }
-pub fn worktrees(root: &Path, group: Worktrees) -> io::Result<Output> {
+pub fn worktrees(root: &Path, group: Worktrees) -> CliResult<Output> {
     let Worktrees::Manage {
         scope,
         task,

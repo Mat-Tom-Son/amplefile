@@ -1,5 +1,7 @@
 //! Installed shell entry point for AmpleFile's read and act lanes.
 mod arguments;
+mod error;
+use error::{CliError, CliResult, CommandFailure};
 mod conversation;
 mod engine_operations;
 mod help;
@@ -356,20 +358,21 @@ enum Receipts {
     },
 }
 
-fn invalid(s: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, s)
+fn invalid(s: &str) -> CliError {
+    CliError::Usage(s.to_owned())
 }
-fn profile() -> io::Result<PathBuf> {
+fn profile() -> CliResult<PathBuf> {
     env::var_os("AMPLEFILE_CLI_STATE_DIR")
         .filter(|p| !p.is_empty())
         .map_or_else(amplefile_core::state_root, std::path::absolute)
+        .map_err(Into::into)
 }
-fn client(root: &Path) -> io::Result<HostClient> {
+fn client(root: &Path) -> CliResult<HostClient> {
     let timeout = env::var_os("AMPLEFILE_CLI_TIMEOUT_MS")
         .filter(|value| !value.is_empty())
         .map_or(Some(1_800_000), |value| value.to_str()?.parse::<u64>().ok())
         .filter(|value| *value >= 100)
-        .ok_or_else(|| invalid("AMPLEFILE_CLI_TIMEOUT_MS must be an integer of at least 100."))?;
+        .ok_or(CliError::InvalidTransportTimeout)?;
     HostClient::connect_cli_with_timeout(root, Duration::from_millis(timeout))
         .map(|host| {
             host.with_receipt_warning(|| {
@@ -377,11 +380,8 @@ fn client(root: &Path) -> io::Result<HostClient> {
             })
         })
         .map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => io::Error::new(
-                io::ErrorKind::NotConnected,
-                "Open AmpleFile to run this command. Act commands need the AmpleFile app running.",
-            ),
-            _ => e,
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => CliError::AppClosed,
+            _ => e.into(),
         })
 }
 struct Output {
@@ -415,7 +415,7 @@ impl Output {
         v
     }
 }
-fn summary(reg: &Registry, f: &ConnectedFolder, active: bool, role: bool) -> io::Result<Value> {
+fn summary(reg: &Registry, f: &ConnectedFolder, active: bool, role: bool) -> CliResult<Value> {
     let mut v = amplefile_host::folder_ref(f);
     v["active"] = json!(active);
     if let Some(p) = reg.parent(f) {
@@ -426,7 +426,7 @@ fn summary(reg: &Registry, f: &ConnectedFolder, active: bool, role: bool) -> io:
     }
     Ok(v)
 }
-fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<Output> {
+fn read(command: &'static str, root: &Path, scope: OptionalScope) -> CliResult<Output> {
     let cwd = env::current_dir()?;
     let reg = Registry::load(root)?;
     let explicit = scope
@@ -442,7 +442,7 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
                     "--connected-folder requires a valid Connected Folder id or name.",
                 ));
             }
-            amplefile_host::select_cli_folder(&reg, scope)
+            amplefile_host::select_cli_folder(&reg, scope).map_err(Into::into)
         })
         .transpose()?;
     let active = explicit.or_else(|| reg.context(&cwd));
@@ -459,7 +459,8 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
             let tasks = match active {
                 Some(f) => match client(root) {
                     Ok(host) => host.active_tasks(&f.id)?,
-                    Err(e) if e.kind() == io::ErrorKind::NotConnected => vec![],
+                    Err(CliError::AppClosed) => vec![],
+                    Err(CliError::Source(e)) if e.kind() == io::ErrorKind::NotConnected => vec![],
                     Err(e) => return Err(e),
                 },
                 None => vec![],
@@ -472,13 +473,13 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
                 .iter()
                 .filter(|f| explicit.is_none_or(|selected| selected.id == f.id))
                 .map(|f| summary(&reg, f, active.is_some_and(|sel| sel.id == f.id), true))
-                .collect::<io::Result<Vec<_>>>()?;
+                .collect::<CliResult<Vec<_>>>()?;
             json!({"total":folders.len(),"connectedFolders":folders})
         }
     };
     Ok(Output::read(command, data))
 }
-fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
+fn perform(root: &Path, scope: Scoped, act: FolderAct) -> CliResult<Output> {
     let id = scope.receipt.get();
     let name = act.name();
     if scope.parent_task.is_some()
@@ -507,7 +508,7 @@ fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     )?;
     Ok(Output::act(name, id, data))
 }
-fn execute_files(root: &Path, files: Files) -> io::Result<Output> {
+fn execute_files(root: &Path, files: Files) -> CliResult<Output> {
     let (scope, act) = match files {
         Files::Move { selected, to } => {
             let to = to
@@ -562,7 +563,7 @@ fn execute_files(root: &Path, files: Files) -> io::Result<Output> {
     perform(root, scope, act)
 }
 
-fn execute_history(root: &Path, history: History) -> io::Result<Output> {
+fn execute_history(root: &Path, history: History) -> CliResult<Output> {
     use amplefile_host::HistoryAct;
     let (scope, act) = match history {
         History::Read {
@@ -612,7 +613,7 @@ fn execute_history(root: &Path, history: History) -> io::Result<Output> {
     perform(root, scope, FolderAct::History(act))
 }
 
-fn execute_appearance(root: &Path, action: Appearance) -> io::Result<Output> {
+fn execute_appearance(root: &Path, action: Appearance) -> CliResult<Output> {
     use amplefile_host::AppearanceAct;
     let (scope, act) = match action {
         Appearance::Apply {
@@ -636,7 +637,7 @@ fn execute_appearance(root: &Path, action: Appearance) -> io::Result<Output> {
     perform(root, scope, FolderAct::Appearance(act))
 }
 
-fn execute_role(root: &Path, role: Role) -> io::Result<Output> {
+fn execute_role(root: &Path, role: Role) -> CliResult<Output> {
     let (scope, act) = match role {
         Role::Show(s) => (s, FolderAct::RoleShow),
         Role::Clear(s) => (s, FolderAct::RoleClear),
@@ -700,7 +701,7 @@ fn execute_role(root: &Path, role: Role) -> io::Result<Output> {
     perform(root, scope, act)
 }
 
-fn execute_worker(root: &Path, worker: Worker) -> io::Result<Output> {
+fn execute_worker(root: &Path, worker: Worker) -> CliResult<Output> {
     let (scope, act) = match worker {
         Worker::Instructions { scope, input } => {
             let append = input.append.is_some();
@@ -721,7 +722,7 @@ fn execute_worker(root: &Path, worker: Worker) -> io::Result<Output> {
     perform(root, scope, act)
 }
 
-fn execute_requests(root: &Path, action: Requests) -> io::Result<Output> {
+fn execute_requests(root: &Path, action: Requests) -> CliResult<Output> {
     let (id, target, command) = match action {
         Requests::Checklist(args) => return engine_operations::checklist(root, args),
         Requests::List(receipt) => (receipt.get(), None, "requests.list"),
@@ -734,7 +735,7 @@ fn execute_requests(root: &Path, action: Requests) -> io::Result<Output> {
     ))
 }
 
-fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
+fn execute(cli: Action, root: PathBuf) -> CliResult<Output> {
     match cli {
         Action::Jobs(jobs) => engine_operations::jobs(&root, jobs),
         Action::Worktrees(trees) => engine_operations::worktrees(&root, trees),
@@ -884,63 +885,10 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
         }
     }
 }
-#[derive(Clone, Copy)]
-enum CommandFailure {
-    Usage,
-    Missing,
-    Denied,
-    Conflict,
-    Unavailable,
-    Timeout,
-    TransportTimeout,
-    Protocol,
-    Failure,
-}
-
-impl From<&io::Error> for CommandFailure {
-    fn from(error: &io::Error) -> Self {
-        if error
-            .get_ref()
-            .is_some_and(|error| error.is::<amplefile_host::CliTransportTimeout>())
-        {
-            return Self::TransportTimeout;
-        }
-        match error.kind() {
-            io::ErrorKind::InvalidInput => Self::Usage,
-            io::ErrorKind::NotFound => Self::Missing,
-            io::ErrorKind::PermissionDenied => Self::Denied,
-            io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => Self::Conflict,
-            io::ErrorKind::NotConnected | io::ErrorKind::ConnectionRefused => Self::Unavailable,
-            io::ErrorKind::TimedOut => Self::Timeout,
-            io::ErrorKind::InvalidData => Self::Protocol,
-            _ => Self::Failure,
-        }
-    }
-}
-
-impl CommandFailure {
-    fn output(self) -> (&'static str, u8) {
-        match self {
-            Self::Usage => ("usage", 2),
-            Self::Missing => ("notFound", 3),
-            Self::Denied => ("permissionDenied", 4),
-            Self::Conflict => ("conflict", 5),
-            Self::Unavailable => ("unavailable", 6),
-            Self::Timeout => ("timeout", 7),
-            Self::TransportTimeout => ("timeout", 124),
-            Self::Protocol => ("protocolError", 8),
-            Self::Failure => ("failure", 1),
-        }
-    }
-}
-
-fn fail(e: io::Error, json_output: bool) -> ExitCode {
-    let failure = CommandFailure::from(&e);
+fn fail(e: CliError, json_output: bool) -> ExitCode {
+    let failure = e.failure();
     let (code, n) = failure.output();
-    let receipt = e
-        .get_ref()
-        .and_then(|err| err.downcast_ref::<amplefile_host::ReceiptError>())
-        .map(|e| e.receipt_id);
+    let receipt = e.receipt();
     let message = output::terminal_text(&e.to_string(), true);
     if json_output {
         let mut output = json!({"ok":false,"error":{"code":code,"message":message}});
@@ -981,7 +929,7 @@ fn main() -> ExitCode {
             match writeln!(io::stdout().lock(), "{line}") {
                 Ok(()) => out.exit_code,
                 Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
-                Err(e) => fail(e, false),
+                Err(e) => fail(e.into(), false),
             }
         }
         Err(e) => fail(e, json_output),
