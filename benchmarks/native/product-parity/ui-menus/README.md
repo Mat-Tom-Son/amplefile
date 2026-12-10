@@ -152,6 +152,8 @@ benchmarks/native/run-all-journeys.sh 'window-*'
 
 The visual comparator tests and geometry lint passed. The lint reports 1,002 existing allowances across 76 files, with allowances removed for the migrated views. Formatting, the all-targets workspace check and the desktop build passed after merging `a0012dfc` as `b7ad534a`.
 
+The complete workspace suite exited zero. It includes 135 passing Desktop tests and one ignored Desktop test, 34 passing Engine protocol scenarios, and the archive round trip with more than 200,000 entries. The run used a short disposable Home, a private D-Bus session and a private bind mount for disk-backed scratch data. A local copy of the journey supervisor allowed 60 minutes after the host paused the lane during compilation. The log is `target/ui-menus-workspace-final-canonical.log`.
+
 ## Release performance
 
 The baseline is `a0012dfc` and the candidate contains the overlay changes through `7d689b38`. Both used Cargo's optimized release profile, the same 100,000-file fixture, and lavapipe with two renderer threads. Each List run sampled idle CPU for 30 seconds before the wheel readings. The order alternated in three pairs. [Raw readings](release-performance.json)
