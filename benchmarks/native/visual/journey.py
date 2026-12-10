@@ -109,6 +109,20 @@ class Journey:
             if img.size != (WIDTH, HEIGHT):
                 raise RuntimeError(f"Expected a {WIDTH} × {HEIGHT} capture for {state}")
         write_json(path.with_suffix(".json"), [row.record() for row in rows])
+        if state == "sidebar" and self.build == "release":
+            geometry = subprocess.check_output(
+                [os.environ["VISUAL_NODE"], Path(__file__).with_name("sidebar-geometry.mjs"), self.profile],
+                text=True, timeout=10)
+            write_json(self.output / "sidebar-layout.json", json.loads(geometry))
+        elif state == "sidebar" and "AMPLEFILE_VISUAL_SIDEBAR" in os.environ:
+            columns = {}
+            for line in (self.output / "states-app.log").read_text().splitlines():
+                if line.startswith("sidebar-layout\t"):
+                    _, part, key, *box = line.split("\t")
+                    columns.setdefault(key, {"id": key})[part] = list(map(float, box))
+            if not columns:
+                raise RuntimeError("The sidebar geometry gate requires a debug Rust build")
+            write_json(self.output / "sidebar-layout.json", list(columns.values()))
         print(f"captured {self.build}/{state}", flush=True)
 
     def failure(self, state, error):
@@ -139,14 +153,17 @@ class Journey:
         self.find(r"Field Brief\.pdf", x=(220, 1120))
 
     def connected(self):
-        self.place("Research Atlas(?: Working)?")
         listing = r"Field notes\.txt|Archives|Field Studies"
+        content = (228, 1120)
+        if get(self.rows(), listing, x=content):
+            return
+        self.place("Research Atlas(?: Working)?")
         try:
-            self.find(listing, x=(228, 1120), seconds=2)
+            self.find(listing, x=content, seconds=2)
         except RuntimeError:
             # The first click can activate the file window after a popover closes.
             self.place("Research Atlas(?: Working)?")
-            self.find(listing, x=(228, 1120))
+            self.find(listing, x=content)
 
     def view(self, label):
         self.click(label, "button|toggle button", (220, 1400))
@@ -172,9 +189,39 @@ class Journey:
 
     def sidebar(self):
         self.standard()
-        self.find("Field Studies", x=(0, 228))
+        self.connected()
+        self.find("Field Studies", "button", x=(0, 228))
         self.find("Update Pi", "button", (0, 228), seconds=25)
         self.find(r".*Review the Field Notes and Prepare a Long Summary.*", x=(0, 228))
+
+    def sidebar_actions(self):
+        sidebar = (0, 228)
+        title = re.escape(self.fixture["title"])
+        chat = self.find(title + r" — Research Atlas.*", "button", sidebar)
+        action = self.find("Actions for " + title + " in Research Atlas", "button", sidebar)
+        x, y, w, h = chat.box
+        self.xdo("mousemove", x + w // 2, y + h // 2)
+        time.sleep(0.3)
+        subprocess.run(["import", "-window", "root", self.output / "sidebar-hover.png"],
+                       check=True, timeout=10)
+        left, top, width, height = action.box
+        self.click_at(left + width // 2, top + height // 2)
+        self.find(r"Rename.*", "menu item|button", seconds=5)
+        self.find(r"Delete.*", "menu item|button", seconds=5)
+        self.key("Escape")
+        self.click_at(x + w // 2, y + h // 2, button=3)
+        self.find(r"Rename.*", "menu item|button", seconds=5)
+        self.key("Escape")
+        self.click("Hide Connected Folders inside Research Atlas", "button", sidebar)
+        self.find("Show Connected Folders inside Research Atlas", "button", sidebar)
+        wait("nested row to close", lambda: not get(self.rows(), "Field Studies", "button", sidebar))
+        self.click("Show Connected Folders inside Research Atlas", "button", sidebar)
+        self.find("Field Studies", "button", sidebar)
+        write_json(self.output / "sidebar-actions.json", {
+            "hover_menu": "pass",
+            "right_click_menu": "pass",
+            "folder_caret": "pass",
+        })
 
     def tabs(self):
         self.standard()
@@ -377,6 +424,14 @@ class Journey:
         write_json(self.output / "worker-question.json", result)
 
     def run(self):
+        if self.only == {"sidebar"}:
+            self.stage("sidebar", self.sidebar)
+            if (self.output / "sidebar-layout.json").is_file():
+                try:
+                    self.sidebar_actions()
+                except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                    self.failure("sidebar-actions", error)
+            return
         self.stage("list-selection", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
         self.stage("info-file", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
         self.stage("info-folder", lambda: self.info_item("Drafts"), "Drafts")
@@ -510,5 +565,6 @@ class Journey:
             self.click("Skip", "button")
             self.enter_info()
             self.click("Set Up AI.*", "button")
+            self.find("Claude Code.*", seconds=25)
 
         self.stage("connect-ai", connect_ai, "Connect Your AI")

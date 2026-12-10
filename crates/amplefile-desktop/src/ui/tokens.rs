@@ -38,10 +38,19 @@ pub const ICON: Pixels = px(16.);
 pub const SMALL_ICON: Pixels = px(14.);
 pub const CARET_ICON: Pixels = px(11.);
 pub const ICON_GUTTER: Pixels = px(18.);
+pub const SIDEBAR_INSET: Pixels = SPACE_10;
+pub const SIDEBAR_TOP: Pixels = SPACE_16;
+pub const NAV_FOOT_GUTTER: Pixels = SPACE_7;
 pub const NAV_GUTTER: Pixels = px(21.);
 pub const NAV_INDENT: Pixels = px(16.);
+pub const NAV_LABEL_GAP: Pixels = SPACE_8;
+pub const NAV_END: Pixels = SPACE_8;
 pub const NAV_CARET_INSET: Pixels = SPACE_4;
 pub const NAV_CARET_WIDTH: Pixels = px(15.);
+pub const NAV_CHILD_CHAT_GUTTER: Pixels = px(47.);
+pub const NAV_CHILD_CHAT_INDENT: Pixels = SPACE_12;
+pub const NAV_EJECT_END: Pixels = px(30.);
+pub const NAV_ACTION_INSET: Pixels = SPACE_2;
 pub const TOOL_WIDTH: Pixels = px(28.);
 pub const TOOL_HEIGHT: Pixels = px(26.);
 pub const TOOLBAR_HEIGHT: Pixels = px(56.);
@@ -264,10 +273,6 @@ impl Metrics {
             .max(CHAT_HEADING_ACTION + SPACE_6)
     }
 
-    pub fn standard_heading(self) -> Pixels {
-        self.line(Text::Caption).max(HEADING_ACTION) + SPACE_6
-    }
-
     pub fn nav_row(self) -> Pixels {
         self.row(28.)
     }
@@ -276,14 +281,13 @@ impl Metrics {
         NAV_GUTTER + NAV_INDENT * depth as f32
     }
 
+    pub fn sidebar_folder_icon(self) -> Pixels {
+        self.scaled(17.4)
+    }
+
     pub fn chat_row(self) -> Pixels {
         self.row(40.)
             .max(self.scaled(35.))
-            .max(self.line(Text::Body) + self.line(Text::Caption) + SPACE_1)
-    }
-
-    pub fn child_chat_row(self) -> Pixels {
-        self.scaled(37.)
             .max(self.line(Text::Body) + self.line(Text::Caption) + SPACE_1)
     }
 

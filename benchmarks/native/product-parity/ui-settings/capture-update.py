@@ -39,7 +39,7 @@ def run_window(profile, source, output, kind, theme):
             if kind == "release":
                 subprocess.run(
                     [os.environ["VISUAL_NODE"], "--experimental-transform-types",
-                     VISUAL / "renderer.mjs", source, profile, theme, "seed", "standard"],
+                     VISUAL / "renderer.mjs", source, profile, theme, "standard", "seed"],
                     check=True, timeout=30,
                 )
                 time.sleep(1.2)

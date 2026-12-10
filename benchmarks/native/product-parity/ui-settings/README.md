@@ -23,7 +23,7 @@ The release has Command Line Skill controls. The tagged user interface has no Sk
 ## Reproduce
 
 Build the desktop, Engine and CLI together, then point `VISUAL_RELEASE` at
-the extracted 0.4.1 RPM executable. Use each state below with `--text-scale 1.0` and `--text-scale 1.2`.
+the extracted 0.4.1 RPM executable. Use each state below with `--text-size standard` and `--text-size large`.
 
 ```sh
 states=()
@@ -33,8 +33,8 @@ done
 for dialog in rename new-folder new-connected-folder delete go-to-folder copy-conflict move-conflict customize connect-ai recently-deleted-confirmation; do
     states+=(--state "$dialog")
 done
-benchmarks/native/visual/run.sh --text-scale 1.0 "${states[@]}"
-benchmarks/native/visual/run.sh --text-scale 1.2 "${states[@]}"
+benchmarks/native/visual/run.sh --text-size standard "${states[@]}"
+benchmarks/native/visual/run.sh --text-size large "${states[@]}"
 ```
 
 Candidates for the update dialog must have an RPM identity. The fixture

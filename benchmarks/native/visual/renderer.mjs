@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { releaseModules } from "../product-parity/identity/release-types.mjs";
 
-const [source, fixture, theme, phase, textSize] = process.argv.slice(2);
+const [source, fixture, theme, textSize, phase] = process.argv.slice(2);
 const state = join(fixture, "state");
 assert.equal(process.env.AMPLEFILE_DESKTOP_STATE_DIR, state);
 const { defaultApplicationAppearance } = await releaseModules(source)("src/shared/application-appearance.ts");
 const preferences = {
-  "amplefile.application-appearance.v1": { ...defaultApplicationAppearance, mode: theme, motion: "reduce", textSize },
+  "amplefile.application-appearance.v1": { ...defaultApplicationAppearance, mode: theme, textSize, motion: "reduce" },
 };
 if (phase === "seed") {
   Object.assign(preferences, {

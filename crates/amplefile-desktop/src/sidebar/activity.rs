@@ -1,5 +1,6 @@
 use super::*;
 use crate::appearance::theme::{SIDEBAR_UNREAD_REPLY_DOT, SIDEBAR_WORKING_DOT};
+use crate::views::row;
 use gpui::{AnyElement, rgb};
 use std::{cell::RefCell, time::Instant};
 
