@@ -31,6 +31,7 @@ REPO = Path("etc/yum.repos.d") / f"{REPO_ID}.repo"
 KEY = Path("etc/pki/rpm-gpg") / f"RPM-GPG-KEY-{REPO_ID}"
 ICONS = Path("usr/share/icons/hicolor")
 SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+DEB_SCRIPTS = ("preinst", "postinst", "postrm")
 EXECUTABLES = (
     "amplefile-desktop", "amplefile-engine", "amplefile",
     "amplefile-wayland", "amplefile-document-reader", "amplefile-index-worker",
@@ -147,12 +148,18 @@ def unpack_deb(artifact, root, version):
     requires(names(recommendations.split(",")),
              COMMON_RECOMMENDS, "DEB recommendations")
     subprocess.run(["dpkg-deb", "--raw-extract", artifact, root], check=True)
-    ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst", "postrm"},
+    ensure(set(os.listdir(root / "DEBIAN")) == {"control", *DEB_SCRIPTS},
            "The DEB maintainer scripts differ.")
-    for name in ("preinst", "postrm"):
+    for name in DEB_SCRIPTS:
         script = root / "DEBIAN" / name
         ensure(script.stat().st_mode & stat.S_IXUSR, f"The DEB {name} is not executable.")
         ensure("xdg-mime" not in script.read_text(), "The DEB changes desktop defaults.")
+    postinst = (root / "DEBIAN/postinst").read_text()
+    subprocess.run(["sh", "-n"], input=postinst, text=True, check=True)
+    ensure(all(part in postinst for part in (
+        "= configure", f"! -e '/{LAUNCHER}'", f"! -L '/{LAUNCHER}'",
+        f"ln -sT '/{PREFIX}/{NAME}' '/{LAUNCHER}'",
+    )), "The DEB must restore a missing desktop launcher after the old alternative is removed.")
     verify_cli_restore_script((root / "DEBIAN/postrm").read_text(), "DEB postrm")
 
 
@@ -291,7 +298,7 @@ def verify(artifact, bundle, work):
             ensure((root / KEY).read_bytes() == Path(__file__).with_name("RPM-GPG-KEY-amplefile").read_bytes(),
                    "The dnf key differs from the committed public key.")
         if artifact.suffix == ".deb":
-            allowed.update(Path("DEBIAN") / file for file in ("control", "preinst", "postrm"))
+            allowed.update(Path("DEBIAN") / file for file in ("control", *DEB_SCRIPTS))
         present = {path.relative_to(root) for path in root.rglob("*")
                    if path.is_symlink() or not path.is_dir()}
         ensure(allowed == present, "The package contains files outside the expected Linux footprint.")

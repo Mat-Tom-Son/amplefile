@@ -37,8 +37,11 @@ distribution.
 The packages use the same name and install root as 0.4.1, so DNF or APT
 replaces the old package-owned files in one transaction. The native
 package's shell command points to the Rust CLI in the bundle root. The
-0.4.1 removal script only deletes a symlink still pointing at the old
-bundle's `bin/amplefile`. The new bundle also provides that old target for
+0.4.1 removal script deletes the CLI link only if it still points at the old
+bundle's `bin/amplefile`. On Debian and Ubuntu the script also removes the
+desktop launcher alternative after unpacking. The new DEB restores
+`/usr/bin/amplefile-desktop` at configuration time if the path is missing,
+leaving existing files and links in place. The new bundle also provides the old CLI target for
 existing Terminal links. RPM `%pre` and DEB `preinst` abort installation if
 `/usr/bin/amplefile` is an unrelated file or symlink. Move it before retrying
 the transaction. During a package replacement, the outgoing Rust

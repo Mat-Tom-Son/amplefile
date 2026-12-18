@@ -1,5 +1,7 @@
 //! DEB metadata for the same Linux x86_64 payload built on Fedora or Debian.
-use amplefile_core::identity::{DEVELOPMENT_PACKAGE, INSTALL_PREFIX, PACKAGE, PROFILE, VERSION};
+use amplefile_core::identity::{
+    DESKTOP_PATH, DEVELOPMENT_PACKAGE, INSTALL_PREFIX, INSTALLED_DESKTOP, PACKAGE, PROFILE, VERSION,
+};
 use std::{collections::BTreeSet, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 use super::linux::{Result, check_cli_link, checked, put, restore_cli_link, stage_picker};
@@ -60,6 +62,18 @@ pub fn build(stage: &Path, artifact: &Path) -> Result<()> {
     );
     put(&stage.join("DEBIAN/control"), control.as_bytes())?;
     maintainer_script(stage, "preinst", &check_cli_link())?;
+    // The 0.4.1 postrm removes the old alternative after dpkg unpacks
+    // our launcher. Repair only an absent path, including on reconfigure.
+    maintainer_script(
+        stage,
+        "postinst",
+        &format!(
+            r#"if [ "${{1:-}}" = configure ] && [ ! -e '{DESKTOP_PATH}' ] && [ ! -L '{DESKTOP_PATH}' ]; then
+    ln -sT '{INSTALLED_DESKTOP}' '{DESKTOP_PATH}'
+fi
+"#
+        ),
+    )?;
     maintainer_script(
         stage,
         "postrm",
