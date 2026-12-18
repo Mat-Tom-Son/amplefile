@@ -2,7 +2,9 @@
 
 The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. Linux distribution builds use the released package, desktop entry, CLI and profile. Local development keeps its own profile, app ID and command. Linux parity is measured against 0.4.1. The in-app Browser pane is deferred. The Electron source and its fixtures remain in this checkout as the Linux reference.
 
-In a Connected Folder, Info uses the saved Worker model to suggest up to four requests and matching ready-made Automations. It considers the visible folder’s items, short text excerpts allowed by its ignore rules, recent Chat titles and requests, its Role and Worker instructions. Returning to Info shows the last generated suggestions for that folder immediately while the Engine checks for updates. Selecting a suggested request sends it to a new Worker Chat. Enabling an Automation creates its normal declaration. Existing Automations remain available when the model recommends other templates. A folder without generated suggestions offers the standard requests and templates.
+In a Connected Folder, Info asks the folder’s saved model for up to four requests and matching ready-made Automations. It uses the saved Worker Model only when the folder has no override. If the selected model is missing, unavailable or fails, Info offers standard requests and templates without trying another model. The request includes the visible folder’s items, short text excerpts allowed by its ignore rules, recent Chat titles and requests, its Role and Worker instructions.
+
+Returning to Info during the same session shows the last suggestions for that folder immediately while the Engine checks for updates. Selecting a suggested request sends it to a new Worker Chat. **Generate Automation Ideas** is available when the message box is empty and there are no attachments being checked or ready to send. Enabling an Automation creates its normal declaration. Existing Automations remain available when the model recommends other templates.
 
 ## Build and open a folder
 

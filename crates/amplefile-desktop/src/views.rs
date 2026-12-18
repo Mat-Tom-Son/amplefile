@@ -367,7 +367,6 @@ impl FileManager {
             );
             content = content.child(controls);
             content = content.children(self.automation_read_notice(cx));
-            self.ensure_suggestion_prefs_loaded(cx);
             let all_templates = self.inspector.folder_panel.templates.clone();
             if !all_templates.is_empty() {
                 use crate::controls::{AutomationSwitch, DisclosureBody, disclosure_caret};
@@ -382,7 +381,7 @@ impl FileManager {
                 let templates = self.suggested_automations(cx);
                 let expanded = !self.inspector.folder_panel.templates_collapsed;
                 let hide_generate = self.hide_generate_automations(cx);
-                let has_hidden = self.has_hidden_automations(cx);
+                let has_hidden = templates.len() < all_templates.len();
                 let group = SharedString::from("automation-disclosure");
                 let owner = cx.weak_entity();
                 let template_menu_items: Vec<(String, String, bool)> = all_templates
@@ -391,7 +390,7 @@ impl FileManager {
                     .filter_map(|t| {
                         let id = t["templateId"].as_str()?.to_owned();
                         let title = t["title"].as_str().unwrap_or("Automation").to_owned();
-                        let hidden = self.is_automation_hidden(&id, cx);
+                        let hidden = !templates.iter().any(|row| row["templateId"] == id);
                         Some((id, title, hidden))
                     })
                     .collect();
@@ -404,12 +403,13 @@ impl FileManager {
                         for (id, title, hidden) in &template_menu_items {
                             let owner = owner.clone();
                             let id = id.clone();
+                            let show = *hidden;
                             menu = menu.entry(
                                 crate::menus::PopupMenuItem::new(title.clone())
                                     .checked(!hidden)
                                     .on_click(move |_, _, cx| {
                                         let _ = owner.update(cx, |v, cx| {
-                                            v.toggle_automation_visibility(id.clone(), cx);
+                                            v.set_automation_visibility(id.clone(), show, cx);
                                         });
                                     }),
                             );
@@ -482,7 +482,7 @@ impl FileManager {
                 let switches_busy = self.inspector.folder_panel.changing
                     || self.inspector.folder_panel.templates_loading
                     || self.inspector.folder_panel.templates_error.is_some();
-                let chat_busy = self.chat.running().is_some() || self.chat.busy;
+                let can_generate = self.can_generate_automation_ideas(cx);
                 let body = expanded.then(|| {
                     let mut wrapper = column()
                         .w_full()
@@ -540,7 +540,11 @@ impl FileManager {
                                             })
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
-                                                this.hide_automation_template(tid.clone(), cx);
+                                                this.set_automation_visibility(
+                                                    tid.clone(),
+                                                    false,
+                                                    cx,
+                                                );
                                             }))
                                             .child(amplefile_desktop::ui::icons::glyph(
                                                 "close-12",
@@ -586,45 +590,41 @@ impl FileManager {
                         wrapper = wrapper.child(card);
                     }
                     if !hide_generate {
-                        let generate_btn = Description::new(
+                        let description = Description::new(
                             "generate-automation-ideas",
                             Role::Button,
                             "Generate Automation Ideas",
-                        )
-                        .properties(|node| {
-                            if chat_busy {
-                                node.set_disabled();
-                            }
-                        })
-                        .press(
-                            row()
-                                .id("generate-automation-ideas")
-                                .w_full()
-                                .min_w_0()
-                                .h(ui.metrics.chip())
-                                .px(tokens::SPACE_12)
-                                .gap(tokens::SPACE_7)
-                                .justify_center()
-                                .rounded(tokens::RADIUS_CONTROL)
-                                .border(tokens::BORDER)
-                                .border_color(ui.palette.card_border)
-                                .bg(ui.palette.control)
-                                .text_color(ui.palette.text)
-                                .hover(|s| s.bg(ui.palette.hover))
-                                .control_feedback()
-                                .child(
-                                    amplefile_desktop::ui::icons::glyph(
-                                        "sparkle",
-                                        tokens::SMALL_ICON,
-                                    )
-                                    .text_color(ui.palette.link),
-                                )
-                                .child(
-                                    ui.ellipsis("Generate Automation Ideas", tokens::Text::Body),
-                                ),
-                            cx.listener(|this, _, w, cx| this.generate_automation_ideas(w, cx)),
                         );
-                        wrapper = wrapper.child(generate_btn);
+                        let button = row()
+                            .id("generate-automation-ideas")
+                            .w_full()
+                            .min_w_0()
+                            .h(ui.metrics.chip())
+                            .px(tokens::SPACE_12)
+                            .gap(tokens::SPACE_7)
+                            .justify_center()
+                            .rounded(tokens::RADIUS_CONTROL)
+                            .border(tokens::BORDER)
+                            .border_color(ui.palette.card_border)
+                            .bg(ui.palette.control)
+                            .text_color(ui.palette.text)
+                            .child(
+                                amplefile_desktop::ui::icons::glyph("sparkle", tokens::SMALL_ICON)
+                                    .text_color(ui.palette.link),
+                            )
+                            .child(ui.ellipsis("Generate Automation Ideas", tokens::Text::Body));
+                        wrapper = if can_generate {
+                            wrapper.child(description.press(
+                                button.control_feedback(),
+                                cx.listener(|this, _, w, cx| this.generate_automation_ideas(w, cx)),
+                            ))
+                        } else {
+                            wrapper.child(
+                                description
+                                    .properties(|node| node.set_disabled())
+                                    .wrap(button.opacity(0.5)),
+                            )
+                        };
                     }
                     wrapper.into_any_element()
                 });

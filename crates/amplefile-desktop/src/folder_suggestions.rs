@@ -3,18 +3,18 @@ use amplefile_host::{FolderSuggestions, HostClient};
 use gpui::{App, Context, Global, Window};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 const FOLDER_SUGGESTIONS_FILE: &str = "native-window/folder-suggestions.json";
-const MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 const MAX_DISMISSED_PER_LOCATION: usize = 50;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -28,38 +28,34 @@ impl Location {
     fn matches(&self, folder: &ConnectedFolder, path: &Path) -> bool {
         self.folder == folder.id && self.root == folder.root && self.path == path
     }
-
-    fn key(&self) -> String {
-        location_key(&self.folder, &self.path)
-    }
 }
 
 fn location_key(folder_id: &str, relative: &Path) -> String {
     format!("{folder_id}::{}", relative.to_string_lossy())
 }
 
-fn normalize_prompt(label: &str) -> String {
-    label.trim().trim_end_matches('.').to_lowercase()
+fn digest(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
-        .unwrap_or(0)
+fn prompt_id(label: &str) -> String {
+    digest(&label.trim().trim_end_matches('.').to_lowercase())
 }
 
-#[derive(Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+fn remember_dismissal(items: &mut VecDeque<String>, item: String) {
+    if !items.contains(&item) {
+        items.push_back(item);
+        if items.len() > MAX_DISMISSED_PER_LOCATION {
+            items.pop_front();
+        }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedLocationSuggestions {
-    #[serde(default)]
-    suggestions: Vec<String>,
+struct LegacyLocation {
     #[serde(default)]
     dismissed_prompts: Vec<String>,
-    #[serde(default)]
-    fingerprint: String,
-    #[serde(default)]
-    updated_at_ms: u64,
 }
 
 #[derive(Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -69,104 +65,77 @@ struct SavedAutomationPrefs {
     hidden_templates: BTreeSet<String>,
     #[serde(default)]
     hide_generate_button: bool,
+    #[serde(default)]
+    shown_templates: BTreeSet<String>,
 }
 
-#[derive(Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PersistedSuggestions {
+struct SuggestionPreferences {
+    // Older profiles mixed generated text with user preferences. Read only
+    // dismissals and rewrite the file even if the folder is no longer connected.
+    #[serde(default, skip_serializing)]
+    locations: Option<BTreeMap<String, LegacyLocation>>,
     #[serde(default)]
-    locations: BTreeMap<String, SavedLocationSuggestions>,
+    dismissed_ids: BTreeMap<String, VecDeque<String>>,
     #[serde(default)]
     automations: BTreeMap<String, SavedAutomationPrefs>,
 }
 
-impl PersistedSuggestions {
+impl SuggestionPreferences {
     fn load(state: &Path) -> Self {
-        preferences::read(&state.join(FOLDER_SUGGESTIONS_FILE))
-            .ok()
-            .flatten()
-            .unwrap_or_default()
+        // Old files accumulated answers without a size limit. Stream past them
+        // so even a file larger than the usual preferences limit is migrated.
+        let mut prefs: Self = match std::fs::File::open(state.join(FOLDER_SUGGESTIONS_FILE))
+            .and_then(|file| Ok(serde_json::from_reader(std::io::BufReader::new(file))?))
+        {
+            Ok(prefs) => prefs,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(err) => {
+                eprintln!("Could not read suggestion preferences: {err}");
+                return Self::default();
+            }
+        };
+        if let Some(locations) = prefs.locations.take() {
+            for (key, location) in locations {
+                for label in location.dismissed_prompts {
+                    prefs.dismiss_prompt(&key, &label);
+                }
+            }
+            prefs.save(state);
+        }
+        prefs
     }
 
     fn save(&self, state: &Path) {
-        let _ = preferences::write(&state.join(FOLDER_SUGGESTIONS_FILE), self);
+        if let Err(err) = preferences::write(&state.join(FOLDER_SUGGESTIONS_FILE), self) {
+            eprintln!("Could not save suggestion preferences: {err}");
+        }
     }
 
-    fn visible_suggestions(&self, key: &str) -> Vec<String> {
-        let Some(entry) = self.locations.get(key) else {
-            return Vec::new();
-        };
-        filter_dismissed(&entry.suggestions, &entry.dismissed_prompts)
-    }
-
-    fn dismissed_for(&self, key: &str) -> Vec<String> {
-        self.locations
-            .get(key)
-            .map(|entry| entry.dismissed_prompts.clone())
-            .unwrap_or_default()
+    fn dismissed(&self, key: &str, label: &str) -> bool {
+        self.dismissed_ids
+            .get(&digest(key))
+            .is_some_and(|ids| ids.contains(&prompt_id(label)))
     }
 
     fn dismiss_prompt(&mut self, key: &str, label: &str) {
-        let trimmed = label.trim();
-        let norm = normalize_prompt(trimmed);
-        if norm.is_empty() {
-            return;
-        }
-        let entry = self.locations.entry(key.to_owned()).or_default();
-        if !entry
-            .dismissed_prompts
-            .iter()
-            .any(|existing| normalize_prompt(existing) == norm)
-        {
-            entry.dismissed_prompts.push(trimmed.to_owned());
-            if entry.dismissed_prompts.len() > MAX_DISMISSED_PER_LOCATION {
-                let overflow = entry.dismissed_prompts.len() - MAX_DISMISSED_PER_LOCATION;
-                entry.dismissed_prompts.drain(..overflow);
-            }
-        }
-        entry
-            .suggestions
-            .retain(|existing| normalize_prompt(existing) != norm);
+        let ids = self.dismissed_ids.entry(digest(key)).or_default();
+        remember_dismissal(ids, prompt_id(label));
     }
-
-    fn record_suggestions(&mut self, key: &str, suggestions: Vec<String>, fingerprint: String) {
-        let entry = self.locations.entry(key.to_owned()).or_default();
-        entry.suggestions = filter_dismissed(&suggestions, &entry.dismissed_prompts);
-        entry.fingerprint = fingerprint;
-        entry.updated_at_ms = now_ms();
-    }
-}
-
-fn filter_dismissed(items: &[String], dismissed: &[String]) -> Vec<String> {
-    if dismissed.is_empty() {
-        return items.to_vec();
-    }
-    let blocked: HashSet<String> = dismissed.iter().map(|s| normalize_prompt(s)).collect();
-    items
-        .iter()
-        .filter(|s| !blocked.contains(&normalize_prompt(s)))
-        .cloned()
-        .collect()
 }
 
 #[derive(Default)]
 struct CompletedSuggestions {
     recent: VecDeque<(Location, FolderSuggestions)>,
-    loaded_state: Option<PathBuf>,
-    persisted: PersistedSuggestions,
-    model_epoch: u64,
-    refreshed_epoch: BTreeMap<String, u64>,
+    // Only this session's dismissals can guide the next generation. Older
+    // dismissals are filtered locally by their hashes.
+    dismissed: BTreeMap<String, VecDeque<String>>,
+    persisted: SuggestionPreferences,
 }
 impl Global for CompletedSuggestions {}
 
 impl CompletedSuggestions {
-    fn ensure_loaded(&mut self, state: &Path) {
-        if self.loaded_state.as_deref() != Some(state) {
-            self.persisted = PersistedSuggestions::load(state);
-            self.loaded_state = Some(state.to_path_buf());
-        }
-    }
-
     fn get(&self, folder: &ConnectedFolder, path: &Path) -> Option<&FolderSuggestions> {
         self.recent
             .iter()
@@ -181,22 +150,32 @@ impl CompletedSuggestions {
     }
 }
 
+pub(super) fn initialize(state: &Path, cx: &mut App) {
+    cx.set_global(CompletedSuggestions {
+        persisted: SuggestionPreferences::load(state),
+        ..Default::default()
+    });
+}
+
 pub(super) fn model_settings_changed(cx: &mut App) {
     let store = cx.default_global::<CompletedSuggestions>();
     store.recent.clear();
-    store.model_epoch = store.model_epoch.saturating_add(1);
+    store.dismissed.clear();
 }
 
 pub(super) struct Reading {
     location: Location,
     fingerprint: String,
     cancel: Arc<AtomicBool>,
-    answer: FolderSuggestions,
 }
 impl Drop for Reading {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
     }
+}
+
+fn draft_is_empty(text: &str, has_references: bool, checking: usize) -> bool {
+    text.is_empty() && !has_references && checking == 0
 }
 
 fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
@@ -233,7 +212,7 @@ impl FileManager {
         format!("{hash:016x}")
     }
 
-    pub(super) fn completed_suggestions<'a>(&self, cx: &'a App) -> Option<&'a FolderSuggestions> {
+    fn completed_suggestions<'a>(&self, cx: &'a App) -> Option<&'a FolderSuggestions> {
         let (folder, relative) = self.suggestion_scope()?;
         cx.try_global::<CompletedSuggestions>()?
             .get(folder, relative)
@@ -276,20 +255,6 @@ impl FileManager {
         let key = location_key(&folder_id, &relative);
         let fingerprint = self.folder_context_fingerprint();
 
-        let (warm_suggestions, dismissed, needs_refresh, current_epoch) = {
-            let store = cx.default_global::<CompletedSuggestions>();
-            store.ensure_loaded(&self.state);
-            let warm = store.persisted.visible_suggestions(&key);
-            let dismissed = store.persisted.dismissed_for(&key);
-            let saved = store.persisted.locations.get(&key);
-            let stale_age =
-                saved.is_none_or(|entry| now_ms().saturating_sub(entry.updated_at_ms) > MAX_AGE_MS);
-            let changed_context = saved.is_none_or(|entry| entry.fingerprint != fingerprint);
-            let epoch_stale = store.refreshed_epoch.get(&key).copied() != Some(store.model_epoch);
-            let needs_refresh = warm.is_empty() || changed_context || stale_age || epoch_stale;
-            (warm, dismissed, needs_refresh, store.model_epoch)
-        };
-
         let same_reading = self
             .inspector
             .folder_panel
@@ -305,11 +270,14 @@ impl FileManager {
             return;
         }
 
-        let warm = !warm_suggestions.is_empty();
-        let initial_answer = FolderSuggestions {
-            suggestions: warm_suggestions,
-            template_ids: None,
-        };
+        let warm = self.completed_suggestions(cx).is_some();
+        let dismissed = cx
+            .try_global::<CompletedSuggestions>()
+            .and_then(|store| store.dismissed.get(&key))
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
         let cancel = Arc::new(AtomicBool::new(false));
         let location = Location {
             folder: folder_id.clone(),
@@ -318,16 +286,9 @@ impl FileManager {
         };
         self.inspector.folder_panel.suggestion_read = Some(Reading {
             location: location.clone(),
-            fingerprint: fingerprint.clone(),
+            fingerprint,
             cancel: cancel.clone(),
-            answer: initial_answer,
         });
-        if warm {
-            cx.notify();
-        }
-        if !needs_refresh {
-            return;
-        }
         let state = self.state.clone();
         let executor = cx.background_executor().clone();
         cx.spawn(async move |manager, cx| {
@@ -355,38 +316,15 @@ impl FileManager {
                 if !matches {
                     return;
                 }
-                match result {
-                    Ok(answer) if !answer.suggestions.is_empty() => {
-                        let filtered = {
-                            let store = cx.default_global::<CompletedSuggestions>();
-                            store.ensure_loaded(&view.state);
-                            store.persisted.record_suggestions(
-                                &key,
-                                answer.suggestions.clone(),
-                                fingerprint.clone(),
-                            );
-                            store.persisted.save(&view.state);
-                            store.refreshed_epoch.insert(key.clone(), current_epoch);
-                            let visible = store.persisted.visible_suggestions(&key);
-                            let updated = FolderSuggestions {
-                                suggestions: visible,
-                                template_ids: answer.template_ids,
-                            };
-                            store.store(location.clone(), updated.clone());
-                            updated
-                        };
-                        if let Some(read) = view.inspector.folder_panel.suggestion_read.as_mut()
-                            && read.answer != filtered
-                        {
-                            read.answer = filtered;
-                            cx.notify();
-                        }
-                    }
-                    Ok(_) | Err(_) if !warm => {
-                        view.inspector.folder_panel.suggestion_read = None;
-                    }
-                    Ok(_) | Err(_) => {}
+                let store = cx.default_global::<CompletedSuggestions>();
+                let answer = result.unwrap_or_default();
+                if answer == FolderSuggestions::default() {
+                    store.recent.retain(|(key, _)| key != &location);
+                    view.inspector.folder_panel.suggestion_read = None;
+                } else {
+                    store.store(location, answer);
                 }
+                cx.notify();
             });
         })
         .detach();
@@ -397,18 +335,10 @@ impl FileManager {
             return;
         };
         let key = location_key(&folder.id, relative);
-        let remaining = {
-            let store = cx.default_global::<CompletedSuggestions>();
-            store.ensure_loaded(&self.state);
-            store.persisted.dismiss_prompt(&key, &label);
-            store.persisted.save(&self.state);
-            store.persisted.visible_suggestions(&key)
-        };
-        if let Some(read) = self.inspector.folder_panel.suggestion_read.as_mut()
-            && read.location.key() == key
-        {
-            read.answer.suggestions = remaining;
-        }
+        let store = cx.default_global::<CompletedSuggestions>();
+        store.persisted.dismiss_prompt(&key, &label);
+        remember_dismissal(store.dismissed.entry(key).or_default(), label);
+        store.persisted.save(&self.state);
         cx.notify();
     }
 
@@ -424,25 +354,29 @@ impl FileManager {
                 vec!["Summarize".into(), "Suggest a name".into()]
             };
         }
-        let dismissed = self
-            .suggestion_scope()
-            .and_then(|(folder, relative)| {
-                let key = location_key(&folder.id, relative);
-                cx.try_global::<CompletedSuggestions>()
-                    .map(|store| store.persisted.dismissed_for(&key))
-            })
-            .unwrap_or_default();
+        let defaults = vec!["What’s in here?".into(), "Organize this folder".into()];
+        let Some((folder, relative)) = self.suggestion_scope() else {
+            return defaults;
+        };
+        let Some(store) = cx.try_global::<CompletedSuggestions>() else {
+            return defaults;
+        };
+        let key = location_key(&folder.id, relative);
+        let visible = |label: &String| !store.persisted.dismissed(&key, label);
         if self.browser.selected.is_empty()
-            && let Some(read) = &self.inspector.folder_panel.suggestion_read
-            && !read.answer.suggestions.is_empty()
+            && let Some(answer) = store.get(folder, relative)
         {
-            let filtered = filter_dismissed(&read.answer.suggestions, &dismissed);
+            let filtered: Vec<_> = answer
+                .suggestions
+                .iter()
+                .filter(|s| visible(s))
+                .cloned()
+                .collect();
             if !filtered.is_empty() {
                 return filtered;
             }
         }
-        let defaults = vec!["What’s in here?".into(), "Organize this folder".into()];
-        filter_dismissed(&defaults, &dismissed)
+        defaults.into_iter().filter(visible).collect()
     }
 
     fn automation_prefs(&self, cx: &App) -> SavedAutomationPrefs {
@@ -455,65 +389,50 @@ impl FileManager {
             .unwrap_or_default()
     }
 
-    pub(super) fn ensure_suggestion_prefs_loaded(&self, cx: &mut App) {
-        cx.default_global::<CompletedSuggestions>()
-            .ensure_loaded(&self.state);
-    }
-
-    pub(super) fn is_automation_hidden(&self, template_id: &str, cx: &App) -> bool {
-        self.automation_prefs(cx)
-            .hidden_templates
-            .contains(template_id)
-    }
-
-    pub(super) fn has_hidden_automations(&self, cx: &App) -> bool {
-        !self.automation_prefs(cx).hidden_templates.is_empty()
-    }
-
     pub(super) fn hide_generate_automations(&self, cx: &App) -> bool {
         self.automation_prefs(cx).hide_generate_button
     }
 
-    pub(super) fn toggle_automation_visibility(
+    pub(super) fn set_automation_visibility(
         &mut self,
         template_id: String,
+        visible: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(folder_id) = self.nav.folder.as_ref().map(|f| f.id.clone()) else {
+        let Some(folder) = self.nav.folder.as_ref() else {
             return;
         };
         let store = cx.default_global::<CompletedSuggestions>();
-        store.ensure_loaded(&self.state);
-        let prefs = store.persisted.automations.entry(folder_id).or_default();
-        if !prefs.hidden_templates.remove(&template_id) {
-            prefs.hidden_templates.insert(template_id);
-        }
-        store.persisted.save(&self.state);
-        cx.notify();
-    }
-
-    pub(super) fn hide_automation_template(&mut self, template_id: String, cx: &mut Context<Self>) {
-        let Some(folder_id) = self.nav.folder.as_ref().map(|f| f.id.clone()) else {
-            return;
-        };
-        let store = cx.default_global::<CompletedSuggestions>();
-        store.ensure_loaded(&self.state);
-        let prefs = store.persisted.automations.entry(folder_id).or_default();
-        prefs.hidden_templates.insert(template_id);
+        let prefs = store
+            .persisted
+            .automations
+            .entry(folder.id.clone())
+            .or_default();
+        prefs.set_visible(template_id, visible);
         store.persisted.save(&self.state);
         cx.notify();
     }
 
     pub(super) fn restore_all_automations(&mut self, cx: &mut Context<Self>) {
-        let Some(folder_id) = self.nav.folder.as_ref().map(|f| f.id.clone()) else {
+        let Some(folder) = self.nav.folder.as_ref() else {
             return;
         };
         let store = cx.default_global::<CompletedSuggestions>();
-        store.ensure_loaded(&self.state);
-        if let Some(prefs) = store.persisted.automations.get_mut(&folder_id) {
-            prefs.hidden_templates.clear();
-            store.persisted.save(&self.state);
-        }
+        let prefs = store
+            .persisted
+            .automations
+            .entry(folder.id.clone())
+            .or_default();
+        prefs.hidden_templates.clear();
+        prefs.shown_templates.extend(
+            self.inspector
+                .folder_panel
+                .templates
+                .iter()
+                .filter(|row| row["existing"] != true)
+                .filter_map(|row| row["templateId"].as_str().map(str::to_owned)),
+        );
+        store.persisted.save(&self.state);
         cx.notify();
     }
 
@@ -522,14 +441,27 @@ impl FileManager {
             return;
         };
         let store = cx.default_global::<CompletedSuggestions>();
-        store.ensure_loaded(&self.state);
         let prefs = store.persisted.automations.entry(folder_id).or_default();
         prefs.hide_generate_button = !prefs.hide_generate_button;
         store.persisted.save(&self.state);
         cx.notify();
     }
 
+    pub(super) fn can_generate_automation_ideas(&self, cx: &App) -> bool {
+        self.chat.tab == PanelTab::Info
+            && !self.chat.busy
+            && self.chat.running().is_none()
+            && draft_is_empty(
+                &self.chat.input.read(cx).value(),
+                self.has_references(),
+                self.chat.refs.checking,
+            )
+    }
+
     pub(super) fn generate_automation_ideas(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_generate_automation_ideas(cx) {
+            return;
+        }
         self.send_suggestion(
             "Look at the files in this folder and suggest 2 or 3 practical custom Automations I could set up here. Explain what each one would watch for and do, then ask which one I would like to create.".into(),
             w,
@@ -538,16 +470,48 @@ impl FileManager {
     }
 
     pub(super) fn suggested_automations(&self, cx: &App) -> Vec<&Value> {
-        let rows = &self.inspector.folder_panel.templates;
-        let hidden = self.automation_prefs(cx).hidden_templates;
-        let mut shown: Vec<_> = rows.iter().filter(|t| t["existing"] == true).collect();
-        shown.extend(rows.iter().filter(|row| {
-            if row["existing"] == true {
-                return false;
+        let ids = self
+            .completed_suggestions(cx)
+            .and_then(|a| a.template_ids.as_deref());
+        self.automation_prefs(cx)
+            .visible_rows(&self.inspector.folder_panel.templates, ids)
+    }
+}
+
+impl SavedAutomationPrefs {
+    fn set_visible(&mut self, template_id: String, visible: bool) {
+        if visible {
+            self.hidden_templates.remove(&template_id);
+            self.shown_templates.insert(template_id);
+        } else {
+            self.shown_templates.remove(&template_id);
+            self.hidden_templates.insert(template_id);
+        }
+    }
+
+    fn visible_rows<'a>(&self, rows: &'a [Value], ids: Option<&[String]>) -> Vec<&'a Value> {
+        let mut shown: Vec<_> = rows.iter().filter(|row| row["existing"] == true).collect();
+        let available = rows.iter().filter(|row| {
+            row["existing"] != true
+                && row["templateId"]
+                    .as_str()
+                    .is_some_and(|id| !self.hidden_templates.contains(id))
+        });
+        if let Some(ids) = ids {
+            // The host has already validated and deduplicated the ranked IDs.
+            for id in ids {
+                if let Some(row) = available.clone().find(|row| row["templateId"] == *id) {
+                    shown.push(row);
+                }
             }
-            let template_id = row["templateId"].as_str().unwrap_or_default();
-            !hidden.contains(template_id)
-        }));
+            shown.extend(available.filter(|row| {
+                row["templateId"].as_str().is_some_and(|id| {
+                    self.shown_templates.contains(id) && !ids.iter().any(|ranked| ranked == id)
+                })
+            }));
+        } else {
+            shown.extend(available);
+        }
         shown
     }
 }
@@ -555,36 +519,87 @@ impl FileManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn persisted_suggestions_filter_dismissed_and_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        let key = location_key("folder-1", Path::new(""));
-        let mut store = PersistedSuggestions::default();
-        store.record_suggestions(
-            &key,
-            vec!["Sort installers".into(), "Review wallpapers".into()],
-            "abc123".into(),
-        );
-        store.dismiss_prompt(&key, "Review wallpapers.");
-        store
-            .automations
-            .entry("folder-1".into())
-            .or_default()
-            .hidden_templates
-            .insert("weekly-tidy".into());
-        store
-            .automations
-            .entry("folder-1".into())
-            .or_default()
-            .hide_generate_button = true;
-        store.save(dir.path());
+    fn generate_ideas_requires_an_empty_draft_and_no_pending_attachments() {
+        assert!(draft_is_empty("", false, 0));
+        assert!(!draft_is_empty("my unsent draft", false, 0));
+        assert!(!draft_is_empty("  ", false, 0));
+        assert!(!draft_is_empty("", true, 0));
+        assert!(!draft_is_empty("", false, 1));
+    }
 
-        let loaded = PersistedSuggestions::load(dir.path());
-        assert_eq!(loaded.visible_suggestions(&key), vec!["Sort installers"]);
-        assert_eq!(loaded.dismissed_for(&key), vec!["Review wallpapers."]);
-        let prefs = loaded.automations.get("folder-1").unwrap();
-        assert!(prefs.hidden_templates.contains("weekly-tidy"));
-        assert!(prefs.hide_generate_button);
+    #[test]
+    fn startup_strips_legacy_answers_and_keeps_preferences_without_plaintext() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FOLDER_SUGGESTIONS_FILE);
+        preferences::write(
+            &path,
+            &json!({
+                "locations": {
+                    "disconnected::Private": {
+                        "suggestions": ["Read private notes"],
+                        "dismissedPrompts": ["Plan a trip."],
+                        "fingerprint": "abc"
+                    },
+                    "other::": {"suggestions": ["x".repeat(1_048_576)]}
+                },
+                "automations": {"disconnected": {
+                    "hiddenTemplates": ["weekly-tidy"], "hideGenerateButton": true
+                }}
+            }),
+        )
+        .unwrap();
+        let mut prefs = SuggestionPreferences::load(dir.path());
+        let key = "disconnected::Private";
+        let migrated: Value = preferences::read(&path).unwrap().unwrap();
+        assert!(migrated.get("locations").is_none());
+        assert!(prefs.dismissed(key, "plan a trip"));
+        assert!(!prefs.dismissed("other::", "Plan a trip."));
+        prefs.dismiss_prompt(key, "Review notes");
+        prefs.save(dir.path());
+        let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
+        for private in ["private", "plan a trip", "review notes"] {
+            assert!(!text.contains(private));
+        }
+        let restored = SuggestionPreferences::load(dir.path());
+        assert!(restored.dismissed(key, "Review notes"));
+        assert!(restored.dismissed(key, "PLAN A TRIP"));
+        let options = &restored.automations["disconnected"];
+        assert!(options.hidden_templates.contains("weekly-tidy"));
+        assert!(options.hide_generate_button);
+    }
+
+    #[test]
+    fn existing_automations_precede_ranked_templates_and_manual_choices_win() {
+        let rows = [
+            json!({"templateId":"a","existing":false}),
+            json!({"templateId":"b","existing":false}),
+            json!({"templateId":"c","existing":false}),
+            json!({"templateId":"old","existing":true}),
+        ];
+        let mut prefs = SavedAutomationPrefs::default();
+        let ranked = ["b".to_owned(), "old".to_owned(), "a".to_owned()];
+        assert_eq!(
+            prefs.visible_rows(&rows, Some(&ranked)),
+            [&rows[3], &rows[1], &rows[0]]
+        );
+        assert_eq!(prefs.visible_rows(&rows, Some(&[])), [&rows[3]]);
+        assert_eq!(
+            prefs.visible_rows(&rows, None),
+            [&rows[3], &rows[0], &rows[1], &rows[2]]
+        );
+        prefs.set_visible("b".into(), false);
+        prefs.set_visible("c".into(), true);
+        assert_eq!(
+            prefs.visible_rows(&rows, Some(&ranked)),
+            [&rows[3], &rows[0], &rows[2]]
+        );
+        assert_eq!(prefs.visible_rows(&rows, Some(&[])), [&rows[3], &rows[2]]);
+        assert_eq!(
+            prefs.visible_rows(&rows, None),
+            [&rows[3], &rows[0], &rows[2]]
+        );
     }
 }

@@ -380,7 +380,7 @@ impl FileManager {
             self.show_folder_panel(true, w, cx);
         }
         if step == Message {
-            self.chrome.tour.prompts = self.tour_prompts(cx);
+            self.chrome.tour.prompts = self.suggested_requests(cx);
         }
         if step == Model {
             if self.chrome.tour.setup.codes.is_empty() {
@@ -670,15 +670,6 @@ impl FileManager {
             }
             _ => {}
         }
-    }
-    fn tour_prompts(&self, cx: &App) -> Vec<String> {
-        if self.reference_summary().0 == 0
-            && let Some(answer) = self.completed_suggestions(cx)
-            && !answer.suggestions.is_empty()
-        {
-            return answer.suggestions.clone();
-        }
-        self.suggested_requests(cx)
     }
     fn tour_folder(&mut self, p: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.chrome.tour.target = Some(p.clone());

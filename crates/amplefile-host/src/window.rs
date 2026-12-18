@@ -164,17 +164,40 @@ fn selection(paths: &[PathBuf]) -> crate::HostResult<Vec<Entry>> {
         .iter()
         .map(|p| Entry::open(p))
         .collect::<amplefile_platform::PlatformResult<Vec<_>>>()?;
-    for (i, entry) in entries.iter().enumerate() {
-        if entries
-            .iter()
-            .enumerate()
-            .any(|(n, e)| i != n && entry.path.starts_with(&e.path))
-        {
-            return Err(invalid("Select each item once, or select its containing folder.").into());
-        }
+    // Path ordering groups descendants immediately after their ancestor.
+    // Keep the entries in caller order for file effects and receipts.
+    let mut paths: Vec<_> = entries.iter().map(|e| e.path.as_path()).collect();
+    paths.sort_unstable();
+    if paths.windows(2).any(|pair| pair[1].starts_with(pair[0])) {
+        return Err(invalid("Select each item once, or select its containing folder.").into());
     }
     Ok(entries)
 }
+
+#[test]
+fn selection_preserves_order_and_rejects_duplicates_and_nested_items() -> io::Result<()> {
+    use std::fs;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let parent = root.join("notes");
+    let sibling = root.join("notes-archive");
+    let child = parent.join("draft");
+    fs::create_dir(&parent)?;
+    fs::write(&sibling, "")?;
+    fs::write(&child, "")?;
+    let chosen = [sibling.clone(), parent.clone()];
+    let entries = selection(&chosen)?;
+    assert!(entries.iter().map(|e| &e.path).eq(&chosen));
+    for invalid in [
+        vec![parent.clone(), sibling.clone(), child.clone()],
+        vec![child.clone(), sibling.clone(), parent],
+        vec![child.clone(), sibling, child],
+    ] {
+        assert!(selection(&invalid).is_err());
+    }
+    Ok(())
+}
+
 struct TransferReceipts<'a> {
     host: &'a Server,
     active: std::collections::HashMap<uuid::Uuid, TransferReceipt>,

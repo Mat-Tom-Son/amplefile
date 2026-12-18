@@ -119,7 +119,12 @@ impl ChatPanel {
                 let message_changed = this.chat.has_message != has_message;
                 this.chat.has_message = has_message;
                 this.schedule_draft_write(cx);
-                if message_changed || addressing_changed || this.accessibility.is_listening() {
+                // Whitespace also counts as a draft for Generate Automation Ideas.
+                if message_changed
+                    || (this.chat.tab == PanelTab::Info && !has_message)
+                    || addressing_changed
+                    || this.accessibility.is_listening()
+                {
                     cx.notify();
                 }
             }

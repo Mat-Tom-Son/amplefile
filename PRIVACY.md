@@ -146,6 +146,13 @@ of the Worker instructions. The AmpleFile Engine asks once for suggested
 requests and suitable ready-made Automations. AmpleFile keeps the answer in
 memory for the session.
 
+The Rust desktop uses the saved Worker Model when the Connected Folder has
+no model of its own. If the selected model cannot respond, Info shows the
+standard choices without sending the folder material to another model.
+The desktop saves Automation visibility settings and hashes of dismissed
+requests and their folder locations. On startup it removes generated text
+from older suggestion files, including entries for disconnected folders.
+
 A delegated task sends its assignment and selected context to the child harness
 and model. The engine keeps its transcript on this Mac. The host stores its
 harness, model, status and result summary in the parent request’s graph.

@@ -1,7 +1,6 @@
 //! Read-only model recommendations for the visible folder. Windows share one
 //! generation, and leaving the last window cancels the underlying harness call.
 use crate::{HostClient, Server, templates::templates, wire::Command};
-use amplefile_engine::{Harness, HarnessModels, ModelChoice};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -19,7 +18,6 @@ use std::{
 };
 use uuid::Uuid;
 
-const PROVIDER_COOLDOWN: Duration = Duration::from_secs(300);
 const MAX_LOG_BYTES: u64 = 64 * 1024;
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -144,47 +142,6 @@ fn parse_with_dismissed(answer: &str, dismissed: &[String]) -> Option<FolderSugg
     })
 }
 
-fn order_candidates(
-    primary: Option<ModelChoice>,
-    catalog: &[HarnessModels],
-    cooldowns: &HashMap<Harness, Instant>,
-    now: Instant,
-) -> Vec<ModelChoice> {
-    let mut unique = Vec::new();
-    let mut seen = HashSet::new();
-    if let Some(choice) = primary
-        && seen.insert(choice.id)
-    {
-        unique.push(choice);
-    }
-    for provider in catalog.iter().filter(|p| p.ready()) {
-        if !seen.insert(provider.status.harness) {
-            continue;
-        }
-        if let Some(model) = provider.models.first() {
-            unique.push(ModelChoice {
-                id: provider.status.harness,
-                model: model.id.clone(),
-                thinking: None,
-            });
-        }
-    }
-    let mut fresh = Vec::new();
-    let mut cooling = Vec::new();
-    for choice in unique {
-        let is_cooling = cooldowns
-            .get(&choice.id)
-            .is_some_and(|failed_at| now.saturating_duration_since(*failed_at) < PROVIDER_COOLDOWN);
-        if is_cooling {
-            cooling.push(choice);
-        } else {
-            fresh.push(choice);
-        }
-    }
-    fresh.extend(cooling);
-    fresh
-}
-
 fn log_diagnostic(root: &Path, message: &str) {
     let dir = root.join("native-host");
     let _ = fs::create_dir_all(&dir);
@@ -223,13 +180,15 @@ type SuggestionAnswers = VecDeque<([u8; 32], FolderSuggestions)>;
 pub(crate) struct SuggestionsCache {
     work: HashMap<[u8; 32], Work>,
     answers: Arc<Mutex<SuggestionAnswers>>,
-    cooldowns: Arc<Mutex<HashMap<Harness, Instant>>>,
 }
 impl SuggestionsCache {
     pub(super) fn close_readers(&mut self) {
         for (_, work) in self.work.drain() {
             work.cancel.store(true, Ordering::Release);
         }
+        // The Engine can outlive its desktop session. Give the next session a
+        // fresh cache, even if a cancelled generation is still finishing.
+        self.answers = Default::default();
     }
 
     fn begin(
@@ -294,8 +253,11 @@ impl Server {
     ) -> crate::HostResult<SuggestionReply> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let folder = registry.select(&id)?;
-        let primary = self.engine.resolve_model(Some(&folder.id), None).ok();
-        let catalog = self.engine.model_catalog(false);
+        let choices = self.engine.saved_models()?;
+        let Some(choice) = choices.suggestion_model(&folder.id, &self.engine.model_catalog(false))
+        else {
+            return Ok(SuggestionReply::Ready(Default::default()));
+        };
         let dismissed: Vec<String> = dismissed
             .into_iter()
             .map(|s| s.trim().to_owned())
@@ -309,25 +271,11 @@ impl Server {
             .suggestions
             .lock()
             .map_err(|_| io::Error::other("Suggestions unavailable."))?;
-        let cooldowns = cache.cooldowns.clone();
-        let candidates = {
-            let guard = cooldowns.lock().ok();
-            let empty = HashMap::new();
-            order_candidates(
-                primary,
-                &catalog,
-                guard.as_deref().unwrap_or(&empty),
-                Instant::now(),
-            )
-        };
-        if candidates.is_empty() {
-            return Ok(SuggestionReply::Ready(Default::default()));
-        }
         let key: [u8; 32] = Sha256::digest(serde_json::to_vec(&(
             &id,
             &folder.root,
             &path,
-            &candidates[0],
+            &choice,
             &dismissed,
         ))?)
         .into();
@@ -372,66 +320,45 @@ impl Server {
                 return Some(answer.clone());
             }
             let schema = suggestion_output_schema();
-            for choice in candidates {
-                if cancel.load(Ordering::Acquire) {
-                    return None;
-                }
-                let raw = match engine.generate_auxiliary_with_schema(
-                    &choice,
-                    &prompt,
-                    Some(&schema),
-                    cancel.clone(),
-                ) {
-                    Ok(raw) => raw,
-                    Err(error) => {
-                        if cancel.load(Ordering::Acquire) {
-                            return None;
-                        }
-                        if let Ok(mut map) = cooldowns.lock() {
-                            map.insert(choice.id, Instant::now());
-                        }
-                        let msg = format!(
-                            "generation failed ({}/{}) for {}: {error}",
-                            choice.id.id(),
-                            choice.model,
-                            folder.name
-                        );
-                        eprintln!("AmpleFile folder suggestions {msg}");
-                        log_diagnostic(&root, &msg);
-                        continue;
-                    }
-                };
-                if let Some(answer) = parse_with_dismissed(&raw, &dismissed)
-                    && !answer.suggestions.is_empty()
-                {
-                    if cancel.load(Ordering::Acquire) {
-                        return None;
-                    }
-                    if let Ok(mut map) = cooldowns.lock() {
-                        map.remove(&choice.id);
-                    }
-                    let mut saved = answers.lock().ok()?;
-                    saved.push_back((fingerprint, answer.clone()));
-                    if saved.len() > 64 {
-                        saved.pop_front();
-                    }
-                    return Some(answer);
-                }
-                if !cancel.load(Ordering::Acquire) {
-                    if let Ok(mut map) = cooldowns.lock() {
-                        map.insert(choice.id, Instant::now());
-                    }
+            if cancel.load(Ordering::Acquire) {
+                return None;
+            }
+            let result = engine.generate_auxiliary_with_schema(
+                &choice,
+                &prompt,
+                Some(&schema),
+                cancel.clone(),
+            );
+            if cancel.load(Ordering::Acquire) {
+                return None;
+            }
+            let answer = match result {
+                Ok(raw) => parse_with_dismissed(&raw, &dismissed),
+                Err(error) => {
                     let msg = format!(
-                        "unparseable or empty reply ({}/{}) for {}",
-                        choice.id.id(),
-                        choice.model,
-                        folder.name
+                        "generation failed ({}/{}) for {}: {error}",
+                        choice.id.id(), choice.model, folder.name
                     );
                     eprintln!("AmpleFile folder suggestions {msg}");
                     log_diagnostic(&root, &msg);
+                    return None;
                 }
+            };
+            let Some(answer) = answer else {
+                let msg = format!(
+                    "unparseable or empty reply ({}/{}) for {}",
+                    choice.id.id(), choice.model, folder.name
+                );
+                eprintln!("AmpleFile folder suggestions {msg}");
+                log_diagnostic(&root, &msg);
+                return None;
+            };
+            let mut saved = answers.lock().ok()?;
+            saved.push_back((fingerprint, answer.clone()));
+            if saved.len() > 64 {
+                saved.pop_front();
             }
-            None
+            Some(answer)
         }))
     }
     pub(crate) fn poll_suggestions(
@@ -522,46 +449,17 @@ mod tests {
     }
 
     #[test]
-    fn candidate_ordering_prefers_fresh_providers_and_falls_back() {
-        use amplefile_engine::{HarnessReadiness, HarnessStatus, ModelInfo};
-        let ready = |harness: Harness, model_id: &str| HarnessModels {
-            status: HarnessStatus {
-                harness,
-                readiness: HarnessReadiness::Connected,
-                detail: None,
-            },
-            models: vec![ModelInfo {
-                id: model_id.into(),
-                name: model_id.into(),
-                group: None,
-                aliases: vec![],
-                sees_images: None,
-                reasoning: None,
-                context_window: None,
-            }],
+    fn closing_a_desktop_session_discards_cached_and_late_answers() {
+        let mut cache = SuggestionsCache::default();
+        let old = cache.answers.clone();
+        let answer = FolderSuggestions {
+            suggestions: vec!["Review notes".into()],
+            template_ids: None,
         };
-        let primary = Some(ModelChoice {
-            id: Harness::ClaudeCode,
-            model: "sonnet".into(),
-            thinking: None,
-        });
-        let catalog = vec![
-            ready(Harness::ClaudeCode, "sonnet"),
-            ready(Harness::Codex, "gpt-6.2-sol"),
-        ];
-        let now = Instant::now();
-        let no_cooldown = HashMap::new();
-        let ordered = order_candidates(primary.clone(), &catalog, &no_cooldown, now);
-        assert_eq!(ordered.len(), 2);
-        assert_eq!(ordered[0].id, Harness::ClaudeCode);
-        assert_eq!(ordered[1].id, Harness::Codex);
-
-        let mut cooled = HashMap::new();
-        cooled.insert(Harness::ClaudeCode, now);
-        let ordered_cooled = order_candidates(primary, &catalog, &cooled, now);
-        assert_eq!(ordered_cooled.len(), 2);
-        assert_eq!(ordered_cooled[0].id, Harness::Codex);
-        assert_eq!(ordered_cooled[1].id, Harness::ClaudeCode);
+        old.lock().unwrap().push_back(([1; 32], answer.clone()));
+        cache.close_readers();
+        old.lock().unwrap().push_back(([2; 32], answer));
+        assert!(cache.answers.lock().unwrap().is_empty());
     }
 
     #[test]

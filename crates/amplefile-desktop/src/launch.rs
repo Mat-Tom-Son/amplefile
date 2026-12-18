@@ -186,6 +186,7 @@ pub(super) fn run() {
         file_actions::bind(cx);
         agent::bind(cx);
         appearance::load(&state, cx);
+        crate::folder_suggestions::initialize(&state, cx);
         let cmd = if cfg!(target_os = "macos") {
             "cmd"
         } else {

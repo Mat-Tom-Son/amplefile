@@ -3003,3 +3003,101 @@ fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Res
     assert!(paths.iter().all(|path| path.is_file()));
     Ok(())
 }
+
+#[test]
+fn automatic_suggestions_only_send_context_to_the_saved_worker_model() -> io::Result<()> {
+    use amplefile_engine::{Harness, ModelChoice};
+    use std::{os::unix::fs::PermissionsExt, sync::atomic::AtomicBool};
+
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin)?;
+    // Both providers are ready. Pi rejects the prompt, and Claude returns only
+    // Automation recommendations. Only inference calls record their input.
+    let pi = bin.join("pi");
+    fs::write(
+        &pi,
+        r#"#!/bin/sh
+while IFS= read -r line; do
+    case "$line" in
+        *get_state*) echo '{"type":"response","id":"probe","success":true,"data":{}}' ;;
+        *get_available_models*) echo '{"type":"response","id":"models","success":true,"data":{"models":[{"provider":"test","id":"small"}]}}' ;;
+        *prompt*) printf '%s\n' "$line" >> "$HOME/pi-input"
+            echo '{"type":"response","success":false}' ;;
+    esac
+done
+"#,
+    )?;
+    let claude = bin.join("claude");
+    fs::write(
+        &claude,
+        r#"#!/bin/sh
+case "$1" in
+    auth) echo '{"loggedIn":true}'; exit ;;
+    --version) echo test; exit ;;
+esac
+case "$*" in
+    *stream-json*) echo '{"type":"control_response","response":{"request_id":"models","subtype":"success","response":{"models":[{"value":"small","resolvedModel":"test-small"}]}}}' ;;
+    *) cat >> "$HOME/claude-input"
+       echo '{"type":"result","structured_output":{"suggestions":[],"templateIds":["weekly-tidy"]}}' ;;
+esac
+"#,
+    )?;
+    for file in [pi, claude] {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o700))?;
+    }
+    let mut command = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"));
+    command
+        .env(
+            "PATH",
+            std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
+        )
+        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"));
+    let (_engine, window, _) = spawn_engine(command, &state, &home, &home.join("data"))?;
+    let connect = |marker: &str| -> io::Result<String> {
+        let folder = home.join(marker);
+        fs::create_dir(&folder)?;
+        fs::write(folder.join("notes.txt"), marker)?;
+        let registration = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+        Ok(registration["id"].as_str().unwrap().to_owned())
+    };
+    let a = connect("orchard")?;
+    let b = connect("market")?;
+    let read = |folder: &String| {
+        window.folder_suggestions(
+            folder.clone(),
+            Default::default(),
+            vec![],
+            &AtomicBool::new(false),
+        )
+    };
+    let choice = |id, model: &str| {
+        Some(ModelChoice {
+            id,
+            model: model.into(),
+            thinking: None,
+        })
+    };
+    assert_eq!(read(&a)?, Default::default());
+    assert!(!home.join("pi-input").exists());
+    assert!(!home.join("claude-input").exists());
+
+    window.choose_model(None, None, choice(Harness::Pi, "test/small"))?;
+    for folder in [&a, &b] {
+        assert_eq!(read(folder)?, Default::default());
+    }
+    let sent = fs::read_to_string(home.join("pi-input"))?;
+    assert!(sent.contains("orchard") && sent.contains("market"));
+    assert!(!home.join("claude-input").exists());
+
+    window.choose_model(Some(&b), None, choice(Harness::ClaudeCode, "small"))?;
+    let answer = read(&b)?;
+    assert!(answer.suggestions.is_empty());
+    assert_eq!(answer.template_ids.unwrap(), ["weekly-tidy"]);
+    let sent = fs::read_to_string(home.join("claude-input"))?;
+    assert!(sent.contains("market") && !sent.contains("orchard"));
+    Ok(())
+}

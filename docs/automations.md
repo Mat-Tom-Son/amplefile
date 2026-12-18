@@ -496,6 +496,12 @@ the folder’s model chooses which remaining templates fit and orders them by
 relevance. Until an answer arrives, or when the model is unavailable, Info
 offers the whole set. Choosing templates changes only which switches appear.
 
+In the Rust desktop, an empty recommendation leaves only existing Automations
+and templates the person explicitly chose to show. **Automation Options**
+lets the person hide or show individual templates or choose **Show All
+Automations**. These choices apply to the Connected Folder across sessions
+and take precedence over recommendations.
+
 The ready-made Automations are **Organize New Files**, **Give New Files Clear
 Names**, **Keep Screenshots Together**, and **Weekly Tidy-Up**. The catalog
 lives in `src/shared/automation-templates.ts` and the host builds their

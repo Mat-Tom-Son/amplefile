@@ -98,6 +98,17 @@ impl ModelChoices {
         }
     }
 
+    /// Info sends folder excerpts automatically. A missing or unavailable
+    /// override must never redirect them to the default or another provider.
+    pub fn suggestion_model(&self, scope: &str, catalog: &[HarnessModels]) -> Option<ModelChoice> {
+        let mut choice = self
+            .own(Some(scope), None)
+            .or(self.default.as_ref())?
+            .known()?;
+        choice.model = find_model(catalog, &choice)?.id.clone();
+        Some(choice)
+    }
+
     pub fn resolve(
         &self,
         scope: Option<&str>,
@@ -358,5 +369,44 @@ impl Engine {
         );
         self.write_models(&file)?;
         Ok(choice)
+    }
+}
+
+#[test]
+fn suggestions_require_a_ready_saved_model_even_when_other_models_are_available() {
+    use crate::{HarnessReadiness, HarnessStatus};
+    let catalog = [HarnessModels {
+        status: HarnessStatus {
+            harness: Harness::Codex,
+            readiness: HarnessReadiness::Connected,
+            detail: None,
+        },
+        models: vec![ModelInfo {
+            id: "fast".into(),
+            name: "Fast".into(),
+            aliases: vec!["quick".into()],
+            group: None,
+            sees_images: None,
+            reasoning: None,
+            context_window: None,
+        }],
+    }];
+    let mut choices: ModelChoices = serde_json::from_value(json!({
+        "version": 1, "chats": {}, "reasoning": {},
+        "scopes": {
+            "unknown": {"id":"unknown", "model":"fast"},
+            "unavailable": {"id":"pi", "model":"fixture/small"},
+            "missing": {"id":"codex", "model":"retired"}
+        }
+    }))
+    .unwrap();
+    assert_eq!(choices.suggestion_model("other", &catalog), None);
+    choices.default = Some(serde_json::from_value(json!({"id":"codex","model":"quick"})).unwrap());
+    assert_eq!(
+        choices.suggestion_model("other", &catalog).unwrap().model,
+        "fast"
+    );
+    for scope in ["unknown", "unavailable", "missing"] {
+        assert_eq!(choices.suggestion_model(scope, &catalog), None);
     }
 }
