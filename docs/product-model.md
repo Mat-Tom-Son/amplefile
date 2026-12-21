@@ -258,6 +258,9 @@ other surface.
   Command-Delete, Return to rename, typing to jump to a name, and the
   Copy, Cut, Paste, and Duplicate keys under **Finder's file actions**).
   Icon view wraps names to two lines and expands a selected name in full.
+  When the number of columns changes, a visible selection stays in view.
+  If the person has scrolled away from the selection, the grid keeps the
+  place they are reading. Tabs remember that position across Quit.
   On desktops with the built-in Preview, it follows the selected file and
   reloads when the listing reports a change in its size or modification time. **Try Again** rereads a file whose preview failed.
   Shift–Arrow extends or shrinks the selection from its starting item. Repeating

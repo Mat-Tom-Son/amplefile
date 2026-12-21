@@ -33,6 +33,8 @@ pub struct SavedView {
     pub(super) panel: Option<bool>,
     pub(super) selected: Vec<Vec<u8>>,
     pub(super) offset: [f32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) icon_anchor: Option<file_list::IconAnchor>,
     pub(super) chat: Option<(String, String)>,
     pub(super) query: Option<String>,
     #[serde(default)]
@@ -106,6 +108,7 @@ impl SavedTab {
                 .map(|p| p.as_os_str().as_bytes().to_vec())
                 .collect(),
             offset: [offset.x.into(), offset.y.into()],
+            icon_anchor: view.browser.visible_icon(),
             chat: view
                 .nav
                 .folder
@@ -214,6 +217,7 @@ impl FileManager {
                     gpui::Pixels::from(saved.offset[1]),
                 ));
         }
+        self.browser.restore_icon(saved.icon_anchor);
         let saved_chat = saved.chat.filter(|(id, chat)| {
             self.chat.drafts.last_chat.insert(id.clone(), chat.clone());
             self.nav.folder.as_ref().is_some_and(|f| f.id == *id)

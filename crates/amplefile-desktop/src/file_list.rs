@@ -1,4 +1,6 @@
 mod icon_caption;
+mod icon_position;
+pub(crate) use icon_position::IconAnchor;
 mod listing;
 mod row;
 mod selection_rectangle;
@@ -248,6 +250,9 @@ impl FileManager {
             .or_else(|| browser.first_selected_row());
         // Preserve an item rather than reusing a pixel offset across layouts.
         let anchor = selection.or_else(|| {
+            if let Some(icon) = browser.visible_icon() {
+                return Some(icon.index());
+            }
             let scroll = browser.scroll.0.borrow();
             let height = scroll.last_item_size?.contents.height;
             if height <= Pixels::ZERO {
@@ -265,6 +270,12 @@ impl FileManager {
         self.browser.mode = mode;
         self.save_view(cx);
         self.browser.scroll = Default::default();
+        self.browser.icon_columns = 0;
+        self.browser.icon_anchor = if mode == ViewMode::Icons && selection.is_none() {
+            anchor.map(IconAnchor::first)
+        } else {
+            None
+        };
         if let Some(item) = anchor.filter(|&i| i < self.browser.entries.len()) {
             let strategy = if selection.is_some() {
                 ScrollStrategy::Center
@@ -626,6 +637,9 @@ impl FileManager {
                     ),
             );
         } else {
+            if grid {
+                self.browser.reflow_icons(columns);
+            }
             list = list.child(
                 uniform_list(
                     "files",
@@ -946,6 +960,8 @@ pub(super) struct FileBrowser {
     pub(crate) last_click: Option<PathBuf>,
     pub(crate) trash: trash::TrashState,
     pub(crate) scroll: UniformListScrollHandle,
+    icon_columns: usize,
+    icon_anchor: Option<IconAnchor>,
     pub(crate) hidden: bool,
     pub(crate) mode: ViewMode,
     pub(crate) sort: Sort,
@@ -971,6 +987,8 @@ impl FileBrowser {
             last_click: None,
             trash: Default::default(),
             scroll: Default::default(),
+            icon_columns: 0,
+            icon_anchor: None,
             hidden: false,
             mode: ViewMode::List,
             sort: Sort::Name,
@@ -1070,6 +1088,11 @@ impl FileBrowser {
         self.descending = view.descending;
     }
 
+    pub(crate) fn restore_icon(&mut self, anchor: Option<IconAnchor>) {
+        self.icon_columns = 0;
+        self.icon_anchor = anchor.filter(|_| self.mode == ViewMode::Icons);
+    }
+
     pub(crate) fn close_menus(&mut self) {
         self.background_menu = Default::default();
         self.item_menu = Default::default();
@@ -1083,6 +1106,7 @@ impl FileBrowser {
         self.anchor = None;
         self.type_select = Default::default();
         self.scroll = Default::default();
+        self.restore_icon(None);
         self.rectangle = None;
     }
 }
