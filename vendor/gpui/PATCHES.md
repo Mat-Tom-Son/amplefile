@@ -177,6 +177,11 @@ follows patch dependencies.
     finish saving and stop the Engine when macOS asks it to quit. The app
     replies to a pending system request once shutdown finishes.
 
+41. [Mac text ranges](patches/mac-41-text-ranges.patch) registers the text
+    input client with the Objective-C encoding of Foundation’s `NSRange`.
+    Callers that verify argument and result types can compose and select
+    text through the same AppKit methods as the system input source.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

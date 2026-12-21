@@ -53,6 +53,8 @@ The [window commands](product-model.md#windows) distinguish closing a tab from c
 
 In the Worker message box, macOS Accessibility reports the current insertion point and selected text. Setting the selection uses the current text and refuses to split a character or interrupt an active input method.
 
+To check the AppKit text client, run `cargo run --locked --offline -p amplefile-desktop --example text-composition` in an unlocked Mac session. A small test window opens and closes on its own. Leave it in front while it replaces selected text, updates a composition, commits, cancels and joins emoji. This exercises the input method callbacks directly without changing your keyboard settings or placing text on the clipboard.
+
 To check window restoration, start a Worker turn in the only window and choose File → Close Window. Let the Worker finish, then choose File → New Window and verify the reply. Quit and relaunch. Exactly one window should reopen with the same tabs. Opening a folder from Finder while all windows are closed should also reuse the last window’s slot.
 
 The window reads the Mac’s accent color, Increase Contrast, Reduce Motion and Reduce Transparency settings from AppKit before drawing. It listens for display and color changes while open. In Settings → Appearance, Higher Contrast, Reduce Motion and Opaque Surfaces can also be selected for AmpleFile alone. These choices leave the Mac’s settings unchanged.

@@ -58,6 +58,7 @@ PATCHES = (
     "patches/mac-38-idle-display-link.patch",
     "patches/mac-39-application-menus.patch",
     "patches/mac-40-quit-request.patch",
+    "patches/mac-41-text-ranges.patch",
 )
 
 
