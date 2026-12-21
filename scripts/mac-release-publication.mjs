@@ -270,6 +270,8 @@ export function releaseNotes({ productName, version, arch, teamId }) {
     "",
     "In Settings, use **AI Providers** to connect an AI agent app and **AI Models** to choose a model. **Computer Control** lets you give Workers access to other apps on your Mac.",
     "",
+    "If you used OpenAI or Google to generate images in the Electron app, re-enter those keys under **Settings → AI Providers → Image Providers**. The Rust app keeps them in separate Keychain entries.",
+    "",
     `Signed with Apple Team ID ${teamId}, notarized by Apple, and published for ${arch}.`,
   ].join("\n");
 }

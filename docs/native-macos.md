@@ -15,9 +15,13 @@ Each profile is under `~/Library/Application Support`. The signed app-only candi
 
 The packaged Engine also holds the profile lock understood by the Electron release. An existing owner keeps its profile. A second copy cannot take over an active session, and the native desktop reports a conflict before restoring tabs. On a normal quit the Engine releases its links. Recovery checks the local host, listener and owner process before removing stale links.
 
+## Upgrading from Electron
+
+The Rust app stores Image Provider keys in separate Keychain entries. If you used OpenAI or Google for image generation in Electron, enter those keys again under **Settings → AI Providers → Image Providers**. The upgrade leaves the older encrypted files in place. AI agent apps keep their own sign-ins.
+
 ## Prepare the Mac
 
-Use an arm64 shell, macOS 14 or later, full Xcode 26 or later selected with its command-line tools, CMake, Python 3, Rust with Cargo and rustfmt, Node 24, npm 11.16.0 or later and Chrome for the reference UI tests. The Cargo lockfile specifies the dependency versions. See [native development](native-rust.md) for the tested compiler. Keep the source and installed dependencies unchanged while packaging. Use one Cargo process at a time.
+Use an arm64 shell, macOS 14 or later, full Xcode 26 or later selected with its command-line tools, CMake, Python 3.9 or later, Rust with Cargo and rustfmt, Node 24, npm 11.16.0 or later and Chrome for the reference UI tests. The Cargo lockfile specifies the dependency versions. See [native development](native-rust.md) for the tested compiler. Keep the source and installed dependencies unchanged while packaging. Use one Cargo process at a time.
 
 ```sh
 npm ci
@@ -29,7 +33,7 @@ npm run desktop:make:mac
 npm run desktop:verify:installer:mac
 ```
 
-The native check uses a short private temporary directory and runs formatting checks, all workspace targets, workspace tests and the Mac assembly tests. It mounts a disposable 256 MiB APFS disk image for cross-volume transfer and recovery tests, then detaches the volume before removing the scratch directory. Compilation uses the local Cargo cache offline. Reader weights and the Smart Search model have pinned digests. To reuse the released embedding file, set `AMPLEFILE_INDEX_MODEL_SOURCE` to its full path before packaging. See [Mac build lanes](macos-build.md) for the separate reference tests and the five-stage release check.
+The native check uses a short private temporary directory and runs formatting checks, all workspace targets, workspace tests and the Mac assembly tests. It mounts a disposable 256 MiB APFS disk image for cross-volume transfer and recovery tests, then detaches the volume before removing the scratch directory. Compilation uses the local Cargo cache offline. Reader weights and the Smart Search model have pinned digests. Packaging fetches the Smart Search weights automatically. To reuse a local GGUF file, set `AMPLEFILE_INDEX_MODEL_SOURCE` to its full path before packaging. See [Mac build lanes](macos-build.md) for the separate reference tests and the five-stage release check.
 
 ## What goes in the bundle
 
@@ -73,11 +77,11 @@ The structural build runs [a Smart Search query](index-and-recall.md#native-enco
 
 After the structural build, `npm run desktop:verify:installer:mac` tests the packaged frameworks and Mac bridge with independent, disposable, windowless fixture apps. It checks that a different ad hoc signature is rejected and that an identically signed copy can replace itself and relaunch. The latter requires identical content and is separate from the Rust version checks. The test removes its temporary helper registration, cache and fixture apps.
 
-To check a packaged build with an installed Pi and Node on `PATH`, run the following from the repository root while the other copies of that app are closed. Use `out/mac-rc/mac-arm64/AmpleFile.app` for a signed candidate. Each test uses its own temporary home, Pi resources, Connected Folders and AmpleFile profile. The model is a scripted loopback peer. The tests need no provider keys.
+To check a packaged app with Pi and Node on `PATH`, close the other copies and run the following from the repository root. On the release workstation, build the [signed candidate](macos-build.md#interactive-packaged-smoke) first. For manual checks of an ad hoc build, use a disposable macOS account. Each test uses its own temporary home, Pi resources, Connected Folders and AmpleFile profile. The model is a scripted loopback peer. The tests need no provider keys.
 
 ```sh
-app="$PWD/out/builder/mac-arm64/AmpleFile Local Smoke.app"
-proof="$(mktemp -d)"
+app="$PWD/out/mac-rc/mac-arm64/AmpleFile.app"
+proof="$(mktemp -d /private/tmp/af-proof.XXXXXX)"
 cargo run --locked --offline -p amplefile-host --example native_smoke -- "$app" "$(command -v pi)" "$proof/worker.json"
 python3 benchmarks/native/engine/pi-native-tools/run.py "$app" "$(command -v pi)" "$proof/catalog.json"
 ```

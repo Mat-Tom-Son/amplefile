@@ -29,13 +29,16 @@ Open a folder and use **Connect This Folder** in Info. **Settings → AI Provide
 
 ## Build from source
 
+Install the [platform prerequisites](CONTRIBUTING.md#prerequisites). The default build embeds the document reader’s models. The first command downloads them once and checks the cached files on later runs.
+
 ```sh
+python3 scripts/fetch-reader-models.py
 cargo build --workspace --locked -j 3
-mkdir -p target/preview-fixture/folder
-export AMPLEFILE_DESKTOP_STATE_DIR="$PWD/target/preview-fixture/profile"
-target/debug/amplefile-desktop "$PWD/target/preview-fixture/folder"
+scratch=$(mktemp -d /tmp/af-dev.XXXXXX) &&
+  mkdir "$scratch/folder" &&
+  AMPLEFILE_DESKTOP_STATE_DIR="$scratch/profile" target/debug/amplefile-desktop "$scratch/folder"
 ```
 
-The development executable is named `target/debug/amplefile`. Run `target/debug/amplefile help` from the same shell to inspect the `amplefile-native` command syntax. Pass a file path to open its containing folder with that file selected. On Linux, closing the last file window leaves the Engine available for accepted work and enabled Automations. **File → Quit** saves the desktop session and stops the Engine.
+Pass a file path to `target/debug/amplefile-desktop` to open its containing folder with that file selected. Run `target/debug/amplefile help` to inspect the development CLI, installed as `amplefile-native`. On Linux, closing the last file window leaves the Engine available for accepted work and enabled Automations. **File → Quit** saves the desktop session and stops the Engine.
 
-[Contributing](CONTRIBUTING.md) covers system libraries, isolated profiles, verification and the legacy release tooling. [Security](SECURITY.md) describes how to report a vulnerability. [MIT license](LICENSE)
+[Contributing](CONTRIBUTING.md) covers system libraries, isolated profiles and verification. For a Mac app with Smart Search, [build the Apple silicon preview](docs/native-rust.md#build-the-apple-silicon-preview). [Security](SECURITY.md) describes how to report a vulnerability. [MIT license](LICENSE)

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -6,9 +7,9 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { computeReleaseFingerprint } from "../scripts/mac-release-state.mjs";
 import { LOCAL_VERIFICATION_STAGES } from "../scripts/local-release-verification.mjs";
-import { readNativeUpdateFeed } from "../scripts/verify-mac-feed.mjs";
+import { readNativeUpdateFeed, readPublicUpdateFeed } from "../scripts/verify-mac-feed.mjs";
 import { releaseNotes } from "../scripts/mac-release-publication.mjs";
-import { identity, macAssetTarget, macTarget, minimum, nestedPrograms, signing, updater, version } from "../scripts/mac-native/config.mjs";
+import { configuredTeam, identity, macAssetTarget, macTarget, minimum, nativeEnvironment, nestedPrograms, signing, updater, version } from "../scripts/mac-native/config.mjs";
 import { distributionArguments, normalizeBundlePermissions, updaterSource, verifyUpdaterSource } from "../scripts/mac-native/build.mjs";
 import {
   bundleInventory, verifyDeveloperSignature, verifyLoadCommands, verifyMountedDmg, verifyNativeIdentity,
@@ -26,6 +27,7 @@ test("release notes disclose platform requirements and the affected 0.4.0 workfl
   const notes = releaseNotes({ productName: identity.productName, version, arch: "arm64", teamId: "TESTABC123" });
   assert(notes.includes(`Apple silicon and macOS ${minimum.macOS} or later`));
   assert(notes.includes("Browser pane") && notes.includes("snoozed Chats"));
+  assert(notes.includes("Image Providers") && notes.includes("Keychain"));
   assert(notes.includes("Check for Updates") && notes.includes("AI Providers"));
 });
 
@@ -66,24 +68,70 @@ Load command 2
 test("the native latest endpoint must resolve to the same Mac release as the installed Electron updater", async () => {
   const feed = feeds.macReleaseRepository(identity);
   const { productName } = identity;
-  const served = { tag: `v${version}`, version, path: `${productName}-${version}-mac-arm64.zip` };
-  const artifact = { name: served.path, bytes: 1234, sha256: "e".repeat(64) };
+  const path = `${productName}-${version}-mac-arm64.zip`;
+  const dmg = path.replace(/\.zip$/, ".dmg");
+  const sha512 = Buffer.alloc(64, 10).toString("base64");
+  const update = {
+    path, version, sha512, minimumSystemVersion: minimum.darwin,
+    files: [{ url: path, size: 1234, sha512 }, { url: dmg, size: 3456, sha512 }],
+  };
+  const published = async (change = {}) => {
+    const responses = ["<feed><entry></entry></feed>",
+      JSON.stringify({ tag_name: `v${version}` }), JSON.stringify({ ...update, ...change })];
+    return readPublicUpdateFeed({ feed, fetch: async () => new Response(responses.shift()) });
+  };
+  const served = await published();
+  const artifact = { name: path, bytes: 1234, sha256: "e".repeat(64) };
+  const image = { name: dmg, bytes: 3456, sha256: "a".repeat(64) };
+  const metadata = { name: "latest-mac.yml", bytes: served.metadata.bytes, sha256: served.metadata.sha256 };
   const base = { feed, productName, artifacts: [artifact], version, arch: "arm64", platform: "darwin", unsignedSmokeBuild: false };
-  const read = (manifest: object) => readNativeUpdateFeed({
-    feed, productName, served,
+  const read = (manifest: object, source = served, requireNative = false) => readNativeUpdateFeed({
+    feed, productName, served: source, requireNative,
     fetch: async (url: string) => {
       assert.equal(url, `https://github.com/${feed.owner}/${feed.repo}/releases/latest/download/${productName}-mac-release-manifest.json`);
       return new Response(JSON.stringify(manifest));
     },
   });
   assert.equal((await read(base)).runtime, "electron");
-  const next = { ...base, runtime: "rust", minimumSystemVersion: minimum.macOS };
+  await assert.rejects(read(base, served, true), /runtime/);
+  const next = { ...base, runtime: "rust", minimumSystemVersion: minimum.macOS, artifacts: [artifact, image, metadata] };
+  await assert.rejects(read(next, await published({ extra: "different YAML" })), /does not match/);
+  for (const change of [
+    { minimumSystemVersion: undefined }, { minimumSystemVersion: "14.0" }, { sha512: "wrong" },
+    { files: update.files.slice(1) }, { files: update.files.map(f => ({ ...f, size: 99 })) },
+    { files: update.files.map(f => ({ ...f, sha512: "wrong" })) },
+  ]) {
+    // Even a byte-identical manifest entry cannot make malformed metadata valid.
+    const bytes = Buffer.from(JSON.stringify({ ...update, ...change }));
+    const entry = { ...metadata, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+    await assert.rejects(read({ ...next, artifacts: [artifact, image, entry] }, await published(change)), /latest-mac.yml/);
+  }
   assert.deepEqual((await read(next)).archive, artifact);
   for (const change of [
     { minimumSystemVersion: "13.5" }, { arch: "x64" }, { unsignedSmokeBuild: true },
     { runtime: "unknown" }, { feed: { repo: "other" } }, { version: "99.2.1" },
+    { artifacts: [artifact, image] }, { artifacts: [artifact, image, metadata, metadata] },
     { artifacts: [artifact, artifact] }, { artifacts: [{ ...artifact, sha256: "wrong" }] },
   ]) await assert.rejects(read({ ...next, ...change }));
+});
+
+test("the Mac build honors the Rust toolchain without passing through unrelated overrides", {
+  skip: process.platform !== "darwin" || process.arch !== "arm64",
+}, () => {
+  for (const channel of ["development", "smoke"]) {
+    const env = nativeEnvironment(channel, {
+      RUSTUP_TOOLCHAIN: "stable-aarch64-apple-darwin", RUSTUP_HOME: "/rustup",
+      CARGO_HOME: "/cargo", CARGO_NET_OFFLINE: "false", RUSTC_WRAPPER: "/unexpected",
+      APPLE_ID: "private", APPLE_APP_SPECIFIC_PASSWORD: "private",
+    });
+    assert.equal(env.RUSTUP_TOOLCHAIN, "stable-aarch64-apple-darwin");
+    assert.equal(env.RUSTUP_HOME, "/rustup");
+    assert.equal(env.CARGO_HOME, "/cargo");
+    assert.equal(env.CARGO_NET_OFFLINE, "true");
+    for (const key of ["RUSTC_WRAPPER", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD"]) {
+      assert(!Object.hasOwn(env, key));
+    }
+  }
 });
 
 test("the native updater is pinned to the reviewed framework resources and binaries", {
@@ -241,6 +289,10 @@ test("the DMG must contain exactly the intended app and Applications shortcut be
 test("signed Mac bundles require the configured Developer ID, team, secure timestamp and hardened runtime on every binary", () => {
   const env = { AMPLEFILE_MAC_TEAM_ID: "TESTABC123", AMPLEFILE_MAC_SIGN_IDENTITY: "Developer ID Application: Test (TESTABC123)" };
   const credentials = signing(signed.channel, env);
+  const alias = { APPLE_TEAM_ID: " TESTABC123 ", CSC_NAME: env.AMPLEFILE_MAC_SIGN_IDENTITY };
+  assert.equal(configuredTeam(alias), credentials.team);
+  assert.deepEqual(signing(signed.channel, alias), credentials);
+  assert.equal(configuredTeam({ ...env, APPLE_TEAM_ID: "OTHERAB123" }), credentials.team);
   assert.equal(signing(smoke.channel, env).signer, "-");
   assert.throws(() => signing(signed.channel, {}));
   assert.throws(() => signing(signed.channel, { ...env, AMPLEFILE_MAC_TEAM_ID: "WRONGAB123" }));

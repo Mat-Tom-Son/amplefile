@@ -43,7 +43,7 @@ marks latest. It offers that version when it is higher than its own.
   repository, every other release there has to be a prerelease, never the
   latest release: see [Release ownership](#release-ownership).
 
-`npm run desktop:verify:feed:mac` checks the Electron metadata and the native latest-manifest endpoint independently. They must name the same release and ZIP. The command accepts legacy Electron manifests that predate the runtime field and reports the archive size and digest. Add `-- --version <version>` to require a specific version.
+`npm run desktop:verify:feed:mac` checks the Electron metadata and the native latest-manifest endpoint independently. They must name the same release and ZIP. On a Rust release the command matches the exact size and SHA-256 of the served `latest-mac.yml` against the public manifest. It checks the archive sizes, required Darwin version and Electron download information. The version in this checkout must identify the Rust runtime and macOS minimum. You can still inspect a previous Electron release with a legacy manifest. Add `-- --version <version>` to require a specific version.
 
 ### What the publisher checks about the feed
 
@@ -118,12 +118,12 @@ Apple submission.
 
 ## Release procedure
 
-1. Complete review, fixes, versioning, and release notes, then merge and push
-   the final release commit to canonical `main` in `Mat-Tom-Son/amplefile`.
-   Check both local and remote tags before selecting a version: a checkout can
-   hold tags the remote does not have. Never push an existing tag merely
-   because creation failed; choose a higher version unused locally and
-   remotely.
+1. Check both local and remote tags before selecting a higher unused version.
+   If tag creation fails, never push an existing tag as a fallback. Complete
+   review and fixes. Check the release notes in `scripts/mac-release-publication.mjs`
+   against the [Mac upgrade guidance](native-macos.md#upgrading-from-electron).
+   Then merge and push the final release commit to canonical `main` in
+   `Mat-Tom-Son/amplefile`.
 2. On an Apple-silicon Mac with Node 24, supported npm, and Google Chrome
    installed for real CSS tests, run the complete local release check from that
    clean committed checkout:
@@ -172,15 +172,16 @@ Apple submission.
    `npm audit --audit-level=high` as part of release review.
 4. Create and push the annotated source tag for the checked release commit.
    Nothing else may be merged to `main` from the push of the release commit
-   until publication has finished: the tag is made from the local checkout,
-   and the publisher requires `origin/main` to be the tagged commit. The
-   first line refuses to tag when `main` has moved:
+   until publication has finished. The publisher requires `origin/main` to be
+   the tagged commit. The following commands read the version from the release
+   checkout and stop before tagging if `main` has moved.
 
    ```bash
-   git fetch origin main &&
+   version=$(node -p 'require("./package.json").version') &&
+     git fetch origin main &&
      test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" &&
-     git tag -a v<version> -m "amplefile <version>" &&
-     git push origin refs/tags/v<version>:refs/tags/v<version>
+     git tag -a "v$version" -m "amplefile $version" &&
+     git push origin "refs/tags/v$version:refs/tags/v$version"
    ```
 
    GitHub Actions is off, so pushing the tag starts no remote workflow.
@@ -212,7 +213,8 @@ Apple submission.
    as an installed copy does:
 
    ```bash
-   npm run desktop:verify:feed:mac -- --version <version>
+   version=$(node -p 'require("./package.json").version') &&
+     npm run desktop:verify:feed:mac -- --version "$version"
    ```
 7. When installation is authorized, install or update the app and verify it:
 
@@ -266,7 +268,7 @@ Record the two versions, date, and output of `npm run desktop:verify:feed:mac` w
 - If a build fails inside DMG finalization before its checkpoint is written, the resumable lane reruns the finalizer. It detects an already valid signed/stapled DMG and refreshes only updater metadata.
 - If notarization fails with `HTTP status code: 403. A required agreement is missing or has expired`, Apple has published an agreement the team has not accepted. The team's Account Holder accepts it at developer.apple.com/account, where it may take a few minutes to appear. Apple can take several more minutes to honor it: `xcrun notarytool history --keychain-profile <profile>` reports "Successfully received submission history." once it does. Then resume with `npm run desktop:make:mac:release:resume`. The local receipt stays valid because nothing in the checkout changed.
 - Never rename or install `AmpleFile Local Smoke.app` over the production app. A user-data override does not isolate Keychain; use the signed candidate or a disposable macOS account for interactive testing.
-- If repeated Keychain prompts occur after replacing an old ad hoc build, quit AmpleFile and run `npm run desktop:reset:mac-safe-storage -- --yes --reopen`. Do not read the secret with `security ... -g`.
+- For repeated Keychain prompts, check which app and signing identity macOS names. Keep the [Safe Storage reset](macos-build.md#keychain-behavior) limited to Electron recovery. It deletes legacy credentials. For the Rust app, follow the [Image Provider setup](native-macos.md#upgrading-from-electron). Never request the Keychain secret with `security ... -g`.
 - The current public lane is arm64 only. Do not publish x64 until an Intel Mac passes launch and updater smoke.
 
 ## Release ownership

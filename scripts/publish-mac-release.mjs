@@ -7,7 +7,7 @@ import { verifyReleaseSource } from "./release-source.mjs";
 import { assertPublishableMacState } from "./mac-publication-state.mjs";
 import { assertLocalReleaseVerification, assertVerifiedBuildOrder, withReleaseVerificationLock } from "./local-release-verification.mjs";
 import feedModule from "./mac-release-feed.cjs";
-import { minimum } from "./mac-native/config.mjs";
+import { configuredTeam, minimum } from "./mac-native/config.mjs";
 import { createGitHubReleases, publishMacRelease, releaseManifestFeedFailures } from "./mac-release-publication.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -19,7 +19,7 @@ const arch = stringValue(process.env.AMPLEFILE_DESKTOP_RELEASE_ARCH) || (process
 // The source repository: where the packaged app looks for updates, and where this release goes.
 const repository = feedModule.macReleaseRepository(identity);
 const sourceRepo = repository.slug;
-const teamId = stringValue(process.env.AMPLEFILE_MAC_TEAM_ID) || "464JD5K8DC";
+const teamId = configuredTeam();
 const tag = `v${version}`;
 const builderDir = join(rootDir, "out", "builder");
 const stem = `${identity.productName}-${version}-mac-${arch}`;
@@ -114,7 +114,7 @@ async function assertBuildState(lockToken) {
     mode: "release",
     nodeVersion: process.version,
     signIdentity: stringValue(process.env.AMPLEFILE_MAC_SIGN_IDENTITY || process.env.CSC_NAME),
-    teamId: stringValue(process.env.AMPLEFILE_MAC_TEAM_ID || process.env.APPLE_TEAM_ID),
+    teamId,
     feedOwner: repository.owner,
     feedRepo: repository.repo,
   }, requiredAssets);

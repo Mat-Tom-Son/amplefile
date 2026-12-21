@@ -104,14 +104,18 @@ test("the public feed is read the way an installed copy reads it", async () => {
       requests.push({ url, accept: init.headers.Accept });
       const answer = answers[url];
       return typeof answer === "string"
-        ? { ok: true, status: 200, text: async () => answer }
+        ? new Response(answer)
         : { ok: false, status: answer ?? 404, text: async () => "" };
     };
     return { fetch: fetch as unknown as typeof globalThis.fetch, requests };
   };
 
   const served = pages({});
-  assert.deepEqual(await readPublicUpdateFeed({ feed, fetch: served.fetch }), {
+  const { metadata, ...latest } = await readPublicUpdateFeed({ feed, fetch: served.fetch });
+  assert.equal(metadata.update.version, "0.1.5");
+  assert.equal(metadata.update.files[0].url, latest.path);
+  assert.match(metadata.sha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(latest, {
     feed: sourceSlug,
     tag: "v0.1.5",
     version: "0.1.5",

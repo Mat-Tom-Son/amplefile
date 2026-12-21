@@ -4,6 +4,7 @@ import { constants, createWriteStream, existsSync } from "node:fs";
 import { access, lstat, mkdir, readFile, readlink, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { finished } from "node:stream/promises";
+import { nativeEnvironment } from "./mac-native/config.mjs";
 import { computeReleaseFingerprint } from "./mac-release-state.mjs";
 
 export const LOCAL_VERIFICATION_STAGES = Object.freeze([
@@ -58,10 +59,14 @@ export async function readToolchain(rootDir) {
   const browser = process.env.AMPLEFILE_CSS_BROWSER || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
   await access(browser, constants.X_OK).catch(() => { throw new Error("Real CSS tests require Chrome. Install Chrome or set AMPLEFILE_CSS_BROWSER to a Chromium executable."); });
   execFileSync(browser, ["--version"], { env, encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "pipe"] });
+  // Identify native programs with the selector and environment used by the
+  // Mac checks and the actual Cargo build. Parent shell overrides can differ.
+  const nativeEnv = nativeEnvironment("development", env);
   const identify = (command, ...args) => execFileSync(command, args, {
-    cwd: rootDir, env, timeout: 30_000, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    cwd: rootDir, env: nativeEnv, timeout: 30_000, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   const native = {
+    ...(nativeEnv.RUSTUP_TOOLCHAIN ? { rustupToolchain: nativeEnv.RUSTUP_TOOLCHAIN } : {}),
     rustc: identify("rustc", "--version", "--verbose"),
     cargo: identify("cargo", "--version"),
     cmake: identify("cmake", "--version"),

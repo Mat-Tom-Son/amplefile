@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import feedModule from "./mac-release-feed.cjs";
-import { macTarget } from "./mac-native/config.mjs";
+import { configuredTeam, macTarget } from "./mac-native/config.mjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 loadLocalReleaseEnvironment();
@@ -16,7 +16,7 @@ const expectedVersion = argumentValue("--version") || String(packageJson.version
 const expectedFeed = feedModule.macReleaseRepository(identity);
 const expectedOwner = expectedFeed.owner;
 const expectedRepo = expectedFeed.repo;
-const expectedTeamId = stringValue(process.env.AMPLEFILE_MAC_TEAM_ID) || "464JD5K8DC";
+const expectedTeamId = configuredTeam() || "464JD5K8DC";
 const infoPlist = join(appPath, "Contents", "Info.plist");
 const appUpdatePath = join(appPath, "Contents", "Resources", "app-update.yml");
 

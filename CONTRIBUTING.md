@@ -4,24 +4,31 @@ This branch builds the GPUI and Rust preview. See [AGENTS.md](AGENTS.md) for rep
 
 ## Prerequisites
 
-Install Git, a Rust toolchain that supports edition 2024 and the versions in `Cargo.lock`, Cargo, and the platform's C toolchain. On Fedora, the desktop uses Fontconfig, FreeType, xkbcommon, xkbcommon-x11, Xcursor, Xfixes, Xrandr and Vulkan. Build-time development packages provide linker files and headers. Use Xvfb and a private session bus for headless Linux window checks. The release comparison and packaging tooling have additional requirements. [Linux build and package guide](docs/native-linux.md)
+Install Git, Python 3.9 or later, a Rust toolchain that supports edition 2024 and the versions in `Cargo.lock`, Cargo, and the platform's C toolchain. On Fedora, the desktop uses Fontconfig, FreeType, xkbcommon, xkbcommon-x11, Xcursor, Xfixes, Xrandr and Vulkan. Build-time development packages provide linker files and headers. Use Xvfb and a private session bus for headless Linux window checks. The release comparison and packaging tooling have additional requirements. [Linux build and package guide](docs/native-linux.md)
 
 For Apple silicon, [prepare the native Mac toolchain](docs/native-macos.md#prepare-the-mac). The [development build](docs/native-rust.md#build-the-apple-silicon-preview) runs alongside the installed app. Signed releases follow the [Mac release runbook](docs/macos-release.md).
 
 ## First run
 
+Fetch the [pinned reader models](resources/reader-models/manifest.json) and build before changing the home and cache directories. Run the example from the repository root in a disposable shell.
+
 ```sh
+set -e
+python3 scripts/fetch-reader-models.py
 cargo build --locked --workspace -j 3
-mkdir -p target/contributor-fixture/{home,folder,config,data,cache}
-export HOME="$PWD/target/contributor-fixture/home"
-export XDG_CONFIG_HOME="$PWD/target/contributor-fixture/config"
-export XDG_DATA_HOME="$PWD/target/contributor-fixture/data"
-export XDG_CACHE_HOME="$PWD/target/contributor-fixture/cache"
-export AMPLEFILE_DESKTOP_STATE_DIR="$PWD/target/contributor-fixture/profile"
-target/debug/amplefile-desktop "$PWD/target/contributor-fixture/folder"
+fixture=$(mktemp -d /tmp/af-dev.XXXXXX)
+fixture=$(cd "$fixture" && pwd -P)
+export HOME="$fixture/home"
+export XDG_CONFIG_HOME="$fixture/config"
+export XDG_DATA_HOME="$fixture/data"
+export XDG_CACHE_HOME="$fixture/cache"
+export AMPLEFILE_DESKTOP_STATE_DIR="$fixture/profile"
+export AMPLEFILE_CLI_STATE_DIR="$fixture/profile"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$fixture/folder"
+target/debug/amplefile-desktop "$fixture/folder"
 ```
 
-Keep these exports in a disposable shell. For integration checks that change desktop preferences or access a credential service, start a private D-Bus session as well. Use the same profile export for the bundled CLI, built as `target/debug/amplefile` and installed as `amplefile-native`.
+Use the same profile for `target/debug/amplefile`. On Linux, use a private D-Bus session for integration checks that change desktop preferences or access a credential service. On macOS, the temporary home still shares the login Keychain. Return to your regular shell before running Cargo again.
 
 ## Find the right part of the project
 
@@ -31,7 +38,7 @@ Keep these exports in a disposable shell. For integration checks that change des
 | Folder rules and portable data | `crates/amplefile-core`, [Product model](docs/product-model.md) |
 | Turns, harnesses, requests, Automations | `crates/amplefile-engine`, [Collaboration contract](docs/collaboration-contract.md) |
 | CLI, IPC, receipts and desktop lifetime | `crates/amplefile-cli`, `crates/amplefile-host`, [CLI guide](docs/amplefile-agent-and-cli.md#rust-preview) |
-| OS integration and Linux packages | `crates/amplefile-platform`, `packaging/native`, [Linux guide](docs/native-linux.md) |
+| OS integration and packages | `crates/amplefile-platform`, `packaging/native`, [Linux guide](docs/native-linux.md), [Mac guide](docs/native-macos.md) |
 
 ## Check your change
 

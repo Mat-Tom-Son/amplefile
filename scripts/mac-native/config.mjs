@@ -56,10 +56,14 @@ export function macAssetTarget(directory, channel, env = process.env, arch = pro
   return { ...target, app };
 }
 
+export function configuredTeam(env = process.env) {
+  return (env.AMPLEFILE_MAC_TEAM_ID || env.APPLE_TEAM_ID || "").trim();
+}
+
 export function signing(channel, env = process.env) {
   if (channel === "smoke") return { signer: "-", team: "" };
   if (channel !== "distribution" && channel !== "candidate") throw new Error("Unknown Mac signing mode.");
-  const team = (env.AMPLEFILE_MAC_TEAM_ID || env.APPLE_TEAM_ID || "").trim();
+  const team = configuredTeam(env);
   const identityName = (env.AMPLEFILE_MAC_SIGN_IDENTITY || env.CSC_NAME || "").trim();
   if (!/^[A-Z0-9]{10}$/.test(team) || !identityName || !identityName.endsWith(`(${team})`)) {
     throw new Error("Set a Developer ID Application identity and its matching AMPLEFILE_MAC_TEAM_ID.");
@@ -73,7 +77,7 @@ export function signing(channel, env = process.env) {
 export function nativeEnvironment(channel, env = process.env) {
   const { signer, team } = channel === "development" ? {} : signing(channel, env);
   const keys = ["HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "DEVELOPER_DIR",
-    "CARGO_HOME", "RUSTUP_HOME", "XDG_CACHE_HOME", "AMPLEFILE_READER_MODEL_CACHE"];
+    "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "XDG_CACHE_HOME", "AMPLEFILE_READER_MODEL_CACHE"];
   const result = Object.fromEntries(keys.flatMap((key) => env[key] ? [[key, env[key]]] : []));
   return {
     ...result, MACOSX_DEPLOYMENT_TARGET: minimum.macOS,

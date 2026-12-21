@@ -16,8 +16,12 @@ MANIFEST = ROOT / "resources/reader-models/manifest.json"
 
 
 def digest(path):
+    # The Python provided by Apple's command line tools can predate 3.11.
+    checksum = hashlib.sha256()
     with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+        while chunk := file.read(1024 * 1024):
+            checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def model_cache():

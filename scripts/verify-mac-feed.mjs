@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import yaml from "js-yaml";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
@@ -37,21 +39,53 @@ export async function readPublicUpdateFeed({ feed, fetch = globalThis.fetch }) {
     );
   }
 
-  let metadata;
+  let contents;
   try {
-    metadata = await request(fetch, `${base}/download/${tag}/latest-mac.yml`, "*/*");
+    contents = await request(fetch, `${base}/download/${tag}/latest-mac.yml`, "*/*", true);
   } catch (error) {
     throw new Error(`${feed.slug} serves ${tag} as its latest release, and it has no latest-mac.yml: an installed copy fails its update check. ${error.message}`);
   }
-  const version = scalar(metadata, "version");
-  const path = scalar(metadata, "path");
-  if (!version || !path) throw new Error(`latest-mac.yml in ${feed.slug} ${tag} names no version or update archive.`);
-  return { feed: feed.slug, tag, version, path, downloadUrl: `${base}/download/${tag}/${path.replace(/ /g, "-")}` };
+  const update = yaml.load(contents.toString("utf8"), { schema: yaml.JSON_SCHEMA });
+  const { version, path } = update ?? {};
+  if (typeof version !== "string" || !version || typeof path !== "string" || !path) {
+    throw new Error(`latest-mac.yml in ${feed.slug} ${tag} names no version or update archive.`);
+  }
+  return {
+    feed: feed.slug, tag, version, path, downloadUrl: `${base}/download/${tag}/${path.replace(/ /g, "-")}`,
+    metadata: { update, bytes: contents.length, sha256: createHash("sha256").update(contents).digest("hex") },
+  };
+}
+
+// The native manifest pins the published YAML and both archive sizes.
+// Match what was actually served, then validate the Electron download choices.
+function verifyPublishedMetadata(manifest, metadata, zip) {
+  const artifact = (name) => {
+    const entries = manifest.artifacts.filter(item => item.name === name);
+    if (entries.length !== 1 || !Number.isSafeInteger(entries[0].bytes) || entries[0].bytes <= 0) {
+      throw new Error(`The release manifest needs one complete ${name} entry.`);
+    }
+    return entries[0];
+  };
+  const yamlEntry = artifact("latest-mac.yml");
+  if (metadata?.sha256 !== yamlEntry.sha256 || metadata?.bytes !== yamlEntry.bytes) {
+    throw new Error("The served latest-mac.yml does not match the release manifest.");
+  }
+  const archive = ({ name, bytes }) => {
+    const sha512 = metadata.update.files?.find?.(item => item?.url === name)?.sha512;
+    if (typeof sha512 !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(sha512)) {
+      throw new Error(`latest-mac.yml has no valid SHA-512 for ${name}.`);
+    }
+    return { url: name, size: bytes, sha512 };
+  };
+  metadataModule.verifyMacUpdateMetadata(metadata.update, {
+    version: manifest.version, zip: archive(zip), dmg: archive(artifact(zip.name.replace(/\.zip$/, ".dmg"))),
+    releaseBuild: true, minimum: metadataModule.nativeMinimumMacVersion,
+  });
 }
 
 // Check the unversioned endpoint used by the Rust app separately. GitHub's
 // latest pointer and Electron's tag-specific metadata must describe one ZIP.
-export async function readNativeUpdateFeed({ feed, served, productName, fetch = globalThis.fetch }) {
+export async function readNativeUpdateFeed({ feed, served, productName, requireNative = false, fetch = globalThis.fetch }) {
   const base = `https://github.com/${feed.owner}/${feed.repo}/releases`;
   const manifest = JSON.parse(await request(fetch, `${base}/latest/download/${productName}-mac-release-manifest.json`, "*/*"));
   const { version, runtime, minimumSystemVersion } = manifest;
@@ -66,22 +100,18 @@ export async function readNativeUpdateFeed({ feed, served, productName, fetch = 
     || zips[0].bytes <= 0 || !/^[a-f0-9]{64}$/.test(zips[0].sha256)) {
     throw new Error("The native release manifest and installed Mac update feed disagree.");
   }
-  if (runtime === undefined && minimumSystemVersion === undefined) return { runtime: "electron", archive: zips[0] };
+  if (!requireNative && runtime === undefined && minimumSystemVersion === undefined) return { runtime: "electron", archive: zips[0] };
   if (runtime !== "rust" || minimumSystemVersion !== metadataModule.nativeMinimumMacVersion.macOS) {
     throw new Error("The Mac release has the wrong runtime or minimum OS.");
   }
+  verifyPublishedMetadata(manifest, served.metadata, zips[0]);
   return { runtime, minimumSystemVersion, archive: zips[0] };
 }
 
-async function request(fetch, url, accept) {
+async function request(fetch, url, accept, binary = false) {
   const response = await fetch(url, { headers: { Accept: accept }, redirect: "follow", signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
-  return response.text();
-}
-
-function scalar(source, key) {
-  const match = source.match(new RegExp(`^${key}:\\s*(.+?)\\s*$`, "m"));
-  return match?.[1]?.replace(/^['"]|['"]$/g, "") ?? "";
+  return binary ? Buffer.from(await response.arrayBuffer()) : response.text();
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -94,11 +124,17 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const feed = macReleaseRepository(identity);
   const expectedVersion = argument("--version");
   try {
+    if (process.argv.includes("--version") && !expectedVersion) throw new Error("Supply a version after --version.");
     const served = await readPublicUpdateFeed({ feed });
     if (expectedVersion && served.version !== expectedVersion) {
       throw new Error(`${served.feed} offers ${served.version} (${served.tag}); expected ${expectedVersion}.`);
     }
-    const release = await readNativeUpdateFeed({ feed, served, productName: identity.productName });
+    const checkout = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
+    // A prior installed Electron release remains inspectable. A release of
+    // this checkout must explicitly identify the Rust runtime and OS floor.
+    const release = await readNativeUpdateFeed({
+      feed, served, productName: identity.productName, requireNative: served.version === checkout.version,
+    });
     console.log(`${served.feed} offers ${identity.productName} ${served.version} from ${served.tag}.`);
     console.log(`Update archive: ${served.downloadUrl}`);
     console.log(`The ${release.runtime} release manifest names the same ZIP (${release.archive.bytes} bytes, SHA-256 ${release.archive.sha256}).`);

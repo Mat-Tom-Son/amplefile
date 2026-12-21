@@ -11,17 +11,18 @@ Returning to Info during the same session shows the last suggestions for that fo
 On Fedora x86_64, GPUI uses the platform's Vulkan driver and Wayland or X11. Building it needs the development libraries for Fontconfig, FreeType, xkbcommon, xkbcommon-x11, Xcursor, Xfixes, and Xrandr, plus the usual Rust and C build toolchains. Build the desktop, Engine and CLI into the same directory. The full Smart Search configuration also uses the separate document reader, embedding worker and model assets. The window locates its Engine there and the Engine supplies that directory's CLI to Workers.
 
 ```sh
-cargo build --locked --workspace
-target/debug/amplefile-desktop "$HOME/Documents"
-```
-
-To try connecting folders and starting Chats with a disposable profile, open another terminal in the checkout with the same state directory exported.
-
-```sh
-scratch=$(mktemp -d)
+python3 scripts/fetch-reader-models.py
+cargo build --locked --workspace -j 3
+scratch=$(mktemp -d /tmp/af-dev.XXXXXX)
 export AMPLEFILE_DESKTOP_STATE_DIR="$scratch/profile"
+export AMPLEFILE_CLI_STATE_DIR="$scratch/profile"
 mkdir "$scratch/Test folder"
 target/debug/amplefile-desktop "$scratch/Test folder" &
+```
+
+Once the window opens, connect the disposable folder from the same shell.
+
+```sh
 target/debug/amplefile connected-folders register --path "$scratch/Test folder" --json
 target/debug/amplefile connected-folders list --json
 ```
@@ -648,7 +649,9 @@ The Mac helper reads and writes complete messages without a fixed byte cutoff on
 
 The following instructions build the development profile. Use the [native packaging lanes](native-macos.md#choose-a-build) to qualify an installer or a signed candidate.
 
-Use an arm64 shell with full Xcode selected, CMake, Python 3 and Rust with Cargo on the path. This build was checked with Rust 1.100.1. GPUI compiles Metal shaders at runtime. The model directory below comes from a local Mac installation of AmpleFile. The packager checks the model digest and copies the model and licenses into the preview.
+Use an arm64 shell with full Xcode selected, CMake, Python 3.9 or later and Rust with Cargo on the path. This build was checked with Rust 1.100.1. GPUI compiles Metal shaders at runtime.
+
+Use Node 24 and npm 11.16.0 or later to prepare the Smart Search model. The command downloads the pinned weights into `out/index-model` and verifies them. To reuse a local copy, set `AMPLEFILE_INDEX_MODEL_SOURCE` to the full path of the GGUF file first. The packager checks the weights again and includes the licenses from this checkout.
 
 ```sh
 set -e
@@ -657,10 +660,14 @@ export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
 cargo fetch --locked --target aarch64-apple-darwin
 python3 scripts/fetch-reader-models.py
-cargo build --release --workspace --locked --offline \
+npm run desktop:index-model
+cargo build --release --workspace --locked --offline -j 3 \
   --features amplefile-core/llama-cpp-2 --bins --example local_candidate --example local_macos
-models="/Applications/AmpleFile.app/Contents/Resources/index-model"
 out=$(mktemp -d "${TMPDIR:-/tmp}/amplefile-build.XXXXXX")
+models="$out/index-model"
+cp -R resources/index-model "$models"
+weights=$(node -p 'require("./src/shared/index-embedding-model.json").file')
+cp "out/index-model/$weights" "$models/"
 bundle=$(target/release/examples/local_candidate target/release "$models" "$out")
 app=$(target/release/examples/local_macos "$bundle" "$out")
 codesign --verify --deep --strict "$app"
@@ -670,7 +677,7 @@ printf '%s\n' "$app"
 By default the result is ad hoc signed for local testing. To give the standalone helper a consistent local signing identity, append `--sign-development-helper` to the `local_macos` command. This requires a usable, unambiguous Apple Development identity. Only the helper uses that identity. The outer app and Engine remain ad hoc signed. The app version comes from the Rust workspace. The [packaging notes](../benchmarks/native/packages/README.md#apple-silicon) describe the Engine and helper checks. Quit any running Rust preview before opening a new build. For an isolated window and CLI session, run the following in the same shell.
 
 ```sh
-scratch=$(mktemp -d)
+scratch=$(mktemp -d /private/tmp/af-dev.XXXXXX)
 scratch=$(cd "$scratch" && pwd -P)
 mkdir -p "$scratch/home/Documents/Sample"
 export AMPLEFILE_DESKTOP_STATE_DIR="$scratch/profile"
@@ -686,7 +693,7 @@ open -n -a "$app" --env "HOME=$scratch/home" \
 
 Each Mac window uses its view’s display link. Once input, callbacks and animation finish, the link pauses until the next update. Run `cargo run --locked --offline -p amplefile-desktop --example frame-wake` in a graphical session to check this behavior. Leave the probe visible and untouched while it tests nested callbacks, window refresh, view updates and animation after quiet intervals. It closes when finished.
 
-For the workspace tests, set `TMPDIR` to a short, private, physical path such as the result of `cd "$(mktemp -d)" && pwd -P`. The system temporary directory often starts with the symlink `/var`. Set `AMPLEFILE_TEST_SECOND_VOLUME` to a writable scratch directory on a separate mounted filesystem for cross-volume moves, forced interruptions, metadata checks and managed folder recovery. A disposable 256 MiB APFS disk image works. Keep Cargo’s build cache and reader model cache available if using a separate test home.
+For the workspace tests, set `TMPDIR` to a short, private, physical path such as the result of `mktemp -d /private/tmp/af-test.XXXXXX`. The system temporary directory often starts with the symlink `/var`. Set `AMPLEFILE_TEST_SECOND_VOLUME` to a writable scratch directory on a separate mounted filesystem for cross-volume moves, forced interruptions, metadata checks and managed folder recovery. A disposable 256 MiB APFS disk image works. Keep Cargo’s build cache and reader model cache available if using a separate test home.
 
 ## Build a complete local Fedora bundle
 

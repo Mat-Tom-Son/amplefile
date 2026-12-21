@@ -19,6 +19,14 @@ FETCHER = runpy.run_path(ROOT / "scripts/fetch-reader-models.py")
 
 
 class ReaderModelInputs(unittest.TestCase):
+    def test_model_digest_reads_the_entire_file_on_python_39(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "weights"
+            for contents in (b"", bytes(range(256)) * 4096 + b"end"):
+                path.write_bytes(contents)
+                with patch.object(hashlib, "file_digest", None, create=True):
+                    self.assertEqual(FETCHER["digest"](path), hashlib.sha256(contents).hexdigest())
+
     def test_cache_defaults_and_override(self):
         with tempfile.TemporaryDirectory() as tmp:
             scratch = Path(tmp)
