@@ -66,6 +66,40 @@ impl FolderPanel {
     }
 }
 
+// Every transcript watcher and the request journal refresh the same list.
+// A window needs one read per burst, plus one more if a write arrives after
+// that read started. Explicit navigation and Agent loads still start at once.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) enum ChatRefresh {
+    #[default]
+    Idle,
+    Scheduled,
+    Reading,
+    ChangedDuringRead,
+}
+
+impl ChatRefresh {
+    fn schedule(&mut self) -> bool {
+        match self {
+            Self::Idle => {
+                *self = Self::Scheduled;
+                true
+            }
+            Self::Reading => {
+                *self = Self::ChangedDuringRead;
+                false
+            }
+            Self::Scheduled | Self::ChangedDuringRead => false,
+        }
+    }
+
+    fn finish(&mut self) -> bool {
+        let again = *self == Self::ChangedDuringRead;
+        *self = if again { Self::Scheduled } else { Self::Idle };
+        again
+    }
+}
+
 impl FileManager {
     pub fn toggle_automation_list(&mut self, cx: &mut Context<Self>) {
         self.inspector.folder_panel.templates_collapsed =
@@ -81,6 +115,31 @@ impl FileManager {
 
     pub fn read_sidebar_chats(&mut self, force: bool, cx: &mut Context<Self>) {
         self.scan_sidebar_chats(force, cx).detach();
+    }
+
+    fn schedule_chat_refresh(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        if !self.sidebar.chat_refresh.schedule() {
+            return;
+        }
+        cx.spawn(async move |view, cx| {
+            loop {
+                cx.background_executor().timer(delay).await;
+                let Ok(scan) = view.update(cx, |v, cx| {
+                    v.sidebar.chat_refresh = ChatRefresh::Reading;
+                    v.scan_sidebar_chats(true, cx)
+                }) else {
+                    break;
+                };
+                scan.await;
+                if !view
+                    .update(cx, |v, _| v.sidebar.chat_refresh.finish())
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     pub(super) fn scan_sidebar_chats(
@@ -201,13 +260,13 @@ impl FileManager {
                     }
                     for (folder, events) in added {
                         let watch = cx.spawn(async move |view, cx| {
-                            while events.changed_children().await.is_ok() {
-                                cx.background_executor()
-                                    .timer(Duration::from_millis(80))
-                                    .await;
+                            while let Ok(paths) = events.changed_children().await {
+                                if paths.is_some_and(|p| p.is_empty()) {
+                                    continue;
+                                }
                                 if view
                                     .update(cx, |v, cx| {
-                                        v.read_sidebar_chats(true, cx);
+                                        v.schedule_chat_refresh(Duration::from_millis(80), cx);
                                     })
                                     .is_err()
                                 {
@@ -250,11 +309,10 @@ impl FileManager {
                                     continue;
                                 }
                                 // Batch journal writes from the same admission or settle.
-                                cx.background_executor()
-                                    .timer(Duration::from_millis(175))
-                                    .await;
                                 if view
-                                    .update(cx, |v, cx| v.read_sidebar_chats(true, cx))
+                                    .update(cx, |v, cx| {
+                                        v.schedule_chat_refresh(Duration::from_millis(175), cx)
+                                    })
                                     .is_err()
                                 {
                                     break;
@@ -388,5 +446,30 @@ impl FileManager {
         }
         self.chat.input.update(cx, |s, cx| s.set_value(text, w, cx));
         self.send(w, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ChatRefresh;
+
+    #[test]
+    fn simultaneous_watches_share_a_read_and_an_edit_during_it_gets_one_more() {
+        let mut queue = ChatRefresh::default();
+        assert!(queue.schedule());
+        for _ in 0..64 {
+            assert!(!queue.schedule());
+        }
+        assert_eq!(queue, ChatRefresh::Scheduled);
+        queue = ChatRefresh::Reading;
+        for _ in 0..64 {
+            assert!(!queue.schedule());
+        }
+        assert!(queue.finish());
+        assert!(!queue.schedule());
+        queue = ChatRefresh::Reading;
+        assert!(!queue.finish());
+        assert_eq!(queue, ChatRefresh::Idle);
+        assert!(queue.schedule());
     }
 }
