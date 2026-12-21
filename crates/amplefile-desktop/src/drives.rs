@@ -1,5 +1,6 @@
 pub(super) mod capacity;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg_attr(target_os = "macos", path = "drives/mac_monitor.rs")]
 mod monitor;
 
 use super::*;
@@ -14,7 +15,7 @@ pub(super) struct DriveInventory {
     refresh: Sender<()>,
     ejecting: bool,
     pending: RefCell<HashMap<(String, PathBuf), bool>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     _monitors: monitor::Monitors,
 }
 
@@ -34,7 +35,7 @@ impl DriveInventory {
         if !cx.has_global::<Self>() {
             let (refresh, events) = async_channel::bounded(1);
             let _ = refresh.try_send(());
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             let monitors = monitor::Monitors::start(refresh.clone(), cx);
             cx.set_global(Self {
                 rows: Vec::new(),
@@ -43,10 +44,10 @@ impl DriveInventory {
                 refresh: refresh.clone(),
                 ejecting: false,
                 pending: RefCell::new(HashMap::new()),
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 _monitors: monitors,
             });
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             App::on_app_quit(cx, |cx| {
                 drop(cx.remove_global::<DriveInventory>());
                 async {}

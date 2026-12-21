@@ -1,16 +1,14 @@
 //! Sample AppKit before the first paint. Notifications may arrive during an
 //! AppKit callback, so coalesce them and let GPUI refresh on its next turn.
 use super::Device;
-use async_channel::Sender;
-use block2::RcBlock;
-use gpui::{App, Subscription};
-use objc2::{MainThreadMarker, rc::Retained};
+use crate::mac_notifications::observe;
+use gpui::App;
+use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSColor, NSColorSpace, NSSystemColorsDidChangeNotification, NSWorkspace,
     NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
 };
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSNotificationName};
-use std::ptr::NonNull;
+use objc2_foundation::NSNotificationCenter;
 
 pub(super) fn current() -> Device {
     let Some(_main) = MainThreadMarker::new() else {
@@ -33,25 +31,6 @@ pub(super) fn current() -> Device {
         // GPUI reports the appearance of the active window.
         prefers_light: None,
     }
-}
-
-fn observe(
-    center: Retained<NSNotificationCenter>,
-    name: &NSNotificationName,
-    changed: Sender<()>,
-) -> Subscription {
-    let notify = RcBlock::new(move |_: NonNull<NSNotification>| {
-        let _ = changed.try_send(());
-    });
-    // SAFETY: The callback captures only a thread-safe sender and touches
-    // neither the notification object nor AppKit on the posting thread.
-    let token = unsafe {
-        center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &notify)
-    };
-    Subscription::new(move || {
-        // SAFETY: This is the token returned by this center, removed once.
-        unsafe { center.removeObserver((*token).as_ref()) }
-    })
 }
 
 pub(super) fn watch(cx: &mut App) {
@@ -84,29 +63,4 @@ pub(super) fn watch(cx: &mut App) {
         }
     })
     .detach();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use objc2_foundation::ns_string;
-
-    #[test]
-    fn display_notifications_are_coalesced_and_stop_after_unsubscribe() {
-        let center = NSNotificationCenter::new();
-        let name = ns_string!("AmpleFileDisplayTest");
-        let (send, receive) = async_channel::bounded(1);
-        let observer = observe(center.clone(), name, send);
-        // SAFETY: Private test center, static notification name, no payload.
-        let post = || unsafe { center.postNotificationName_object(name, None) };
-        post();
-        post();
-        assert_eq!(receive.try_recv(), Ok(()));
-        assert_eq!(receive.try_recv(), Err(async_channel::TryRecvError::Empty));
-        post();
-        assert_eq!(receive.try_recv(), Ok(()));
-        drop(observer);
-        post();
-        assert!(receive.try_recv().is_err());
-    }
 }

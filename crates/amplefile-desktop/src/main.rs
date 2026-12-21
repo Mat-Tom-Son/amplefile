@@ -61,6 +61,8 @@ mod linux_picker;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(target_os = "macos")]
+mod mac_notifications;
+#[cfg(target_os = "macos")]
 mod mac_updates;
 mod menus;
 mod models;
