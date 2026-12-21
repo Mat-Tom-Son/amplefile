@@ -23,7 +23,7 @@ impl Example {
         disk::write(parent.join("outside"), b"original")?;
         let mut stage = Stage::for_copy(&root_dir(&parent)?)?;
         let path = parent.join(&stage.name);
-        let watch = Watch::mark(&state, &parent, &stage)?;
+        let watch = Watch::mark(&state, &parent, &mut stage)?;
         let nested = path.join("album");
         disk::create_dir(&nested)?;
         let child = child_dir(&stage.dir, "album")?;
@@ -63,6 +63,21 @@ impl Example {
     fn recover(&self) -> crate::CoreResult<usize> {
         recover_interrupted_copies(&self.state)
     }
+}
+
+#[test]
+fn a_finished_stage_releases_its_lock_before_a_child_executes() -> crate::CoreResult<()> {
+    let mut example = Example::new()?;
+    // A child between fork and exec still has the same open file description.
+    // A duplicate models that interval without relying on thread scheduling.
+    let inherited = example.held.as_ref().unwrap().dir.try_clone()?;
+    assert_eq!(example.recover()?, 0, "the live copy is still protected");
+    example.release();
+    assert_eq!(example.recover()?, 1);
+    assert!(!example.path.exists());
+    assert_eq!(example.count()?, 0);
+    drop(inherited);
+    Ok(())
 }
 
 #[test]
@@ -160,8 +175,8 @@ fn a_local_or_reachable_stage_never_leaves_a_recovery_note() -> crate::CoreResul
     let path = temp.path();
     let parent = root_dir(path)?;
     let mut stage = Stage::for_copy(&parent)?;
-    assert!(Watch::start(path, path, &stage)?.is_none());
-    Watch::mark(path, path, &stage)?.interrupted(&mut stage, false)?;
+    assert!(Watch::start(path, path, &mut stage)?.is_none());
+    Watch::mark(path, path, &mut stage)?.interrupted(&mut stage, false)?;
     assert!(!path.join(&stage.name).exists());
     assert!(!path.join(STORE).exists());
     drop(stage);
@@ -319,7 +334,7 @@ fn a_new_copy_can_reclaim_an_earlier_batch_on_a_second_apfs_volume() -> crate::C
     assert!(!same_mount(&parent, &input)?);
     let mut stage = Stage::for_copy(&parent)?;
     let path = disk.path().join(&stage.name);
-    let watch = Watch::start(&state, disk.path(), &stage)?
+    let watch = Watch::start(&state, disk.path(), &mut stage)?
         .expect("the disposable APFS volume must support private staging");
     let stats = FileSync::batch(&stage.dir, |sync| {
         let policy = CopyPolicy {
@@ -353,6 +368,7 @@ fn a_new_copy_can_reclaim_an_earlier_batch_on_a_second_apfs_volume() -> crate::C
         assert!(!path.exists());
         Ok(())
     })?;
+    assert!(next.copy_lock.is_none(), "a finished batch needs no lock");
     assert_eq!(disk::read(source.join("first"))?, b"original");
     assert_eq!(disk::read_dir(state.join(STORE))?.count(), 0);
     Ok(())

@@ -61,6 +61,11 @@ impl Stage {
             self.verify_location()?;
             Ok(result)
         });
+        if result.is_ok() {
+            // Only interrupted copies can carry a recovery record. A transfer
+            // may hold many successfully staged items until publication.
+            self.copy_lock = None;
+        }
         result.map_err(|error| {
             if let Some(watch) = watch {
                 let disconnected =

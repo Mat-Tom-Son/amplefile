@@ -189,6 +189,7 @@ pub fn create_entry(
 // symlinks and non-UTF-8 names inside a copied folder, are handled by fd.
 pub(crate) struct Stage {
     cleanup_note: Option<(OwnedFd, String)>,
+    copy_lock: Option<interrupted::CopyLock>,
     pub(crate) preserve: bool,
     parent: OwnedFd,
     pub(crate) name: String,
@@ -200,6 +201,7 @@ impl Stage {
         fs::mkdirat(parent, name.as_str(), Mode::from_raw_mode(0o700))?;
         Ok(Self {
             cleanup_note: None,
+            copy_lock: None,
             preserve: false,
             parent: rustix::io::dup(parent)?,
             dir: child_dir(parent, &name)?,

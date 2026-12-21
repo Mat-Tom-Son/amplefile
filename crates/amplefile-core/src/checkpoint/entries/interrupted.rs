@@ -79,6 +79,25 @@ impl Witness {
     }
 }
 
+/// Keep a private stage locked through cleanup. A child between fork and
+/// exec shares the open file description, so closing our last descriptor
+/// alone cannot reliably release the lock.
+pub(super) struct CopyLock(File);
+
+impl CopyLock {
+    fn acquire(dir: &OwnedFd) -> crate::CoreResult<Self> {
+        let file = File::from(dir.try_clone()?);
+        fs::flock(&file, FlockOperation::NonBlockingLockExclusive)?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for CopyLock {
+    fn drop(&mut self) {
+        let _ = rustix::io::retry_on_intr(|| fs::flock(&self.0, FlockOperation::Unlock));
+    }
+}
+
 pub(super) struct Watch<'a> {
     state: &'a Path,
     note: Note,
@@ -89,7 +108,7 @@ impl<'a> Watch<'a> {
     pub(super) fn start(
         state: &'a Path,
         path: &Path,
-        stage: &Stage,
+        stage: &mut Stage,
     ) -> crate::CoreResult<Option<Self>> {
         if !local_apfs(&stage.dir) || !path.is_absolute() {
             return Ok(None);
@@ -104,12 +123,12 @@ impl<'a> Watch<'a> {
         Self::mark(state, path, stage).map(Some)
     }
 
-    fn mark(state: &'a Path, path: &Path, stage: &Stage) -> crate::CoreResult<Self> {
-        fs::flock(&stage.dir, FlockOperation::NonBlockingLockExclusive)?;
+    fn mark(state: &'a Path, path: &Path, stage: &mut Stage) -> crate::CoreResult<Self> {
+        let lock = CopyLock::acquire(&stage.dir)?;
         stage.verify_location()?;
         let marker = *uuid::Uuid::new_v4().as_bytes();
-        let dir = File::from(rustix::io::dup(&stage.dir)?);
-        dir.set_xattr(MARKER, &marker)?;
+        lock.0.set_xattr(MARKER, &marker)?;
+        stage.copy_lock = Some(lock);
         Ok(Self {
             state,
             witness: Witness::default(),
@@ -271,15 +290,14 @@ impl Note {
         if !same_mount(&parent, &dir)? {
             return Err(changed_stage());
         }
-        fs::flock(&dir, FlockOperation::NonBlockingLockExclusive)?;
-        let handle = File::from(rustix::io::dup(&dir)?);
+        let lock = CopyLock::acquire(&dir)?;
         let verify = || -> crate::CoreResult<()> {
             let held = fs::fstat(&dir)?;
             let named = fs::statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
             if held.st_ino != self.stage_id
                 || held.st_dev != named.st_dev
                 || held.st_ino != named.st_ino
-                || handle.get_xattr(MARKER)?.as_deref() != Some(&self.marker[..])
+                || lock.0.get_xattr(MARKER)?.as_deref() != Some(&self.marker[..])
             {
                 return Err(changed_stage());
             }
