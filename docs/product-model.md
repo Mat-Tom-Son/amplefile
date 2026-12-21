@@ -226,7 +226,11 @@ other surface.
   answering (a share whose server has gone) stays in the list without its
   space, and the host does not ask it again until it has answered. The host
   reads this computer's own list of mounted drives; nothing about a drive
-  leaves it.
+  leaves it. In the native Mac window, a tab on a uniquely identified
+  local drive can also follow an external rename to the same ordinary
+  folder. If that drive disappears or a different one takes its name,
+  the tab opens the home folder. No Connected Folder registration moves
+  with a drive rename. See [Mac window behavior](native-macos.md).
 - **Trash:** the sidebar's **Trash** shows the computer's Trash in the list
   area: what was moved to the Trash from any app, this window's Standard
   Folders and other folders included, with Name, Original Location, Date

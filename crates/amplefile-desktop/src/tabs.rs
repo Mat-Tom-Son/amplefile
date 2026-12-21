@@ -2,11 +2,12 @@
 mod chat_menu;
 mod folder_drafts;
 mod labels;
+#[cfg(target_os = "macos")]
+mod mounts;
 mod session;
 mod strip;
 pub(crate) use session::SavedView;
 use session::{SavedPlace, SavedTab, SavedTabs, hidden_files_path};
-use std::os::unix::ffi::OsStrExt;
 use strip::DropSide;
 pub(crate) use strip::FolderTabStrip;
 pub(super) mod release;
@@ -210,6 +211,8 @@ impl FileTabs {
             active_connected_folder: Rc::new(RefCell::new(saved.active_connected_folder)),
         };
         view.activate_with_selection(active, selected, window, cx);
+        #[cfg(target_os = "macos")]
+        view.observe_mounts(window, cx);
         view
     }
     fn tabs_changed(&mut self, cx: &App) {
@@ -288,6 +291,12 @@ impl FileTabs {
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
                 manager.chat.drafts.restore_folders(folder_drafts);
+                #[cfg(target_os = "macos")]
+                {
+                    manager.nav.volume = saved.volume.clone();
+                    manager.nav.restoring_volumes =
+                        saved.pending_volumes(drives::mounts::Inventory::current(cx).is_some());
+                }
                 manager.nav.active_connected_folder = self.active_connected_folder.clone();
                 manager.browser.hidden = self.hidden;
                 manager.nav.tab_strip = Some(self.strip.clone());
@@ -432,11 +441,7 @@ impl FileTabs {
                 saved.back.retain(|p| p.read().is_some_and(|p| keep(&p)));
                 saved.forward.retain(|p| p.read().is_some_and(|p| keep(&p)));
                 if saved.special().is_none() && belongs(&saved.path()) {
-                    saved.location = fallback.as_os_str().as_bytes().to_vec();
-                    saved.view = SavedView {
-                        panel: saved.view.panel,
-                        ..Default::default()
-                    };
+                    saved.redirect(&fallback, cx);
                 }
             }
         }
@@ -510,10 +515,7 @@ impl FileTabs {
                     .forward
                     .retain(|place| place.read().is_some_and(|p| keep(&p)));
                 if saved.special().is_none() && belongs(&saved.path()) {
-                    saved.location = fallback.as_os_str().as_bytes().to_vec();
-                    saved.view.selected.clear();
-                    saved.view.offset = [0., 0.];
-                    saved.view.query = None;
+                    saved.redirect(&fallback, cx);
                 }
             }
         }
@@ -602,6 +604,8 @@ impl FileTabs {
                 saved
             }
         };
+        #[cfg(target_os = "macos")]
+        let saved = saved.with_current_volume(cx);
         let index = self.active + 1;
         self.tabs.insert(index, Tab::from(saved));
         if behind {
@@ -662,18 +666,18 @@ impl FileTabs {
         for tab in &mut self.tabs {
             if let Some(manager) = &tab.view {
                 manager.update(cx, |view, cx| {
+                    view.nav.back.retain(keep);
+                    view.nav.forward.retain(keep);
                     if view.nav.special.is_none() && gone(&view.nav.path) {
-                        view.nav.back.clear();
-                        view.nav.forward.clear();
+                        view.nav.restoring = None;
+                        view.nav.reveal_on_load = None;
                         view.show_location(Location::Folder(fallback.to_owned()), w, cx);
-                    } else {
-                        view.nav.back.retain(keep);
-                        view.nav.forward.retain(keep);
                     }
                 });
-            } else if tab.saved.special().is_none() && gone(&tab.saved.path()) {
-                tab.saved = SavedTab::at(fallback);
             } else {
+                if gone(&tab.saved.path()) {
+                    tab.saved.redirect(fallback, cx);
+                }
                 let keep_saved = |saved: &SavedPlace| saved.read().as_ref().is_some_and(keep);
                 tab.saved.back.retain(keep_saved);
                 tab.saved.forward.retain(keep_saved);

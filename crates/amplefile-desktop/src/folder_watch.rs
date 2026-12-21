@@ -465,9 +465,31 @@ impl FileManager {
                 let root = path.clone();
                 let (revision, sort, descending, truncated, folder_sizes) = snapshot;
                 let full = full || truncated && changes.membership_changed;
+                // A rapid detach and replacement can generate file events
+                // before AppKit publishes the new volume inventory.
+                #[cfg(target_os = "macos")]
+                let volume = if root.starts_with("/Volumes") {
+                    view.update(w, |view, cx| {
+                        view.nav
+                            .volume
+                            .clone()
+                            .zip(drives::mounts::Inventory::current(cx))
+                    })
+                    .ok()
+                    .flatten()
+                } else {
+                    None
+                };
                 let work = w
                     .background_executor()
                     .spawn(async move {
+                        #[cfg(target_os = "macos")]
+                        if let Some((binding, mounts)) = volume
+                            && mounts.resolve(&binding, &root)
+                                != amplefile_platform::MacVolumeMatch::Here
+                        {
+                            return Ok(None);
+                        }
                         let rows = if full {
                             let mut entries = list_folder(&root, hidden)?;
                             sort.apply_with_sizes(&mut entries, descending, &folder_sizes);
@@ -475,11 +497,11 @@ impl FileManager {
                         } else {
                             Rows::Patch(read_listing_updates(changes.paths, hidden)?)
                         };
-                        Ok::<_, io::Error>(rows)
+                        Ok::<_, io::Error>(Some(rows))
                     })
                     .await;
                 if view
-                    .update(w, |v, cx| {
+                    .update_in(w, |v, w, cx| {
                         if v.nav.path != path
                             || v.browser.hidden != hidden
                             || v.nav.special.is_some()
@@ -494,11 +516,15 @@ impl FileManager {
                             first = true;
                             return;
                         }
-                        if full {
-                            v.nav.unavailable = work.is_err();
+                        // Let a complete reload reset selection, messages
+                        // and the folder context together on loss or return.
+                        if v.nav.unavailable || (full && work.is_err()) {
+                            v.load(w, cx);
+                            return;
                         }
                         match work {
-                            Ok(rows) => {
+                            Ok(None) => v.load(w, cx),
+                            Ok(Some(rows)) => {
                                 if let Rows::Patch(updates) = &rows
                                     && v.browser.entries.needs_refill(
                                         updates,

@@ -49,6 +49,10 @@ Only the native Squirrel.Mac, ReactiveObjC and Mantle frameworks are taken from 
 
 ## Appearance and accessibility
 
+The window title follows the folder, Recents or Trash in the front tab. Changing window width, opening Info or switching views keeps a visible file in place. If the selection is off screen, Icons preserves the part of the folder you were reading.
+
+[Drives](product-model.md#the-file-manager-window) refreshes when macOS reports a mount, a rename, an unmount or a wake. For a local volume that supplies a unique identifier, the saved tab keeps its mount path and a fingerprint of that identifier on this Mac. A live tab also checks the device. Reopening a tab can tolerate a new device number. A renamed volume is followed only to a verified ordinary folder on the same volume. A symlink, a different mounted filesystem or a Connected Folder registration prevents that automatic move. An absent or replaced drive returns the tab to the home folder. An ambiguous identity leaves the location unavailable with **Try Again**. Connecting a folder stays a separate action.
+
 The [window commands](product-model.md#windows) distinguish closing a tab from closing its window. In the View menu, Zoom In and Zoom Out scale file-window content. Use Actual Size (⌘0) to reset it. Window → Zoom changes the size of the window itself.
 
 In the Worker message box, macOS Accessibility reports the current insertion point and selected text. Setting the selection uses the current text and refuses to split a character or interrupt an active input method.

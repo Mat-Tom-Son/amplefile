@@ -143,7 +143,8 @@ fn take_submitted_form<T>(
 impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
         if self.browser.name_editor.busy
-            || (self.nav.special.is_some() && matches!(action, NameAction::Create { .. }))
+            || ((self.nav.special.is_some() || self.nav.unavailable)
+                && matches!(action, NameAction::Create { .. }))
             || crate::dialog::active(w, cx)
         {
             return;
@@ -559,7 +560,7 @@ impl FileManager {
         w: &Window,
         cx: &mut Context<Self>,
     ) {
-        if self.nav.special.is_some() || self.browser.name_editor.busy {
+        if self.nav.special.is_some() || self.nav.unavailable || self.browser.name_editor.busy {
             return;
         }
         let origin = self.nav.path.clone();
@@ -569,7 +570,7 @@ impl FileManager {
             let result = read.await;
             let _ = view.update_in(w, |v, w, cx| {
                 v.browser.name_editor.busy = false;
-                if v.nav.path == origin && v.nav.special.is_none() {
+                if v.nav.path == origin && v.nav.special.is_none() && !v.nav.unavailable {
                     match result {
                         Ok(files) if !files.paths.is_empty() => {
                             v.review_paste(files, destination, move_items, w, cx)

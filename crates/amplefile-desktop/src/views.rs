@@ -1182,7 +1182,14 @@ impl Render for FileManager {
                 v.show_folder_panel(false, w, cx);
                 cx.notify()
             }))
-            .on_action(cx.listener(|this, _: &ConnectFolder, w, cx| this.connect(w, cx)))
+            .when(
+                self.nav.folder.is_none() && self.can_connect_here(cx),
+                |view| {
+                    view.on_action(
+                        cx.listener(|this, _: &ConnectFolder, w, cx| this.connect(w, cx)),
+                    )
+                },
+            )
             .on_action(cx.listener(|this, _: &FocusChat, w, cx| {
                 if this.nav.folder.is_some() {
                     this.inspector.visible = true;

@@ -3,6 +3,9 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
+// The two stacks are saved independently, starting with their newest entries.
+pub(super) const SAVED_NAVIGATION_DEPTH: usize = 20;
+
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct SavedTabs {
     pub(super) version: u8,
@@ -17,6 +20,12 @@ pub(super) struct SavedTabs {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct SavedTab {
     pub(super) location: Vec<u8>,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) volume: Option<amplefile_platform::MacVolumeBinding>,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) history_volumes: Vec<amplefile_platform::MacVolumeBinding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) folder_drafts: Vec<folder_drafts::FolderDraft>,
     pub(super) back: Vec<SavedPlace>,
@@ -83,6 +92,28 @@ impl SavedTab {
             ..Default::default()
         }
     }
+    // A redirected tab keeps its unrelated folder drafts and history. A
+    // selection, search, Chat and scroll position belong to one location.
+    pub(super) fn redirect(&mut self, path: &Path, _cx: &App) {
+        self.location = path.as_os_str().as_bytes().to_vec();
+        if self.special().is_none() {
+            self.view = SavedView {
+                panel: self.view.panel,
+                ..Default::default()
+            };
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.volume = drives::mounts::Inventory::binding(path, _cx);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn with_current_volume(mut self, cx: &App) -> Self {
+        self.volume = drives::mounts::Inventory::binding(&self.path(), cx);
+        self
+    }
+
     pub(super) fn path(&self) -> PathBuf {
         PathBuf::from(std::ffi::OsString::from_vec(self.location.clone()))
     }
@@ -90,7 +121,7 @@ impl SavedTab {
         let history = |paths: &[Location]| {
             paths
                 .iter()
-                .skip(paths.len().saturating_sub(20))
+                .skip(paths.len().saturating_sub(SAVED_NAVIGATION_DEPTH))
                 .map(SavedPlace::from_place)
                 .collect()
         };
@@ -136,6 +167,10 @@ impl SavedTab {
             view: saved_view,
             folder_drafts: view.folder_drafts(cx),
             location: view.nav.path.as_os_str().as_bytes().to_vec(),
+            #[cfg(target_os = "macos")]
+            volume: view.nav.volume.clone(),
+            #[cfg(target_os = "macos")]
+            history_volumes: view.nav.history_volumes(cx),
             recents: view.nav.special == Some(SpecialPlace::Recents),
             trash: view
                 .nav

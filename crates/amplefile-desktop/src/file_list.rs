@@ -554,7 +554,7 @@ impl FileManager {
         {
             list = crate::mac_menu::file_edits(list, &self.focus);
         }
-        if self.nav.special.is_none() {
+        if self.nav.special.is_none() && !self.nav.unavailable {
             if drop_feedback {
                 // Keep the outline's state out of the virtual list's element IDs.
                 // The folder targets paint above this absolute background layer.

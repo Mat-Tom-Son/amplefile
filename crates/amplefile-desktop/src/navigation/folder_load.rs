@@ -1,12 +1,45 @@
 //! Load and publish a folder snapshot for the current navigation revision.
 use super::*;
 
+fn unavailable_message(error: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::NotFound => "This folder moved or is no longer available.".into(),
+        ErrorKind::NotADirectory => "This location is no longer a folder.".into(),
+        ErrorKind::PermissionDenied => "You don’t have permission to open this folder.".into(),
+        _ => error.to_string(),
+    }
+}
+
+enum LoadFailure {
+    Unavailable(std::io::Error),
+    #[cfg(target_os = "macos")]
+    Relocated(drives::mounts::Move),
+}
+
+impl From<std::io::Error> for LoadFailure {
+    fn from(error: std::io::Error) -> Self {
+        Self::Unavailable(error)
+    }
+}
+
 impl FileManager {
     pub(crate) fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.browser.close_menus();
-        self.watch_folder(false, window, cx);
         #[cfg(not(target_os = "linux"))]
         drives::DriveInventory::refresh(cx);
+        #[cfg(target_os = "macos")]
+        if self.nav.volume.is_some()
+            && self.nav.special.is_none()
+            && drives::mounts::Inventory::current(cx).is_none()
+        {
+            // The first drive inventory resumes every saved, bound tab.
+            self.nav.load_revision += 1;
+            self.nav.loading = true;
+            self.nav.watch = None;
+            return;
+        }
+        self.watch_folder(false, window, cx);
         if self.nav.is_trash() {
             self.read_trash(window, cx);
             return;
@@ -26,9 +59,28 @@ impl FileManager {
         self.chrome.error = None;
         let watching = self.nav.watch.as_ref().map(|watch| watch.ready.clone());
         let measured_sizes = self.inspector.item_info.measured_folder_sizes();
+        #[cfg(target_os = "macos")]
+        let volume = {
+            use drives::mounts::Inventory;
+            if self.nav.volume.is_none() {
+                self.nav.volume = Inventory::binding(&path, cx);
+            }
+            self.nav
+                .volume
+                .clone()
+                .map(|binding| (binding, Inventory::current(cx)))
+        };
         let read = cx.background_executor().spawn(async move {
             if let Some(watching) = watching {
                 let _ = watching.recv().await;
+            }
+            #[cfg(target_os = "macos")]
+            if let Some((binding, inventory)) = volume {
+                let mounts = inventory.unwrap_or_default();
+                if let Some(change) = drives::mounts::destination(&mounts, &binding, &path, &state)?
+                {
+                    return Err(LoadFailure::Relocated(change));
+                }
             }
             let mut snapshot = FolderSnapshot::read(&path, &state, hidden)?;
             snapshot.view.sort.apply_with_sizes(
@@ -37,7 +89,7 @@ impl FileManager {
                 &measured_sizes,
             );
             let entries = file_list::Listing::folder(std::mem::take(&mut snapshot.entries));
-            Ok::<_, std::io::Error>((snapshot, entries))
+            Ok::<_, LoadFailure>((snapshot, entries))
         });
         cx.spawn_in(window, async move |this, window| {
             let result = read.await;
@@ -48,7 +100,24 @@ impl FileManager {
                 this.finish_location_load();
                 this.nav.unavailable = result.is_err();
                 match result {
+                    #[cfg(target_os = "macos")]
+                    Err(LoadFailure::Relocated(change)) => {
+                        this.nav.restoring = None;
+                        this.nav.reveal_on_load = None;
+                        this.nav.volume = None;
+                        this.show_location(Location::Folder(change.destination), window, cx);
+                        if let Some(message) = change.notice {
+                            this.show_operation_notice(OperationNotice::Notice(message), None, cx);
+                        }
+                        return;
+                    }
                     Ok((snapshot, entries)) => {
+                        #[cfg(target_os = "macos")]
+                        if let Some(current) =
+                            drives::mounts::Inventory::binding(&this.nav.path, cx)
+                        {
+                            this.nav.volume = Some(current);
+                        }
                         let previous = this.nav.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
                             #[cfg(target_os = "linux")]
@@ -122,15 +191,17 @@ impl FileManager {
                         }
                         this.finish_worker_search(ticket, window, cx);
                     }
-                    Err(error) => {
+                    Err(LoadFailure::Unavailable(error)) => {
                         this.search.cancel_worker_search();
                         this.clear_folder_warning();
-                        this.browser.entries.clear();
+                        this.browser.clear_folder();
+                        this.inspector.preview = None;
                         this.stash_draft(cx);
                         this.nav.folder = None;
                         this.resolve_folder_title(window, cx);
                         this.chat.reset(window, cx);
-                        this.chrome.error = Some(error.to_string());
+                        this.refresh_item_info(cx);
+                        this.chrome.error = Some(unavailable_message(&error));
                     }
                 }
                 this.refresh_composer_hint(window, cx);
@@ -141,5 +212,21 @@ impl FileManager {
         })
         .detach();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unavailable_message;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn missing_replaced_and_inaccessible_locations_have_distinct_messages() {
+        let message = |kind| unavailable_message(&Error::from(kind));
+        assert!(message(ErrorKind::NotFound).contains("no longer available"));
+        assert!(message(ErrorKind::NotADirectory).contains("no longer a folder"));
+        assert!(message(ErrorKind::PermissionDenied).contains("permission"));
+        let problem = Error::other("The folder can’t be read until the drive is unlocked.");
+        assert_eq!(unavailable_message(&problem), problem.to_string());
     }
 }

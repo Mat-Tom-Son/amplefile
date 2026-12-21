@@ -208,7 +208,15 @@ fn volumes() -> crate::PlatformResult<Vec<Volume>> {
     linux::read()
 }
 #[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::{MacMounts, MacVolumeBinding, MacVolumeMatch, mac_drives};
+#[cfg(target_os = "macos")]
 fn volumes() -> crate::PlatformResult<Vec<Volume>> {
+    mac_volumes(None)
+}
+#[cfg(target_os = "macos")]
+fn mac_volumes(mut mounts: Option<&mut MacMounts>) -> crate::PlatformResult<Vec<Volume>> {
     use std::fs;
     let mut rows = vec![root()];
     for entry in fs::read_dir("/Volumes")? {
@@ -223,6 +231,10 @@ fn volumes() -> crate::PlatformResult<Vec<Volume>> {
             continue;
         }
         let path = entry.path();
+        // A failed diskutil probe is not evidence that a mount disappeared.
+        if let Some(table) = mounts.as_deref_mut() {
+            table.observe(&path, None);
+        }
         let Some(p) = path.to_str() else { continue };
         let Ok(bytes) = run("/usr/sbin/diskutil", &["info", "-plist", p]) else {
             continue;
@@ -243,6 +255,9 @@ fn volumes() -> crate::PlatformResult<Vec<Volume>> {
             continue;
         };
         let name = field("VolumeName").unwrap_or(p).to_owned();
+        if let Some(table) = mounts.as_deref_mut() {
+            table.observe(&path, field("VolumeUUID").map(|uuid| (uuid, device)));
+        }
         let external = info.get("Internal").and_then(plist::Value::as_boolean) == Some(false);
         rows.push(Volume {
             disk_mounts: Arc::from([DriveMount {

@@ -811,7 +811,10 @@ impl FileManager {
     }
 
     pub(crate) fn can_connect_here(&self, cx: &App) -> bool {
-        self.nav.path.parent().is_some()
+        !self.nav.unavailable
+            && !self.nav.loading
+            && self.nav.special.is_none()
+            && self.nav.path.parent().is_some()
             && !crate::drives::DriveInventory::rows(cx)
                 .iter()
                 .any(|drive| drive.mount_point.as_ref() == Some(&self.nav.path))

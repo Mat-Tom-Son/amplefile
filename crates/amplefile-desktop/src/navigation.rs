@@ -62,6 +62,10 @@ impl FileManager {
 
 /// The current location, navigation history and in-flight folder load.
 pub(super) struct NavigationState {
+    #[cfg(target_os = "macos")]
+    pub(crate) volume: Option<amplefile_platform::MacVolumeBinding>,
+    #[cfg(target_os = "macos")]
+    pub(crate) restoring_volumes: Vec<amplefile_platform::MacVolumeBinding>,
     pub(crate) path: PathBuf,
     pub(crate) active_connected_folder: Rc<RefCell<Option<String>>>,
     pub(crate) folder: Option<ConnectedFolder>,
@@ -83,6 +87,10 @@ impl NavigationState {
     pub(super) fn new(path: PathBuf, front_tab: bool) -> Self {
         Self {
             path,
+            #[cfg(target_os = "macos")]
+            volume: None,
+            #[cfg(target_os = "macos")]
+            restoring_volumes: Vec::new(),
             active_connected_folder: Default::default(),
             folder: None,
             title: "AmpleFile".into(),
@@ -143,8 +151,26 @@ impl FileManager {
         self.chrome.operation_notice = None;
         self.clear_folder_warning();
         if self.nav.special.is_some() {
-            self.nav.title = "AmpleFile".into();
+            self.nav.title = self.nav.window_title().to_owned();
         }
+        #[cfg(target_os = "macos")]
+        if self.nav.path != path {
+            // Even Back before the first inventory must use the saved disk.
+            self.nav.volume = self
+                .nav
+                .restoring_volumes
+                .iter()
+                .find(|old| path.starts_with(old.root()))
+                .cloned();
+        }
+        // A failed or slow restoration cannot carry an old Chat or
+        // selection into another folder chosen by the person.
+        self.nav.restoring = None;
+        self.nav.reveal_on_load = self
+            .nav
+            .reveal_on_load
+            .take()
+            .filter(|item| item.parent() == Some(path.as_path()));
         self.nav.path = path;
         cx.emit(tabs::TabEvent::Navigated);
         self.nav.folder = None;
@@ -185,14 +211,19 @@ impl NavigationState {
         }
     }
     pub(crate) fn window_title(&self) -> &str {
-        if self.special.is_some() {
-            "AmpleFile"
-        } else {
-            &self.title
+        match self.special {
+            Some(place) if cfg!(target_os = "macos") => place.name(),
+            Some(_) => "AmpleFile",
+            None => &self.title,
         }
     }
 
     fn update_title(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        let current = self.place_name();
+        #[cfg(target_os = "macos")]
+        let title = current.as_str();
+        #[cfg(not(target_os = "macos"))]
         let title = self
             .folder
             .as_ref()
@@ -219,5 +250,26 @@ impl NavigationState {
         let destination = self.forward.pop()?;
         self.back.push(self.location());
         Some(destination)
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_titles_distinguish_ordinary_folders_and_special_views() {
+        let mut nav = NavigationState::new("/Volumes/Sample/Day One".into(), true);
+        assert!(nav.update_title());
+        assert_eq!(nav.window_title(), "Day One");
+        assert!(!nav.update_title());
+        nav.special = Some(SpecialPlace::Recents);
+        assert_eq!(nav.window_title(), "Recents");
+        nav.special = Some(SpecialPlace::Trash);
+        assert_eq!(nav.window_title(), "Trash");
+        nav.special = None;
+        nav.path = "/Volumes/Sample/Day Two".into();
+        assert!(nav.update_title());
+        assert_eq!(nav.window_title(), "Day Two");
     }
 }

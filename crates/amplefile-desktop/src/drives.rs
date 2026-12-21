@@ -2,6 +2,8 @@ pub(super) mod capacity;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(target_os = "macos", path = "drives/mac_monitor.rs")]
 mod monitor;
+#[cfg(target_os = "macos")]
+pub(crate) mod mounts;
 
 use super::*;
 use amplefile_platform::Drive;
@@ -68,13 +70,30 @@ impl DriveInventory {
                     // A single disk can bring several block and filesystem signals.
                     background.timer(Duration::from_millis(65)).await;
                     let _ = events.try_recv();
+                    #[cfg(target_os = "macos")]
+                    let result = background
+                        .spawn(async { amplefile_platform::mac_drives() })
+                        .await;
+                    #[cfg(not(target_os = "macos"))]
                     let result = background
                         .spawn(async { amplefile_platform::drives() })
                         .await;
                     if cx
                         .update(|cx| match result {
+                            #[cfg(target_os = "macos")]
+                            Ok((rows, mounts)) => {
+                                Self::refresh_rows(rows, cx);
+                                mounts::Inventory::publish(mounts, cx);
+                            }
+                            #[cfg(not(target_os = "macos"))]
                             Ok(rows) => Self::refresh_rows(rows, cx),
-                            Err(error) => eprintln!("Could not read drives: {error}"),
+                            Err(error) => {
+                                #[cfg(target_os = "macos")]
+                                if mounts::Inventory::current(cx).is_none() {
+                                    mounts::Inventory::publish(Default::default(), cx);
+                                }
+                                eprintln!("Could not read drives: {error}");
+                            }
                         })
                         .is_err()
                     {

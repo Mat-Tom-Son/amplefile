@@ -162,7 +162,7 @@ impl FileManager {
         .detach();
     }
     pub(crate) fn connect(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.nav.special.is_some() || self.nav.folder.is_some() || self.nav.loading {
+        if self.nav.folder.is_some() || !self.can_connect_here(cx) {
             return;
         }
         self.connect_at(self.nav.path.clone(), window, cx);

@@ -3,7 +3,11 @@
 use super::*;
 use crate::{attachments::Draft, chat_drafts::Drafts};
 use serde::{Deserialize, Serialize};
-use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::Component};
+use std::{
+    ffi::OsString,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::Component,
+};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct FolderDraft {

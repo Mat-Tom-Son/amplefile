@@ -164,6 +164,8 @@ pub fn create(parent: &Path, name: &OsStr, folder: bool) -> crate::PlatformResul
 
 mod drives;
 pub use drives::{Drive, DriveMount, EjectPlan, drives, mount_drive};
+#[cfg(target_os = "macos")]
+pub use drives::{MacMounts, MacVolumeBinding, MacVolumeMatch, mac_drives};
 
 /// Remove only the named Trash member and directories on the same mount. An
 /// open parent anchors each unlink, so a link in the tree never redirects it.

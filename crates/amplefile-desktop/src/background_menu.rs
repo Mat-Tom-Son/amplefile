@@ -5,6 +5,7 @@ use gpui::{Pixels, Point};
 impl FileManager {
     pub(super) fn new_folder_here(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.nav.special.is_some()
+            || self.nav.unavailable
             || self.browser.name_editor.busy
             || crate::dialog::active(w, cx)
         {
@@ -39,6 +40,9 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.nav.unavailable {
+            return;
+        }
         self.browser.close_menus();
         self.browser.selected.clear();
         self.browser.cursor = None;
@@ -60,7 +64,7 @@ impl FileManager {
                     return;
                 }
                 let path = this.nav.path.clone();
-                let connect = !this.nav.loading
+                let connect = this.can_connect_here(cx)
                     && this
                         .nav
                         .folder
