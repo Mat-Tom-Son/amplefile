@@ -506,7 +506,18 @@ pub(crate) struct RequestFrameOptions {
     pub(crate) force_render: bool,
 }
 
+/// A platform that can pause display refreshes while its window is idle.
+/// Both operations run on the UI thread and must be idempotent.
+pub(crate) trait PlatformFrameClock {
+    fn request_frame(&self);
+    fn pause(&self);
+}
+
 pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+    fn frame_clock(&self) -> Option<std::rc::Weak<dyn PlatformFrameClock>> {
+        None
+    }
+
     fn start_file_drag(
         &self,
         _paths: &[std::path::PathBuf],

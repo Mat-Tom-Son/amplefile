@@ -85,7 +85,15 @@ pub(super) struct LabelLayout {
 
 impl LabelLayout {
     fn new(text: &SharedString, mark: Option<Mark>, window: &Window) -> Self {
-        let style = window.text_style();
+        Self::with_style(text, mark, window.text_style(), window)
+    }
+
+    fn with_style(
+        text: &SharedString,
+        mark: Option<Mark>,
+        style: TextStyle,
+        window: &Window,
+    ) -> Self {
         let rem = window.rem_size();
         let font_size = style.font_size.to_pixels(rem);
         let line_height = style.line_height.to_pixels(style.font_size, rem);
@@ -237,6 +245,26 @@ impl LabelLayout {
             }
         });
         Some(fitted)
+    }
+}
+
+impl super::Field {
+    /// The input paints its own placeholder. Give it one complete, fitted line
+    /// so a folder name cannot wrap behind the Send button.
+    pub fn composer_placeholder(
+        text: String,
+        width: Pixels,
+        family: SharedString,
+        size: Pixels,
+        window: &Window,
+    ) -> String {
+        let mut style = window.text_style();
+        style.font_family = family;
+        style.font_size = size.into();
+        LabelLayout::with_style(&text.into(), None, style, window)
+            .fit(width, Trim::End, true, window)
+            .map(|line| line.text.to_string())
+            .unwrap_or_default()
     }
 }
 

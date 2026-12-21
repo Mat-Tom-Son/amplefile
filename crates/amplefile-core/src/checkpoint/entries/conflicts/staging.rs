@@ -122,15 +122,18 @@ impl Staged {
             }
         } else {
             let pin = fs::fstat(&dest.dir)?;
-            let policy = CopyPolicy {
-                source_owner: src.scope.as_ref(),
-                allow_top_link: true,
-                preserve_whole_tree: false,
-                preserve_attributes: false,
-                destination: (crate::portable::device(&pin), pin.st_ino),
-                progress,
-            };
-            copy_tree(&policy, &src.dir, &src.name, &stage.dir, c"item", 0)?;
+            stage.copy_and_sync(|sync| {
+                let policy = CopyPolicy {
+                    sync,
+                    source_owner: src.scope.as_ref(),
+                    allow_top_link: true,
+                    preserve_whole_tree: false,
+                    preserve_attributes: false,
+                    destination: (crate::portable::device(&pin), pin.st_ino),
+                    progress,
+                };
+                copy_tree(&policy, &src.dir, &src.name, &stage.dir, c"item", 0)
+            })?;
             check()?;
             None
         };

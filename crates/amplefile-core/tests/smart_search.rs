@@ -315,20 +315,26 @@ fn release_relevance_corpus() -> io::Result<()> {
                 "release-store.js",
                 Path::new(&modules).join("index/store.js"),
             ),
+        ] {
+            hashes.insert(name.into(), digest(&path)?.into());
+        }
+        // Bind the native hashes to the sources compiled into this benchmark.
+        const INPUTS: &[(&str, &[u8])] = &[
             (
                 "native-rank.rs",
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("src/checkpoint/smart_search/rank.rs"),
+                include_bytes!("../src/checkpoint/smart_search/rank.rs"),
             ),
             (
                 "native-index_sync.rs",
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("src/index_sync.rs"),
+                include_bytes!("../src/checkpoint/smart_search/sync.rs"),
             ),
             (
                 "native-semantic.rs",
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("src/semantic.rs"),
+                include_bytes!("../src/checkpoint/smart_search/semantic.rs"),
             ),
-        ] {
-            hashes.insert(name.into(), digest(&path)?.into());
+        ];
+        for &(name, content) in INPUTS {
+            hashes.insert(name.into(), format!("{:x}", Sha256::digest(content)).into());
         }
         for (key, var) in [
             ("Granite.gguf", "AMPLEFILE_INDEX_MODEL"),

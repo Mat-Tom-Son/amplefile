@@ -330,9 +330,8 @@ impl ComposerMeta {
         disabled: bool,
     ) -> Stateful<Div> {
         let label = label.into();
-        let radius = if setup { RADIUS_CAPSULE } else { RADIUS_SMALL };
         let inset = if setup {
-            SPACE_9
+            SPACE_7
         } else if agent {
             SPACE_5
         } else {
@@ -342,49 +341,43 @@ impl ComposerMeta {
             .id(id)
             .min_w_0()
             .max_w_full()
-            .min_h(if agent {
+            .min_h(if setup {
+                ui.metrics.compact_button()
+            } else if agent {
                 MESSAGE_COPY_WIDTH
             } else {
                 HEADING_ACTION
             })
             .px(inset)
             .gap(SPACE_5)
-            .rounded(radius)
+            .rounded(RADIUS_SMALL)
             .text_color(if setup {
                 ui.palette.link
             } else {
                 ui.palette.muted
             })
-            .font_weight(if setup {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::MEDIUM
-            })
-            .children(leading)
-            .when_else(
-                open,
-                |button| button.child(ui.ellipsis(label.clone(), Text::Caption)),
-                |button| {
-                    button.child(ui.hinted_label("selected-model", label.clone(), Text::Caption))
-                },
-            )
-            .when(!setup, |button| {
-                button.child(icons::glyph("chevron-down", CARET_ICON))
-            });
-        feedback(
-            button,
-            ui,
-            if setup {
-                Some(Rgba {
-                    a: 0.14,
-                    ..ui.palette.accent
-                })
-            } else {
-                open.then_some(ui.palette.hover)
-            },
-            disabled,
-            None,
-        )
+            .font_weight(FontWeight::MEDIUM)
+            .children(leading);
+        let button = if setup {
+            button
+                .child(ui.ellipsis(label, Text::Compact))
+                .child(icons::glyph("chevron", CARET_ICON))
+        } else {
+            button
+                .when_else(
+                    open,
+                    |button| button.child(ui.ellipsis(label.clone(), Text::Caption)),
+                    |button| {
+                        button.child(ui.hinted_label(
+                            "selected-model",
+                            label.clone(),
+                            Text::Caption,
+                        ))
+                    },
+                )
+                .child(icons::glyph("chevron-down", CARET_ICON))
+        };
+        feedback(button, ui, open.then_some(ui.palette.hover), disabled, None)
     }
 
     pub fn context(

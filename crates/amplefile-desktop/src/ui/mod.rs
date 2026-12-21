@@ -31,7 +31,7 @@ pub use conversation::{
     WorkSteps,
 };
 pub use file_artwork::FileArtwork;
-pub use file_panels::{ItemInfo, PreviewFrame, TrashBar};
+pub use file_panels::{FolderHeader, ItemInfo, PreviewFrame, TrashBar};
 pub use files::{ColumnHeader, EmptyFiles, FileRow, FileTile, PathBar, ResultColumns};
 pub use menu::MenuSurface;
 pub use overlays::{CompletionList, ModelCatalog, NoticeCard, PopoverSurface, Tooltip};

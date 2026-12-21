@@ -26,6 +26,60 @@ struct State {
     hide_scheduled: bool,
 }
 
+/// Keep the overflow cues outside the scroller so they stay at the viewport
+/// edges and don't change the measured height of its contents.
+pub(crate) fn scroll_pane(
+    id: &'static str,
+    content: gpui::Stateful<gpui::Div>,
+    scroll: &gpui::ScrollHandle,
+    focus: FocusHandle,
+    surface: gpui::Rgba,
+) -> gpui::Div {
+    crate::views::column()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .child(content.track_scroll(scroll))
+        .child(scroll_edges(scroll.clone(), surface))
+        .child(scrollbar(id, scroll, focus))
+}
+
+/// Paint over the ends that have more content, without intercepting input.
+/// Sample the current layout during paint, including while a disclosure moves.
+fn scroll_edges(scroll: gpui::ScrollHandle, panel: gpui::Rgba) -> impl IntoElement {
+    use amplefile_desktop::ui::tokens;
+    use gpui::{linear_color_stop, linear_gradient};
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, w, _| {
+            // Match the focus margin. At the bottom, finish the fade
+            // before the edge so the next row's first line cannot peek
+            // through the space between the revealed row and the footer.
+            let height = tokens::SPACE_12.min(bounds.size.height / 4.);
+            let top = -scroll.offset().y;
+            let bottom = scroll.max_offset().height - top;
+            for (distance, y, angle, stop) in [
+                (top, bounds.top(), 0., 1.),
+                (bottom, bounds.bottom() - height, 180., 0.5),
+            ] {
+                if distance <= Pixels::ZERO || height <= Pixels::ZERO {
+                    continue;
+                }
+                let opacity = (distance / tokens::SPACE_12).min(1.);
+                let gradient = linear_gradient(
+                    angle,
+                    linear_color_stop(panel, 0.).opacity(0.),
+                    linear_color_stop(panel, stop).opacity(opacity),
+                );
+                let strip = Bounds::new(point(bounds.left(), y), size(bounds.size.width, height));
+                w.paint_quad(fill(strip, gradient));
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 pub(crate) fn scrollbar<H: ScrollbarHandle + Clone>(
     id: &'static str,
     handle: &H,

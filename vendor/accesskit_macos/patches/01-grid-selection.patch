@@ -1,0 +1,239 @@
+--- a/src/node.rs
++++ b/src/node.rs
+@@ -2,6 +2,7 @@
+ // Licensed under the Apache License, Version 2.0 (found in
+ // the LICENSE-APACHE file) or the MIT license (found in
+ // the LICENSE-MIT file), at your option.
++// Modified by AmpleFile to expose grid selections on macOS.
+
+ // Derived from Chromium's accessibility abstraction.
+ // Copyright 2018 The Chromium Authors. All rights reserved.
+@@ -306,6 +307,41 @@
+     String(String),
+ }
+
++// The common item iterator skips table rows and cells. In a grid, expose
++// its actual rows and descend through grouping rows for selected cells.
++// A selected cell does not imply selection of the whole row.
++#[derive(Clone, Copy)]
++enum SelectionKind {
++    Rows,
++    Cells,
++    Children,
++}
++
++fn selection_items<'a>(
++    node: NodeRef<'a>,
++    kind: SelectionKind,
++) -> impl Iterator<Item = NodeRef<'a>> {
++    let grid = node.role() == Role::Grid;
++    node.filtered_children(move |child| {
++        let included = if grid {
++            match kind {
++                SelectionKind::Rows => child.role() == Role::Row,
++                SelectionKind::Cells => child.role() == Role::GridCell,
++                SelectionKind::Children => {
++                    matches!(child.role(), Role::Row | Role::GridCell)
++                        && child.is_selected().is_some()
++                }
++            }
++        } else {
++            child.is_item_like()
++        };
++        match filter(child) {
++            FilterResult::Include if !included => FilterResult::ExcludeNode,
++            result => result,
++        }
++    })
++}
++
+ pub(crate) struct NodeWrapper<'a>(pub(crate) &'a NodeRef<'a>);
+
+ impl NodeWrapper<'_> {
+@@ -374,6 +410,14 @@
+
+     fn is_container_with_selectable_children(&self) -> bool {
+         self.0.is_container_with_selectable_children() && self.0.role() != Role::TabList
++    }
++
++    // Keep selection queries and notifications independent of the
++    // pick/set-selected actions. A table row click can replace a range.
++    pub(crate) fn exposes_selection(&self) -> bool {
++        self.is_item_like()
++            || (matches!(self.0.role(), Role::Row | Role::GridCell)
++                && self.0.is_selected().is_some())
+     }
+
+     pub(crate) fn is_item_like(&self) -> bool {
+@@ -464,8 +508,7 @@
+                 if !wrapper.is_container_with_selectable_children() {
+                     return None;
+                 }
+-                let platform_nodes = node
+-                    .items(filter)
++                let platform_nodes = selection_items(*node, SelectionKind::Children)
+                     .filter(|item| item.is_selected() == Some(true))
+                     .map(|child| context.get_or_create_platform_node(child.id()))
+                     .collect::<Vec<Id<PlatformNode>>>();
+@@ -1056,7 +1099,7 @@
+         fn is_selected(&self) -> bool {
+             self.resolve(|node| {
+                 let wrapper = NodeWrapper(node);
+-                wrapper.is_item_like()
++                wrapper.exposes_selection()
+                     && node.is_selectable()
+                     && node.is_selected().unwrap_or(false)
+             })
+@@ -1103,6 +1146,29 @@
+             .flatten()
+         }
+
++        #[method(accessibilityRowCount)]
++        fn row_count(&self) -> NSInteger {
++            self.resolve(|node| node.data().row_count().unwrap_or(0) as NSInteger)
++                .unwrap_or(0)
++        }
++
++        #[method(accessibilityColumnCount)]
++        fn column_count(&self) -> NSInteger {
++            self.resolve(|node| node.data().column_count().unwrap_or(0) as NSInteger)
++                .unwrap_or(0)
++        }
++
++        #[method_id(accessibilitySelectedCells)]
++        fn selected_cells(&self) -> Option<Id<NSArray<PlatformNode>>> {
++            self.resolve_with_context(|node, _, context| {
++                let cells = selection_items(*node, SelectionKind::Cells)
++                    .filter(|cell| cell.is_selected() == Some(true))
++                    .map(|cell| context.get_or_create_platform_node(cell.id()))
++                    .collect::<Vec<Id<PlatformNode>>>();
++                NSArray::from_vec(cells)
++            })
++        }
++
+         #[method_id(accessibilityRows)]
+         fn rows(&self) -> Option<Id<NSArray<PlatformNode>>> {
+             self.resolve_with_context(|node, _, context| {
+@@ -1110,8 +1176,7 @@
+                 if !wrapper.is_container_with_selectable_children() {
+                     return None;
+                 }
+-                let platform_nodes = node
+-                    .items(filter)
++                let platform_nodes = selection_items(*node, SelectionKind::Rows)
+                     .map(|child| context.get_or_create_platform_node(child.id()))
+                     .collect::<Vec<Id<PlatformNode>>>();
+                 Some(NSArray::from_vec(platform_nodes))
+@@ -1126,8 +1191,7 @@
+                 if !wrapper.is_container_with_selectable_children() {
+                     return None;
+                 }
+-                let platform_nodes = node
+-                    .items(filter)
++                let platform_nodes = selection_items(*node, SelectionKind::Rows)
+                     .filter(|item| item.is_selected() == Some(true))
+                     .map(|child| context.get_or_create_platform_node(child.id()))
+                     .collect::<Vec<Id<PlatformNode>>>();
+@@ -1267,7 +1331,16 @@
+                 }
+                 if selector == sel!(isAccessibilitySelected) {
+                     let wrapper = NodeWrapper(node);
+-                    return wrapper.is_item_like();
++                    return wrapper.exposes_selection();
++                }
++                if selector == sel!(accessibilityRowCount) {
++                    return node.data().row_count().is_some();
++                }
++                if selector == sel!(accessibilityColumnCount) {
++                    return node.data().column_count().is_some();
++                }
++                if selector == sel!(accessibilitySelectedCells) {
++                    return node.role() == Role::Grid;
+                 }
+                 if selector == sel!(accessibilityRows)
+                     || selector == sel!(accessibilitySelectedRows)
+@@ -1365,3 +1438,65 @@
+         })
+     }
+ }
++
++#[cfg(test)]
++mod grid_tests {
++    use super::*;
++    use accesskit::{Node, NodeId, TreeId, TreeInfo, TreeUpdate};
++
++    fn grid(cells: bool) -> Tree {
++        let mut root = Node::new(Role::Grid);
++        root.set_children(vec![NodeId(1), NodeId(2)]);
++        let mut nodes = vec![(NodeId(0), root)];
++        for id in 1..=2 {
++            let mut row = Node::new(Role::Row);
++            let mut cell = Node::new(Role::GridCell);
++            if cells {
++                cell.set_selected(id == 1);
++            } else {
++                row.set_selected(id == 1);
++            }
++            row.set_children(vec![NodeId(id + 2)]);
++            nodes.push((NodeId(id), row));
++            nodes.push((NodeId(id + 2), cell));
++        }
++        Tree::new(
++            TreeUpdate {
++                nodes,
++                tree: Some(TreeInfo::new(NodeId(0))),
++                tree_id: TreeId::ROOT,
++                focus: NodeId(0),
++            },
++            true,
++        )
++    }
++
++    #[test]
++    fn selections_follow_the_row_or_the_cell_that_owns_them() {
++        for cells in [false, true] {
++            let tree = grid(cells);
++            let node = tree.state().root();
++            assert_eq!(selection_items(node, SelectionKind::Rows).count(), 2);
++            let selected = |kind| {
++                selection_items(node, kind)
++                    .filter(|item| item.is_selected() == Some(true))
++                    .map(|item| {
++                        assert!(NodeWrapper(&item).exposes_selection());
++                        item.role()
++                    })
++                    .collect::<Vec<_>>()
++            };
++            let rows = selected(SelectionKind::Rows);
++            let items = selected(SelectionKind::Cells);
++            if cells {
++                assert!(rows.is_empty());
++                assert_eq!(items, [Role::GridCell]);
++            } else {
++                assert_eq!(rows, [Role::Row]);
++                assert!(items.is_empty());
++            }
++            let expected = if cells { &items } else { &rows };
++            assert_eq!(&selected(SelectionKind::Children), expected);
++        }
++    }
++}
+--- a/src/event.rs
++++ b/src/event.rs
+@@ -2,6 +2,7 @@
+ // Licensed under the Apache License, Version 2.0 (found in
+ // the LICENSE-APACHE file) or the MIT license (found in
+ // the LICENSE-MIT file), at your option.
++// Modified by AmpleFile to expose grid selections on macOS.
+
+ use accesskit::{Live, Role};
+ use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler};
+@@ -215,7 +216,7 @@
+
+     fn enqueue_selected_rows_change_if_needed(&mut self, node: &NodeRef) {
+         let wrapper = NodeWrapper(node);
+-        if !wrapper.is_item_like() {
++        if !wrapper.exposes_selection() {
+             return;
+         }
+         if let Some(node) = node.selection_container(&filter) {

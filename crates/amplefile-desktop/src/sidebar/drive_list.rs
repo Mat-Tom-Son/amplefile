@@ -79,12 +79,14 @@ impl FileManager {
                 drive.name.clone()
             };
             let capacity = DriveInventory::space(&drive.id, cx).map(str::to_owned);
-            let desc = Description::new(key.clone(), Role::Button, name).properties(|node| {
-                node.set_selected(active);
-                if let Some(space) = &capacity {
-                    node.set_description(space.clone());
-                }
-            });
+            let desc = Description::new(key.clone(), Role::Button, name)
+                .reveal_in(&self.sidebar.focus_scroll())
+                .properties(|node| {
+                    node.set_selected(active);
+                    if let Some(space) = &capacity {
+                        node.set_description(space.clone());
+                    }
+                });
             let tooltip_name = drive.name.clone();
             let drag_title = drive.name.clone();
             let drive_id = drive.id.clone();
@@ -116,7 +118,8 @@ impl FileManager {
                     .size(IconButtonSize::Heading)
                     .disabled(pending || ejecting)
                     .build();
-                let eject = Description::new(id, Role::Button, format!("Eject {}", drive.name));
+                let eject = Description::new(id, Role::Button, format!("Eject {}", drive.name))
+                    .reveal_in(&self.sidebar.focus_scroll());
                 let target = drive.clone();
                 if pending || ejecting {
                     eject

@@ -3,12 +3,34 @@ use super::*;
 use crate::item_info::Measurement;
 use crate::semantics::{self, Click, Description};
 use accesskit::Role;
-use amplefile_desktop::ui::{Card, InfoRow, ItemInfo};
+use amplefile_desktop::ui::{Card, FolderHeader, InfoRow, ItemInfo};
 use gpui::{Pixels, Stateful};
 use std::rc::Rc;
 
 fn body() -> Div {
     ItemInfo::body()
+}
+
+pub(super) fn page_scroll(
+    id: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::ScrollHandle {
+    window
+        .use_keyed_state(id, cx, |_, _| gpui::ScrollHandle::new())
+        .read(cx)
+        .clone()
+}
+
+/// Keep one scroll owner for the entire page. Its contents need their natural
+/// height so a card's rounded clip never cuts off a row inside the viewport.
+pub(super) fn page(
+    id: &'static str,
+    content: Stateful<Div>,
+    scroll: gpui::ScrollHandle,
+    focus: FocusHandle,
+) -> Div {
+    crate::controls::scroll_pane(id, content, &scroll, focus, rgb(INSPECT))
 }
 
 fn card() -> Div {
@@ -69,6 +91,75 @@ fn value(label: &'static str, text: String) -> impl IntoElement {
 }
 
 impl FileManager {
+    pub(super) fn folder_heading(
+        &self,
+        connected: bool,
+        pane: &gpui::ScrollHandle,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Div, FolderHeader) {
+        let state = window
+            .use_keyed_state("info-folder-header", cx, |_, _| {
+                Rc::new(std::cell::Cell::new(FolderHeader::FULL))
+            })
+            .read(cx)
+            .clone();
+        let layout = if connected {
+            state.get()
+        } else {
+            FolderHeader::FULL
+        };
+        let style = self
+            .nav
+            .folder
+            .as_ref()
+            .filter(|_| connected)
+            .and_then(|f| self.sidebar.styles.get(&f.id));
+        let name = self.nav.place_name();
+        let ui = crate::appearance::ui();
+        let title = ui
+            .hinted_label("folder-heading-label", name.clone(), tokens::Text::Title)
+            .font_weight(FontWeight::SEMIBOLD)
+            .font_family(crate::appearance::interface_semibold_family());
+        let heading = Description::new("folder-info-heading", Role::Heading, name);
+        let content = column().w_full().min_w_0();
+        let header = if let Some(height) = layout.thumbnail {
+            let size = tokens::INFO_FOLDER_ART * (height / tokens::INFO_THUMBNAIL_FRAME);
+            content
+                .child(ItemInfo::thumbnail(file_folder_art(connected, style, size)).h(height))
+                .child(heading.wrap(title.w_full().mt(tokens::SPACE_8).text_center()))
+        } else {
+            let size = ui.metrics.line(tokens::Text::Title);
+            content.child(
+                heading.wrap(
+                    row()
+                        .w_full()
+                        .min_w_0()
+                        .justify_center()
+                        .gap(tokens::SPACE_7)
+                        .child(file_folder_art(connected, style, size))
+                        .child(title),
+                ),
+            )
+        };
+        if !connected {
+            return (header, layout);
+        }
+        let has_section = !self.inspector.folder_panel.templates.is_empty();
+        let pane = pane.clone();
+        let header = header.on_children_prepainted(move |_, w, _| {
+            let Some(page) = pane.bounds_for_item(0) else {
+                return;
+            };
+            let next = layout.fit(pane.bounds().size.height, page.size.height, has_section);
+            if state.replace(next) != next {
+                let view = w.current_view();
+                w.on_next_frame(move |_, cx| cx.notify(view));
+            }
+        });
+        (header, layout)
+    }
+
     pub(super) fn automation_read_notice(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         if self.inspector.folder_panel.templates_loading
             && self.inspector.folder_panel.templates.is_empty()
@@ -434,8 +525,13 @@ impl FileManager {
             .into_any_element()
     }
 
-    pub(super) fn history_contents(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let mut list = body().id("history").flex_1().min_h_0().overflow_y_scroll();
+    pub(super) fn history_contents(
+        &self,
+        scroll: &semantics::FocusScroll,
+        cx: &Context<Self>,
+    ) -> Div {
+        let ui = crate::appearance::ui();
+        let mut list = body();
         let receipt = self.visible_worker_receipt().map(|receipt| {
             let count = receipt.count();
             let title = format!("The Worker changed {}", places::item_count(count));
@@ -447,16 +543,20 @@ impl FileManager {
                         .child(semantics::text(
                             "receipt-title",
                             title.clone(),
-                            div()
+                            ui.hinted_label("receipt-heading", title, tokens::Text::Body)
                                 .w_full()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
+                                .font_weight(FontWeight::SEMIBOLD),
                         ))
                         .child(semantics::text(
                             "receipt-summary",
                             receipt.summary(),
-                            caption(receipt.summary()).w_full().truncate(),
+                            ui.hinted_label(
+                                "receipt-description",
+                                receipt.summary(),
+                                tokens::Text::Compact,
+                            )
+                            .w_full()
+                            .text_color(ui.palette.muted),
                         ))
                         .child(semantics::text(
                             "receipt-time",
@@ -470,7 +570,10 @@ impl FileManager {
                 let missing = verb == "Removed";
                 let label = if missing { "Changed" } else { verb };
                 let line = card_row(true)
-                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                    .child(
+                        ui.file_label(name.clone(), tokens::Text::Body, false)
+                            .flex_1(),
+                    )
                     .child(caption(label).flex_shrink_0());
                 if missing {
                     receipt_card = receipt_card.child(semantics::text(
@@ -486,6 +589,7 @@ impl FileManager {
                             Role::Button,
                             format!("{verb} {name}"),
                         )
+                        .reveal_in(scroll)
                         .press(
                             line.id(("receipt-file", i))
                                 .rounded(tokens::RADIUS_COMPACT)
@@ -518,30 +622,34 @@ impl FileManager {
                 card_row(true)
                     .justify_end()
                     .child(
-                        Description::new("receipt-undo", Role::Button, "Undo").press(
-                            text_button("undo-worker-turn", "Undo")
-                                .h(crate::appearance::ui().metrics.compact_button()),
-                            cx.listener(move |v, _, w, cx| {
-                                if v.visible_worker_receipt()
-                                    .is_some_and(|receipt| receipt.before_checkpoint_id == undo)
-                                {
-                                    v.undo_worker_interval(w, cx)
-                                }
-                            }),
-                        ),
+                        Description::new("receipt-undo", Role::Button, "Undo")
+                            .reveal_in(scroll)
+                            .press(
+                                text_button("undo-worker-turn", "Undo")
+                                    .h(crate::appearance::ui().metrics.compact_button()),
+                                cx.listener(move |v, _, w, cx| {
+                                    if v.visible_worker_receipt()
+                                        .is_some_and(|receipt| receipt.before_checkpoint_id == undo)
+                                    {
+                                        v.undo_worker_interval(w, cx)
+                                    }
+                                }),
+                            ),
                     )
                     .child(
-                        Description::new("receipt-done", Role::Button, "Done").press(
-                            text_button("dismiss-worker-turn", "Done")
-                                .h(crate::appearance::ui().metrics.compact_button()),
-                            cx.listener(move |v, _, _, cx| {
-                                if v.visible_worker_receipt()
-                                    .is_some_and(|receipt| receipt.before_checkpoint_id == done)
-                                {
-                                    v.dismiss_worker_receipt(cx)
-                                }
-                            }),
-                        ),
+                        Description::new("receipt-done", Role::Button, "Done")
+                            .reveal_in(scroll)
+                            .press(
+                                text_button("dismiss-worker-turn", "Done")
+                                    .h(crate::appearance::ui().metrics.compact_button()),
+                                cx.listener(move |v, _, _, cx| {
+                                    if v.visible_worker_receipt()
+                                        .is_some_and(|receipt| receipt.before_checkpoint_id == done)
+                                    {
+                                        v.dismiss_worker_receipt(cx)
+                                    }
+                                }),
+                            ),
                     ),
             );
             crate::motion::receipt(receipt_card, receipt.after_checkpoint_id.clone())
@@ -569,10 +677,12 @@ impl FileManager {
                         .wrap(caption(message)),
                 )
                 .child(
-                    Description::new("retry-history", Role::Button, "Try Again").press(
-                        text_button("retry-history", "Try Again"),
-                        cx.listener(|v, _, _, cx| v.show_history(cx)),
-                    ),
+                    Description::new("retry-history", Role::Button, "Try Again")
+                        .reveal_in(scroll)
+                        .press(
+                            text_button("retry-history", "Try Again"),
+                            cx.listener(|v, _, _, cx| v.show_history(cx)),
+                        ),
                 );
         }
         if self.chat.history.is_empty() {
@@ -600,21 +710,21 @@ impl FileManager {
             } else {
                 format!("{} · {}", item.date, item.detail)
             };
-            let mut line =
-                card_row(i > 0)
-                    .child(icon("history", 16., MUTED))
-                    .child(semantics::text(
-                        ("history-item", i),
-                        format!("{} · {detail}", item.title),
-                        column()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().truncate().child(item.title.clone()))
-                            .child(caption(detail).truncate()),
-                    ));
+            let title = ui
+                .hinted_label(("history-title", i), item.title.clone(), tokens::Text::Body)
+                .flex_1();
+            let mut line = row()
+                .w_full()
+                .min_w_0()
+                .gap(tokens::SPACE_8)
+                .child(semantics::text(
+                    ("history-item", i),
+                    format!("{} · {detail}", item.title),
+                    title,
+                ));
             if let Some(restore) = item.restore.clone() {
                 let action = text_button(("restore-history", i), item.label)
-                    .h(tokens::HISTORY_CHANGE_HEIGHT)
+                    .h(ui.metrics.compact_button())
                     .px(tokens::SPACE_7)
                     .flex_shrink_0();
                 let mut name = format!("{} {}", item.label, item.title);
@@ -622,7 +732,10 @@ impl FileManager {
                     name.push_str(", ");
                     name.push_str(&item.date);
                 }
-                let desc = Description::new(("restore-history", i), Role::Button, name);
+                let below =
+                    tokens::SPACE_2 + ui.metrics.line(tokens::Text::Caption) + tokens::SPACE_6;
+                let desc = Description::new(("restore-history", i), Role::Button, name)
+                    .reveal_with_detail(scroll, below);
                 let control = if self.chat.restoring {
                     desc.properties(|node| node.set_disabled())
                         .wrap(action.opacity(0.5))
@@ -644,11 +757,25 @@ impl FileManager {
                         .bg(rgb(CONTROL)),
                 );
             }
-            rows = rows.child(line);
+            // Let the timestamp use the entire width, even next to a long
+            // Restore label. Keep the full entry available to VoiceOver.
+            rows = rows.child(
+                card_row(i > 0)
+                    .flex_col()
+                    .items_start()
+                    .gap(tokens::SPACE_2)
+                    .child(line)
+                    .child(
+                        ui.hinted_label(("history-detail", i), detail, tokens::Text::Caption)
+                            .w_full()
+                            .text_color(ui.palette.muted),
+                    ),
+            );
         }
         if let Some(label) = self.chat.history_disclosure() {
             rows = rows.child(
                 Description::new("history-disclosure", Role::Button, label.clone())
+                    .reveal_in(scroll)
                     .properties(|node| node.set_expanded(self.chat.history_expanded))
                     .press(
                         card_row(true)
@@ -835,7 +962,11 @@ impl FileManager {
             )
     }
 
-    pub(super) fn smart_search_tile(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn smart_search_tile(
+        &self,
+        scroll: &semantics::FocusScroll,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let phase = crate::panel_search::Phase::with_activity(
             self.search.smart.status.as_ref(),
             self.search.smart.error.is_some(),
@@ -853,10 +984,12 @@ impl FileManager {
             .fill_row()
             .tooltip(phase.tile())
             .build();
-        Description::new("smart-search", Role::Button, label).press(
-            tile,
-            cx.listener(|view, _, _, cx| view.open_smart_search(cx)),
-        )
+        Description::new("smart-search", Role::Button, label)
+            .reveal_in(scroll)
+            .press(
+                tile,
+                cx.listener(|view, _, _, cx| view.open_smart_search(cx)),
+            )
     }
 
     pub(super) fn inspector_tabs(

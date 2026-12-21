@@ -40,6 +40,7 @@ pub struct ChatPanel {
     pub(super) agent_history: Option<agent::History>,
     pub input: Entity<InputState>,
     hint: String,
+    hint_layout: Option<(gpui::Pixels, u64)>,
     hint_pending: bool,
     pub has_message: bool,
     pub(super) draft_write: Option<gpui::Task<()>>,
@@ -79,6 +80,7 @@ pub struct ChatPanel {
     pub error: Option<String>,
     pub(super) retry_error: Option<(String, NoticeRetry)>,
     pub history: Vec<crate::history_panel::Row>,
+    history_target: Option<(String, Option<PathBuf>)>,
     pub history_expanded: bool,
     pub history_read_error: Option<String>,
     pub history_loading: bool,
@@ -192,6 +194,7 @@ impl ChatPanel {
             agent_history: agent.then(|| agent::History::new(window, cx)),
             input,
             hint: String::new(),
+            hint_layout: None,
             hint_pending: false,
             has_message: false,
             draft_write: None,
@@ -230,6 +233,7 @@ impl ChatPanel {
             error: None,
             retry_error: None,
             history: vec![],
+            history_target: None,
             history_ticket: 0,
             history_expanded: false,
             history_read_error: None,
@@ -253,6 +257,7 @@ impl ChatPanel {
         self.chats.clear();
         self.tab = PanelTab::Info;
         self.history.clear();
+        self.history_target = None;
         self.history_ticket += 1;
         self.history_expanded = false;
         self.history_read_error = None;
@@ -335,8 +340,34 @@ impl FileManager {
         }
     }
 
+    fn hint_layout(&self, window: &Window) -> (gpui::Pixels, u64) {
+        let width =
+            amplefile_desktop::ui::Field::composer_text_width(self.panel_width(window).into());
+        (width, crate::appearance::revision())
+    }
+
+    pub(super) fn resize_composer_hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.agent && self.chat.hint_layout != Some(self.hint_layout(window)) {
+            self.refresh_composer_hint(window, cx);
+        }
+    }
+
     pub(super) fn refresh_composer_hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = self.composer_hint();
+        use amplefile_desktop::ui::{Field, tokens::Text};
+        let mut hint = self.composer_hint();
+        if !self.agent {
+            let layout = self.hint_layout(window);
+            self.chat.hint_layout = Some(layout);
+            if !hint.is_empty() {
+                hint = Field::composer_placeholder(
+                    hint,
+                    layout.0,
+                    crate::appearance::interface_family(),
+                    crate::appearance::ui().metrics.font(Text::Body),
+                    window,
+                );
+            }
+        }
         if self.chat.hint != hint {
             self.chat.hint.clone_from(&hint);
             self.chat
@@ -957,7 +988,20 @@ impl FileManager {
         self.invalidate_composer_hint(cx);
         self.refresh_folder_suggestions(cx);
         self.chat.error = None;
-        self.chat.history.clear();
+        // Refresh the same list in place. Removing its rows for a background
+        // read loses keyboard focus, the disclosure and the scroll position.
+        let selected = self.history_file().map(Path::to_owned);
+        let target = self
+            .nav
+            .folder
+            .as_ref()
+            .map(|folder| (folder.id.clone(), selected.clone()));
+        if entering || target.is_none() || self.chat.history_target != target {
+            self.chat.history.clear();
+            self.chat.history_expanded = false;
+        }
+        self.chat.history_target = target;
+        self.chat.history_ticket += 1;
         self.chat.history_read_error = None;
         self.chat.history_loading = false;
         self.refresh_worker_receipt(entering, cx);
@@ -965,11 +1009,8 @@ impl FileManager {
             cx.notify();
             return;
         };
-        self.chat.history_ticket += 1;
-        self.chat.history_expanded = false;
-        self.chat.history_loading = true;
+        self.chat.history_loading = self.chat.history.is_empty();
         let ticket = self.chat.history_ticket;
-        let selected = self.history_file().map(Path::to_owned);
         let state = self.state.clone();
         let work = cx
             .background_executor()
@@ -983,7 +1024,10 @@ impl FileManager {
                 this.chat.history_loading = false;
                 match result {
                     Ok(rows) => this.chat.history = rows,
-                    Err(e) => this.chat.history_read_error = Some(e.to_string()),
+                    Err(e) => {
+                        this.chat.history.clear();
+                        this.chat.history_read_error = Some(e.to_string());
+                    }
                 }
                 cx.notify()
             });

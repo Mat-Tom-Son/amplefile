@@ -53,26 +53,30 @@ fn stream(fields: &str, bytes: &[u8]) -> Vec<u8> {
     o.extend(b"\nendstream");
     o
 }
-fn fixture_pdf(scan: bool) -> Vec<u8> {
-    let (res, content, object) = if scan {
-        let im = image::load_from_memory(INVOICE).unwrap().to_luma8();
-        (
-            "/XObject << /I0 5 0 R >>",
-            b"q 660 0 0 105 0 0 cm /I0 Do Q".to_vec(),
-            stream(
-                "/Type /XObject /Subtype /Image /Width 660 /Height 105 /ColorSpace /DeviceGray /BitsPerComponent 8",
-                &im,
-            ),
-        )
-    } else {
-        (
-            "/Font << /F1 5 0 R >>",
-            b"BT /F1 22 Tf 10 45 Td (Native text Mercury) Tj ET".to_vec(),
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
-        )
-    };
-    pdf(&[b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),format!("<< /Type /Page /Parent 2 0 R /Resources << {res} >> /MediaBox [0 0 660 105] /Contents 4 0 R >>").into_bytes(),stream("",&content),object])
+fn scanned_page(page: &image::GrayImage) -> Vec<u8> {
+    let (width, height) = page.dimensions();
+    pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!("<< /Type /Page /Parent 2 0 R /Resources << /XObject << /I0 5 0 R >> >> /MediaBox [0 0 {width} {height}] /Contents 4 0 R >>").into_bytes(),
+        stream("", format!("q {width} 0 0 {height} 0 0 cm /I0 Do Q").as_bytes()),
+        stream(
+            &format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8"),
+            page,
+        ),
+    ])
 }
+
+fn text_page() -> Vec<u8> {
+    pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> >> /MediaBox [0 0 660 105] /Contents 4 0 R >>".to_vec(),
+        stream("", b"BT /F1 22 Tf 10 45 Td (Native text Mercury) Tj ET"),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ])
+}
+
 fn read(fmt: &str, bytes: &[u8], pictures: bool) -> Value {
     let mut child = Command::new(WORKER)
         .current_dir("/")
@@ -163,7 +167,7 @@ fn sandbox_is_closed_and_office_and_pdf_preserve_locations() {
     assert_eq!(book["passages"][0]["text"], "Orchard lease | 5167");
     assert_eq!(book["passages"][0]["location"]["sheet"], "Receipts");
     assert_eq!(book["passages"][0]["location"]["rows"]["start"], 9);
-    let document = read("pdf", &fixture_pdf(false), false);
+    let document = read("pdf", &text_page(), false);
     assert!(
         document["passages"][0]["text"]
             .as_str()
@@ -182,7 +186,13 @@ fn sandbox_is_closed_and_office_and_pdf_preserve_locations() {
 }
 #[test]
 fn ocr_reads_a_real_picture_and_raster_only_pdf() {
-    for (fmt, data) in [("picture", INVOICE.to_vec()), ("pdf", fixture_pdf(true))] {
+    for (fmt, data) in [
+        ("picture", INVOICE.to_vec()),
+        (
+            "pdf",
+            scanned_page(&image::load_from_memory(INVOICE).unwrap().to_luma8()),
+        ),
+    ] {
         let value = read(fmt, &data, true);
         assert_eq!(value["outcome"], "read");
         assert!(
@@ -195,6 +205,60 @@ fn ocr_reads_a_real_picture_and_raster_only_pdf() {
         assert_eq!(value["truncated"], false)
     }
 }
+
+#[test]
+fn multiple_printed_lines_survive_picture_and_scanned_page_recognition() {
+    let line = image::load_from_memory(INVOICE).unwrap().to_luma8();
+    let (width, height) = (line.width(), line.height() * 2);
+    let mut page = image::GrayImage::from_pixel(width, height, image::Luma([255]));
+    image::imageops::replace(&mut page, &line, 0, 0);
+    image::imageops::replace(&mut page, &line, 0, i64::from(line.height()));
+    let mut png = Cursor::new(Vec::new());
+    page.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let scan = scanned_page(&page);
+    for (format, bytes) in [("picture", png.into_inner()), ("pdf", scan)] {
+        let report = read(format, &bytes, true);
+        assert_eq!(report["outcome"], "read", "{report}");
+        let text = report["passages"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            text.to_ascii_lowercase().lines().collect::<Vec<_>>(),
+            ["quarterly invoice 4812", "quarterly invoice 4812"],
+            "{format}: {report}"
+        );
+    }
+}
+
+#[test]
+fn sideways_scans_read_in_both_directions_on_tinted_paper() {
+    let line = image::load_from_memory(INVOICE).unwrap().to_luma8();
+    let mut page =
+        image::GrayImage::from_pixel(line.width(), line.height() * 2, image::Luma([255]));
+    // Use the first word of the fixture as a heading. The two lines
+    // share only their leading margin, even after the page is turned.
+    let heading = image::imageops::crop_imm(&line, 0, 0, 272, line.height()).to_image();
+    image::imageops::replace(&mut page, &heading, 0, 0);
+    image::imageops::replace(&mut page, &line, 0, i64::from(line.height()));
+    for pixel in page.pixels_mut() {
+        pixel[0] = 60 + pixel[0] / 2;
+    }
+    for sideways in [
+        image::imageops::rotate90(&page),
+        image::imageops::rotate270(&page),
+    ] {
+        let mut png = Cursor::new(Vec::new());
+        sideways
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let report = read("picture", &png.into_inner(), true);
+        let text = report["passages"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            text.to_ascii_lowercase().lines().collect::<Vec<_>>(),
+            ["quarterly", "quarterly invoice 4812"],
+            "{report}"
+        );
+    }
+}
+
 #[test]
 fn indexed_office_queries_recover_located_evidence() {
     if std::env::var_os("AMPLEFILE_READER_INTEGRATION_CHILD").is_none() {
@@ -217,7 +281,7 @@ fn indexed_office_queries_recover_located_evidence() {
     fs::write(root.join("survey.docx"), docx()).unwrap();
     fs::write(root.join("receipts.xlsx"), xlsx()).unwrap();
     fs::write(root.join("habitats.pptx"), pptx()).unwrap();
-    fs::write(root.join("observations.pdf"), fixture_pdf(false)).unwrap();
+    fs::write(root.join("observations.pdf"), text_page()).unwrap();
     set_smart_search_enabled(&state, &folder, true).unwrap();
     let status = refresh_smart_search(&state, &folder).unwrap();
     assert_eq!(status.files, Some(4));

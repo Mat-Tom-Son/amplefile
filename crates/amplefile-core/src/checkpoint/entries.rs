@@ -9,6 +9,9 @@ use std::{
 };
 use xattr::FileExt;
 
+mod copy_sync;
+use copy_sync::CopySync;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedEntry {
@@ -272,9 +275,9 @@ pub(crate) fn clear_stage(dir: &OwnedFd) -> crate::CoreResult<()> {
     Ok(())
 }
 
-fn copy_metadata(source: &File, dest: &File, preserve_attributes: bool) -> crate::CoreResult<()> {
+fn copy_metadata(source: &File, dest: &File, policy: &CopyPolicy<'_>) -> crate::CoreResult<()> {
     let info = source.metadata()?;
-    if preserve_attributes {
+    if policy.preserve_attributes {
         match source.list_xattr() {
             Ok(attrs) => {
                 for name in attrs {
@@ -302,10 +305,10 @@ fn copy_metadata(source: &File, dest: &File, preserve_attributes: bool) -> crate
             .set_accessed(info.accessed()?)
             .set_modified(info.modified()?),
     )?;
-    dest.sync_all()?;
-    Ok(())
+    policy.sync.entry(dest)
 }
 struct CopyPolicy<'a> {
+    sync: &'a CopySync,
     source_owner: Option<&'a Scope>,
     allow_top_link: bool,
     preserve_whole_tree: bool,
@@ -422,7 +425,7 @@ fn copy_tree(
             if count != before.len() || !same(&before, &input.metadata()?) {
                 return Err(invalid("Source changed during copying.").into());
             }
-            copy_metadata(&input, &output, policy.preserve_attributes)?;
+            copy_metadata(&input, &output, policy)?;
             counts.files = 1;
             counts.bytes = count;
         }
@@ -463,7 +466,7 @@ fn copy_tree(
             if !same(&before, &input.metadata()?) {
                 return Err(invalid("Source folder changed during copying.").into());
             }
-            copy_metadata(&input, &File::from(output), policy.preserve_attributes)?;
+            copy_metadata(&input, &File::from(output), policy)?;
         }
         _ => return Err(invalid("Choose a regular file or folder to add.").into()),
     }
@@ -792,14 +795,6 @@ fn copy_batch<T>(
         return Err(invalid("Choose at least one source to copy.").into());
     }
     let pinned = fs::fstat(parent)?;
-    let policy = CopyPolicy {
-        source_owner: sources.owner(),
-        allow_top_link: plain,
-        preserve_whole_tree: false,
-        preserve_attributes: false,
-        destination: (crate::portable::device(&pinned), pinned.st_ino),
-        progress: None,
-    };
     let mut stage = Stage::new(parent)?;
 
     let mut copied = vec![];
@@ -835,67 +830,79 @@ fn copy_batch<T>(
         }
     }
     if let CopySources::Paths { paths, owner } = sources {
-        for source in paths {
-            // Keep the relative selection in the error, including when an
-            // intermediate folder disappeared. Never expose the owning root.
-            let source_error = |error: crate::CoreError| {
-                if owner.is_some() && error.kind() == io::ErrorKind::NotFound {
-                    crate::CoreError::with_kind(
-                        error.kind(),
-                        format!(
-                            "Could not copy “{}” from the source Connected Folder. A file or folder was not found.",
-                            source.display()
-                        ),
-                    )
+        stage.copy_and_sync(|sync| {
+            let policy = CopyPolicy {
+                sync,
+                source_owner: owner,
+                allow_top_link: plain,
+                preserve_whole_tree: false,
+                preserve_attributes: false,
+                destination: (crate::portable::device(&pinned), pinned.st_ino),
+                progress: None,
+            };
+            for source in paths {
+                // Keep the relative selection in the error, including when an
+                // intermediate folder disappeared. Never expose the owning root.
+                let source_error = |error: crate::CoreError| {
+                    if owner.is_some() && error.kind() == io::ErrorKind::NotFound {
+                        crate::CoreError::with_kind(
+                            error.kind(),
+                            format!(
+                                "Could not copy “{}” from the source Connected Folder. A file or folder was not found.",
+                                source.display()
+                            ),
+                        )
+                    } else {
+                        error
+                    }
+                };
+                let (physical, source_dir) = if let Some(owner) = owner {
+                    owner.check_nested(source, true)?;
+                    let (dir, _) = owner.parent(source).map_err(source_error)?;
+                    (owner.path.join(source), dir)
                 } else {
-                    error
+                    let source = std::path::absolute(source)?;
+                    let base = source
+                        .file_name()
+                        .ok_or_else(|| invalid("Invalid source filename."))?;
+                    let base_dir = std::fs::canonicalize(
+                        source
+                            .parent()
+                            .ok_or_else(|| invalid("Invalid source parent."))?,
+                    )?;
+                    (base_dir.join(base), root_dir(&base_dir)?)
+                };
+                if path_reserved(source) || path_reserved(&physical) || target.starts_with(&physical) {
+                    return Err(invalid(
+                        "Select material outside the destination folder's ancestors and metadata.",
+                    )
+                    .into());
                 }
-            };
-            let (physical, source_dir) = if let Some(owner) = owner {
-                owner.check_nested(source, true)?;
-                let (dir, _) = owner.parent(source).map_err(source_error)?;
-                (owner.path.join(source), dir)
-            } else {
-                let source = std::path::absolute(source)?;
-                let base = source
+                allow(&physical)?;
+                let name = physical
                     .file_name()
+                    .and_then(OsStr::to_str)
                     .ok_or_else(|| invalid("Invalid source filename."))?;
-                let base_dir = std::fs::canonicalize(
-                    source
-                        .parent()
-                        .ok_or_else(|| invalid("Invalid source parent."))?,
-                )?;
-                (base_dir.join(base), root_dir(&base_dir)?)
-            };
-            if path_reserved(source) || path_reserved(&physical) || target.starts_with(&physical) {
-                return Err(invalid(
-                    "Select material outside the destination folder's ancestors and metadata.",
-                )
-                .into());
-            }
-            allow(&physical)?;
-            let name = physical
-                .file_name()
-                .and_then(OsStr::to_str)
-                .ok_or_else(|| invalid("Invalid source filename."))?;
-            if !plain {
-                safe_name(name)?;
-            }
-            let dest = fresh_name(parent, &reserved, name)?;
-            let source_name = CString::new(name)?;
-            let dest_name = CString::new(dest.as_str())?;
+                if !plain {
+                    safe_name(name)?;
+                }
+                let dest = fresh_name(parent, &reserved, name)?;
+                let source_name = CString::new(name)?;
+                let dest_name = CString::new(dest.as_str())?;
 
-            let entry = copy_tree(
-                &policy,
-                &source_dir,
-                &source_name,
-                &stage.dir,
-                &dest_name,
-                0,
-            )
-            .map_err(source_error)?;
-            add_staged(dest, entry, &mut reserved)?;
-        }
+                let entry = copy_tree(
+                    &policy,
+                    &source_dir,
+                    &source_name,
+                    &stage.dir,
+                    &dest_name,
+                    0,
+                )
+                .map_err(source_error)?;
+                add_staged(dest, entry, &mut reserved)?;
+            }
+            Ok(())
+        })?;
     }
     let mut published = 0;
     let result = (|| -> io::Result<T> {

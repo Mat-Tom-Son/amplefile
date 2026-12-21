@@ -52,11 +52,10 @@ impl Chip {
         feedback(chip, ui, Some(p.control), disabled, Some(0.95))
     }
 
-    /// .fm-suggests reserves space for four requests while suggestions load.
-    pub fn stack(ui: Ui, reserve: bool) -> Div {
-        column().gap(SPACE_6).mb(SPACE_10).when(reserve, |column| {
-            column.min_h(ui.metrics.suggestion_stack()).justify_end()
-        })
+    /// The composer is anchored at the bottom. Let Info keep the space
+    /// above the suggestions, including when a request is dismissed.
+    pub fn stack() -> Div {
+        column().gap(SPACE_6).mb(SPACE_10).flex_shrink_0()
     }
 }
 

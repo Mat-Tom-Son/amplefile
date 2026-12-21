@@ -689,7 +689,7 @@ mod mac_tests {
         fs::create_dir_all(denied.join(".Trashes"))?;
         fs::create_dir(&home)?;
         fs::write(home.join("item"), "safe")?;
-        fs::set_permissions(&denied, fs::Permissions::from_mode(0))?;
+        fs::set_permissions(&denied, fs::Permissions::from_mode(0o000))?;
         let inaccessible = mac_inventory(&denied.join(".Trash"), &volumes);
         let other_items = mac_inventory(&home, &volumes);
         fs::set_permissions(&denied, fs::Permissions::from_mode(0o700))?;

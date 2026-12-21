@@ -1059,6 +1059,8 @@ mod transport_tests {
                     result => break result?,
                 }
             };
+            // Accepted sockets inherit nonblocking mode on macOS.
+            stream.set_nonblocking(false)?;
             let budget = wire::RequestBudget::default();
             let (request, _reservation) = wire::read_request(&stream, &budget, deadline)?;
             assert!(
@@ -1131,6 +1133,7 @@ mod transport_tests {
                 result => break result?,
             }
         };
+        stream.set_nonblocking(false)?;
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
         let budget = wire::RequestBudget::default();
         let (request, _reservation) =

@@ -3,6 +3,56 @@ use gpui::Pixels;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+#[test]
+fn info_uses_the_actual_suggestions_and_gives_the_controls_room() {
+    use amplefile_desktop::ui::{Chip, FolderHeader};
+    use gpui::{Styled, px};
+    let mut stack = Chip::stack();
+    assert!(stack.style().min_size.height.is_none());
+    assert!(stack.style().size.height.is_none());
+
+    let full = FolderHeader::FULL;
+    let page = px(450.5) + INFO_THUMBNAIL_FRAME;
+    assert_eq!(full.fit(px(0.), page, true), full);
+    assert_eq!(full.fit(px(650.), page, true), full);
+    assert_eq!(full.fit(px(550.), page, true).thumbnail, Some(px(99.)));
+    assert_eq!(
+        full.fit(px(490.), page, true).thumbnail,
+        Some(INFO_FOLDER_MIN_FRAME)
+    );
+    assert_eq!(full.fit(px(470.), page, true).thumbnail, Some(px(35.)));
+    assert!(full.fit(px(420.), page, true).thumbnail.is_none());
+}
+
+#[test]
+fn folder_header_stays_stable_across_every_size_and_reclaims_space() {
+    use amplefile_desktop::ui::FolderHeader;
+    use gpui::px;
+    for section in [true, false] {
+        let page = |layout: FolderHeader| {
+            px(403.5)
+                + layout.thumbnail.map_or(px(0.), |height| height + SPACE_8)
+                + layout.summary_gap
+                + if section { layout.section_gap } else { px(0.) }
+        };
+        let mut layout = FolderHeader::FULL;
+        for height in (350..650).rev().chain(350..650) {
+            let viewport = px(height as f32);
+            let next = layout.fit(viewport, page(layout), section);
+            assert_eq!(next, next.fit(viewport, page(next), section));
+            assert_eq!(
+                next,
+                FolderHeader::FULL.fit(viewport, page(FolderHeader::FULL), section)
+            );
+            if next.thumbnail.is_some() {
+                assert!(page(next) <= viewport);
+            }
+            layout = next;
+        }
+        assert_eq!(layout, FolderHeader::FULL);
+    }
+}
+
 #[derive(Deserialize)]
 struct Fixture {
     release: String,

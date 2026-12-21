@@ -172,13 +172,7 @@ fn trusted_volume(dir: &OwnedFd) -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        volume
-            .f_fstypename
-            .iter()
-            .copied()
-            .take_while(|byte| *byte != 0)
-            .map(|byte| byte as u8)
-            .eq(b"apfs".iter().copied())
+        crate::portable::is_apfs(&volume)
     }
 }
 

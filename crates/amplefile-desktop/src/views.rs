@@ -249,7 +249,12 @@ pub(super) fn caption(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 impl FileManager {
-    fn info(&mut self, cx: &mut Context<Self>) -> Div {
+    fn info(
+        &mut self,
+        pane: &gpui::ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         if self.nav.is_trash() {
             return self.trash_info();
         }
@@ -291,39 +296,30 @@ impl FileManager {
                 cx,
             );
         }
-        let style = self
-            .nav
-            .folder
-            .as_ref()
-            .filter(|_| connected)
-            .and_then(|f| self.sidebar.styles.get(&f.id));
-        let name = self.nav.place_name();
+        let (heading, layout) = self.folder_heading(connected, pane, window, cx);
+        let count = places::item_count(self.browser.entries.len());
         let ui = crate::appearance::ui();
+        let scroll = &crate::semantics::FocusScroll::Pane(pane.clone());
         let mut content = column()
             .w_full()
             .items_center()
             .px(tokens::SPACE_16)
             .pt(tokens::SPACE_6 + tokens::BORDER)
-            .child(amplefile_desktop::ui::ItemInfo::thumbnail(file_folder_art(
-                connected,
-                style,
-                tokens::INFO_FOLDER_ART,
-            )))
-            .child(
-                Description::new("folder-info-heading", Role::Heading, name.clone()).wrap(
-                    amplefile_desktop::ui::ItemInfo::title(ui, name, true)
-                        .font_family(crate::appearance::interface_semibold_family()),
-                ),
-            )
+            .pb(tokens::SPACE_12)
+            .child(heading)
             .child(
                 ui.metrics
                     .text(row(), tokens::Text::Compact)
                     .gap(tokens::SPACE_8)
                     .mt(tokens::SPACE_3)
-                    .mb(tokens::SPACE_16)
+                    .mb(layout.summary_gap)
                     .justify_center()
                     .text_color(ui.palette.muted)
-                    .child(places::item_count(self.browser.entries.len()))
+                    .child(crate::semantics::text(
+                        "folder-item-count",
+                        count.clone(),
+                        count,
+                    ))
                     .child("·")
                     .child(self.size_value(&self.nav.path, cx)),
             );
@@ -331,6 +327,7 @@ impl FileManager {
             let mut controls = row()
                 .w_full()
                 .min_w_0()
+                .flex_wrap()
                 .gap(tokens::SPACE_8)
                 .justify_center();
             if self
@@ -341,7 +338,7 @@ impl FileManager {
                 .is_some_and(|status| status.master_enabled)
                 || self.search.smart.error.is_some()
             {
-                controls = controls.child(self.smart_search_tile(cx));
+                controls = controls.child(self.smart_search_tile(scroll, cx));
             }
             if let Some(e) = &self.search.smart.error {
                 content = content.child(caption(e.clone()));
@@ -352,6 +349,7 @@ impl FileManager {
                     accesskit::Role::Button,
                     "Customize",
                 )
+                .reveal_in(scroll)
                 .press(
                     DesignButton::new(ui, "customize-connected-folder", "Customize")
                         .size(ButtonSize::Tile)
@@ -456,6 +454,7 @@ impl FileManager {
                         div().flex_1().min_w_0().child(
                             Description::new("info-automations", Role::Button, "Automations")
                                 .focused_with(automations_focus)
+                                .reveal_in(scroll)
                                 .properties(|node| node.set_expanded(expanded))
                                 .press(
                                     ui.metrics
@@ -560,8 +559,8 @@ impl FileManager {
                                 let control = Toggle::render(ui, title.clone(), trailing)
                                     .id(id.clone())
                                     .group(row_group)
-                                    .h(ui.metrics.info_row())
-                                    .py(Pixels::ZERO)
+                                    .min_h(ui.metrics.info_row().ceil())
+                                    .line_height(ui.metrics.line(tokens::Text::Body).ceil())
                                     .border_b(Pixels::ZERO)
                                     .rounded(tokens::RADIUS_CARD)
                                     .control_feedback()
@@ -574,6 +573,7 @@ impl FileManager {
                                         },
                                     );
                                 Description::new(id, Role::Switch, title)
+                                    .reveal_in(scroll)
                                     .properties(|node| {
                                         node.set_toggled(enabled.into());
                                         if switches_busy {
@@ -594,14 +594,16 @@ impl FileManager {
                             "generate-automation-ideas",
                             Role::Button,
                             "Generate Automation Ideas",
-                        );
+                        )
+                        .reveal_in(scroll);
                         let button = row()
                             .id("generate-automation-ideas")
                             .w_full()
                             .min_w_0()
-                            .h(ui.metrics.chip())
-                            .px(tokens::SPACE_12)
-                            .gap(tokens::SPACE_7)
+                            .min_h(ui.metrics.chip())
+                            .py(tokens::SPACE_6)
+                            .px(tokens::SPACE_8)
+                            .gap(tokens::SPACE_5)
                             .justify_center()
                             .rounded(tokens::RADIUS_CONTROL)
                             .border(tokens::BORDER)
@@ -612,7 +614,14 @@ impl FileManager {
                                 amplefile_desktop::ui::icons::glyph("sparkle", tokens::SMALL_ICON)
                                     .text_color(ui.palette.link),
                             )
-                            .child(ui.ellipsis("Generate Automation Ideas", tokens::Text::Body));
+                            .child(
+                                ui.metrics
+                                    .text(div(), tokens::Text::Body)
+                                    .min_w_0()
+                                    .text_center()
+                                    .whitespace_normal()
+                                    .child("Generate Automation Ideas"),
+                            );
                         wrapper = if can_generate {
                             wrapper.child(description.press(
                                 button.control_feedback(),
@@ -632,7 +641,7 @@ impl FileManager {
                     column()
                         .w_full()
                         .min_w_0()
-                        .mt(tokens::SPACE_20)
+                        .mt(layout.section_gap)
                         .child(heading)
                         .child(DisclosureBody::new("automation-body", body)),
                 );
@@ -642,6 +651,7 @@ impl FileManager {
     }
 
     pub(super) fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.resize_composer_hint(window, cx);
         let view = self.inspector_contents(window, cx);
         let generation = (self.chat.tab == PanelTab::Chat).then_some(self.chat.generation);
         let agent = self.agent;
@@ -664,9 +674,10 @@ impl FileManager {
         let frame = self.inspector.motion.sample(Some(self.chat.tab), window);
         let tab = self.chat.tab;
         let connected = self.nav.folder.is_some() || self.agent;
+        let panel_width = Pixels::from(self.panel_width(window));
+        let inner_width = panel_width - tokens::BORDER;
         let tab_width =
-            (Pixels::from(self.panel_width(window)) - tokens::SPACE_16 * 2. - tokens::BORDER)
-                .clamp(tokens::SPACE_4, tokens::INFO_TABS_WIDTH);
+            (inner_width - tokens::SPACE_16 * 2.).clamp(tokens::SPACE_4, tokens::INFO_TABS_WIDTH);
         let composer_bounds = self.chat.models.panel_bounds.clone();
         let menus_open = self.chat.models.open || self.chat.models.context_open;
         let owner = cx.entity_id();
@@ -674,7 +685,7 @@ impl FileManager {
             .arrival
             .apply(column())
             .overflow_x_hidden()
-            .w(Pixels::from(self.panel_width(window)))
+            .w(panel_width)
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
@@ -891,16 +902,26 @@ impl FileManager {
         }
         match tab {
             PanelTab::Info => {
-                let mut info = amplefile_desktop::ui::ItemInfo::scroll("folder-info", connected);
+                let scroll = inspector::page_scroll("info-scroll", window, cx);
+                // Give wrapped text the same width during intrinsic measurement
+                // as during paint, even when the scroll view has no height yet.
+                let mut info = column().w(inner_width).flex_shrink_0();
                 if self.inspector.folder_panel.setup_offer
                     && self.nav.folder.is_some()
                     && !self.agent
                 {
                     info = info.child(self.setup_offer_card(cx));
                 }
-                let content = self.info(cx);
+                let content = self.info(&scroll, window, cx);
                 let connect = self.connect_card(cx);
-                view = view.child(frame.page.apply(info.child(content).children(connect)));
+                let page = amplefile_desktop::ui::ItemInfo::scroll("folder-info", connected)
+                    .child(info.child(content).children(connect));
+                view = view.child(frame.page.apply(inspector::page(
+                    "info-bar",
+                    page,
+                    scroll,
+                    self.inspector.focus[0].clone(),
+                )));
             }
             PanelTab::Chat => {
                 view = view
@@ -908,7 +929,19 @@ impl FileManager {
                     .child(frame.page.apply(self.transcript(window, cx)));
             }
             PanelTab::History => {
-                view = view.child(frame.page.apply(self.history_contents(cx)));
+                let scroll = inspector::page_scroll("history-scroll", window, cx);
+                let focus_scroll = crate::semantics::FocusScroll::Pane(scroll.clone());
+                let page = amplefile_desktop::ui::ItemInfo::scroll("history", true).child(
+                    self.history_contents(&focus_scroll, cx)
+                        .w(inner_width)
+                        .flex_shrink_0(),
+                );
+                view = view.child(frame.page.apply(inspector::page(
+                    "history-bar",
+                    page,
+                    scroll,
+                    self.inspector.focus[1].clone(),
+                )));
             }
         }
         if tab != PanelTab::Chat {
@@ -926,10 +959,8 @@ impl FileManager {
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
                 let dismissible = self.reference_summary().0 == 0;
                 let prompts = self.suggested_requests(cx);
-                let reserve = dismissible
-                    && window.viewport_size().height >= tokens::SUGGESTION_RESERVE_MIN_HEIGHT;
                 let show_suggestions = !prompts.is_empty();
-                let mut suggestions = Chip::stack(ui, reserve);
+                let mut suggestions = Chip::stack();
                 for (i, label) in prompts.into_iter().enumerate() {
                     let prompt = label.clone();
                     let dismiss_label = label.clone();

@@ -1,0 +1,599 @@
+diff --git a/src/platform/mac/display_link.rs b/src/platform/mac/display_link.rs
+--- a/src/platform/mac/display_link.rs
++++ b/src/platform/mac/display_link.rs
+@@ -1,283 +1,68 @@
+-use crate::{
+-    dispatch_get_main_queue,
+-    dispatch_sys::{
+-        _dispatch_source_type_data_add, dispatch_resume, dispatch_set_context,
+-        dispatch_source_cancel, dispatch_source_create, dispatch_source_merge_data,
+-        dispatch_source_set_event_handler_f, dispatch_source_t, dispatch_suspend,
+-    },
+-};
+-use anyhow::Result;
+-use core_graphics::display::CGDirectDisplayID;
+-use std::ffi::c_void;
+-use util::ResultExt;
++// Modified by AmpleFile. See PATCHES.md.
++use crate::platform::PlatformFrameClock;
++use cocoa::base::id;
++use core_foundation_sys::runloop::kCFRunLoopCommonModes;
++use objc::{class, msg_send, rc::StrongPtr, runtime::BOOL, sel, sel_impl};
++use std::cell::Cell;
+ 
+-pub struct DisplayLink {
+-    display_link: Option<sys::DisplayLink>,
+-    frame_requests: dispatch_source_t,
++/// The view supplies a main-thread CADisplayLink on macOS 14 and later.
++/// It follows the view across displays. A hidden window or a synchronous
++/// AppKit repaint can suspend the clock even when GPUI has pending work.
++pub(crate) struct DisplayLink {
++    link: StrongPtr,
++    visible: Cell<bool>,
++    running: Cell<bool>,
+ }
+ 
+ impl DisplayLink {
+-    pub fn new(
+-        display_id: CGDirectDisplayID,
+-        data: *mut c_void,
+-        callback: unsafe extern "C" fn(*mut c_void),
+-    ) -> Result<DisplayLink> {
+-        unsafe extern "C" fn display_link_callback(
+-            _display_link_out: *mut sys::CVDisplayLink,
+-            _current_time: *const sys::CVTimeStamp,
+-            _output_time: *const sys::CVTimeStamp,
+-            _flags_in: i64,
+-            _flags_out: *mut i64,
+-            frame_requests: *mut c_void,
+-        ) -> i32 {
+-            unsafe {
+-                let frame_requests = frame_requests as dispatch_source_t;
+-                dispatch_source_merge_data(frame_requests, 1);
+-                0
++    /// The view must be a live GPUIView attached to its window, on the main thread.
++    pub(super) unsafe fn new(view: id) -> Self {
++        unsafe {
++            let link: id =
++                msg_send![view, displayLinkWithTarget: view selector: sel!(gpuiDisplayTick:)];
++            let link = StrongPtr::retain(link);
++            let run_loop: id = msg_send![class!(NSRunLoop), mainRunLoop];
++            let _: () = msg_send![*link, setPaused: true as BOOL];
++            let _: () =
++                msg_send![*link, addToRunLoop: run_loop forMode: kCFRunLoopCommonModes as id];
++            Self {
++                link,
++                visible: Cell::new(false),
++                running: Cell::new(false),
+             }
+-        }
+-
+-        unsafe {
+-            let frame_requests = dispatch_source_create(
+-                &_dispatch_source_type_data_add,
+-                0,
+-                0,
+-                dispatch_get_main_queue(),
+-            );
+-            dispatch_set_context(
+-                crate::dispatch_sys::dispatch_object_t {
+-                    _ds: frame_requests,
+-                },
+-                data,
+-            );
+-            dispatch_source_set_event_handler_f(frame_requests, Some(callback));
+-
+-            let display_link = sys::DisplayLink::new(
+-                display_id,
+-                display_link_callback,
+-                frame_requests as *mut c_void,
+-            )?;
+-
+-            Ok(Self {
+-                display_link: Some(display_link),
+-                frame_requests,
+-            })
+         }
+     }
+ 
+-    pub fn start(&mut self) -> Result<()> {
+-        unsafe {
+-            dispatch_resume(crate::dispatch_sys::dispatch_object_t {
+-                _ds: self.frame_requests,
+-            });
+-            self.display_link.as_mut().unwrap().start()?;
+-        }
+-        Ok(())
++    pub(super) fn set_visible(&self, visible: bool) {
++        self.visible.set(visible);
++        // Always give a revealed window a frame for work queued while hidden.
++        self.set_running(visible);
+     }
+ 
+-    pub fn stop(&mut self) -> Result<()> {
+-        unsafe {
+-            dispatch_suspend(crate::dispatch_sys::dispatch_object_t {
+-                _ds: self.frame_requests,
+-            });
+-            self.display_link.as_mut().unwrap().stop()?;
++    fn set_running(&self, running: bool) {
++        if self.running.replace(running) != running {
++            unsafe {
++                let _: () = msg_send![*self.link, setPaused: !running as BOOL];
++            }
+         }
+-        Ok(())
++    }
++}
++
++impl PlatformFrameClock for DisplayLink {
++    fn request_frame(&self) {
++        self.set_running(self.visible.get());
++    }
++
++    fn pause(&self) {
++        self.set_running(false);
+     }
+ }
+ 
+ impl Drop for DisplayLink {
+     fn drop(&mut self) {
+-        self.stop().log_err();
+-        // We see occasional segfaults on the CVDisplayLink thread.
+-        //
+-        // It seems possible that this happens because CVDisplayLinkRelease releases the CVDisplayLink
+-        // on the main thread immediately, but the background thread that CVDisplayLink uses for timers
+-        // is still accessing it.
+-        //
+-        // We might also want to upgrade to CADisplayLink, but that requires dropping old macOS support.
+-        std::mem::forget(self.display_link.take());
++        // Detach the link from all run loop modes and release its view target.
+         unsafe {
+-            dispatch_source_cancel(self.frame_requests);
++            let _: () = msg_send![*self.link, invalidate];
+         }
+     }
+ }
+-
+-mod sys {
+-    //! Derived from display-link crate under the following license:
+-    //! <https://github.com/BrainiumLLC/display-link/blob/master/LICENSE-MIT>
+-    //! Apple docs: [CVDisplayLink](https://developer.apple.com/documentation/corevideo/cvdisplaylinkoutputcallback?language=objc)
+-    #![allow(dead_code, non_upper_case_globals)]
+-
+-    use anyhow::Result;
+-    use core_graphics::display::CGDirectDisplayID;
+-    use foreign_types::{ForeignType, foreign_type};
+-    use std::{
+-        ffi::c_void,
+-        fmt::{self, Debug, Formatter},
+-    };
+-
+-    #[derive(Debug)]
+-    pub enum CVDisplayLink {}
+-
+-    foreign_type! {
+-        pub unsafe type DisplayLink {
+-            type CType = CVDisplayLink;
+-            fn drop = CVDisplayLinkRelease;
+-            fn clone = CVDisplayLinkRetain;
+-        }
+-    }
+-
+-    impl Debug for DisplayLink {
+-        fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+-            formatter
+-                .debug_tuple("DisplayLink")
+-                .field(&self.as_ptr())
+-                .finish()
+-        }
+-    }
+-
+-    #[repr(C)]
+-    #[derive(Clone, Copy)]
+-    pub(crate) struct CVTimeStamp {
+-        pub version: u32,
+-        pub video_time_scale: i32,
+-        pub video_time: i64,
+-        pub host_time: u64,
+-        pub rate_scalar: f64,
+-        pub video_refresh_period: i64,
+-        pub smpte_time: CVSMPTETime,
+-        pub flags: u64,
+-        pub reserved: u64,
+-    }
+-
+-    pub type CVTimeStampFlags = u64;
+-
+-    pub const kCVTimeStampVideoTimeValid: CVTimeStampFlags = 1 << 0;
+-    pub const kCVTimeStampHostTimeValid: CVTimeStampFlags = 1 << 1;
+-    pub const kCVTimeStampSMPTETimeValid: CVTimeStampFlags = 1 << 2;
+-    pub const kCVTimeStampVideoRefreshPeriodValid: CVTimeStampFlags = 1 << 3;
+-    pub const kCVTimeStampRateScalarValid: CVTimeStampFlags = 1 << 4;
+-    pub const kCVTimeStampTopField: CVTimeStampFlags = 1 << 16;
+-    pub const kCVTimeStampBottomField: CVTimeStampFlags = 1 << 17;
+-    pub const kCVTimeStampVideoHostTimeValid: CVTimeStampFlags =
+-        kCVTimeStampVideoTimeValid | kCVTimeStampHostTimeValid;
+-    pub const kCVTimeStampIsInterlaced: CVTimeStampFlags =
+-        kCVTimeStampTopField | kCVTimeStampBottomField;
+-
+-    #[repr(C)]
+-    #[derive(Clone, Copy, Default)]
+-    pub(crate) struct CVSMPTETime {
+-        pub subframes: i16,
+-        pub subframe_divisor: i16,
+-        pub counter: u32,
+-        pub time_type: u32,
+-        pub flags: u32,
+-        pub hours: i16,
+-        pub minutes: i16,
+-        pub seconds: i16,
+-        pub frames: i16,
+-    }
+-
+-    pub type CVSMPTETimeType = u32;
+-
+-    pub const kCVSMPTETimeType24: CVSMPTETimeType = 0;
+-    pub const kCVSMPTETimeType25: CVSMPTETimeType = 1;
+-    pub const kCVSMPTETimeType30Drop: CVSMPTETimeType = 2;
+-    pub const kCVSMPTETimeType30: CVSMPTETimeType = 3;
+-    pub const kCVSMPTETimeType2997: CVSMPTETimeType = 4;
+-    pub const kCVSMPTETimeType2997Drop: CVSMPTETimeType = 5;
+-    pub const kCVSMPTETimeType60: CVSMPTETimeType = 6;
+-    pub const kCVSMPTETimeType5994: CVSMPTETimeType = 7;
+-
+-    pub type CVSMPTETimeFlags = u32;
+-
+-    pub const kCVSMPTETimeValid: CVSMPTETimeFlags = 1 << 0;
+-    pub const kCVSMPTETimeRunning: CVSMPTETimeFlags = 1 << 1;
+-
+-    pub type CVDisplayLinkOutputCallback = unsafe extern "C" fn(
+-        display_link_out: *mut CVDisplayLink,
+-        // A pointer to the current timestamp. This represents the timestamp when the callback is called.
+-        current_time: *const CVTimeStamp,
+-        // A pointer to the output timestamp. This represents the timestamp for when the frame will be displayed.
+-        output_time: *const CVTimeStamp,
+-        // Unused
+-        flags_in: i64,
+-        // Unused
+-        flags_out: *mut i64,
+-        // A pointer to app-defined data.
+-        display_link_context: *mut c_void,
+-    ) -> i32;
+-
+-    #[link(name = "CoreFoundation", kind = "framework")]
+-    #[link(name = "CoreVideo", kind = "framework")]
+-    #[allow(improper_ctypes, unknown_lints, clippy::duplicated_attributes)]
+-    unsafe extern "C" {
+-        pub fn CVDisplayLinkCreateWithActiveCGDisplays(
+-            display_link_out: *mut *mut CVDisplayLink,
+-        ) -> i32;
+-        pub fn CVDisplayLinkSetCurrentCGDisplay(
+-            display_link: &mut DisplayLinkRef,
+-            display_id: u32,
+-        ) -> i32;
+-        pub fn CVDisplayLinkSetOutputCallback(
+-            display_link: &mut DisplayLinkRef,
+-            callback: CVDisplayLinkOutputCallback,
+-            user_info: *mut c_void,
+-        ) -> i32;
+-        pub fn CVDisplayLinkStart(display_link: &mut DisplayLinkRef) -> i32;
+-        pub fn CVDisplayLinkStop(display_link: &mut DisplayLinkRef) -> i32;
+-        pub fn CVDisplayLinkRelease(display_link: *mut CVDisplayLink);
+-        pub fn CVDisplayLinkRetain(display_link: *mut CVDisplayLink) -> *mut CVDisplayLink;
+-    }
+-
+-    impl DisplayLink {
+-        /// Apple docs: [CVDisplayLinkCreateWithCGDisplay](https://developer.apple.com/documentation/corevideo/1456981-cvdisplaylinkcreatewithcgdisplay?language=objc)
+-        pub unsafe fn new(
+-            display_id: CGDirectDisplayID,
+-            callback: CVDisplayLinkOutputCallback,
+-            user_info: *mut c_void,
+-        ) -> Result<Self> {
+-            unsafe {
+-                let mut display_link: *mut CVDisplayLink = 0 as _;
+-
+-                let code = CVDisplayLinkCreateWithActiveCGDisplays(&mut display_link);
+-                anyhow::ensure!(code == 0, "could not create display link, code: {}", code);
+-
+-                let mut display_link = DisplayLink::from_ptr(display_link);
+-
+-                let code = CVDisplayLinkSetOutputCallback(&mut display_link, callback, user_info);
+-                anyhow::ensure!(code == 0, "could not set output callback, code: {}", code);
+-
+-                let code = CVDisplayLinkSetCurrentCGDisplay(&mut display_link, display_id);
+-                anyhow::ensure!(
+-                    code == 0,
+-                    "could not assign display to display link, code: {}",
+-                    code
+-                );
+-
+-                Ok(display_link)
+-            }
+-        }
+-    }
+-
+-    impl DisplayLinkRef {
+-        /// Apple docs: [CVDisplayLinkStart](https://developer.apple.com/documentation/corevideo/1457193-cvdisplaylinkstart?language=objc)
+-        pub unsafe fn start(&mut self) -> Result<()> {
+-            unsafe {
+-                let code = CVDisplayLinkStart(self);
+-                anyhow::ensure!(code == 0, "could not start display link, code: {}", code);
+-                Ok(())
+-            }
+-        }
+-
+-        /// Apple docs: [CVDisplayLinkStop](https://developer.apple.com/documentation/corevideo/1457281-cvdisplaylinkstop?language=objc)
+-        pub unsafe fn stop(&mut self) -> Result<()> {
+-            unsafe {
+-                let code = CVDisplayLinkStop(self);
+-                anyhow::ensure!(code == 0, "could not stop display link, code: {}", code);
+-                Ok(())
+-            }
+-        }
+-    }
+-}
+diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
+--- a/src/platform/mac/window.rs
++++ b/src/platform/mac/window.rs
+@@ -52,7 +52,6 @@
+     sync::{Arc, Weak},
+     time::Duration,
+ };
+-use util::ResultExt;
+ 
+ const WINDOW_STATE_IVAR: &str = "windowState";
+ 
+@@ -123,6 +122,10 @@
+                     source_ended as extern "C" fn(&Object, Sel, id, NSPoint, NSDragOperation),
+                 );
+                 decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(&Object, Sel));
++                decl.add_method(
++                    sel!(gpuiDisplayTick:),
++                    display_tick as extern "C" fn(&Object, Sel, id),
++                );
+ 
+                 decl.add_method(
+                     sel!(performKeyEquivalent:),
+@@ -402,7 +405,7 @@
+     native_window: id,
+     native_view: NonNull<Object>,
+     blurred_view: Option<id>,
+-    display_link: Option<DisplayLink>,
++    display_link: Option<Rc<DisplayLink>>,
+     renderer: renderer::Renderer,
+     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
+     event_callback: Option<Box<dyn FnMut(PlatformInput) -> crate::DispatchEventResult>>,
+@@ -484,28 +487,18 @@
+         }
+     }
+ 
+-    fn start_display_link(&mut self) {
+-        self.stop_display_link();
+-        unsafe {
+-            if !self
+-                .native_window
+-                .occlusionState()
+-                .contains(NSWindowOcclusionState::NSWindowOcclusionStateVisible)
+-            {
+-                return;
+-            }
+-        }
+-        let display_id = unsafe { display_id_for_screen(self.native_window.screen()) };
+-        if let Some(mut display_link) =
+-            DisplayLink::new(display_id, self.native_view.as_ptr() as *mut c_void, step).log_err()
+-        {
+-            display_link.start().log_err();
+-            self.display_link = Some(display_link);
+-        }
+-    }
+-
+-    fn stop_display_link(&mut self) {
+-        self.display_link = None;
++    fn start_display_link(&self) {
++        if let Some(link) = &self.display_link {
++            let visible = unsafe { self.native_window.occlusionState() }
++                .contains(NSWindowOcclusionState::NSWindowOcclusionStateVisible);
++            link.set_visible(visible);
++        }
++    }
++
++    fn stop_display_link(&self) {
++        if let Some(link) = &self.display_link {
++            link.set_visible(false);
++        }
+     }
+ 
+     fn is_maximized(&self) -> bool {
+@@ -784,6 +777,8 @@
+             ];
+ 
+             content_view.addSubview_(native_view.autorelease());
++            let link = Rc::new(DisplayLink::new(native_view));
++            window.0.lock().display_link = Some(link);
+             native_window.makeFirstResponder_(native_view);
+ 
+             match kind {
+@@ -871,6 +866,7 @@
+             //  is different from the primary screen.
+             NSWindow::setFrameTopLeftPoint_(native_window, window_rect.origin);
+             window.0.lock().move_traffic_light();
++            window.0.lock().start_display_link();
+ 
+             pool.drain();
+ 
+@@ -964,6 +960,12 @@
+ }
+ 
+ impl PlatformWindow for MacWindow {
++    fn frame_clock(&self) -> Option<std::rc::Weak<dyn crate::platform::PlatformFrameClock>> {
++        let clock: Rc<dyn crate::platform::PlatformFrameClock> =
++            self.0.lock().display_link.clone()?;
++        Some(Rc::downgrade(&clock))
++    }
++
+     fn start_file_drag(&self, paths: &[PathBuf], _image: Option<&crate::FileDragImage>) -> bool {
+         use cocoa::appkit::NSEventType;
+ 
+@@ -2033,8 +2035,7 @@
+ 
+ extern "C" fn window_did_change_screen(this: &Object, _: Sel, _: id) {
+     let window_state = unsafe { get_window_state(this) };
+-    let mut lock = window_state.as_ref().lock();
+-    lock.start_display_link();
++    window_state.lock().start_display_link();
+ }
+ 
+ extern "C" fn window_did_change_key_status(this: &Object, selector: Sel, _: id) {
+@@ -2217,9 +2218,8 @@
+     }
+ }
+ 
+-unsafe extern "C" fn step(view: *mut c_void) {
+-    let view = view as id;
+-    let window_state = unsafe { get_window_state(&*view) };
++extern "C" fn display_tick(view: &Object, _: Sel, _: id) {
++    let window_state = unsafe { get_window_state(view) };
+     let mut lock = window_state.lock();
+ 
+     if let Some(mut callback) = lock.request_frame_callback.take() {
+diff --git a/src/platform.rs b/src/platform.rs
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -506,7 +506,18 @@
+     pub(crate) force_render: bool,
+ }
+ 
++/// A platform that can pause display refreshes while its window is idle.
++/// Both operations run on the UI thread and must be idempotent.
++pub(crate) trait PlatformFrameClock {
++    fn request_frame(&self);
++    fn pause(&self);
++}
++
+ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
++    fn frame_clock(&self) -> Option<std::rc::Weak<dyn PlatformFrameClock>> {
++        None
++    }
++
+     fn start_file_drag(
+         &self,
+         _paths: &[std::path::PathBuf],
+diff --git a/src/window.rs b/src/window.rs
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -93,6 +93,7 @@
+ }
+ 
+ struct WindowInvalidatorInner {
++    frame_clock: Option<std::rc::Weak<dyn crate::platform::PlatformFrameClock>>,
+     pub dirty: bool,
+     pub draw_phase: DrawPhase,
+     pub dirty_views: FxHashSet<EntityId>,
+@@ -104,9 +105,10 @@
+ }
+ 
+ impl WindowInvalidator {
+-    pub fn new() -> Self {
++    fn new(window: &dyn PlatformWindow) -> Self {
+         WindowInvalidator {
+             inner: Rc::new(RefCell::new(WindowInvalidatorInner {
++                frame_clock: window.frame_clock(),
+                 dirty: true,
+                 draw_phase: DrawPhase::None,
+                 dirty_views: FxHashSet::default(),
+@@ -118,7 +120,8 @@
+         let mut inner = self.inner.borrow_mut();
+         inner.dirty_views.insert(entity);
+         if inner.draw_phase == DrawPhase::None {
+-            inner.dirty = true;
++            drop(inner);
++            self.set_dirty(true);
+             cx.push_effect(Effect::Notify { emitter: entity });
+             true
+         } else {
+@@ -131,7 +134,20 @@
+     }
+ 
+     pub fn set_dirty(&self, dirty: bool) {
+-        self.inner.borrow_mut().dirty = dirty
++        let changed = mem::replace(&mut self.inner.borrow_mut().dirty, dirty) != dirty;
++        if changed && dirty {
++            self.request_frame();
++        }
++    }
++
++    fn frame_clock(&self) -> Option<Rc<dyn crate::platform::PlatformFrameClock>> {
++        self.inner.borrow().frame_clock.as_ref()?.upgrade()
++    }
++
++    fn request_frame(&self) {
++        if let Some(clock) = self.frame_clock() {
++            clock.request_frame();
++        }
+     }
+ 
+     pub fn set_phase(&self, phase: DrawPhase) {
+@@ -999,7 +1015,7 @@
+         let scale_factor = platform_window.scale_factor();
+         let appearance = platform_window.appearance();
+         let text_system = Arc::new(WindowTextSystem::new(cx.text_system().clone()));
+-        let invalidator = WindowInvalidator::new();
++        let invalidator = WindowInvalidator::new(platform_window.as_ref());
+         let active = Rc::new(Cell::new(platform_window.is_active()));
+         let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
+         let needs_present = Rc::new(Cell::new(false));
+@@ -1080,7 +1096,7 @@
+ 
+                 handle
+                     .update(&mut cx, |_, window, _| {
+-                        window.complete_frame();
++                        window.complete_frame(full_presentation);
+                     })
+                     .log_err();
+             }
+@@ -1676,6 +1692,7 @@
+     /// Schedule the given closure to be run directly after the current frame is rendered.
+     pub fn on_next_frame(&self, callback: impl FnOnce(&mut Window, &mut App) + 'static) {
+         RefCell::borrow_mut(&self.next_frame_callbacks).push(Box::new(callback));
++        self.invalidator.request_frame();
+     }
+ 
+     /// Schedule a frame to be drawn on the next animation frame.
+@@ -1972,8 +1989,19 @@
+         self.capslock
+     }
+ 
+-    fn complete_frame(&self) {
++    fn complete_frame(&self, keep_presenting: bool) {
+         self.platform_window.completed_frame();
++        // A frame callback may have queued another callback or invalidated
++        // a view. Keep ticking through input, presentation and glyph ramps.
++        if !keep_presenting
++            && let Some(clock) = self.invalidator.frame_clock()
++            && !self.invalidator.is_dirty()
++            && !self.needs_present.get()
++            && self.next_glyph_sample.get().is_none()
++            && self.next_frame_callbacks.borrow().is_empty()
++        {
++            clock.pause();
++        }
+     }
+ 
+     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
+@@ -2045,6 +2073,7 @@
+         self.refreshing = false;
+         self.invalidator.set_phase(DrawPhase::None);
+         self.needs_present.set(true);
++        self.invalidator.request_frame();
+ 
+         ArenaClearNeeded
+     }
+@@ -3807,6 +3836,7 @@
+             self.scale_platform_event(&mut event);
+         }
+         self.last_input_timestamp.set(Instant::now());
++        self.invalidator.request_frame();
+         // Handlers may set this to false by calling `stop_propagation`.
+         cx.propagate_event = true;
+         // Handlers may set this to true by calling `prevent_default`.

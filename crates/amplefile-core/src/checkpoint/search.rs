@@ -280,7 +280,7 @@ fn name_page(
         }
         visited += 1;
         frame.after = Some(name.clone());
-        if name.to_lowercase().contains(needle) {
+        if canonical(&name).to_lowercase().contains(needle) {
             let matched = std::fs::symlink_metadata(scope.path.join(&path)).and_then(|m| {
                 if m.ino() != info.st_ino || m.dev() != crate::portable::device(&info) {
                     return Ok(None);
@@ -558,7 +558,7 @@ fn run_search(
     let deadline = Instant::now() + STANDARD_TIME;
     let volume = crate::portable::device(&fs::fstat(&scope.root)?);
     let query = validate_query(query, options, plain)?;
-    let needle = query.to_lowercase();
+    let needle = canonical(query).to_lowercase();
     let selected = options
         .path
         .as_deref()
@@ -708,7 +708,7 @@ impl SearchWalk<'_> {
                     DiskType::RegularFile => {
                         first_visited = 1;
                         let m = file_at(&parent, &name)?.metadata()?;
-                        if name.to_lowercase().contains(needle) {
+                        if canonical(&name).to_lowercase().contains(needle) {
                             page.names.push(row(path_text(selected)?, &name, &m)?);
                         }
                         cursor.current = scan_candidate(page, path_text(selected)?, &m);
@@ -716,7 +716,7 @@ impl SearchWalk<'_> {
                     DiskType::Symlink if !plain => {
                         first_visited = 1;
                         page.coverage.symbolic_link += 1;
-                        if name.to_lowercase().contains(needle)
+                        if canonical(&name).to_lowercase().contains(needle)
                             && let Some(r) = name_row(
                                 scope,
                                 selected,
@@ -878,7 +878,7 @@ impl SearchWalk<'_> {
                     if let Some(id) = standard_owners.and_then(|owners| {
                         owners.get(&(crate::portable::device(&info), info.st_ino))
                     }) {
-                        if name.to_lowercase().contains(needle) {
+                        if canonical(name).to_lowercase().contains(needle) {
                             let child = child_dir(&dir, name)?;
                             let row = row(text, name, &File::from(child).metadata()?)?;
                             if !admit_standard_matches(
@@ -909,7 +909,7 @@ impl SearchWalk<'_> {
                         page.coverage.unreadable += 1;
                         continue;
                     };
-                    if plain && name.to_lowercase().contains(needle) {
+                    if plain && canonical(name).to_lowercase().contains(needle) {
                         let row = row(
                             text,
                             name,
@@ -950,7 +950,7 @@ impl SearchWalk<'_> {
                     };
                     let m = file.metadata()?;
                     if plain {
-                        let named = name
+                        let named = canonical(name)
                             .to_lowercase()
                             .contains(needle)
                             .then(|| row(text, name, &m))
@@ -1118,12 +1118,11 @@ fn read_standard_text(
         return Ok(None);
     };
     for (line, body) in text.lines().enumerate() {
-        let lower = body.to_lowercase();
-        if let Some(at) = lower.find(needle) {
+        if let Some(preview) = matching_preview(body, needle) {
             return Ok(Some(TextMatch {
                 path: path.into(),
                 line: line as u64 + 1,
-                preview: match_preview(body, lower[..at].chars().count(), needle.chars().count()),
+                preview,
                 size_bytes: Some(metadata.len()),
                 updated_at: Some(date(metadata.modified()?)),
             }));
@@ -1132,7 +1131,34 @@ fn read_standard_text(
     Ok(None)
 }
 
-fn match_preview(text: &str, at: usize, length: usize) -> String {
+// Paths, byte offsets, and cursors always retain the spelling on disk.
+// The text used for comparison and display may come from a different
+// keyboard or filesystem than the query.
+fn canonical(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.is_ascii() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    icu_normalizer::ComposingNormalizer::new_nfc().normalize(text)
+}
+
+fn matching_preview(text: &str, needle: &str) -> Option<String> {
+    let text = canonical(text);
+    let lower = text.to_lowercase();
+    let index = lower.find(needle)?;
+    // Map the start of the match back to the displayed text. One
+    // uppercase letter can produce two lowercase characters.
+    let at = if text.is_ascii() {
+        index
+    } else {
+        let mut bytes = 0;
+        text.chars()
+            .take_while(|ch| {
+                bytes += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+                bytes <= index
+            })
+            .count()
+    };
+    let length = needle.chars().count();
     let start = at.saturating_sub(80);
     let nearby = text
         .chars()
@@ -1149,7 +1175,7 @@ fn match_preview(text: &str, at: usize, length: usize) -> String {
         preview.truncate(end);
         preview.push('…');
     }
-    preview
+    Some(preview)
 }
 fn hex_digest(input: &[u8]) -> String {
     format!("{:x}", Sha256::digest(input))

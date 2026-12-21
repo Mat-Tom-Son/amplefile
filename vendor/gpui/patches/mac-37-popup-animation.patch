@@ -1,0 +1,25 @@
+diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
+--- a/src/platform/mac/window.rs
++++ b/src/platform/mac/window.rs
+@@ -77,7 +77,7 @@ const NSTrackingActiveAlways: NSUInteger = 0x80;
+ #[allow(non_upper_case_globals)]
+ const NSTrackingInVisibleRect: NSUInteger = 0x200;
+ #[allow(non_upper_case_globals)]
+-const NSWindowAnimationBehaviorUtilityWindow: NSInteger = 4;
++const NSWindowAnimationBehaviorNone: NSInteger = 2;
+ #[allow(non_upper_case_globals)]
+ const NSViewLayerContentsRedrawDuringViewResize: NSInteger = 2;
+ // https://developer.apple.com/documentation/appkit/nsdragoperation
+@@ -814,9 +814,11 @@ impl MacWindow {
+                         msg_send![native_view, addTrackingArea: tracking_area.autorelease()];
+ 
+                     native_window.setLevel_(NSPopUpWindowLevel);
++                    // A transient panel can be reopened immediately. A utility
++                    // window fade leaves a stale copy on screen after dismissal.
+                     let _: () = msg_send![
+                         native_window,
+-                        setAnimationBehavior: NSWindowAnimationBehaviorUtilityWindow
++                        setAnimationBehavior: NSWindowAnimationBehaviorNone
+                     ];
+                     native_window.setCollectionBehavior_(
+                         NSWindowCollectionBehavior::NSWindowCollectionBehaviorCanJoinAllSpaces |

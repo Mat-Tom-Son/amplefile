@@ -54,6 +54,8 @@ PATCHES = (
     "patches/mac-34-key-window-reentry.patch",
     "patches/mac-35-file-drag.patch",
     "patches/36-tooltip-scroll.patch",
+    "patches/mac-37-popup-animation.patch",
+    "patches/mac-38-idle-display-link.patch",
 )
 
 

@@ -257,7 +257,9 @@ fn lock_or_forward(
         }
     };
     socket.set_write_timeout(Some(Duration::from_secs(3).min(remaining()?)))?;
-    serde_json::to_writer(&mut socket, intent)?;
+    // Finish encoding before the first write so a short request can go
+    // out in one write. The receiver still accepts fragmented requests.
+    socket.write_all(&serde_json::to_vec(intent)?)?;
     socket.shutdown(std::net::Shutdown::Write)?;
     // A valid launch waits for space under the same deadline as connecting.
     amplefile_platform::unix_socket::set_read_timeout(&socket, remaining()?)?;
@@ -273,9 +275,15 @@ fn lock_or_forward(
         }
     })?;
     if ack != [1] {
-        return Err(io::Error::other(
-            "The running window could not open the folder.",
-        ));
+        let request = match intent {
+            Intent::Quit => "quit",
+            Intent::NewWindow => "open a new window",
+            Intent::Agent(_) => "toggle the AmpleFile Agent",
+            Intent::Folders(_) => "open the selected items",
+        };
+        return Err(io::Error::other(format!(
+            "The running window did not accept the request to {request}."
+        )));
     }
     Ok(false)
 }
@@ -283,6 +291,23 @@ fn lock_or_forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_window_requests_arrive_once_and_a_refused_quit_names_the_action() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (_server, queue) = enter(tmp.path(), &Intent::NewWindow)?.expect("first desktop");
+        for _ in 0..128 {
+            assert!(enter(tmp.path(), &Intent::Quit)?.is_none());
+            assert!(matches!(queue.try_recv(), Ok(Intent::Quit)));
+            assert!(queue.is_empty());
+        }
+        queue.close();
+        let error = enter(tmp.path(), &Intent::Quit)
+            .err()
+            .expect("window has closed");
+        assert!(error.to_string().contains("quit"));
+        Ok(())
+    }
 
     #[test]
     fn a_busy_primary_queues_another_real_launch() -> io::Result<()> {

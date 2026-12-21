@@ -273,14 +273,8 @@ pub(super) fn scan(
             };
             pos.tail.push_str(content.trim_end_matches(['\r', '\n']));
             if !pos.matched
-                && let lower = pos.tail.to_lowercase()
-                && let Some(index) = lower.find(needle)
+                && let Some(preview) = matching_preview(&pos.tail, needle)
             {
-                let preview = match_preview(
-                    &pos.tail,
-                    lower[..index].chars().count(),
-                    needle.chars().count(),
-                );
                 page.files.push(TextMatch {
                     path: pos.path.clone(),
                     line: pos.line,
@@ -302,7 +296,15 @@ pub(super) fn scan(
                 pos.tail.clear();
                 pos.matched = false;
             } else {
-                let keep = needle.chars().count() + 80;
+                // A composed query may span more source characters at a
+                // page boundary. Keep the original text for the next pass.
+                let keep = if needle.is_ascii() {
+                    needle.len()
+                } else {
+                    icu_normalizer::DecomposingNormalizer::new_nfd()
+                        .normalize_iter(needle.chars())
+                        .count()
+                } + 80;
                 if let Some((i, c)) = pos.tail.char_indices().rev().nth(keep) {
                     pos.tail.drain(..i + c.len_utf8());
                 }

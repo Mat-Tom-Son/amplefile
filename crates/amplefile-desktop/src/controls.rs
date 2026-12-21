@@ -5,7 +5,7 @@ mod disclosure;
 mod scrollbar;
 pub(crate) use button::Button;
 pub(crate) use disclosure::{Chevron, Disclosure, DisclosureBody, disclosure_caret};
-pub(crate) use scrollbar::scrollbar;
+pub(crate) use scrollbar::{scroll_pane, scrollbar};
 
 use crate::appearance;
 use crate::appearance::theme::Color;

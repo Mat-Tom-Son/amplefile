@@ -148,6 +148,61 @@ impl TrashBar {
     }
 }
 
+/// Extra space around the folder name in Info. At the smallest size the
+/// icon sits on the title line so neither the text nor any control shrinks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FolderHeader {
+    pub thumbnail: Option<Pixels>,
+    pub summary_gap: Pixels,
+    pub section_gap: Pixels,
+}
+
+impl FolderHeader {
+    pub const FULL: Self = Self {
+        thumbnail: Some(INFO_THUMBNAIL_FRAME),
+        summary_gap: SPACE_16,
+        section_gap: SPACE_20,
+    };
+
+    const INLINE: Self = Self {
+        thumbnail: None,
+        summary_gap: SPACE_8,
+        section_gap: SPACE_12,
+    };
+
+    fn gaps(self, has_section: bool) -> Pixels {
+        self.summary_gap
+            + if has_section {
+                self.section_gap
+            } else {
+                Pixels::ZERO
+            }
+    }
+
+    /// The page has already been laid out, including any wrapped labels.
+    /// Remove exactly the space this layout contributed before choosing the
+    /// next one. This keeps the result stable as suggestions arrive or leave.
+    pub fn fit(self, viewport: Pixels, page: Pixels, has_section: bool) -> Self {
+        if viewport <= Pixels::ZERO || page <= Pixels::ZERO {
+            return self;
+        }
+        let extra = self.gaps(has_section) + self.thumbnail.map_or(Pixels::ZERO, |h| h + SPACE_8);
+        let available = (viewport - (page - extra)).floor();
+        let regular = available - Self::FULL.gaps(has_section) - SPACE_8;
+        if regular >= INFO_FOLDER_MIN_FRAME {
+            return Self {
+                thumbnail: Some(regular.min(INFO_THUMBNAIL_FRAME)),
+                ..Self::FULL
+            };
+        }
+        let small = available - Self::INLINE.gaps(has_section) - SPACE_8;
+        Self {
+            thumbnail: (small >= SPACE_32).then_some(small.min(INFO_FOLDER_MIN_FRAME)),
+            ..Self::INLINE
+        }
+    }
+}
+
 /// .fm-panel-scroll, .fm-info-header, and the selected item's .fm-hd.
 pub struct ItemInfo;
 

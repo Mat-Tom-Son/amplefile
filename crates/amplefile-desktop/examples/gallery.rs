@@ -304,6 +304,7 @@ impl Gallery {
                 div()
                     .flex()
                     .gap(SPACE_8)
+                    .flex_wrap()
                     .child(
                         Button::new(ui, "search", "Smart Search")
                             .icon("check-circle")
@@ -327,7 +328,7 @@ impl Gallery {
                     InfoRow::render(ui, "Where", "/Documents/Home projects/Bathroom remodel"),
                 ],
             ))
-            .child(Chip::stack(ui, false).children([
+            .child(Chip::stack().children([
                 Chip::render(ui, "suggestion-one", "Plan my Saturday", false),
                 Chip::render(
                     ui,

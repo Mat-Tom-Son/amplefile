@@ -52,7 +52,6 @@ use std::{
     sync::{Arc, Weak},
     time::Duration,
 };
-use util::ResultExt;
 
 const WINDOW_STATE_IVAR: &str = "windowState";
 
@@ -77,7 +76,7 @@ const NSTrackingActiveAlways: NSUInteger = 0x80;
 #[allow(non_upper_case_globals)]
 const NSTrackingInVisibleRect: NSUInteger = 0x200;
 #[allow(non_upper_case_globals)]
-const NSWindowAnimationBehaviorUtilityWindow: NSInteger = 4;
+const NSWindowAnimationBehaviorNone: NSInteger = 2;
 #[allow(non_upper_case_globals)]
 const NSViewLayerContentsRedrawDuringViewResize: NSInteger = 2;
 // https://developer.apple.com/documentation/appkit/nsdragoperation
@@ -123,6 +122,10 @@ unsafe fn build_classes() {
                     source_ended as extern "C" fn(&Object, Sel, id, NSPoint, NSDragOperation),
                 );
                 decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(&Object, Sel));
+                decl.add_method(
+                    sel!(gpuiDisplayTick:),
+                    display_tick as extern "C" fn(&Object, Sel, id),
+                );
 
                 decl.add_method(
                     sel!(performKeyEquivalent:),
@@ -402,7 +405,7 @@ struct MacWindowState {
     native_window: id,
     native_view: NonNull<Object>,
     blurred_view: Option<id>,
-    display_link: Option<DisplayLink>,
+    display_link: Option<Rc<DisplayLink>>,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> crate::DispatchEventResult>>,
@@ -484,28 +487,18 @@ impl MacWindowState {
         }
     }
 
-    fn start_display_link(&mut self) {
-        self.stop_display_link();
-        unsafe {
-            if !self
-                .native_window
-                .occlusionState()
-                .contains(NSWindowOcclusionState::NSWindowOcclusionStateVisible)
-            {
-                return;
-            }
-        }
-        let display_id = unsafe { display_id_for_screen(self.native_window.screen()) };
-        if let Some(mut display_link) =
-            DisplayLink::new(display_id, self.native_view.as_ptr() as *mut c_void, step).log_err()
-        {
-            display_link.start().log_err();
-            self.display_link = Some(display_link);
+    fn start_display_link(&self) {
+        if let Some(link) = &self.display_link {
+            let visible = unsafe { self.native_window.occlusionState() }
+                .contains(NSWindowOcclusionState::NSWindowOcclusionStateVisible);
+            link.set_visible(visible);
         }
     }
 
-    fn stop_display_link(&mut self) {
-        self.display_link = None;
+    fn stop_display_link(&self) {
+        if let Some(link) = &self.display_link {
+            link.set_visible(false);
+        }
     }
 
     fn is_maximized(&self) -> bool {
@@ -784,6 +777,8 @@ impl MacWindow {
             ];
 
             content_view.addSubview_(native_view.autorelease());
+            let link = Rc::new(DisplayLink::new(native_view));
+            window.0.lock().display_link = Some(link);
             native_window.makeFirstResponder_(native_view);
 
             match kind {
@@ -814,9 +809,11 @@ impl MacWindow {
                         msg_send![native_view, addTrackingArea: tracking_area.autorelease()];
 
                     native_window.setLevel_(NSPopUpWindowLevel);
+                    // A transient panel can be reopened immediately. A utility
+                    // window fade leaves a stale copy on screen after dismissal.
                     let _: () = msg_send![
                         native_window,
-                        setAnimationBehavior: NSWindowAnimationBehaviorUtilityWindow
+                        setAnimationBehavior: NSWindowAnimationBehaviorNone
                     ];
                     native_window.setCollectionBehavior_(
                         NSWindowCollectionBehavior::NSWindowCollectionBehaviorCanJoinAllSpaces |
@@ -869,6 +866,7 @@ impl MacWindow {
             //  is different from the primary screen.
             NSWindow::setFrameTopLeftPoint_(native_window, window_rect.origin);
             window.0.lock().move_traffic_light();
+            window.0.lock().start_display_link();
 
             pool.drain();
 
@@ -962,6 +960,12 @@ impl Drop for MacWindow {
 }
 
 impl PlatformWindow for MacWindow {
+    fn frame_clock(&self) -> Option<std::rc::Weak<dyn crate::platform::PlatformFrameClock>> {
+        let clock: Rc<dyn crate::platform::PlatformFrameClock> =
+            self.0.lock().display_link.clone()?;
+        Some(Rc::downgrade(&clock))
+    }
+
     fn start_file_drag(&self, paths: &[PathBuf], _image: Option<&crate::FileDragImage>) -> bool {
         use cocoa::appkit::NSEventType;
 
@@ -2031,8 +2035,7 @@ extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {
 
 extern "C" fn window_did_change_screen(this: &Object, _: Sel, _: id) {
     let window_state = unsafe { get_window_state(this) };
-    let mut lock = window_state.as_ref().lock();
-    lock.start_display_link();
+    window_state.lock().start_display_link();
 }
 
 extern "C" fn window_did_change_key_status(this: &Object, selector: Sel, _: id) {
@@ -2215,9 +2218,8 @@ extern "C" fn display_layer(this: &Object, _: Sel, _: id) {
     }
 }
 
-unsafe extern "C" fn step(view: *mut c_void) {
-    let view = view as id;
-    let window_state = unsafe { get_window_state(&*view) };
+extern "C" fn display_tick(view: &Object, _: Sel, _: id) {
+    let window_state = unsafe { get_window_state(view) };
     let mut lock = window_state.lock();
 
     if let Some(mut callback) = lock.request_frame_callback.take() {

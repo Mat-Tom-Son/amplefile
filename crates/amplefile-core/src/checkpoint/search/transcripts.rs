@@ -142,13 +142,7 @@ pub(super) fn search_chats(
                         summary.observe(msg);
                     } else if msg.kind.is_none() {
                         let text = msg.content.split_whitespace().collect::<Vec<_>>().join(" ");
-                        let lower = text.to_lowercase();
-                        if let Some(index) = lower.find(needle) {
-                            let preview = match_preview(
-                                &text,
-                                lower[..index].chars().count(),
-                                needle.chars().count(),
-                            );
+                        if let Some(preview) = matching_preview(&text, needle) {
                             page.chats.push(ChatMatch {
                                 conversation_id: id.clone(),
                                 title: pos.title.clone().unwrap_or_else(|| "New Chat".into()),

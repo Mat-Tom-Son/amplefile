@@ -221,6 +221,11 @@ pub(crate) fn has_mac_acl(file: impl AsFd) -> io::Result<bool> {
     Ok(true)
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn is_apfs(volume: &fs::StatFs) -> bool {
+    volume.f_fstypename.map(|c| c as u8).starts_with(b"apfs\0")
+}
+
 /// macOS device numbers are signed 32-bit values, Linux uses u64.
 pub(crate) fn device(st: &rustix::fs::Stat) -> u64 {
     #[cfg(target_os = "macos")]

@@ -458,6 +458,9 @@ printf '#!/usr/bin/env node\ntest "$USED_MANAGED_NODE" = 1 || exit 86\nprintf "%
                         }
                         Err(error) => return Err(error),
                     };
+                    // macOS inherits the listener's nonblocking mode. Wait for
+                    // npm's request even when accept beats its first write.
+                    stream.set_nonblocking(false)?;
                     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
                     let mut request = BufReader::new(&mut stream);
                     let mut line = String::new();

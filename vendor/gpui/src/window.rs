@@ -93,6 +93,7 @@ impl DispatchPhase {
 }
 
 struct WindowInvalidatorInner {
+    frame_clock: Option<std::rc::Weak<dyn crate::platform::PlatformFrameClock>>,
     pub dirty: bool,
     pub draw_phase: DrawPhase,
     pub dirty_views: FxHashSet<EntityId>,
@@ -104,9 +105,10 @@ pub(crate) struct WindowInvalidator {
 }
 
 impl WindowInvalidator {
-    pub fn new() -> Self {
+    fn new(window: &dyn PlatformWindow) -> Self {
         WindowInvalidator {
             inner: Rc::new(RefCell::new(WindowInvalidatorInner {
+                frame_clock: window.frame_clock(),
                 dirty: true,
                 draw_phase: DrawPhase::None,
                 dirty_views: FxHashSet::default(),
@@ -118,7 +120,8 @@ impl WindowInvalidator {
         let mut inner = self.inner.borrow_mut();
         inner.dirty_views.insert(entity);
         if inner.draw_phase == DrawPhase::None {
-            inner.dirty = true;
+            drop(inner);
+            self.set_dirty(true);
             cx.push_effect(Effect::Notify { emitter: entity });
             true
         } else {
@@ -131,7 +134,20 @@ impl WindowInvalidator {
     }
 
     pub fn set_dirty(&self, dirty: bool) {
-        self.inner.borrow_mut().dirty = dirty
+        let changed = mem::replace(&mut self.inner.borrow_mut().dirty, dirty) != dirty;
+        if changed && dirty {
+            self.request_frame();
+        }
+    }
+
+    fn frame_clock(&self) -> Option<Rc<dyn crate::platform::PlatformFrameClock>> {
+        self.inner.borrow().frame_clock.as_ref()?.upgrade()
+    }
+
+    fn request_frame(&self) {
+        if let Some(clock) = self.frame_clock() {
+            clock.request_frame();
+        }
     }
 
     pub fn set_phase(&self, phase: DrawPhase) {
@@ -999,7 +1015,7 @@ impl Window {
         let scale_factor = platform_window.scale_factor();
         let appearance = platform_window.appearance();
         let text_system = Arc::new(WindowTextSystem::new(cx.text_system().clone()));
-        let invalidator = WindowInvalidator::new();
+        let invalidator = WindowInvalidator::new(platform_window.as_ref());
         let active = Rc::new(Cell::new(platform_window.is_active()));
         let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
         let needs_present = Rc::new(Cell::new(false));
@@ -1080,7 +1096,7 @@ impl Window {
 
                 handle
                     .update(&mut cx, |_, window, _| {
-                        window.complete_frame();
+                        window.complete_frame(full_presentation);
                     })
                     .log_err();
             }
@@ -1676,6 +1692,7 @@ impl Window {
     /// Schedule the given closure to be run directly after the current frame is rendered.
     pub fn on_next_frame(&self, callback: impl FnOnce(&mut Window, &mut App) + 'static) {
         RefCell::borrow_mut(&self.next_frame_callbacks).push(Box::new(callback));
+        self.invalidator.request_frame();
     }
 
     /// Schedule a frame to be drawn on the next animation frame.
@@ -1972,8 +1989,19 @@ impl Window {
         self.capslock
     }
 
-    fn complete_frame(&self) {
+    fn complete_frame(&self, keep_presenting: bool) {
         self.platform_window.completed_frame();
+        // A frame callback may have queued another callback or invalidated
+        // a view. Keep ticking through input, presentation and glyph ramps.
+        if !keep_presenting
+            && let Some(clock) = self.invalidator.frame_clock()
+            && !self.invalidator.is_dirty()
+            && !self.needs_present.get()
+            && self.next_glyph_sample.get().is_none()
+            && self.next_frame_callbacks.borrow().is_empty()
+        {
+            clock.pause();
+        }
     }
 
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
@@ -2045,6 +2073,7 @@ impl Window {
         self.refreshing = false;
         self.invalidator.set_phase(DrawPhase::None);
         self.needs_present.set(true);
+        self.invalidator.request_frame();
 
         ArenaClearNeeded
     }
@@ -3807,6 +3836,7 @@ impl Window {
             self.scale_platform_event(&mut event);
         }
         self.last_input_timestamp.set(Instant::now());
+        self.invalidator.request_frame();
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.

@@ -87,8 +87,13 @@ the current scale. Ctrl+0 resets it to exactly 100%. Ctrl+Plus and
 Ctrl+Minus adjust it by half a Chromium zoom level between 25% and 500%.
 Layout, pointer targets, and accessibility geometry use the same scale.
 
-The [AccessKit patch record](../vendor/accesskit_atspi_common/PATCHES.md)
-pins the upstream source and documents the check for unrecorded changes.
+The [AT-SPI](../vendor/accesskit_atspi_common/PATCHES.md) and
+[macOS](../vendor/accesskit_macos/PATCHES.md) AccessKit patch records pin
+the upstream sources and document the checks for unrecorded changes.
+On macOS the table reports the logical row and column counts, the rows
+currently drawn and their selection. Icons exposes the selected file cells
+separately. Info exposes file details and the names in a multiple selection
+as static text.
 
 The file window compares its collected tree with the previous frame and
 sends AccessKit the nodes whose semantics changed. In List view, the table
@@ -242,6 +247,8 @@ On Linux, UDisks2 signals, udev device events, and mount events from findmnt ref
 Available AI agent app updates appear above **Settings**. The offer is refreshed when an update finishes or is canceled.
 
 Search starts in the folder shown and remembers the scope in each tab. **Clear Search** restores the folder contents and leaves the Search field focused. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. Ordinary name matches appear before text matches. The path bar counts all selectable rows, including **Best Matches**. A file can appear in both sections. Each run pauses after the page that reaches 10,000 ordinary matches. **Stop** cancels work still in flight and keeps the results already shown, including **Best Matches**. **Keep Searching** continues from the pending page and asks again for outstanding ranked results. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result. Search in **Recents** filters the recent files by name. **Ask the Worker to find** sends a query to a new Chat. In an ordinary folder, **All Connected Folders** offers the Worker from the last Connected Folder shown in the window, or the first Connected Folder if the window has shown none. Return with no result selected runs the same action. Navigating elsewhere or failing to open the destination cancels a pending Ask.
+
+Ordinary searches compare filenames, lines and Chat messages in Unicode NFC before lowercasing. For example, a query for **Café** matches a filename that stores the accent separately. Matching excerpts display composed text. The path in a result keeps its original spelling, and continuation offsets still refer to the bytes on disk.
 
 The Standard Folder search reply identifies encountered Connected Folders and leaves their contents to their own search scopes. It visits each folder’s files before its subfolders, returns the first matching line from each eligible file, and counts files skipped for size or a known binary extension. The default page budgets are five seconds, 200,000 entries, 20,000 files, 128 MiB read, and 200 matches. Coverage reports the budget that paused a continued search, including the 512 KiB result limit. A search continuation cursor is valid for the Engine session that issued it.
 
@@ -670,6 +677,8 @@ open -n -a "$app" --env "HOME=$scratch/home" \
 "$app/Contents/MacOS/amplefile-desktop" --quit
 ```
 
+Each Mac window uses its view’s display link. Once input, callbacks and animation finish, the link pauses until the next update. Run `cargo run --locked --offline -p amplefile-desktop --example frame-wake` in a graphical session to check this behavior. Leave the probe visible and untouched while it tests nested callbacks, window refresh, view updates and animation after quiet intervals. It closes when finished.
+
 For the workspace tests, set `TMPDIR` to a short, private, physical path such as the result of `cd "$(mktemp -d)" && pwd -P`. The system temporary directory often starts with the symlink `/var`. Set `AMPLEFILE_TEST_SECOND_VOLUME` to a writable scratch directory on a separate mounted filesystem for cross-volume moves, forced interruptions, metadata checks and managed folder recovery. A disposable 256 MiB APFS disk image works. Keep Cargo’s build cache and reader model cache available if using a separate test home.
 
 ## Build a complete local Fedora bundle
@@ -724,6 +733,8 @@ On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → U
 **New Folder with Selection** creates **New Folder With Items** beside the selected siblings and moves them into it as one window action. In a Connected Folder, the host checks for unfinished work before it creates a safety checkpoint or a folder. The window selects the new folder and opens the Rename dialog. If placement fails after the folder was created, the window reports the failure and retains the inverse for completed moves. Undo removes the grouping folder only if its identity still matches and it is empty. The inverse is available during the Engine session.
 
 Copy and move operations that run for at least 600 ms show progress above the path bar. The strip shows the current item and counts as the Engine stages the transfer. Stop can cancel a staged copy before publication or interrupt a same-volume move between items. A completed move remains eligible for Undo, including the completed portion of a stopped move.
+
+On local APFS volumes, an ordinary copy synchronizes each new file and directory in its private staging folder. The Engine verifies that they share the staging device, then requests a full drive flush on the open staging directory before publishing any item. A failed check or flush stops publication. Moves that may release an original retain per-entry synchronization, as do copies on other filesystems.
 
 Recents uses Name, Date Modified and Where columns. Search filters Recents by name. Return opens the selected file in its default app. Folder Search groups name matches before text matches, counts a path once, and pauses after 10,000 results per run. Keep Searching resumes the saved cursor. A Connected Folder's Search can send the query to its Worker in a new Chat.
 

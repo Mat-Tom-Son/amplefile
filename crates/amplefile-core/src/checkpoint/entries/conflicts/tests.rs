@@ -170,3 +170,60 @@ fn final_directory_sync_reports_a_warning_after_the_rename_landed() -> io::Resul
     assert_eq!(answer.warnings[0]["path"], json!(source));
     Ok(())
 }
+
+#[test]
+fn stopping_a_staged_folder_copy_keeps_the_original_and_replacement() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let input = temp.path().join("source/Notes");
+    let dest = temp.path().join("target");
+    let existing = dest.join("Notes");
+    for p in [&state, &input, &existing] {
+        disk::create_dir_all(p)?;
+    }
+    for n in 0..32 {
+        disk::write(input.join(format!("item-{n}")), [n as u8; 128])?;
+    }
+    disk::write(existing.join("mine"), b"keep me")?;
+    let registry = Registry::load(&state)?;
+    let review = review_transfer(&state, std::slice::from_ref(&input), &dest, false)?;
+    let policy = ConflictPolicy {
+        apply: Some(ConflictChoice::Replace),
+        ..Default::default()
+    };
+    let (plan, cut) = plan_transfer(&state, &registry, &review, &policy)?;
+    assert!(!cut);
+    let receipt = uuid::Uuid::new_v4().to_string();
+    let progress = FileOperation::default();
+    let [unit] = plan.units.try_into().ok().expect("one folder copy");
+    let mut staged = vec![Staged::make(
+        &state,
+        &registry,
+        unit,
+        false,
+        &receipt,
+        false,
+        Some(&progress),
+    )?];
+    assert_eq!(disk::read_dir(&staged[0].path)?.count(), 32);
+    assert!(progress.stop());
+    let mut answer = TransferAnswer::default();
+    assert!(!publish_staged(
+        &state,
+        &registry,
+        (&receipt, &mut None),
+        Some(&progress),
+        &mut staged,
+        &mut |_, _, _| panic!("a stopped copy cannot replace a folder"),
+        &mut answer,
+    ));
+    drop(staged);
+    assert!(answer.failed.is_some() && answer.written.is_empty());
+    assert_eq!(disk::read_dir(&dest)?.count(), 1);
+    assert_eq!(disk::read_dir(&existing)?.count(), 1);
+    assert_eq!(disk::read(existing.join("mine"))?, b"keep me");
+    for n in 0..32 {
+        assert_eq!(disk::read(input.join(format!("item-{n}")))?, [n as u8; 128]);
+    }
+    Ok(())
+}

@@ -356,6 +356,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn static_text_exposes_its_value_without_a_shadowing_label() {
+        let element = text("size", "Size, 337 B", gpui::div());
+        let node = element.description.node;
+        assert_eq!(node.role(), Role::Label);
+        assert_eq!(node.label(), None);
+        assert_eq!(node.value(), Some("Size, 337 B"));
+    }
+
+    #[test]
     fn focus_reveals_either_edge_and_keeps_the_start_of_an_oversized_choice() {
         use gpui::{point, size};
         let frame = |y: f32, h: f32| {
@@ -369,6 +378,43 @@ mod tests {
         assert_eq!(reveal_delta(view, frame(98., 95.)), Pixels::from(2.));
         assert_eq!(reveal_delta(view, frame(200., 90.)), Pixels::from(-40.));
         assert_eq!(reveal_delta(view, frame(301., 230.)), Pixels::from(-201.));
+    }
+
+    #[test]
+    fn a_new_chat_at_either_edge_reveals_once_without_following_background_changes() {
+        use gpui::{point, size};
+        let frame = |y: f32, h: f32| {
+            Bounds::new(
+                point(Pixels::ZERO, Pixels::from(y)),
+                size(Pixels::from(160.), Pixels::from(h)),
+            )
+        };
+        let view = frame(100., 150.);
+        let idle = RowState::default();
+        let chat = RowState {
+            selected: true,
+            viewport_height: view.size.height,
+            ..RowState::default()
+        };
+        let before_updates = RowState {
+            viewport_height: view.size.height + Pixels::from(28.),
+            ..chat
+        };
+        let keyboard = RowState {
+            focused: true,
+            ..chat
+        };
+        for edge in [frame(72., 40.), frame(216., 40.)] {
+            assert!(chat.entered(&idle, view, edge));
+            assert!(chat.entered(&before_updates, view, edge));
+            assert!(!chat.entered(&chat, view, edge));
+        }
+        for hidden in [frame(60., 40.), frame(250., 40.)] {
+            assert!(!chat.entered(&idle, view, hidden));
+            assert!(!chat.entered(&before_updates, view, hidden));
+            assert!(keyboard.entered(&chat, view, hidden));
+            assert!(!chat.entered(&keyboard, view, hidden));
+        }
     }
 
     #[test]
@@ -855,12 +901,38 @@ impl FocusScroll {
     }
 }
 
+struct Reveal {
+    scroll: FocusScroll,
+    below: Pixels,
+    selected: bool,
+}
+
+#[derive(Default)]
+struct RowState {
+    focused: bool,
+    selected: bool,
+    viewport_height: Pixels,
+}
+
+impl RowState {
+    fn entered(&self, old: &Self, view: Bounds<Pixels>, row: Bounds<Pixels>) -> bool {
+        // Keyboard focus can travel to a hidden row. A new selection only
+        // finishes revealing a row that's already in view. Check again if
+        // the viewport shrinks (e.g. Updates appears after the row). Never
+        // follow a background reply or undo a manual scroll.
+        (self.focused && !old.focused)
+            || (self.selected
+                && (!old.selected || self.viewport_height < old.viewport_height)
+                && view.intersects(&row))
+    }
+}
+
 pub(crate) struct Description {
     id: ElementId,
     node_id: Option<NodeId>,
     node: Node,
     focus: Option<FocusHandle>,
-    scroll: Option<FocusScroll>,
+    scroll: Option<Reveal>,
     callback: Option<Callback>,
     modal: bool,
     parent: Option<NodeId>,
@@ -872,6 +944,10 @@ impl Description {
     pub(crate) fn new(id: impl Into<ElementId>, role: Role, label: impl Into<String>) -> Self {
         let mut node = Node::new(role);
         node.set_label(label);
+        Self::from_node(id, node)
+    }
+
+    fn from_node(id: impl Into<ElementId>, node: Node) -> Self {
         Self {
             id: id.into(),
             node_id: None,
@@ -901,8 +977,28 @@ impl Description {
         self
     }
 
-    pub(crate) fn reveal_in(mut self, scroll: &FocusScroll) -> Self {
-        self.scroll = Some(scroll.clone());
+    pub(crate) fn reveal_in(self, scroll: &FocusScroll) -> Self {
+        self.reveal_with_detail(scroll, Pixels::ZERO)
+    }
+
+    /// Keep the supporting line visible with its action without extending
+    /// the control's click target or its accessibility frame.
+    pub(crate) fn reveal_with_detail(mut self, scroll: &FocusScroll, below: Pixels) -> Self {
+        self.scroll = Some(Reveal {
+            scroll: scroll.clone(),
+            below,
+            selected: false,
+        });
+        self
+    }
+
+    pub(crate) fn selectable_in(mut self, handle: &gpui::ScrollHandle, selected: bool) -> Self {
+        self.node.set_selected(selected);
+        self.scroll = Some(Reveal {
+            scroll: FocusScroll::Pane(handle.clone()),
+            below: Pixels::ZERO,
+            selected,
+        });
         self
     }
 
@@ -1033,9 +1129,11 @@ pub(crate) fn text(
     value: impl Into<String>,
     element: impl IntoElement,
 ) -> SemanticElement {
-    Description::new(id, Role::Label, "")
-        .properties(|node| node.set_value(value.into()))
-        .wrap(element)
+    // Static text lives in the value. An explicit empty label takes
+    // precedence over that value in the macOS accessibility adapter.
+    let mut node = Node::new(Role::Label);
+    node.set_value(value.into());
+    Description::from_node(id, node).wrap(element)
 }
 
 pub(crate) fn input(
@@ -1129,16 +1227,25 @@ impl Element for SemanticElement {
         self.element.prepaint(w, cx);
         // One reveal on entry. Keeping a control focused must never fight
         // a deliberate scroll back up to the question.
-        if let (Some(id), Some(focus), Some(scroll)) =
+        if let (Some(id), Some(focus), Some(reveal)) =
             (id, &self.description.focus, &self.description.scroll)
         {
-            struct HadFocus(bool);
-            let focused = focus.is_focused(w);
-            let entered = w.with_element_state(id, |old: Option<HadFocus>, _| {
-                (focused && !old.is_some_and(|old| old.0), HadFocus(focused))
+            let view = match &reveal.scroll {
+                FocusScroll::Pane(handle) => handle.bounds(),
+                FocusScroll::List => w.content_mask().bounds,
+            };
+            let state = RowState {
+                focused: focus.is_focused(w),
+                selected: reveal.selected,
+                viewport_height: view.size.height,
+            };
+            let entered = w.with_element_state(id, |old: Option<RowState>, _| {
+                (state.entered(&old.unwrap_or_default(), view, bounds), state)
             });
             if entered {
-                scroll.reveal(bounds, w);
+                let mut row = bounds;
+                row.size.height += reveal.below;
+                reveal.scroll.reveal(row, w);
             }
         }
     }

@@ -99,7 +99,7 @@ impl ButtonSize {
                 RADIUS_CONTROL,
                 Text::Settings,
             ),
-            Self::Tile => (m.tile(), SPACE_3, SPACE_4, RADIUS_CARD, Text::Emphasis),
+            Self::Tile => (m.tile(), SPACE_7, SPACE_4, RADIUS_CARD, Text::Emphasis),
             Self::Link => (
                 m.line(Text::Body) + SPACE_6,
                 SPACE_6,
@@ -203,6 +203,13 @@ impl Button {
         let p = self.ui.palette;
         let (height, _, _, _, text) = self.size.geometry(self.ui.metrics);
         let tile = matches!(self.size, ButtonSize::Tile);
+        // Info tiles wrap as a group. Use each full label as its flex basis
+        // so the pair only shares a row when both controls actually fit.
+        let label = if tile {
+            gpui::div().whitespace_nowrap().child(self.label)
+        } else {
+            self.ui.ellipsis(self.label, text)
+        };
         let (foreground, fill) = match self.variant {
             ButtonVariant::Primary => (p.on_accent, Some(p.accent)),
             ButtonVariant::Danger => (p.danger, Some(p.control)),
@@ -217,7 +224,13 @@ impl Button {
             .style(self.ui, row().id(self.id))
             .h_auto()
             .min_h(height)
-            .when(self.fill_row, |button| button.flex_1())
+            .when(self.fill_row, |button| {
+                if tile {
+                    button.flex_grow()
+                } else {
+                    button.flex_1()
+                }
+            })
             .justify_center()
             .text_color(foreground)
             .font_weight(if matches!(self.variant, ButtonVariant::Link) {
@@ -239,7 +252,7 @@ impl Button {
                 |button| secondary_outline(ui, button),
             )
             .children(self.leading)
-            .child(self.ui.ellipsis(self.label, text))
+            .child(label)
             .when_some(self.tooltip, |button, label| {
                 button.tooltip(move |_, cx| Tooltip::view(ui, label.clone(), cx))
             });

@@ -754,6 +754,7 @@ impl FileManager {
             .focused_with(self.focus.clone())
             .properties(|node| {
                 node.set_multiselectable();
+                node.set_description(crate::places::item_count(self.browser.entries.len()));
                 if grid {
                     node.set_row_count(self.browser.entries.len().div_ceil(columns));
                     node.set_column_count(columns);

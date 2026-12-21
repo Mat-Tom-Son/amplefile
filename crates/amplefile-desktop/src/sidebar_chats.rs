@@ -399,6 +399,7 @@ impl FileManager {
             .clone();
         let new_chat = self.nav.folder.is_some().then(|| {
             Description::new("new-worker-chat", Role::Button, "New Chat")
+                .reveal_in(&self.sidebar.focus_scroll())
                 .press(
                     IconButton::new(ui, "new-chat", "New Chat", "plus")
                         .size(IconButtonSize::ChatHeading)
@@ -429,6 +430,7 @@ impl FileManager {
                 SectionHeader::disclosure(
                     ui,
                     Description::new("fold-sidebar-chats", Role::Button, fold_label)
+                        .reveal_in(&self.sidebar.focus_scroll())
                         .focused_with(disclosure_focus.clone())
                         .properties(|node| node.set_expanded(!folded))
                         .press(
@@ -676,7 +678,7 @@ impl FileManager {
                                 Role::Button,
                                 accessible_name,
                             )
-                            .properties(|node| node.set_selected(selected))
+                            .selectable_in(&self.sidebar.places_scroll, selected)
                             .focused_with(row_focus)
                             .press(
                                 chat_row,
@@ -733,7 +735,7 @@ impl FileManager {
                     let visit_folder = folder.clone();
                     let visit_id = id.clone();
                     Description::new(key, Role::Button, label)
-                        .properties(|node| node.set_selected(selected))
+                        .selectable_in(&self.sidebar.places_scroll, selected)
                         .press(
                             content,
                             cx.listener(move |v, _, w, cx| {

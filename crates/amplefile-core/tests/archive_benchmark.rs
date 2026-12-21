@@ -157,21 +157,35 @@ fn released_and_native_archives() -> io::Result<()> {
             Sha256::digest(fs::read(Path::new(&code).join(p))?)
         ));
     }
-    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    for p in [
-        "archive.rs",
-        "extract.rs",
-        "zip_directory.rs",
-        "archive_work.rs",
-        "conflicts.rs",
-        "entries.rs",
-    ] {
-        hashes[p] = json!(format!("{:x}", Sha256::digest(fs::read(sources.join(p))?)));
+    // Keep the receipt keys stable and resolve sources when compiling the test,
+    // so that a move cannot invalidate a receipt after the timed work finishes.
+    const INPUTS: &[(&str, &[u8])] = &[
+        (
+            "archive.rs",
+            include_bytes!("../src/checkpoint/entries/conflicts/archive.rs"),
+        ),
+        (
+            "extract.rs",
+            include_bytes!("../src/checkpoint/entries/conflicts/archive/extract.rs"),
+        ),
+        (
+            "zip_directory.rs",
+            include_bytes!("../src/checkpoint/entries/conflicts/archive/extract/zip_directory.rs"),
+        ),
+        (
+            "archive_work.rs",
+            include_bytes!("../src/checkpoint/entries/conflicts/archive/work.rs"),
+        ),
+        (
+            "conflicts.rs",
+            include_bytes!("../src/checkpoint/entries/conflicts.rs"),
+        ),
+        ("entries.rs", include_bytes!("../src/checkpoint/entries.rs")),
+        ("Cargo.toml", include_bytes!("../Cargo.toml")),
+    ];
+    for &(label, content) in INPUTS {
+        hashes[label] = json!(format!("{:x}", Sha256::digest(content)));
     }
-    hashes["Cargo.toml"] = json!(format!(
-        "{:x}",
-        Sha256::digest(fs::read(sources.parent().unwrap().join("Cargo.toml"))?)
-    ));
     let benchmark = include_bytes!("archive_benchmark.rs");
     let cpu = fs::read_to_string("/proc/cpuinfo").ok().and_then(|s| {
         s.lines().find_map(|line| {

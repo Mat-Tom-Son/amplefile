@@ -358,6 +358,7 @@ impl FileManager {
             ui,
             title,
             Description::new(fold_id.clone(), Role::Button, fold_label)
+                .reveal_in(&self.sidebar.focus_scroll())
                 .properties(|node| node.set_expanded(!folded))
                 .press(
                     section_heading_label(
@@ -716,12 +717,14 @@ impl FileManager {
             }))
         });
         let place = sidebar_navigation(
-            Description::new(("sidebar-place", id), Role::Button, label).properties(|node| {
-                node.set_selected(active);
-                if let Some(activity) = activity {
-                    node.set_description(activity.label());
-                }
-            }),
+            Description::new(("sidebar-place", id), Role::Button, label)
+                .reveal_in(&self.sidebar.focus_scroll())
+                .properties(|node| {
+                    node.set_selected(active);
+                    if let Some(activity) = activity {
+                        node.set_description(activity.label());
+                    }
+                }),
             crate::transfers::destination(
                 crate::transfers::drop_feedback(place, tokens::DROP_TARGET_OUTLINE, true),
                 drop_target,
@@ -795,9 +798,11 @@ impl FileManager {
                 .mt(tokens::SIDEBAR_TOP)
                 .map(|row| {
                     sidebar_navigation(
-                        Description::new("recents", Role::Button, "Recents").properties(|node| {
-                            node.set_selected(self.nav.special == Some(SpecialPlace::Recents));
-                        }),
+                        Description::new("recents", Role::Button, "Recents")
+                            .reveal_in(&self.sidebar.focus_scroll())
+                            .properties(|node| {
+                                node.set_selected(self.nav.special == Some(SpecialPlace::Recents));
+                            }),
                         row,
                         Location::Special(SpecialPlace::Recents),
                         |this, w, cx| this.go_recent(w, cx),
@@ -834,6 +839,7 @@ impl FileManager {
                 .map(|row| {
                     sidebar_navigation(
                         Description::new("system-trash", Role::Button, "Trash")
+                            .reveal_in(&self.sidebar.focus_scroll())
                             .properties(|node| node.set_selected(self.nav.is_trash())),
                         row,
                         Location::Special(SpecialPlace::Trash),
@@ -853,6 +859,7 @@ impl FileManager {
                 standard_folded,
                 Some(
                     Description::new("add-standard-folder", Role::Button, ADD_STANDARD_FOLDER)
+                        .reveal_in(&self.sidebar.focus_scroll())
                         .press(
                             IconButton::new(ui, "add-sidebar-folder", ADD_STANDARD_FOLDER, "plus")
                                 .size(IconButtonSize::Heading)
@@ -989,6 +996,7 @@ impl FileManager {
                             Role::Button,
                             format!("{label} {}", f.name),
                         )
+                        .reveal_in(&self.sidebar.focus_scroll())
                         .properties(|node| node.set_expanded(open))
                         .focused_with(focus)
                         .click(click)
@@ -1138,7 +1146,13 @@ impl FileManager {
             .h_full()
             .bg(crate::appearance::sidebar_color())
             .map(|pane| with_separator(pane, Placement::Right))
-            .child(body)
+            .child(crate::controls::scroll_pane(
+                "sidebar-places-scrollbar",
+                body.min_h_0(),
+                &self.sidebar.places_scroll,
+                self.focus.clone(),
+                rgb(Color::Sidebar),
+            ))
             .child(
                 column()
                     .flex_shrink_0()
@@ -1280,6 +1294,7 @@ fn folder_item(
 
 /// The folder tree and per-window sidebar interaction state.
 pub(super) struct SidebarState {
+    pub(super) places_scroll: gpui::ScrollHandle,
     pub(crate) chats_list: crate::sidebar_chats::ChatList,
     pub(crate) styles: std::collections::HashMap<String, FolderStyle>,
     pub(crate) chat_roots: Vec<(String, PathBuf)>,
@@ -1302,8 +1317,13 @@ pub(super) struct SidebarState {
 }
 
 impl SidebarState {
+    pub(super) fn focus_scroll(&self) -> crate::semantics::FocusScroll {
+        crate::semantics::FocusScroll::Pane(self.places_scroll.clone())
+    }
+
     pub(super) fn new(state: &Path) -> Self {
         Self {
+            places_scroll: gpui::ScrollHandle::new(),
             chats_list: crate::sidebar_chats::ChatList::load(state),
             styles: Default::default(),
             chat_roots: Default::default(),

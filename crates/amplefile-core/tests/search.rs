@@ -626,3 +626,112 @@ fn a_wide_directory_resumes_in_order_across_pages_and_subfolders() -> io::Result
     assert_eq!(files, expected);
     Ok(())
 }
+
+#[test]
+fn canonical_equivalents_match_in_each_scope_without_rewriting_paths() -> io::Result<()> {
+    use amplefile_core::{
+        ChatMessage, append_chat_message_pinned, search_connected_folder, search_standard_folder,
+    };
+    let fixture = tempdir()?;
+    let state = fixture.path().join("state");
+    for (source, query) in [
+        ("Café", "CAFE\u{301}"),
+        ("Cafe\u{301}", "CAFÉ"),
+        ("한글", "한글"),
+    ] {
+        let root = fixture.path().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&root)?;
+        let name = format!("{source}.txt");
+        fs::write(root.join(&name), format!("first\nFind {source} here"))?;
+        let spelling = fs::read_dir(&root)?
+            .next()
+            .unwrap()?
+            .file_name()
+            .into_string()
+            .unwrap();
+        let result = search_standard_folder(&state, &root, query, &SearchOptions::standard())?;
+        assert_eq!(result.names.len(), 1);
+        assert_eq!(result.names[0].name, spelling);
+        assert_eq!(result.files.len(), 1);
+        assert_eq!(result.files[0].line, 2);
+        assert_eq!(result.files[0].path, spelling);
+        let folder = Registry::connect(&state, &root)?;
+        let message = ChatMessage::turn(
+            "first".into(),
+            "user",
+            format!("Find {source} here"),
+            1_782_000_000_000,
+        );
+        append_chat_message_pinned(&root, &folder.id, "example", &message)?;
+        let page = search_connected_folder(
+            &state,
+            &folder,
+            query,
+            &SearchOptions::default(),
+            true,
+            true,
+        )?;
+        assert_eq!(page.names.len(), 1);
+        assert_eq!(page.names[0].path, spelling);
+        assert_eq!(page.files.len(), 1);
+        assert_eq!(page.files[0].path, spelling);
+        assert_eq!(page.chats.len(), 1);
+        assert_eq!(page.chats[0].preview, page.files[0].preview);
+        let selected = SearchOptions {
+            path: Some(spelling.clone().into()),
+            ..SearchOptions::default()
+        };
+        let result = search_files(&state, &folder, query, &selected)?;
+        assert_eq!(result.names[0].path, spelling);
+        assert_eq!(result.files[0].path, spelling);
+    }
+    Ok(())
+}
+
+#[test]
+fn decomposed_text_can_span_more_code_points_than_the_paged_query() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let root = fixture.path().join("Files");
+    let state = fixture.path().join("state");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let decomposed = "e\u{301}".repeat(140);
+    let needle = format!("{}z", "é".repeat(140));
+    let content = format!("first\n{decomposed}z\n");
+    fs::write(root.join("report.txt"), &content)?;
+    let mut opts = SearchOptions {
+        max_scanned_bytes: 23,
+        ..SearchOptions::default()
+    };
+    let mut hits = vec![];
+    for _ in 0..100 {
+        let page = search_files(&state, &folder, &needle, &opts)?;
+        hits.extend(page.files);
+        opts.cursor = page.next_cursor;
+        if opts.cursor.is_none() {
+            break;
+        }
+    }
+    assert!(opts.cursor.is_none());
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].line, 2);
+    assert_eq!(hits[0].preview, needle);
+    assert_eq!(fs::read_to_string(root.join("report.txt"))?, content);
+    Ok(())
+}
+
+#[test]
+fn a_case_expansion_in_the_prefix_does_not_hide_the_match() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("state");
+    let root = fixture.path().join("documents");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(
+        root.join("prefix.txt"),
+        format!("{}Café {}", "İ".repeat(130), "x".repeat(230)),
+    )?;
+    let result = search_files(&state, &folder, "Cafe\u{301}", &SearchOptions::default())?;
+    assert!(result.files[0].preview.contains("Café"));
+    Ok(())
+}

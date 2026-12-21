@@ -160,6 +160,15 @@ follows patch dependencies.
     pointer, its old hint also goes away. A visible interactive tooltip
     keeps its own hover handling.
 
+37. [Mac popover dismissal](patches/mac-37-popup-animation.patch) keeps
+    transient popovers from inheriting the AppKit utility window animation.
+    The AmpleFile Agent can close and reopen without overlapping panels.
+
+38. [Mac idle display link](patches/mac-38-idle-display-link.patch) uses the
+    view’s display link on macOS 14 and later. Windows pause between updates,
+    resume on input or invalidation and finish queued frames and glyph ramps.
+    A view keeps one link across display changes and invalidates it on close.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
