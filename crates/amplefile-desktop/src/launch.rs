@@ -65,6 +65,65 @@ async fn next_quit(
     }
 }
 
+#[cfg(target_os = "macos")]
+fn run_mac_application(
+    application: Application,
+    profile: PathBuf,
+    initialize: impl FnOnce(&mut App) + 'static,
+) {
+    if !amplefile_core::identity::MAC_PACKAGED {
+        application.run(initialize);
+        return;
+    }
+
+    // AppKit can start alongside the Engine. The desktop's preferences,
+    // windows and work must wait for the Engine to acquire this profile.
+    let lease = application
+        .background_executor()
+        .spawn(async move { amplefile_host::HostClient::launch(&profile).map(drop) });
+    application.run(move |cx| {
+        cx.spawn(async move |cx| {
+            match lease.await {
+                Ok(()) => {
+                    let _ = cx.update(initialize);
+                }
+                Err(error) => {
+                    // No normal shutdown handler will start. Release its
+                    // receiver so that Dock Quit cannot wait for it.
+                    drop(initialize);
+                    let _ = cx.update(|cx| cx.activate(true));
+                    show_profile_error(error);
+                    let _ = cx.update(|cx| cx.quit());
+                }
+            }
+        })
+        .detach();
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn show_profile_error(error: std::io::Error) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSAlert;
+    use objc2_foundation::NSString;
+
+    eprintln!("AmpleFile could not open this profile: {error}");
+    let Some(main) = MainThreadMarker::new() else {
+        return;
+    };
+    // A modal dialog must run outside a GPUI update and after AppKit's
+    // event loop starts so macOS can expose its text and buttons.
+    let alert = NSAlert::new(main);
+    alert.setMessageText(&NSString::from_str("AmpleFile Couldn’t Open This Profile"));
+    let detail = if error.kind() == std::io::ErrorKind::WouldBlock {
+        "Another copy of AmpleFile is using this profile. Quit that copy and try again.".into()
+    } else {
+        error.to_string()
+    };
+    alert.setInformativeText(&NSString::from_str(&detail));
+    alert.runModal();
+}
+
 pub(super) fn run() {
     let state = state_root().unwrap_or_else(|error| {
         eprintln!("AmpleFile could not locate its profile: {error}");
@@ -159,31 +218,6 @@ pub(super) fn run() {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
     });
-    // A packaged copy can share the released Electron profile. Acquire the
-    // Engine's profile lease before reading or restoring any tabs.
-    #[cfg(target_os = "macos")]
-    if amplefile_core::identity::MAC_PACKAGED
-        && let Err(error) = amplefile_host::HostClient::launch(&state)
-    {
-        use objc2::MainThreadMarker;
-        use objc2_app_kit::{NSAlert, NSApplication};
-        use objc2_foundation::NSString;
-        eprintln!("AmpleFile could not open this profile: {error}");
-        if let Some(main) = MainThreadMarker::new() {
-            let _application = NSApplication::sharedApplication(main);
-            let alert = NSAlert::new(main);
-            alert.setMessageText(&NSString::from_str("AmpleFile Couldn’t Open This Profile"));
-            let detail = if error.kind() == std::io::ErrorKind::WouldBlock {
-                "Another copy of AmpleFile is using this profile. Quit that copy and try again."
-                    .into()
-            } else {
-                error.to_string()
-            };
-            alert.setInformativeText(&NSString::from_str(&detail));
-            alert.runModal();
-        }
-        return;
-    }
     #[cfg(target_os = "linux")]
     let engine_needs_restart = amplefile_core::identity::RELEASED_LINUX
         && amplefile_host::HostClient::launch(&state)
@@ -224,7 +258,9 @@ pub(super) fn run() {
     let restart = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     #[cfg(target_os = "linux")]
     let relaunch = restart.clone();
-    application.run(move |cx| {
+    #[cfg(target_os = "macos")]
+    let profile = state.clone();
+    let initialize = move |cx: &mut App| {
         #[cfg(target_os = "macos")]
         {
             let restart = quit.clone();
@@ -235,9 +271,14 @@ pub(super) fn run() {
         #[cfg(target_os = "linux")]
         {
             let restart = quit.clone();
-            installed_updates::InstalledUpdate::watch(cx, state.clone(), engine_needs_restart, move || {
-                let _ = restart.try_send(QuitRequest::Restart);
-            });
+            installed_updates::InstalledUpdate::watch(
+                cx,
+                state.clone(),
+                engine_needs_restart,
+                move || {
+                    let _ = restart.try_send(QuitRequest::Restart);
+                },
+            );
         }
 
         gpui_component::init(cx);
@@ -451,7 +492,11 @@ pub(super) fn run() {
         })
         .detach();
         cx.activate(true);
-    });
+    };
+    #[cfg(target_os = "macos")]
+    run_mac_application(application, profile, initialize);
+    #[cfg(target_os = "linux")]
+    application.run(initialize);
     drop(server);
     #[cfg(target_os = "linux")]
     if relaunch.load(std::sync::atomic::Ordering::Acquire) {
