@@ -230,16 +230,35 @@ function verifyResources(target, contents, inputs, engineHash, expectedVersion) 
   }
 }
 
-export function verifySearchResponse({ vector, baseline }) {
+export function verifySearchResponse({ vector, baseline }, query = true) {
   const numbers = (array, length) => Array.isArray(array) && array.length === length && array.every(Number.isFinite);
   assert(
     numbers(vector, model.dimension) && Math.abs(Math.hypot(...vector) - 1) < 0.0001,
     "Smart Search returned an invalid embedding.",
   );
+  if (!query) {
+    assert.equal(baseline, null, "Document embeddings must not include query calibration.");
+    return;
+  }
   assert(
     Array.isArray(baseline) && baseline.length === 2 && baseline.every((pair) => numbers(pair, 2) && pair[1] > 0),
     "Smart Search returned invalid calibration data.",
   );
+}
+
+// Both startup paths must produce the same vectors, including when a
+// short query is repeated after encoding an entire passage.
+export function verifySearchSessions(queryFirst, indexFirst) {
+  assert.equal(queryFirst.length, 3, "Expected three Smart Search replies.");
+  assert.equal(indexFirst.length, 2, "Expected two Smart Search replies.");
+  const [query, passage, repeated] = queryFirst;
+  const [indexed, search] = indexFirst;
+  for (const reply of [query, repeated, search]) verifySearchResponse(reply);
+  for (const reply of [passage, indexed]) verifySearchResponse(reply, false);
+  const similar = (a, b) => a.vector.reduce((sum, x, i) => sum + x * b.vector[i], 0) > 0.999;
+  assert(similar(query, repeated) && similar(query, search), "Query embedding changed across indexing.");
+  assert(similar(passage, indexed), "Document embedding changed across queries.");
+  assert(!similar(query, passage), "The worker reused the previous embedding for a different input.");
 }
 
 async function probe(target, contents, expectedVersion, signer) {
@@ -261,9 +280,14 @@ async function probe(target, contents, expectedVersion, signer) {
     // reference-vector checks before answering the first local query.
     const worker = join(contents, "MacOS/amplefile-index-worker");
     const weights = join(contents, "Resources/index-model", model.file);
-    const input = JSON.stringify({ text: "Which folder has the meeting notes?", query: true }) + "\n";
-    const result = tool(worker, [weights], { env: { ...env, GGML_METAL_DEVICES: "0" }, input });
-    verifySearchResponse(JSON.parse(result));
+    const query = { text: "Which folder has the meeting notes?", query: true };
+    const passage = { text: "At dawn the fishing boats left the harbor for the northern islands. ".repeat(60) };
+    const session = (items) => {
+      const input = items.map((value) => JSON.stringify(value) + "\n").join("");
+      const result = tool(worker, [weights], { env: { ...env, GGML_METAL_DEVICES: "0" }, input });
+      return result.trim().split("\n").map((line) => JSON.parse(line));
+    };
+    verifySearchSessions(session([query, passage, query]), session([passage, query]));
   } finally {
     await rm(home, { recursive: true, force: true });
   }

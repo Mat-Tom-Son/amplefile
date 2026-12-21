@@ -135,10 +135,12 @@ fn run(model_path: &Path) -> Result<()> {
         .with_n_threads(2)
         .with_n_threads_batch(2);
     let open_context = || model.new_context(&backend, params.clone());
-    let mut ctx = open_context()?;
     let calibration: Calibration =
         serde_json::from_str(include_str!("../embedding_calibration.json"))?;
-    for s in &calibration.self_test {
+    let mut ctx = open_context()?;
+    // The long references come last in the pinned calibration data.
+    // Running them first lets subsequent checks reuse the allocation.
+    for s in calibration.self_test.iter().rev() {
         let v = vector(&model, &mut ctx, &s.text)?;
         let cos = v
             .iter()
@@ -171,9 +173,10 @@ fn run(model_path: &Path) -> Result<()> {
         }
     });
     let mut out = io::stdout().lock();
-    // The encoder keeps its largest per-token output buffer, including
-    // the long startup checks. Reuse that storage across a burst, then
-    // keep only the verified model and reference vectors between searches.
+    // Keep only the verified model and reference vectors between bursts.
+    // The startup checks can leave a large per-token buffer. Indexing can
+    // reuse it, but a first interactive query should start with a fresh one.
+    let mut startup_context = true;
     const CONTEXT_IDLE: Duration = Duration::from_secs(5);
     const WORKER_IDLE: Duration = Duration::from_secs(60);
     loop {
@@ -188,6 +191,7 @@ fn run(model_path: &Path) -> Result<()> {
                     break;
                 };
                 ctx = open_context()?;
+                startup_context = false;
                 line
             }
         };
@@ -195,6 +199,11 @@ fn run(model_path: &Path) -> Result<()> {
             return Err("oversized input".into());
         }
         let r: Request = serde_json::from_str(&line)?;
+        if startup_context && r.query {
+            drop(ctx);
+            ctx = open_context()?;
+        }
+        startup_context = false;
         let v = if let Some(source) = r.vector {
             if !r.query || source.len() != 384 || !source.iter().all(|v| v.is_finite()) {
                 return Err("invalid calibration vector".into());

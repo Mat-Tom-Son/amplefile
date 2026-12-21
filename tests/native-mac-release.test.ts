@@ -13,7 +13,7 @@ import { configuredTeam, identity, macAssetTarget, macTarget, minimum, nativeEnv
 import { distributionArguments, normalizeBundlePermissions, updaterSource, verifyUpdaterSource } from "../scripts/mac-native/build.mjs";
 import {
   bundleInventory, verifyDeveloperSignature, verifyLoadCommands, verifyMountedDmg, verifyNativeIdentity,
-  verifySearchResponse, verifySignature,
+  verifySearchResponse, verifySearchSessions, verifySignature,
 } from "../scripts/mac-native/verify.mjs";
 import metadata from "../scripts/mac-update-metadata.cjs";
 import feeds from "../scripts/mac-release-feed.cjs";
@@ -41,6 +41,22 @@ test("the packaged Smart Search worker must return a unit vector and both calibr
   for (const bad of [null, [], [baseline[0]], [baseline[0], [0, 0]], [baseline[0], [null, 0.02]]]) {
     assert.throws(() => verifySearchResponse({ vector, baseline: bad }), /invalid calibration/);
   }
+});
+
+test("the packaged search probe handles a long passage, first query and indexing first", () => {
+  const axis = (index: number) => Array.from({ length: 384 }, (_, i) => Number(i === index));
+  const query = { vector: axis(0), baseline: [[0.4, 0.05], [0.5, 0.1]] };
+  const passage = { vector: axis(1), baseline: null };
+  const first = [query, passage, query];
+  const indexed = [passage, query];
+  verifySearchSessions(first, indexed);
+  assert.throws(() => verifySearchSessions(first.slice(1), indexed), /three Smart Search replies/);
+  assert.throws(() => verifySearchSessions(first, []), /two Smart Search replies/);
+  assert.throws(() => verifySearchSessions(first, [query, query]), /Document embeddings/);
+  assert.throws(() => verifySearchSessions(first, [passage, { ...query, vector: axis(2) }]), /Query embedding changed/);
+  assert.throws(() => verifySearchSessions(first, [{ ...passage, vector: axis(2) }, query]), /Document embedding changed/);
+  const stale = { ...passage, vector: query.vector };
+  assert.throws(() => verifySearchSessions([query, stale, query], [stale, query]), /reused/);
 });
 
 test("the Mac loader only searches system locations and the packaged updater", () => {

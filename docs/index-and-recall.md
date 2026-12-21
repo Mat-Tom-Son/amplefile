@@ -241,12 +241,15 @@ llama.cpp with the same pinned weights.
 size and SHA-256 before loading the model from the verified file descriptor.
 It runs on the CPU and checks five reference embeddings at startup. Each
 must exceed 0.999 cosine similarity. The Mac package verifier also asks the
-bundled worker for a real query embedding and checks its length, norm and
-both calibration results.
+bundled worker to handle a short query and a long passage in both orders.
+It checks vector length and norm, both query calibrations, and the agreement
+of repeat embeddings before and after the long passage.
 
-The worker reuses the inference context while requests keep arriving.
-Long passages and the startup tests can leave large output buffers in this
-context. After five idle seconds, the worker frees the context. It keeps
+The startup checks start with the long references. When indexing comes
+first, the worker reuses their output buffers. When a query comes first,
+it starts a fresh context so a short query can release the large buffers.
+The worker reuses its context while requests keep arriving. Long passages
+can grow it again. After five idle seconds, the worker frees the context. It keeps
 the checked model and any reference vectors, recreating the context on the
 next request. After a minute without work it exits. Releasing these buffers
 leaves the index on disk unchanged.
