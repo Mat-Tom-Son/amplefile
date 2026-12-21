@@ -38,8 +38,7 @@ impl Engine {
                 detail: None,
             };
         };
-        let working_dir = &self.inner.store.root;
-        match probe(self, harness, &program, working_dir) {
+        match probe_program(self, harness, &program, Arc::new(AtomicBool::new(false))) {
             Ok(readiness) => HarnessStatus {
                 harness,
                 readiness,
@@ -53,11 +52,12 @@ impl Engine {
         }
     }
 }
-fn probe(
+
+pub(super) fn probe_program(
     engine: &Engine,
     harness: Harness,
     program: &Path,
-    work: &Path,
+    cancelled: Arc<AtomicBool>,
 ) -> crate::EngineResult<HarnessReadiness> {
     let args: &[&str] = match harness {
         Harness::Codex => &["app-server", "--listen", "stdio://"],
@@ -82,8 +82,8 @@ fn probe(
     let mut wire = Wire::launch_command(
         engine.external_command(harness, program)?,
         &arguments,
-        work,
-        Arc::new(AtomicBool::new(false)),
+        &engine.inner.store.root,
+        cancelled,
     )?;
     let deadline = Some(Instant::now() + Duration::from_secs(20));
     match harness {

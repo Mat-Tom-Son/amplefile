@@ -21,6 +21,16 @@ const MAX_LINE: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_REPLY: usize = 8 * 1024 * 1024;
 const SETUP: Duration = Duration::from_secs(30);
 
+fn check_cancelled(cancelled: &AtomicBool) -> crate::EngineResult<()> {
+    if cancelled.load(Ordering::Acquire) {
+        return Err(crate::EngineError::with_kind(
+            io::ErrorKind::Interrupted,
+            "The turn was stopped.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) struct Wire {
     child: Child,
     #[cfg(target_os = "macos")]
@@ -69,6 +79,8 @@ impl Wire {
                 });
             }
         }
+        // Stop may have arrived during setup, before there was a process to reap.
+        check_cancelled(&cancelled)?;
         let mut child = command.spawn()?;
         let mut input = child
             .stdin
@@ -1011,12 +1023,7 @@ pub(crate) fn run(
     before: Option<&amplefile_core::TurnCheckpointCoverage>,
     automation_title: Option<&str>,
 ) -> crate::EngineResult<()> {
-    if cancel.load(Ordering::Acquire) {
-        return Err(crate::EngineError::with_kind(
-            io::ErrorKind::Interrupted,
-            "The turn was stopped.",
-        ));
-    }
+    check_cancelled(cancel)?;
     let mut prepared = record.clone();
     if !prepared.compaction {
         engine.inner.store.prepare_prompt(&mut prepared)?;
@@ -1189,7 +1196,7 @@ pub(crate) fn run(
         }
     }
     let claude_login = (request.harness == Harness::ClaudeCode)
-        .then(|| engine.claude_turn_login())
+        .then(|| engine.claude_turn_login(program, cancel))
         .flatten();
     let mut wire = Wire::launch_command(command, &args, &request.cwd, cancel.clone())?;
     wire.turn = Some((engine.clone(), request.id));

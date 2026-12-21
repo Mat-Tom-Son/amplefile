@@ -3,7 +3,14 @@
 use crate::{Engine, Harness, HarnessReadiness, lock};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{fmt, fs, io, path::Path, sync::atomic::Ordering};
+use std::{
+    fmt, fs, io,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 const EXPIRED: &str = "Failed to authenticate: OAuth session expired and could not be refreshed";
 
@@ -78,11 +85,16 @@ impl Engine {
         })
     }
 
-    pub(super) fn claude_turn_login(&self) -> Option<String> {
+    pub(super) fn claude_turn_login(
+        &self,
+        program: &Path,
+        cancelled: &Arc<AtomicBool>,
+    ) -> Option<String> {
         if let Some(login) = lock(&self.inner.claude_login).clone() {
             return Some(login);
         }
-        self.probe(Harness::ClaudeCode);
+        // This best-effort check belongs to the turn, including its Stop signal.
+        let _ = crate::probe::probe_program(self, Harness::ClaudeCode, program, cancelled.clone());
         lock(&self.inner.claude_login).clone()
     }
 
@@ -113,4 +125,70 @@ impl Engine {
         self.inner.catalog_stale.store(true, Ordering::Release);
         Ok(())
     }
+}
+
+#[test]
+fn stop_during_a_login_check_drains_the_probe_without_launching_the_worker() -> io::Result<()> {
+    use crate::{TurnRequest, TurnStatus, Uuid};
+    use std::{
+        collections::HashMap,
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+
+    let root = tempfile::tempdir()?;
+    let state = root.path().join("state");
+    let cwd = root.path().join("folder");
+    fs::create_dir(&cwd)?;
+    let folder = amplefile_core::Registry::connect(&state, &cwd)?;
+    let program = root.path().join("claude");
+    let calls = root.path().join("claude.calls");
+    fs::write(
+        &program,
+        r#"#!/bin/sh
+printf '%s\n' "$1" >> "$0.calls"
+if [ "$1" = auth ]; then
+    while [ ! -f "$0.release" ]; do /bin/sleep 0.1; done
+    echo '{"loggedIn":true}'
+fi
+"#,
+    )?;
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
+    let harness = Harness::ClaudeCode;
+    let engine = Engine::open_with_programs(&state, HashMap::from([(harness, program)]))?;
+    let id = Uuid::new_v4();
+    engine.start_worker(
+        TurnRequest {
+            id,
+            chat_id: "chat-stop".into(),
+            cwd,
+            harness,
+            prompt: "Check this folder".into(),
+            model: None,
+        },
+        &folder.id,
+    )?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while fs::read_to_string(&calls).unwrap_or_default() != "auth\n" {
+        assert!(
+            Instant::now() < deadline,
+            "Claude login check did not start"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    engine.stop(id)?;
+    let drained = engine.wait_for_turn(id, Duration::from_secs(5))?;
+    // Release a stuck peer on failure, before checking what ran.
+    fs::write(root.path().join("claude.release"), [])?;
+    engine.shutdown();
+    assert_eq!(
+        fs::read_to_string(calls)?,
+        "auth\n",
+        "Worker started after Stop"
+    );
+    assert_eq!(
+        drained.expect("Stop waited for the login check").status,
+        TurnStatus::Stopped
+    );
+    Ok(())
 }
