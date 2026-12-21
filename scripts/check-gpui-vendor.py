@@ -61,6 +61,7 @@ PATCHES = (
     "patches/mac-41-text-ranges.patch",
     "patches/mac-42-complete-file-drops.patch",
     "patches/mac-43-drop-feedback.patch",
+    "patches/mac-44-dock-reopen.patch",
 )
 
 

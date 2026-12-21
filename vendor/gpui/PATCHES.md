@@ -192,6 +192,10 @@ follows patch dependencies.
     matching destination on hover, and confirms a drop to the source
     only when a drop handler ran.
 
+44. [Dock reopen](patches/mac-44-dock-reopen.patch) returns AppKit’s
+    required Boolean. The app answers a reopen when no windows remain.
+    AppKit can activate an existing or minimized window.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
