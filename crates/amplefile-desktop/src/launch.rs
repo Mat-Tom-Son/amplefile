@@ -81,9 +81,32 @@ fn run_mac_application(
     let lease = application
         .background_executor()
         .spawn(async move { amplefile_host::HostClient::launch(&profile).map(drop) });
+    let fonts = appearance::prepare_fonts(&application);
+    let mut startup = Box::pin(async move {
+        lease.await?;
+        fonts.await;
+        Ok::<_, std::io::Error>(())
+    });
     application.run(move |cx| {
+        use std::task::{Context, Poll, Waker};
+
+        // The common case is ready at applicationDidFinishLaunching.
+        // Open the window now, without waiting for another run-loop turn.
+        // A slow Engine must never block AppKit. Its next poll installs
+        // the foreground task's real waker.
+        let initial = startup
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()));
+        if let Poll::Ready(Ok(())) = initial {
+            initialize(cx);
+            return;
+        }
         cx.spawn(async move |cx| {
-            match lease.await {
+            let result = match initial {
+                Poll::Ready(status) => status,
+                Poll::Pending => startup.await,
+            };
+            match result {
                 Ok(()) => {
                     let _ = cx.update(initialize);
                 }

@@ -1045,7 +1045,7 @@ fn main() {
         .with_assets(icons::Icons)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
-            if let Err(error) = amplefile_desktop::ui::load_interface_fonts(cx) {
+            if let Err(error) = amplefile_desktop::ui::load_interface_fonts(cx.text_system()) {
                 eprintln!("Could not load the gallery interface fonts: {error}");
             }
             let height = if std::env::args().any(|argument| argument == "--settings") {

@@ -53,9 +53,9 @@ use tokens::{Metrics, Text};
 
 pub const INTER_SEMIBOLD_FAMILY: &str = "AmpleFile Inter Semibold";
 
-pub fn load_interface_fonts(app: &gpui::App) -> gpui::Result<()> {
+pub fn load_interface_fonts(system: &gpui::TextSystem) -> gpui::Result<()> {
     use std::borrow::Cow::Borrowed;
-    app.text_system().add_fonts(vec![
+    system.add_fonts(vec![
         Borrowed(include_bytes!("../../assets/InterVariable.ttf")),
         #[cfg(target_os = "linux")]
         Borrowed(include_bytes!("../../assets/Inter-Semibold.ttf")),

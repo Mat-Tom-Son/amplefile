@@ -763,9 +763,29 @@ pub fn refresh_saved(state: &Path, cx: &mut App) {
         cx.refresh_windows();
     }
 }
-pub fn load(state: &Path, cx: &mut App) {
-    if let Err(error) = amplefile_desktop::ui::load_interface_fonts(cx) {
+fn install_fonts(system: &gpui::TextSystem) {
+    if let Err(error) = amplefile_desktop::ui::load_interface_fonts(system) {
         eprintln!("Could not load the bundled interface font: {error}");
+    }
+}
+
+/// Enumerate the same system, fallback and bundled families during AppKit
+/// startup. Only the foreground task populates the main thread's font cache.
+#[cfg(target_os = "macos")]
+pub(super) fn prepare_fonts(app: &Application) -> impl Future<Output = ()> + use<> {
+    let system = app.text_system();
+    let names = app.background_executor().spawn(async move {
+        install_fonts(&system);
+        system.all_font_names()
+    });
+    async move {
+        FONTS.replace(names.await);
+    }
+}
+
+pub fn load(state: &Path, cx: &mut App) {
+    if !cfg!(target_os = "macos") || FONTS.with_borrow(Vec::is_empty) {
+        install_fonts(cx.text_system());
     }
     FILES.set([
         stamp(state, store::PREFERENCES),
