@@ -173,6 +173,10 @@ follows patch dependencies.
     the Services submenu to AppKit and ignores unrecognized menu tags before
     borrowing a callback. A missing action cannot take the menu lock twice.
 
+40. [Mac Quit requests](patches/mac-40-quit-request.patch) lets the app
+    finish saving and stop the Engine when macOS asks it to quit. The app
+    replies to a pending system request once shutdown finishes.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

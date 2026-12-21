@@ -57,6 +57,7 @@ PATCHES = (
     "patches/mac-37-popup-animation.patch",
     "patches/mac-38-idle-display-link.patch",
     "patches/mac-39-application-menus.patch",
+    "patches/mac-40-quit-request.patch",
 )
 
 
