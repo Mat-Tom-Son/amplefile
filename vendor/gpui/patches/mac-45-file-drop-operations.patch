@@ -151,7 +151,23 @@ diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  #[derive(PartialEq)]
  pub enum UserTabbingPreference {
      Never,
-@@ -2430,8 +2434,12 @@ fn screen_point_to_gpui_point(this: &Object, position: NSPoint) -> Point<Pixels>
+@@ -424,6 +428,7 @@ struct MacWindowState {
+     keystroke_for_do_command: Option<Keystroke>,
+     do_command_handled: Option<bool>,
+     external_drag: Option<ExternalDrag>,
++    move_offer: Option<NSInteger>,
+     // Whether the next left-mouse click is also the focusing click.
+     first_mouse: bool,
+     fullscreen_restore_bounds: Bounds<Pixels>,
+@@ -721,6 +726,7 @@ impl MacWindow {
+                 keystroke_for_do_command: None,
+                 do_command_handled: None,
+                 external_drag: None,
++                move_offer: None,
+                 first_mouse: false,
+                 fullscreen_restore_bounds: Bounds::default(),
+                 move_tab_to_new_window_callback: None,
+@@ -2430,8 +2436,12 @@ fn screen_point_to_gpui_point(this: &Object, position: NSPoint) -> Point<Pixels>
  
  // Only offer copies to other applications. Within GPUI the typed drag
  // survives a window boundary, so the application's own drop policy applies.
@@ -166,7 +182,7 @@ diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  }
  
  extern "C" fn source_ended(this: &Object, _: Sel, _: id, _: NSPoint, _: NSDragOperation) {
-@@ -2475,12 +2483,37 @@ fn external_drag(info: id) -> Option<ExternalDrag> {
+@@ -2475,12 +2485,51 @@ fn external_drag(info: id) -> Option<ExternalDrag> {
      })
  }
  
@@ -178,26 +194,40 @@ diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 +    // AppKit may narrow the source mask as modifiers change. Some input
 +    // sources retain both bits and expose Option only on the current event.
 +    let mask: NSDragOperation = unsafe { msg_send![info, draggingSourceOperationMask] };
-+    let option = unsafe {
++    let sequence: NSInteger = unsafe { msg_send![info, draggingSequenceNumber] };
++    let (option, mouse_up) = unsafe {
 +        let app: id = msg_send![class!(NSApplication), sharedApplication];
 +        let event: id = msg_send![app, currentEvent];
-+        event != nil && event.modifierFlags().contains(NSEventModifierFlags::NSAlternateKeyMask)
++        (
++            event != nil && event.modifierFlags().contains(NSEventModifierFlags::NSAlternateKeyMask),
++            event != nil && event.eventType() == cocoa::appkit::NSEventType::NSLeftMouseUp,
++        )
 +    };
++    // Option can come up in the very same event as the mouse button.
++    // Never turn the displayed copy into a move at release. Another
++    // hover with Option up can still choose a move before release.
++    let can_move = !(submit || mouse_up) || state.lock().move_offer == Some(sequence);
 +    let operations = crate::FileDropOptions {
 +        copy: mask & NSDragOperationCopy != 0,
-+        move_files: mask & NSDragOperationMove != 0 && !option,
++        move_files: can_move && !option && mask & NSDragOperationMove != 0,
 +    };
 +    let position = drag_event_position(state, info);
-+    send_new_event(state, PlatformInput::FileDrop(FileDropEvent::Local {
++    let operation = send_new_event(state, PlatformInput::FileDrop(FileDropEvent::Local {
 +        position,
 +        submit,
 +        operations,
-+    }))
++    }));
++    state.lock().move_offer = (!submit && operation == NSDragOperationMove).then_some(sequence);
++    operation
 +}
 +
  extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
      let state = unsafe { get_window_state(this) };
-+    state.lock().external_drag = None;
++    {
++        let mut window = state.lock();
++        window.external_drag = None;
++        window.move_offer = None;
++    }
      if is_local_drag(dragging_info) {
 -        return NSDragOperationCopy;
 +        return local_file_drop(&state, dragging_info, false);
@@ -206,7 +236,7 @@ diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
      let Some(offer) = external_drag(dragging_info) else {
          return NSDragOperationNone;
      };
-@@ -2492,26 +2525,20 @@ extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDr
+@@ -2492,38 +2541,39 @@ extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDr
      state.lock().external_drag = Some(offer);
      let position = drag_event_position(&state, dragging_info);
      let entered = PlatformInput::FileDrop(FileDropEvent::Entered { position, paths });
@@ -239,7 +269,16 @@ diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  }
  
  extern "C" fn dragging_exited(this: &Object, _: Sel, info: id) {
-@@ -2523,7 +2550,10 @@ extern "C" fn dragging_exited(this: &Object, _: Sel, info: id) {
+     let state = unsafe { get_window_state(this) };
+     let event = if is_local_drag(info) { FileDropEvent::Left } else { FileDropEvent::Exited };
+-    state.lock().external_drag = None;
++    {
++        let mut window = state.lock();
++        window.external_drag = None;
++        window.move_offer = None;
++    }
+     send_new_event(&state, PlatformInput::FileDrop(event));
+ }
  
  extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -> BOOL {
      let state = unsafe { get_window_state(this) };
@@ -251,7 +290,7 @@ diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
          // A source can replace its offer or revoke copy while hovering.
          // Never submit the paths from an earlier pasteboard generation.
          let Some(offer) = state.lock().external_drag.take() else {
-@@ -2535,7 +2565,8 @@ extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -
+@@ -2535,7 +2585,8 @@ extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -
          }
      }
      let position = drag_event_position(&state, dragging_info);
@@ -261,7 +300,7 @@ diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  }
  
  fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths> {
-@@ -2658,14 +2689,18 @@ async fn synthetic_drag(
+@@ -2658,14 +2709,18 @@ async fn synthetic_drag(
      }
  }
  
