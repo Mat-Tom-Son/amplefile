@@ -230,6 +230,18 @@ function verifyResources(target, contents, inputs, engineHash, expectedVersion) 
   }
 }
 
+export function verifySearchResponse({ vector, baseline }) {
+  const numbers = (array, length) => Array.isArray(array) && array.length === length && array.every(Number.isFinite);
+  assert(
+    numbers(vector, model.dimension) && Math.abs(Math.hypot(...vector) - 1) < 0.0001,
+    "Smart Search returned an invalid embedding.",
+  );
+  assert(
+    Array.isArray(baseline) && baseline.length === 2 && baseline.every((pair) => numbers(pair, 2) && pair[1] > 0),
+    "Smart Search returned invalid calibration data.",
+  );
+}
+
 async function probe(target, contents, expectedVersion, signer) {
   const home = await mkdtemp(join(tmpdir(), "af-probe-"));
   const profile = join(home, "profile");
@@ -245,6 +257,13 @@ async function probe(target, contents, expectedVersion, signer) {
       appId: target.id, channel: target.channel, profile: target.name, version: expectedVersion,
       command: target.command, team: signer.team,
     }, "Packaged Engine");
+    // Start the actual encoder with the packaged weights. This also runs its
+    // reference-vector checks before answering the first local query.
+    const worker = join(contents, "MacOS/amplefile-index-worker");
+    const weights = join(contents, "Resources/index-model", model.file);
+    const input = JSON.stringify({ text: "Which folder has the meeting notes?", query: true }) + "\n";
+    const result = tool(worker, [weights], { env: { ...env, GGML_METAL_DEVICES: "0" }, input });
+    verifySearchResponse(JSON.parse(result));
   } finally {
     await rm(home, { recursive: true, force: true });
   }

@@ -13,6 +13,8 @@ use std::{
     io::{self, BufRead, Read, Write},
     num::NonZeroU32,
     path::Path,
+    sync::mpsc::RecvTimeoutError,
+    time::{Duration, Instant},
 };
 #[derive(Deserialize)]
 struct ModelSpec {
@@ -132,7 +134,8 @@ fn run(model_path: &Path) -> Result<()> {
         .with_embeddings(true)
         .with_n_threads(2)
         .with_n_threads_batch(2);
-    let mut ctx = model.new_context(&backend, params)?;
+    let open_context = || model.new_context(&backend, params.clone());
+    let mut ctx = open_context()?;
     let calibration: Calibration =
         serde_json::from_str(include_str!("../embedding_calibration.json"))?;
     for s in &calibration.self_test {
@@ -168,8 +171,26 @@ fn run(model_path: &Path) -> Result<()> {
         }
     });
     let mut out = io::stdout().lock();
-    // Reclaim model and inference memory between sessions.
-    while let Ok(line) = incoming.recv_timeout(std::time::Duration::from_secs(60)) {
+    // The encoder keeps its largest per-token output buffer, including
+    // the long startup checks. Reuse that storage across a burst, then
+    // keep only the verified model and reference vectors between searches.
+    const CONTEXT_IDLE: Duration = Duration::from_secs(5);
+    const WORKER_IDLE: Duration = Duration::from_secs(60);
+    loop {
+        let idle = Instant::now();
+        let line = match incoming.recv_timeout(CONTEXT_IDLE) {
+            Ok(line) => line,
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => {
+                drop(ctx);
+                let remaining = WORKER_IDLE.saturating_sub(idle.elapsed());
+                let Ok(line) = incoming.recv_timeout(remaining) else {
+                    break;
+                };
+                ctx = open_context()?;
+                line
+            }
+        };
         if line.len() > 65536 {
             return Err("oversized input".into());
         }

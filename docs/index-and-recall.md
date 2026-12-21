@@ -34,8 +34,8 @@ Source: `src/local/index/` (`content-policy.ts`, `store.ts`, `extract.ts`,
 - **Roles.** A malformed `.amplefile/role.json` must be repaired or moved aside by hand before the Role can be saved or cleared.
 - **Large indexes.** Search memory and scan time grow with the number of passages. The 160 MiB limit covers vectors retained between searches across all folders. A single search can use more memory while loading and scoring them.
 - **PowerPoint.** Slide locations follow presentation order. A package missing its presentation relationships falls back to numbered slide parts.
-- **Disk and memory.** The bundled Granite model occupies 121,020,096 bytes. The Apple-silicon Local Smoke disk image is about 320 MB. The document reader exits after 30 seconds idle and the embedding process after a minute.
-- **Power and restart.** Smart Search prefers the GPU on either power source. Low Power Mode or a discharging battery below 20% pauses background work. Explicit searches can still use saved results. At startup each enabled Connected Folder gets a native watcher. A finished cache stays idle. An unfinished one resumes, one folder at a time.
+- **Disk and memory.** The bundled Granite model occupies 121,020,096 bytes. The Rust encoder releases its working memory after five seconds without a request. Its model can stay loaded for up to a minute between requests.
+- **Power and restart.** The native Mac encoder uses the CPU. The Electron reference prefers the GPU on either power source. Low Power Mode or a discharging battery below 20% pauses background work. Explicit searches can still use saved results. At startup each enabled Connected Folder gets a native watcher. A finished cache stays idle. An unfinished one resumes, one folder at a time.
 - **Index storage.** In measurements on this repository, 28 Markdown documents (0.67 MB) produced a 1.14 MB index, and 842 mixed files (12.5 MB) produced an 11 MB index. **Settings → Search → Smart Search** turns indexing off and deletes the indexes.
 
 ## What is indexed
@@ -231,20 +231,37 @@ index first, so it is neither left behind nor carried into Recently Deleted.
 
 The index embeds with **IBM Granite Embedding 107M Multilingual**
 (`granite-embedding-107m-multilingual`, Apache-2.0; the Q8_0 GGUF conversion
-by bartowski; 384 dimensions, 512 tokens, no prefixes), run with llama.cpp
-through `node-llama-cpp` 3.22.4, pinned exactly: on 3.22.2 and 3.22.3 this
-model loads and returns vectors that are silently wrong. Its embedder id is
-`llama-granite-embedding-107m-multilingual-q8_0`. The model and the index's
-code are the same on every platform; the prebuilt binaries are not, and each
-platform's can need a minimum system (below).
+by bartowski, 384 dimensions, 512 tokens, no prefixes). The embedder id is
+`llama-granite-embedding-107m-multilingual-q8_0`. Both implementations use
+llama.cpp with the same pinned weights.
+
+### Native encoder
+
+[The Rust worker](../crates/amplefile-core/src/bin/index_worker.rs) checks the file
+size and SHA-256 before loading the model from the verified file descriptor.
+It runs on the CPU and checks five reference embeddings at startup. Each
+must exceed 0.999 cosine similarity. The Mac package verifier also asks the
+bundled worker for a real query embedding and checks its length, norm and
+both calibration results.
+
+The worker reuses the inference context while requests keep arriving.
+Long passages and the startup tests can leave large output buffers in this
+context. After five idle seconds, the worker frees the context. It keeps
+the checked model and any reference vectors, recreating the context on the
+next request. After a minute without work it exits. Releasing these buffers
+leaves the index on disk unchanged.
+
+### Electron reference runtime
+
+Electron uses `node-llama-cpp` 3.22.4. Versions 3.22.2 and 3.22.3 load this
+model but return incorrect vectors.
 
 **The model ships with the app.** `npm run desktop:index-model` (part of
 `desktop:prepare`) fetches it once from its pinned URL into the ignored
 `out/index-model/`, checks it against the SHA-256 and size pinned in
 `src/shared/index-embedding-model.json`, and fails the build on a mismatch or
 a failed fetch; `--source <file>` copies a local copy instead and checks it the
-same way. The packaged app carries it in `Contents/Resources/index-model/`,
-outside `app.asar`, with its licence and attribution and the licences of the
+same way. The Mac app carries it in `Contents/Resources/index-model/`, with its licence and attribution and the licences of the
 code in llama.cpp's binaries (`licenses/`). Development and tests read it from
 `out/index-model/` (or `AMPLEFILE_INDEX_MODEL`) and work without it: the test
 runner turns embedding off, and the tests use a fake worker; the few that use
@@ -254,7 +271,7 @@ the real model run only when it is there ([Development](development.md#verificat
 pinned node-llama-cpp version, the oldest system each platform's prebuilt
 binaries declare; the build checks the record against the binaries it ships.
 The Apple-silicon binaries need macOS 14.0. On an older system (AmpleFile
-itself requires macOS 13.5 or later) the index never loads them: the embedder is
+0.4.0 requires macOS 13.5 or later) the index never loads them: the embedder is
 unavailable with the reason `system-too-old`, the index ranks by words, and
 coverage carries `embedderRequirement` ("macOS 14.0 or later"), which the
 `recall` tool, the CLI, and Smart Search's Details say.

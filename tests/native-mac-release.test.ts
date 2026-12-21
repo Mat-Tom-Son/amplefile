@@ -11,7 +11,8 @@ import { releaseNotes } from "../scripts/mac-release-publication.mjs";
 import { identity, macTarget, minimum, nestedPrograms, signing, updater, version } from "../scripts/mac-native/config.mjs";
 import { distributionArguments, normalizeBundlePermissions, updaterSource, verifyUpdaterSource } from "../scripts/mac-native/build.mjs";
 import {
-  bundleInventory, verifyDeveloperSignature, verifyLoadCommands, verifyMountedDmg, verifyNativeIdentity, verifySignature,
+  bundleInventory, verifyDeveloperSignature, verifyLoadCommands, verifyMountedDmg, verifyNativeIdentity,
+  verifySearchResponse, verifySignature,
 } from "../scripts/mac-native/verify.mjs";
 import metadata from "../scripts/mac-update-metadata.cjs";
 import feeds from "../scripts/mac-release-feed.cjs";
@@ -26,6 +27,18 @@ test("release notes disclose platform requirements and the affected 0.4.0 workfl
   assert(notes.includes(`Apple silicon and macOS ${minimum.macOS} or later`));
   assert(notes.includes("Browser pane") && notes.includes("snoozed Chats"));
   assert(notes.includes("Check for Updates") && notes.includes("AI Providers"));
+});
+
+test("the packaged Smart Search worker must return a unit vector and both calibrations", () => {
+  const vector = [1, ...Array<number>(383).fill(0)];
+  const baseline = [[0.4, 0.05], [0.5, 0.1]];
+  verifySearchResponse({ vector, baseline });
+  for (const bad of [vector.slice(1), vector.map(() => 0), vector.map(() => 1), [NaN, ...vector.slice(1)]]) {
+    assert.throws(() => verifySearchResponse({ vector: bad, baseline }), /invalid embedding/);
+  }
+  for (const bad of [null, [], [baseline[0]], [baseline[0], [0, 0]], [baseline[0], [null, 0.02]]]) {
+    assert.throws(() => verifySearchResponse({ vector, baseline: bad }), /invalid calibration/);
+  }
 });
 
 test("the Mac loader only searches system locations and the packaged updater", () => {
