@@ -7,11 +7,13 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     env, fs,
     io::{self, Read},
     os::unix::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Mutex, mpsc},
     time::Duration,
 };
 
@@ -52,7 +54,23 @@ pub(super) struct Offer {
     pub version: Version,
     current: Version,
 }
-pub(crate) struct Advisory {
+// One cancellation signal covers the read-only version checks on this Engine.
+// Setup operations that actually change an installation keep their own signal.
+pub(crate) struct UpdateChecks {
+    probe: Operation,
+    pub(super) cache: Mutex<HashMap<Harness, Advisory>>,
+}
+
+impl Default for UpdateChecks {
+    fn default() -> Self {
+        Self {
+            probe: Operation::new(SetupAction::Update),
+            cache: Mutex::default(),
+        }
+    }
+}
+
+pub(super) struct Advisory {
     pub row: HarnessUpdate,
     offer: Option<Offer>,
 }
@@ -182,25 +200,61 @@ fn latest(
     h: Harness,
     i: &Installation,
     current: &Version,
+    op: &Operation,
 ) -> crate::EngineResult<Version> {
+    op.check()?;
     match i.owner {
         InstallOwner::Homebrew => {
             return i
                 .brew
                 .as_ref()
                 .ok_or_else(|| invalid("Unknown Homebrew owner."))?
-                .latest(engine);
+                .latest(engine, op);
         }
-        InstallOwner::Npm => return managers::npm_latest(engine, i, h, current),
+        InstallOwner::Npm => return managers::npm_latest(engine, i, h, current, op),
         _ => (),
     }
+    let owner = i.owner;
+    read_release(op, move || published_version(h, owner))
+}
+
+// A blocked HTTP read has no cancellation handle. Only the vendor lookup runs
+// separately. It owns no Engine, profile lock, cache writer or child process.
+// A late answer cannot publish an offer or start an installation.
+fn read_release(
+    op: &Operation,
+    lookup: impl FnOnce() -> crate::EngineResult<Version> + Send + 'static,
+) -> crate::EngineResult<Version> {
+    op.check()?;
+    let (send, response) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("amplefile-release-query".into())
+        .spawn(move || {
+            let _ = send.send(lookup());
+        })?;
+    loop {
+        op.check()?;
+        match response.recv_timeout(Duration::from_millis(40)) {
+            Ok(result) => {
+                op.check()?;
+                return result;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(io::Error::other("The vendor version check stopped.").into());
+            }
+        }
+    }
+}
+
+fn published_version(h: Harness, owner: InstallOwner) -> crate::EngineResult<Version> {
     match h {
-        Harness::Codex if i.owner == InstallOwner::AmpleFile => codex_install::latest_version(),
+        Harness::Codex if owner == InstallOwner::AmpleFile => codex_install::latest_version(),
         Harness::Antigravity => Version::parse(&install::antigravity_source()?.0)
             .map_err(io::Error::other)
             .map_err(Into::into),
         Harness::Pi | Harness::Copilot => Ok(install::npm_source(h)?.1),
-        Harness::ClaudeCode if i.owner == InstallOwner::Native => {
+        Harness::ClaudeCode if owner == InstallOwner::Native => {
             let home = env::var_os("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
@@ -238,6 +292,8 @@ fn latest(
     }
 }
 fn inspect(engine: &Engine, h: Harness) -> Option<Advisory> {
+    let op = &engine.inner.update_checks.probe;
+    op.check().ok()?;
     let install = installation(engine, h)?;
     let mut row = HarnessUpdate {
         harness: h,
@@ -248,12 +304,12 @@ fn inspect(engine: &Engine, h: Harness) -> Option<Advisory> {
         error: None,
     };
     let check = (|| {
-        let current = command_version(engine, &install, &Operation::new(SetupAction::Update))?;
+        let current = command_version(engine, &install, op)?;
         row.installed_version = Some(current.to_string());
         if install.owner == InstallOwner::External {
             return Ok(None);
         }
-        let version = latest(engine, h, &install, &current)?;
+        let version = latest(engine, h, &install, &current, op)?;
         row.latest_version = Some(version.to_string());
         if version <= current || !version.pre.is_empty() {
             return Ok(None);
@@ -272,25 +328,34 @@ fn inspect(engine: &Engine, h: Harness) -> Option<Advisory> {
     Some(Advisory { row, offer })
 }
 impl Engine {
+    /// Called once Quit is committed, before waiting for outstanding requests.
+    /// Keep the cache readable and leave actual setup work on its normal path.
+    pub fn stop_update_checks(&self) {
+        self.inner.update_checks.probe.cancel();
+    }
+
     pub fn harness_updates(&self, refresh: bool) -> Vec<HarnessUpdate> {
-        if refresh {
+        let checks = &self.inner.update_checks;
+        if refresh && !checks.probe.cancelled() {
             let rows = std::thread::scope(|s| {
                 Harness::ALL
                     .map(|h| s.spawn(move || inspect(self, h)))
                     .map(|t| t.join().ok().flatten())
             });
-            let mut cache = lock(&self.inner.update_cache);
-            cache.clear();
-            cache.extend(rows.into_iter().flatten().map(|r| (r.row.harness, r)));
+            let mut cache = lock(&checks.cache);
+            if !checks.probe.cancelled() {
+                cache.clear();
+                cache.extend(rows.into_iter().flatten().map(|r| (r.row.harness, r)));
+            }
         }
-        let cache = lock(&self.inner.update_cache);
+        let cache = lock(&checks.cache);
         Harness::ALL
             .iter()
             .filter_map(|h| cache.get(h).map(|a| a.row.clone()))
             .collect()
     }
     pub(super) fn update_offer(&self, h: Harness, version: &str) -> crate::EngineResult<Offer> {
-        lock(&self.inner.update_cache)
+        lock(&self.inner.update_checks.cache)
             .get(&h)
             .and_then(|a| a.offer.clone())
             .filter(|o| o.version.to_string() == version)
@@ -319,7 +384,9 @@ impl Offer {
         let mut command = match self.install.owner {
             InstallOwner::AmpleFile => return Ok(false),
             InstallOwner::Native => {
-                op.verify_version(&latest(engine, h, &self.install, &self.current)?.to_string())?;
+                op.verify_version(
+                    &latest(engine, h, &self.install, &self.current, op)?.to_string(),
+                )?;
                 let mut c = Command::new(&self.install.path);
                 c.arg("update");
                 c
@@ -330,7 +397,7 @@ impl Offer {
                     .brew
                     .as_ref()
                     .ok_or_else(|| invalid("Unknown Homebrew installation."))?;
-                op.verify_version(&brew.latest(engine)?.to_string())?;
+                op.verify_version(&brew.latest(engine, op)?.to_string())?;
                 brew.upgrade()
             }
             InstallOwner::Npm => managers::npm_upgrade(engine, &self.install, h, &self.version)?,
@@ -503,7 +570,7 @@ esac"#,
         let check = inspect(&engine, Harness::ClaudeCode).unwrap();
         assert_eq!(check.row.owner, InstallOwner::Homebrew);
         assert_eq!(check.row.available_version.as_deref(), Some("1.1.0"));
-        lock(&engine.inner.update_cache).insert(Harness::ClaudeCode, check);
+        lock(&engine.inner.update_checks.cache).insert(Harness::ClaudeCode, check);
         let admitted = engine
             .setup(
                 Harness::ClaudeCode,
@@ -521,6 +588,8 @@ esac"#,
         let during = engine.setup_state(Harness::ClaudeCode).unwrap();
         assert_eq!(during.id, admitted.id);
         assert_eq!(during.phase, crate::SetupPhase::Working);
+        // Cancelling a background check must never signal the active installer.
+        engine.stop_update_checks();
         fs::write(active.with_file_name("continue"), [])?;
         while let Some(state) = engine.setup_state(Harness::ClaudeCode) {
             assert_ne!(state.phase, crate::SetupPhase::Failed, "{:?}", state.error);
@@ -528,11 +597,115 @@ esac"#,
             std::thread::sleep(Duration::from_millis(15));
         }
         assert_eq!(fs::read_to_string(version)?, "1.1.0\n");
+        engine.shutdown();
+        drop(engine);
         script(&brew, "echo /different-prefix")?;
-        let changed = inspect(&engine, Harness::ClaudeCode).unwrap();
+        let reopened = Engine::open_with_programs(
+            t.path().join("state"),
+            HashMap::from([(Harness::ClaudeCode, active)]),
+        )?;
+        let changed = inspect(&reopened, Harness::ClaudeCode).unwrap();
         assert!(changed.row.error.is_some() && changed.offer.is_none());
         Ok(())
     }
+    #[test]
+    fn quitting_drops_a_slow_release_answer_without_waiting_for_the_network() {
+        let probe = Operation::new(SetupAction::Update);
+        let (started, waiting) = mpsc::channel();
+        let (reply, held) = mpsc::channel();
+        let (exited, finished) = mpsc::channel();
+        std::thread::scope(|s| {
+            let op = &probe;
+            let read = s.spawn(move || {
+                read_release(op, move || {
+                    started.send(()).unwrap();
+                    held.recv_timeout(Duration::from_secs(10)).unwrap();
+                    exited.send(()).unwrap();
+                    Ok(Version::new(2, 0, 0))
+                })
+            });
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            probe.cancel();
+            let error = read.join().unwrap().unwrap_err();
+            assert_eq!(io::Error::from(error).kind(), io::ErrorKind::Interrupted);
+            // The version arrives only after the server can release its peer.
+            reply.send(()).unwrap();
+            finished.recv_timeout(Duration::from_secs(5)).unwrap();
+        });
+        assert!(read_release(&probe, || panic!("started after Quit")).is_err());
+    }
+
+    #[test]
+    fn quit_reaps_a_stalled_brew_check_and_keeps_the_last_complete_result() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let prefix = temp.path().join("brew");
+        let active = prefix.join("Caskroom/claude-code/1.0.0/claude");
+        script(&active, "echo 1.0.0")?;
+        let brew = prefix.join("bin/brew");
+        let marker = prefix.join("waiting");
+        script(
+            &brew,
+            r#"test "$HOMEBREW_NO_AUTO_UPDATE" = 1
+cd "${0%/*}/.."
+case "$1" in
+--prefix) pwd -P;;
+info)
+  if test -f hold; then
+    echo $$ > waiting
+    exec sleep 12
+  fi
+  echo '{"casks":[{"version":"1.1.0,42"}]}';;
+*) exit 3;;
+esac"#,
+        )?;
+        let programs = Harness::ALL
+            .into_iter()
+            .map(|h| {
+                let path = if h == Harness::ClaudeCode {
+                    active.clone()
+                } else {
+                    temp.path().join("absent")
+                };
+                (h, path)
+            })
+            .collect();
+        let engine = Engine::open_with_programs(temp.path().join("state"), programs)?;
+        let check = || {
+            let rows = engine.harness_updates(true);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].available_version.as_deref(), Some("1.1.0"));
+        };
+        check();
+        fs::write(prefix.join("hold"), [])?;
+        std::thread::scope(|s| -> io::Result<()> {
+            let pending = s.spawn(check);
+            let until = Instant::now() + Duration::from_secs(5);
+            let pid = loop {
+                if let Some(pid) = fs::read_to_string(&marker)
+                    .ok()
+                    .and_then(|s| s.trim().parse::<libc::pid_t>().ok())
+                {
+                    break pid;
+                }
+                assert!(Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            let now = Instant::now();
+            engine.stop_update_checks();
+            pending.join().unwrap();
+            assert!(now.elapsed() < Duration::from_secs(3));
+            // SAFETY: signal zero only checks whether the owned test child remains.
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+            assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+            Ok(())
+        })?;
+        fs::remove_file(&marker)?;
+        check();
+        assert!(!marker.exists());
+        engine.shutdown();
+        Ok(())
+    }
+
     #[test]
     fn claude_management_settings_take_precedence_over_user_channel() -> io::Result<()> {
         let t = tempfile::tempdir()?;

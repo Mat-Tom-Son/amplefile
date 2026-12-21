@@ -154,7 +154,9 @@ Pi Chats load the user’s Pi Skills and Extensions alongside AmpleFile’s tool
 
 The sidebar offers updates for supported AI agent apps. **Hide** dismisses that
 version across file windows and restarts. New versions can appear in the sidebar,
-and **Settings → AI Providers** still offers the current update.
+and **Settings → AI Providers** still offers the current update. Quitting stops
+background version checks. A slow package manager or a vendor’s release server
+doesn’t need to respond before the app can quit.
 
 Settings opens over its file window. The AmpleFile Agent brings its file window to the front or restores the saved file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 

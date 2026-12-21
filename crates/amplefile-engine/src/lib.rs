@@ -297,7 +297,7 @@ struct Inner {
     turn_writer: Mutex<()>,
     drained: Condvar,
     catalog: Mutex<Option<(std::time::Instant, Vec<HarnessModels>)>>,
-    update_cache: Mutex<HashMap<Harness, setup::updates::Advisory>>,
+    update_checks: setup::updates::UpdateChecks,
     choice_writer: Mutex<()>,
     chat_reasoning: Mutex<HashMap<choices::ChatReasoningKey, String>>,
     automation_observer: Mutex<Option<automations::provenance::Observer>>,
@@ -397,7 +397,7 @@ impl Engine {
                 turn_writer: Mutex::default(),
                 drained: Condvar::new(),
                 catalog: Mutex::default(),
-                update_cache: Mutex::default(),
+                update_checks: Default::default(),
                 choice_writer: Mutex::new(()),
                 chat_reasoning: Mutex::default(),
                 automation_observer: Mutex::default(),
@@ -873,6 +873,7 @@ impl Engine {
     }
 
     pub fn shutdown(&self) {
+        self.stop_update_checks();
         let writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         state.shutting_down = true;

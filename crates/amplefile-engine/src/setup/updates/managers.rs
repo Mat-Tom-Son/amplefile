@@ -8,6 +8,7 @@ pub(super) fn output(
     op: &Operation,
     allow_one: bool,
 ) -> crate::EngineResult<String> {
+    op.check()?;
     let mut f = tempfile::tempfile()?;
     c.current_dir(&engine.inner.store.root)
         .env("PATH", engine.runtime_path()?)
@@ -15,6 +16,7 @@ pub(super) fn output(
         .stdout(f.try_clone()?)
         .stderr(Stdio::null())
         .process_group(0);
+    op.check()?;
     let status = super::super::await_status(&mut c.spawn()?, op, Duration::from_secs(15))?;
     if !status.success() && !(allow_one && status.code() == Some(1)) {
         return Err(invalid("The package or executable version check failed.").into());
@@ -38,6 +40,7 @@ pub(super) fn npm_latest(
     i: &Installation,
     h: Harness,
     current: &Version,
+    op: &Operation,
 ) -> crate::EngineResult<Version> {
     let prefix = i
         .prefix
@@ -48,7 +51,7 @@ pub(super) fn npm_latest(
     c.args(["outdated", "--global", "--prefix"])
         .arg(prefix)
         .args(["--json", name]);
-    let text = output(engine, &mut c, &Operation::new(SetupAction::Update), true)?;
+    let text = output(engine, &mut c, op, true)?;
     let row: Value = serde_json::from_str(&text)?;
     if !row.is_object() || row.get("error").is_some() {
         return Err(invalid("npm could not check this installation.").into());
@@ -116,16 +119,20 @@ impl Brew {
     fn command(&self) -> Command {
         Command::new(self.prefix.join("bin/brew"))
     }
-    pub fn latest(&self, engine: &Engine) -> crate::EngineResult<Version> {
-        let op = Operation::new(SetupAction::Update);
-        let reported = output(engine, self.command().arg("--prefix"), &op, false)?;
+    pub fn latest(&self, engine: &Engine, op: &Operation) -> crate::EngineResult<Version> {
+        let query = || {
+            let mut command = self.command();
+            command.env("HOMEBREW_NO_AUTO_UPDATE", "1");
+            command
+        };
+        let reported = output(engine, query().arg("--prefix"), op, false)?;
         if Path::new(reported.trim()).canonicalize()? != self.prefix {
             return Err(invalid("Homebrew does not own this installation prefix.").into());
         }
         let text = output(
             engine,
-            self.command().args(["info", "--json=v2", &self.name]),
-            &op,
+            query().args(["info", "--json=v2", &self.name]),
+            op,
             false,
         )?;
         let info: Value = serde_json::from_str(&text)?;

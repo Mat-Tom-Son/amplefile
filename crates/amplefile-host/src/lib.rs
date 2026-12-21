@@ -893,6 +893,9 @@ impl Server {
 
     fn request_quit(&self) {
         if !self.quitting.swap(true, Ordering::AcqRel) {
+            // A peer can be waiting on a vendor version check. Signal it
+            // before waiting for the peers that must drain before shutdown.
+            self.engine.stop_update_checks();
             self.desktop_background.set(false);
             for lane in [&self.general, &self.window] {
                 lane.peers.wake();

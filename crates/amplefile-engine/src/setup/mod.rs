@@ -260,7 +260,7 @@ impl Engine {
         self.inner.drained.notify_all();
         drop(state);
         if op.action != SetupAction::SignIn {
-            lock(&self.inner.update_cache).remove(&h);
+            lock(&self.inner.update_checks.cache).remove(&h);
         }
         *lock(&self.inner.catalog) = None;
     }
