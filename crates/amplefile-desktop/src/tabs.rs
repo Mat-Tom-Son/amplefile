@@ -172,6 +172,10 @@ impl FileTabs {
             let mut target = SavedTab::at(&path);
             target.folder_drafts = std::mem::take(&mut tabs[active].saved.folder_drafts);
             tabs[active] = Tab::from(target);
+        } else if explicit {
+            // A folder or file handed to this window should be visible even
+            // if the tab was last closed on unrelated search results.
+            tabs[active].saved.view.query = None;
         }
         let hidden = preferences::read(&hidden_files_path(&state))
             .ok()
@@ -563,6 +567,12 @@ impl FileTabs {
             view.update(cx, |v, cx| {
                 v.nav.reveal_on_load = selected;
                 if v.nav.path == folder && v.nav.special.is_none() {
+                    v.inspector.preview = None;
+                    if let Some(restoring) = &mut v.nav.restoring {
+                        restoring.query = None;
+                    }
+                    v.end_search(w, cx);
+                    // A newly created file may not be in the previous listing.
                     v.load(w, cx)
                 } else {
                     v.go(folder, w, cx)
