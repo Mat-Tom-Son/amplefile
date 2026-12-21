@@ -73,4 +73,15 @@ The structural build runs [a Smart Search query](index-and-recall.md#native-enco
 
 After the structural build, `npm run desktop:verify:installer:mac` tests the packaged frameworks and Mac bridge with independent, disposable, windowless fixture apps. It checks that a different ad hoc signature is rejected and that an identically signed copy can replace itself and relaunch. The latter requires identical content and is separate from the Rust version checks. The test removes its temporary helper registration, cache and fixture apps.
 
+To check a packaged build with an installed Pi and Node on `PATH`, run the following from the repository root while the other copies of that app are closed. Use `out/mac-rc/mac-arm64/AmpleFile.app` for a signed candidate. Each test uses its own temporary home, Pi resources, Connected Folders and AmpleFile profile. The model is a scripted loopback peer. The tests need no provider keys.
+
+```sh
+app="$PWD/out/builder/mac-arm64/AmpleFile Local Smoke.app"
+proof="$(mktemp -d)"
+cargo run --locked --offline -p amplefile-host --example native_smoke -- "$app" "$(command -v pi)" "$proof/worker.json"
+python3 benchmarks/native/engine/pi-native-tools/run.py "$app" "$(command -v pi)" "$proof/catalog.json"
+```
+
+The first test opens the app, has a Worker use the bundled command to create a file, then checks the receipt, History, Chat and result across Quit and restart. It counts title and suggestion requests separately from the Worker’s calls. The second test checks that a folder’s Skill and Extension stay local while global Pi resources work in both folders. Run these with the window unlocked and keep the generated evidence private.
+
 A structural build cannot establish Developer ID, notarization, Gatekeeper or a real upgrade. For interactive testing, follow [the signed candidate procedure](macos-build.md#interactive-packaged-smoke). Verify Finder Open With, first launch, a real Worker, closing and reopening windows, Computer Control, Settings and the CLI with an explicit disposable profile. For publication, run the guarded checks on the exact release commit. Record [an installed lower-version update](macos-release.md#updater-evidence) and a subsequent native-to-native update whenever testing the respective transition.

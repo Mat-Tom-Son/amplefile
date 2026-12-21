@@ -11,10 +11,18 @@ import time
 import uuid
 
 if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "--managed"):
-    raise SystemExit("Usage: run.py BIN_DIRECTORY PI_EXECUTABLE NEW_RECEIPT.json [--managed]")
+    raise SystemExit("Usage: run.py BIN_DIRECTORY_OR_MAC_APP PI_EXECUTABLE NEW_RECEIPT.json [--managed]")
 binary = Path(sys.argv[1]).resolve(strict=True)
 pi = Path(sys.argv[2]).absolute()
 managed = len(sys.argv) == 5
+engine = binary / "amplefile-engine"
+command = binary / "amplefile"
+if sys.platform == "darwin" and (binary / "Contents").is_dir():
+    contents = binary / "Contents"
+    engine = contents / "MacOS/amplefile-engine"
+    # Run the exact installed command, including the separate smoke name.
+    executable = contents / "MacOS/amplefile-cli"
+    [command] = [path for path in (contents / "bin").iterdir() if path.samefile(executable)]
 if managed:
     assert (binary / "node-runtime/bin/node").is_file()
     assert shutil.which("node", path="/usr/bin:/bin") is None
@@ -90,7 +98,9 @@ class Model(BaseHTTPRequestHandler):
 server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
 thread = Thread(target=server.serve_forever, daemon=True)
 thread.start()
-with tempfile.TemporaryDirectory(prefix="amplefile-pi-proof-") as raw:
+# The Mac host socket must fit inside the Darwin path limit.
+parent = "/private/tmp" if sys.platform == "darwin" else None
+with tempfile.TemporaryDirectory(prefix="amplefile-pi-proof-", dir=parent) as raw:
     fixture = Path(raw)
     dirs = {n: fixture / n for n in ("home", "config", "cache", "data", "state", "folder", "pi", "bin")}
     for path in dirs.values():
@@ -123,12 +133,15 @@ export default function (pi) {
     (dirs["pi"]/"models.json").write_text(json.dumps({"providers":{"amplefile-local":{"api":"openai-completions","apiKey":"offline-fixture","baseUrl":f"http://127.0.0.1:{server.server_port}/v1","models":[{"id":"local","name":"Local fixture","reasoning":False,"input":["text"],"contextWindow":32768,"maxTokens":1024,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}))
     (dirs["pi"]/"settings.json").write_text('{"retry":{"enabled":false}}')
     env = {"HOME":str(dirs["home"]),"XDG_CONFIG_HOME":str(dirs["config"]),"XDG_DATA_HOME":str(dirs["data"]),"XDG_CACHE_HOME":str(dirs["cache"]),"PI_CODING_AGENT_DIR":str(dirs["pi"]),"PATH":f'{dirs["bin"]}:/usr/bin:/bin',"AMPLEFILE_DESKTOP_STATE_DIR":str(dirs["state"]),"AMPLEFILE_CLI_STATE_DIR":str(dirs["state"]),"LANG":"C.UTF-8"}
+    env.update(PI_OFFLINE="1", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1", AMPLEFILE_STATE_DIR=str(dirs["state"]))
+    if sys.platform == "darwin":
+        env.update(CFFIXED_USER_HOME=str(dirs["home"]), TMPDIR=str(fixture))
     def cli(*args):
-        raw = subprocess.run([binary / "amplefile", *args, "--json"], env=env, cwd=dirs["folder"], capture_output=True, text=True, timeout=85)
+        raw = subprocess.run([command, *args, "--json"], env=env, cwd=dirs["folder"], capture_output=True, text=True, timeout=85)
         if raw.returncode:
             raise RuntimeError(f"{args}: {raw.stdout} {raw.stderr}")
         return json.loads(raw.stdout)["data"]
-    host = subprocess.Popen([binary / "amplefile-engine", "--state-root", dirs["state"]], env=env, cwd=dirs["folder"])
+    host = subprocess.Popen([engine, "--state-root", dirs["state"]], env=env, cwd=dirs["folder"])
     try:
         for _ in range(200):
             if (dirs["state"] / "native-host/session").is_file():
@@ -149,10 +162,13 @@ export default function (pi) {
             "orchestrator_capabilities", "global_fixture", "folder_fixture",
             "orchestrator_capabilities", "global_fixture"
         ]
-        receipt.write_text(json.dumps({"provider":"Pi","transport":"real native Engine, local scripted OpenAI-compatible peer","managedWithBundledNode":managed,"observations":seen}, indent=2)+"\n")
-        print(receipt.read_text())
+        proof = {"provider":"Pi","transport":"real native Engine, local scripted OpenAI-compatible peer","managedWithBundledNode":managed,"observations":seen}
     finally:
         host.terminate()
         host.wait(timeout=10)
 server.shutdown()
 thread.join()
+with receipt.open("x") as out:
+    json.dump(proof, out, indent=2)
+    out.write("\n")
+print(receipt.read_text())
