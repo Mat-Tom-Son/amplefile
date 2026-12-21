@@ -59,6 +59,7 @@ PATCHES = (
     "patches/mac-39-application-menus.patch",
     "patches/mac-40-quit-request.patch",
     "patches/mac-41-text-ranges.patch",
+    "patches/mac-42-complete-file-drops.patch",
 )
 
 

@@ -182,6 +182,11 @@ follows patch dependencies.
     Callers that verify argument and result types can compose and select
     text through the same AppKit methods as the system input source.
 
+42. [Complete Mac file drops](patches/mac-42-complete-file-drops.patch)
+    reads modern file URLs and legacy filenames through the same typed
+    AppKit interface for drag and paste. It rejects partial offers and
+    preserves the exact spelling of each name.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

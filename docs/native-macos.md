@@ -65,6 +65,12 @@ To check window restoration, start a Worker turn in the only window and choose F
 
 The window reads the Mac’s accent color, Increase Contrast, Reduce Motion and Reduce Transparency settings from AppKit before drawing. It listens for display and color changes while open. In Settings → Appearance, Higher Contrast, Reduce Motion and Opaque Surfaces can also be selected for AmpleFile alone. These choices leave the Mac’s settings unchanged.
 
+## Files from other Mac apps
+
+Drag files and folders into a folder or use Copy and Paste. Both paths check the entire selection before a transfer. A mix of file items and separate text items, a remote URL, or a file list with a missing entry cannot start a partial copy. A file item with extra representations such as a text label still works. Dragging an item from the same Connected Folder into its message box attaches a reference to the draft. It does not copy the item into the folder or send the message.
+
+The Mac file clipboard tests use private pasteboards. To check a live drag, offer two local files and a folder from another app, check both the contents and original names, then retry with a separate text item in the selection. Only the first drop should copy anything. Check both file-first and text-first ordering.
+
 ## Update and restart
 
 Only a distribution build reads the signed `Contents/Resources/app-update.yml`. The app reads the public latest release manifest after startup and checks every four hours while idle. A failed automatic check gets one quiet retry after a minute. **Check for Updates…** refreshes an existing offer. A check leaves an active download or prepared update alone. An available update has a higher stable version, the configured repository, the correct runtime, platform and architecture, a supported macOS minimum and a single expected ZIP. An older Electron manifest can confirm that the app is current. It cannot authorize a native replacement.

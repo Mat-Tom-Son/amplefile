@@ -58,33 +58,15 @@ fn write_files(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result<isize> {
 }
 
 fn read_files(board: &NSPasteboard, generation: isize) -> io::Result<Vec<PathBuf>> {
-    // SAFETY: AppKit exports this immutable file URL type on every supported Mac.
-    let file_url = unsafe { NSPasteboardTypeFileURL };
-    let mut paths = Vec::new();
-    if let Some(items) = board.pasteboardItems() {
-        for item in items.iter() {
-            let Some(value) = item.stringForType(file_url) else {
-                // Do not infer a file selection from plain text or paste only
-                // part of a mixed selection.
-                return Ok(Vec::new());
-            };
-            let path = Url::parse(&value.to_string())
-                .ok()
-                .filter(|url| {
-                    url.scheme() == "file" && url.query().is_none() && url.fragment().is_none()
-                })
-                .and_then(|url| url.to_file_path().ok())
-                .filter(|p| p.is_absolute() && !p.as_os_str().as_encoded_bytes().contains(&0))
-                .ok_or_else(|| {
-                    io::Error::other("The clipboard contains an invalid file location.")
-                })?;
-            paths.push(path);
-        }
-    }
+    let paths = gpui::ExternalPaths::from_mac_pasteboard(board);
     if board.changeCount() != generation {
         return Err(io::Error::other("The clipboard changed. Paste again."));
     }
-    Ok(paths)
+    paths
+        .map(|selection| selection.paths().to_vec())
+        .ok_or_else(|| {
+            io::Error::other("The clipboard contains an incomplete or invalid file selection.")
+        })
 }
 
 fn forget_cut(cx: &mut App) {
@@ -187,9 +169,12 @@ mod tests {
         let paths = [
             PathBuf::from("/tmp/one two#%.txt"),
             PathBuf::from("/tmp/ 🦊.txt "),
+            PathBuf::from("/tmp/Café 🌈.txt"),
+            PathBuf::from("/tmp/Cafe\u{301} 🌈.txt"),
+            PathBuf::from("/tmp/Report #1? 100%00.txt"),
         ];
         let first = write_files(&board, &paths)?;
-        assert_eq!(board.pasteboardItems().unwrap().len(), 2);
+        assert_eq!(board.pasteboardItems().unwrap().len(), paths.len());
         assert_eq!(read_files(&board, first)?, paths);
         let second = write_files(&board, &paths)?;
         assert_ne!(first, second);
@@ -198,6 +183,90 @@ mod tests {
         assert_eq!(read_files(&board, second)?, paths);
         clear_if_current(&board, second);
         assert!(read_files(&board, board.changeCount())?.is_empty());
+        Ok(())
+    }
+
+    fn offer(board: &NSPasteboard, values: &[(&NSString, &str)]) -> io::Result<Vec<PathBuf>> {
+        let items: Vec<_> = values
+            .iter()
+            .map(|(kind, text)| {
+                let item = NSPasteboardItem::new();
+                assert!(item.setString_forType(&NSString::from_str(text), kind));
+                ProtocolObject::from_retained(item)
+            })
+            .collect();
+        board.clearContents();
+        assert!(board.writeObjects(&NSArray::from_retained_slice(&items)));
+        read_files(board, board.changeCount())
+    }
+
+    #[test]
+    fn mixed_file_and_text_offers_never_copy_a_subset() {
+        let board = test_board();
+        // SAFETY: immutable pasteboard types exported by AppKit.
+        let file = (unsafe { NSPasteboardTypeFileURL }, "file:///tmp/First");
+        let text = (
+            unsafe { objc2_app_kit::NSPasteboardTypeString },
+            "file:///tmp/Last",
+        );
+        for values in [&[file, text][..], &[text, file], &[file, text, file]] {
+            assert!(offer(&board, values).is_err());
+        }
+        board.clearContents();
+    }
+
+    #[test]
+    fn a_malformed_or_nonlocal_url_rejects_the_whole_offer() -> io::Result<()> {
+        let board = test_board();
+        // SAFETY: immutable pasteboard type exported by AppKit.
+        let kind = unsafe { NSPasteboardTypeFileURL };
+        let local = (kind, "file://localhost/tmp/Report%20%231%3F.txt");
+        assert_eq!(
+            offer(&board, &[local])?,
+            [PathBuf::from("/tmp/Report #1?.txt")]
+        );
+        for bad in [
+            "https://example.invalid/Notes",
+            "file://example.invalid/Notes",
+            "file://me@localhost/tmp/one",
+            "file://localhost:30/tmp/one",
+            "file:///tmp/Report?date",
+            "file:///tmp/Report#1",
+            "file:///tmp/Report%00Tail",
+            "file:///tmp/Report\0Tail",
+            "file:Report.txt",
+            "file://",
+            "file://localhost",
+        ] {
+            assert!(offer(&board, &[local, (kind, bad)]).is_err(), "{bad:?}");
+        }
+        board.clearContents();
+        Ok(())
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn legacy_names_and_modern_items_must_cover_the_same_files() -> io::Result<()> {
+        let board = test_board();
+        let legacy = |values: &[&str]| {
+            let list: Vec<_> = values.iter().map(|name| NSString::from_str(name)).collect();
+            let names = NSArray::from_retained_slice(&list);
+            // SAFETY: AppKit's legacy format is a property list of strings,
+            // owned by this named test board without a deferred provider.
+            unsafe {
+                let kind = objc2_app_kit::NSFilenamesPboardType;
+                board.declareTypes_owner(&NSArray::from_slice(&[kind]), None);
+                assert!(board.setPropertyList_forType(&names, kind));
+            }
+            read_files(&board, board.changeCount())
+        };
+        let paths = ["/tmp/Report #1?.txt", "/tmp/B 100%.csv"];
+        assert_eq!(legacy(&paths)?, paths.map(PathBuf::from));
+        for bad in ["relative", "/tmp/a\0b", ""] {
+            assert!(legacy(&["/tmp/one", bad]).is_err(), "{bad:?}");
+        }
+        assert!(legacy(&[])?.is_empty());
+        board.clearContents();
         Ok(())
     }
 
