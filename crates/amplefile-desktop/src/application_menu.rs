@@ -4,12 +4,10 @@ use crate::menus::{MenuButton, PopupMenu, PopupMenuItem};
 use crate::semantics::Description;
 use accesskit::Role;
 use gpui::{WeakEntity, div};
-use std::sync::{Arc, Mutex};
 
 use crate::window_commands::{ActualSize, CloseWindow, ToggleFullscreen, ZoomIn, ZoomOut};
 
-pub(super) fn bind(state: &Path, cx: &mut App) {
-    RecentFolders::install(state, cx);
+pub(super) fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-w", CloseWindow, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
@@ -165,7 +163,7 @@ fn file_menu(
     let new_chat =
         current.is_some_and(|view| view.nav.special.is_none() && view.nav.folder.is_some());
     let recent = current
-        .map(|view| recent_entries(&cx.global::<RecentFolders>().ids(), &view.sidebar.folders))
+        .map(|view| recent_folders::snapshot(cx).entries(&view.sidebar.folders))
         .unwrap_or_default();
     let owner_for_items = owner.clone();
     let terminal_owner = owner.clone();
@@ -192,23 +190,7 @@ fn file_menu(
                     PopupMenuItem::new("Clear Menu")
                         .disabled(recent.is_empty())
                         .on_click(move |_, _, cx| {
-                            let (answer, result) = async_channel::bounded(1);
-                            if !cx
-                                .global::<RecentFolders>()
-                                .send(RecentChange::Clear(answer))
-                            {
-                                return;
-                            }
-                            let owner = owner.clone();
-                            cx.spawn(async move |cx| {
-                                if let Ok(Err(error)) = result.recv().await {
-                                    let _ = owner.update(cx, |view, cx| {
-                                        view.chrome.error = Some(error.to_string());
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .detach();
+                            recent_folders::clear(owner.clone(), cx);
                         }),
                 )
         })
@@ -237,148 +219,6 @@ fn file_menu(
         .command("Close Tab", Box::new(tabs::CloseTab))
         .command("Close Window", Box::new(CloseWindow))
         .command("Quit", Box::new(Quit))
-}
-
-enum RecentChange {
-    Visit(String),
-    Clear(async_channel::Sender<std::io::Result<()>>),
-}
-
-struct RecentFolders {
-    saved: Arc<Mutex<Vec<String>>>,
-    changes: async_channel::Sender<RecentChange>,
-}
-
-impl gpui::Global for RecentFolders {}
-
-impl RecentFolders {
-    fn install(state: &Path, cx: &mut App) {
-        let released = amplefile_core::identity::RELEASED_LINUX;
-        let path = state.join(if released {
-            "recent-connected-folders.json"
-        } else {
-            "native-window/recent-connected-folders.json"
-        });
-        let (changes, queue) = async_channel::unbounded();
-        let saved = Arc::new(Mutex::new(Vec::new()));
-        let snapshot = saved.clone();
-        let (finished, done) = async_channel::bounded(1);
-        cx.background_executor()
-            .spawn(async move {
-                let mut ids = read_recent(&path, released);
-                publish_recent(&snapshot, &ids);
-                while let Ok(change) = queue.recv().await {
-                    let next = match &change {
-                        RecentChange::Visit(id) if ids.first() == Some(id) => continue,
-                        RecentChange::Visit(id) => std::iter::once(id.clone())
-                            .chain(ids.iter().filter(|saved| *saved != id).cloned())
-                            .take(10)
-                            .collect(),
-                        RecentChange::Clear(_) => Vec::new(),
-                    };
-                    let result = if released {
-                        preferences::write(
-                            &path,
-                            &serde_json::json!({
-                                "version": 1, "connectedFolderIds": next,
-                            }),
-                        )
-                    } else {
-                        preferences::write(&path, &next)
-                    };
-                    if result.is_ok() {
-                        ids = next;
-                        publish_recent(&snapshot, &ids);
-                    }
-                    match change {
-                        RecentChange::Clear(answer) => {
-                            let _ = answer.try_send(result);
-                        }
-                        RecentChange::Visit(_) => {
-                            if let Err(error) = result {
-                                eprintln!("Could not save Open Recent: {error}");
-                            }
-                        }
-                    }
-                }
-                let _ = finished.try_send(());
-            })
-            .detach();
-        cx.set_global(Self {
-            saved,
-            changes: changes.clone(),
-        });
-        cx.on_app_quit(move |_| {
-            changes.close();
-            let done = done.clone();
-            async move {
-                let _ = done.recv().await;
-            }
-        })
-        .detach();
-    }
-
-    fn send(&self, change: RecentChange) -> bool {
-        self.changes.try_send(change).is_ok()
-    }
-
-    fn ids(&self) -> Vec<String> {
-        self.saved
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
-    }
-}
-
-fn read_recent(path: &Path, released: bool) -> Vec<String> {
-    if !released {
-        return preferences::read(path).ok().flatten().unwrap_or_default();
-    }
-    let Some(record) = preferences::read::<serde_json::Value>(path).ok().flatten() else {
-        return Vec::new();
-    };
-    let mut seen = std::collections::HashSet::new();
-    record["connectedFolderIds"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(serde_json::Value::as_str)
-        .filter(|id| !id.is_empty() && id.len() <= 512 && !id.contains(['\0', '\n', '\r']))
-        .filter(|id| seen.insert(*id))
-        .take(10)
-        .map(str::to_owned)
-        .collect()
-}
-
-fn publish_recent(snapshot: &Mutex<Vec<String>>, ids: &[String]) {
-    *snapshot.lock().unwrap_or_else(|error| error.into_inner()) = ids.to_vec();
-}
-
-pub(super) fn record_recent(folder: &ConnectedFolder, cx: &App) {
-    cx.global::<RecentFolders>()
-        .send(RecentChange::Visit(folder.id.clone()));
-}
-
-fn recent_entries(ids: &[String], registry: &[ConnectedFolder]) -> Vec<(String, String)> {
-    let folders: Vec<_> = ids
-        .iter()
-        .filter_map(|id| registry.iter().find(|f| &f.id == id))
-        .collect();
-    let home = env::var_os("HOME").map(PathBuf::from);
-    folders
-        .iter()
-        .map(|folder| {
-            let mut label = folder.name.clone();
-            if folders.iter().filter(|f| f.name == folder.name).count() > 1 {
-                let path = home
-                    .as_ref()
-                    .and_then(|home| folder.root.strip_prefix(home).ok())
-                    .map_or_else(|| folder.root.clone(), |path| Path::new("~").join(path));
-                label.push_str(&format!(" ({})", path.display()));
-            }
-            (label, folder.id.clone())
-        })
-        .collect()
 }
 
 #[cfg(test)]

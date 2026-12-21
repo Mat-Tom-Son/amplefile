@@ -1350,6 +1350,10 @@ impl FileManager {
         let changed = self.sidebar.replace_folders(folders, cx);
         if changed {
             self.browser.icons.set_membership(&self.sidebar.folders);
+            #[cfg(target_os = "macos")]
+            if !self.agent {
+                crate::mac_menu::registry_changed(&self.sidebar.folders, cx);
+            }
         }
         changed
     }

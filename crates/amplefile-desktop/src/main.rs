@@ -79,6 +79,7 @@ mod person_questions;
 mod places;
 mod preferences;
 mod preview;
+mod recent_folders;
 mod recents;
 #[cfg(target_os = "linux")]
 mod released_cli;

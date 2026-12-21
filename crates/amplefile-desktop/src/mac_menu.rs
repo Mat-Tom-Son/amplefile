@@ -7,6 +7,9 @@ use gpui_component::input;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 
+mod dynamic;
+pub(super) use dynamic::{registry_changed, view_checks};
+
 actions!(
     mac_menu,
     [
@@ -39,6 +42,7 @@ pub(super) fn bind(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| after_dispatch(cx, |app| app.unhideAllApplications(None)));
     cx.on_action(|_: &BringAllToFront, cx| after_dispatch(cx, |app| app.arrangeInFront(None)));
     cx.set_menus(menus(amplefile_platform::mac_update::enrolled()));
+    dynamic::install(cx);
 }
 
 // Activation notifications can reenter GPUI before the current action ends.
@@ -52,7 +56,16 @@ fn after_dispatch(cx: &App, action: fn(&NSApplication)) {
         .detach();
 }
 
-pub(super) fn window_actions(body: Div) -> Div {
+pub(super) fn window_actions(
+    body: Div,
+    tabs: &tabs::FileTabs,
+    cx: &mut Context<tabs::FileTabs>,
+) -> Div {
+    let body = if tabs.dialogs.read(cx).is_active() {
+        body
+    } else {
+        dynamic::actions(body, cx)
+    };
     body.on_action(|_: &Minimize, window, _| window.minimize_window())
         .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
 }
@@ -131,6 +144,7 @@ fn menus(updates: bool) -> Vec<Menu> {
                 Item::action("New Chat", NewWorkerChat),
                 Item::separator(),
                 Item::action("Open Folder…", OpenFolder),
+                dynamic::open_recent(),
                 Item::action("Connect Folder…", ConnectExistingFolder),
                 Item::action("Connect This Folder", ConnectFolder),
                 Item::action("Open in New Tab", commands::OpenInNewTab),

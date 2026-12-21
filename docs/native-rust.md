@@ -267,7 +267,9 @@ On macOS, a file’s **Open With** opens the system app chooser in Applications.
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
-The Linux **Open Recent** menu lists recently shown Connected Folders from the preview profile. **Show Hidden Files** is shared by the tabs in a window. A new window starts with the last saved choice. A file dropped on another folder tab goes through the same transfer review as a drop in the file list.
+**File → Open Recent** lists up to ten recently shown Connected Folders from this profile. It looks up their current names and paths when you open the menu and omits disconnected folders. **Clear Menu** clears that list. It leaves **Recents**, the sidebar list of files, alone. On macOS the View menu shows checkmarks for the front window’s **Show Tab Bar** and **Show Hidden Files** settings.
+
+**Show Hidden Files** is shared by the tabs in a window. A new window starts with the last saved choice. A file dropped on another folder tab goes through the same transfer review as a drop in the file list.
 
 Drag a folder tab over either half of another tab to place it before or after that tab. The insertion marker shows the edge. Tabs showing different folders with the same name include enough parent folders to distinguish them. Hover a tab for its path. When the tab strip has focus, Left and Right switch tabs, and Home and End choose the first or last tab. A window can hold 64 tabs. A new file window opens offset from the front one when the display has room. A plain folder, Trash or Recents uses the **AmpleFile** window title. A Connected Folder uses its own name. The window keeps the current title while it resolves a new folder.
 

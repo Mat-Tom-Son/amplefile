@@ -378,11 +378,10 @@ impl FileTabs {
         });
         let view = view.read(cx);
         view.remember_connected_folder();
-        #[cfg(target_os = "linux")]
         if view.nav.special.is_none()
             && let Some(folder) = &view.nav.folder
         {
-            crate::application_menu::record_recent(folder, cx);
+            crate::recent_folders::record(folder, cx);
         }
         self.tabs_changed(cx);
         cx.notify();
@@ -528,6 +527,8 @@ impl FileTabs {
     }
 
     pub fn refresh_panel(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        crate::mac_menu::view_checks(self.hidden, self.show_bar, cx);
         if let Some(manager) = &self.tabs[self.active].view {
             manager.update(cx, |manager, cx| {
                 manager.read_sidebar_chats(true, cx);
@@ -757,7 +758,10 @@ impl Render for FileTabs {
         body = crate::window_commands::window_actions(body);
         #[cfg(target_os = "macos")]
         {
-            body = crate::mac_menu::window_actions(body);
+            if _window.is_window_active() {
+                crate::mac_menu::view_checks(self.hidden, self.show_bar, cx);
+            }
+            body = crate::mac_menu::window_actions(body, self, cx);
         }
         #[cfg(target_os = "linux")]
         {

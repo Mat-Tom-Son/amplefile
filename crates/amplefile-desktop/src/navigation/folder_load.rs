@@ -120,11 +120,10 @@ impl FileManager {
                         }
                         let previous = this.nav.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
-                            #[cfg(target_os = "linux")]
                             if this.nav.front_tab
                                 && let Some(folder) = &snapshot.folder
                             {
-                                application_menu::record_recent(folder, cx);
+                                crate::recent_folders::record(folder, cx);
                             }
                             this.stash_draft(cx);
                             this.chat.reset(window, cx);

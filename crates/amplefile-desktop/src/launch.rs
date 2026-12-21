@@ -366,8 +366,9 @@ pub(super) fn run() {
             KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
+        crate::recent_folders::install(&state, cx);
         #[cfg(target_os = "linux")]
-        application_menu::bind(&state, cx);
+        application_menu::bind(cx);
         #[cfg(target_os = "macos")]
         crate::mac_menu::bind(cx);
         let settings_state = state.clone();
