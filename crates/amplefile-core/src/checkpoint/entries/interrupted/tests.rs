@@ -11,10 +11,10 @@ struct Example {
 
 impl Example {
     fn new() -> crate::CoreResult<Self> {
-        Self::example(false)
+        Self::with_read_only_child(false)
     }
 
-    fn example(read_only: bool) -> crate::CoreResult<Self> {
+    fn with_read_only_child(read_only: bool) -> crate::CoreResult<Self> {
         let temp = tempfile::tempdir()?;
         let state = temp.path().join("profile");
         let parent = temp.path().join("disk");
@@ -108,7 +108,7 @@ fn reclaim_one_unpublished_copy_only_when_the_disk_is_back() -> crate::CoreResul
 
 #[test]
 fn an_unwritable_directory_stops_cleanup_before_removal() -> crate::CoreResult<()> {
-    let mut e = Example::example(true)?;
+    let mut e = Example::with_read_only_child(true)?;
     e.release();
     let album = e.path.join("album");
     let child = root_dir(&album)?;

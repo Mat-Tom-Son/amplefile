@@ -109,13 +109,19 @@ fn main() {
         let mark = |s: &str, range: NSRange| unsafe {
             let _: () = msg_send![&*view, setMarkedText: &*NSString::from_str(s), selectedRange:range, replacementRange:current];
         };
+        // SAFETY: The retained main-thread client receives a live NSString
+        // and the NSRange sentinel for replacement of the current selection.
         let commit = |s: &str| unsafe {
             let _: () =
                 msg_send![&*view, insertText: &*NSString::from_str(s), replacementRange:current];
         };
+        // SAFETY: unmarkText is the client's no-argument, void selector.
+        // The client is retained for this entire main-thread interaction.
         let unmark = || unsafe {
             let _: () = msg_send![&*view, unmarkText];
         };
+        // SAFETY: Both NSTextInputClient queries return NSRange by value
+        // on this retained main-thread view.
         let ranges = || unsafe {
             let whole: NSRange = msg_send![&*view, markedRange];
             let sub: NSRange = msg_send![&*view, selectedRange];

@@ -266,21 +266,6 @@ impl Dragged {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_ordinary_sibling_files_offer_a_move() {
-        let siblings = vec![PathBuf::from("/one/a"), PathBuf::from("/one/b")];
-        assert!(DragSelection::new(siblings.clone(), None).can_move);
-        assert!(!DragSelection::new(siblings, Some(SpecialPlace::Recents)).can_move);
-        let mixed = vec![PathBuf::from("/one/a"), PathBuf::from("/two/b")];
-        assert!(!DragSelection::new(mixed, None).can_move);
-        assert!(!DragSelection::new(Vec::new(), None).can_move);
-    }
-}
-
 pub struct DragLabel(Option<String>);
 impl Render for DragLabel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -333,4 +318,19 @@ pub fn destination<E: gpui::InteractiveElement>(
                 this.review_transfer(paths.paths().to_vec(), outside.clone(), false, w, cx)
             }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_ordinary_sibling_files_offer_a_move() {
+        let siblings = vec![PathBuf::from("/one/a"), PathBuf::from("/one/b")];
+        assert!(DragSelection::new(siblings.clone(), None).can_move);
+        assert!(!DragSelection::new(siblings, Some(SpecialPlace::Recents)).can_move);
+        let mixed = vec![PathBuf::from("/one/a"), PathBuf::from("/two/b")];
+        assert!(!DragSelection::new(mixed, None).can_move);
+        assert!(!DragSelection::new(Vec::new(), None).can_move);
+    }
 }

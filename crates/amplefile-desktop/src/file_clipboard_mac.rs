@@ -271,11 +271,12 @@ mod tests {
     fn mixed_file_and_text_offers_never_copy_a_subset() {
         let board = test_board();
         // SAFETY: immutable pasteboard types exported by AppKit.
-        let file = (unsafe { NSPasteboardTypeFileURL }, "file:///tmp/First");
-        let text = (
-            unsafe { objc2_app_kit::NSPasteboardTypeString },
-            "file:///tmp/Last",
-        );
+        let (file, text) = unsafe {
+            (
+                (NSPasteboardTypeFileURL, "file:///tmp/First"),
+                (objc2_app_kit::NSPasteboardTypeString, "file:///tmp/Last"),
+            )
+        };
         for values in [&[file, text][..], &[text, file], &[file, text, file]] {
             assert!(offer(&board, values).is_err());
         }
