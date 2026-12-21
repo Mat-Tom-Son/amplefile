@@ -61,6 +61,7 @@ impl FileManager {
         view.read_worker_setup(cx);
         trash::observe(window, cx);
         smart_search::observe(cx);
+        sidebar_chats::observe_reply_status(&mut view, cx);
         if !agent {
             #[cfg(target_os = "macos")]
             view.accessibility.observe_covered_window(window, cx);
@@ -76,7 +77,7 @@ impl FileManager {
                 .detach();
             view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx| {
-                view.chat_window_activation(w);
+                view.chat_window_activation(w, cx);
                 if !w.is_window_active() {
                     view.finish_rectangle(cx);
                 }
@@ -119,7 +120,7 @@ impl FileManager {
             return;
         }
         self.nav.front_tab = front;
-        self.chat_window_activation(window);
+        self.chat_window_activation(window, cx);
         if !front {
             self.finish_rectangle(cx);
             self.search.cancel_worker_search();

@@ -134,7 +134,7 @@ impl FileManager {
                     Err(_) => {}
                 }
                 if opening {
-                    view.mark_current_reply_seen();
+                    view.mark_current_reply_seen(cx);
                     view.chat
                         .transcript
                         .load(&view.chat.messages, &view.chat.turns);

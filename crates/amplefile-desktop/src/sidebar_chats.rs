@@ -17,10 +17,11 @@ use gpui::{Div, SharedString, Stateful, div};
 use gpui_component::Disableable;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+
+mod seen;
+pub(super) use seen::observe_reply_status;
 
 const FOLDED: &str = "native-window/chats-folded.json";
-const SEEN: &str = "native-window/chat-replies-seen.json";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,7 +41,7 @@ impl Filter {
 pub(crate) struct ChatList {
     pub(crate) filter: Filter,
     folded: bool,
-    seen: SeenReplies,
+    seen: Rc<seen::Replies>,
     held_order: Option<Vec<(String, String)>>,
     pointer_inside: bool,
     focus_inside: bool,
@@ -50,14 +51,6 @@ pub(crate) struct ChatList {
     disclosure: RefCell<crate::motion::ChatsDisclosure>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct SeenReplies {
-    #[serde(default)]
-    baseline: String,
-    #[serde(default)]
-    replies: BTreeMap<String, String>,
-}
-
 struct ChatRowInteraction {
     focus_scope: FocusHandle,
     hovered: bool,
@@ -65,20 +58,11 @@ struct ChatRowInteraction {
 
 impl ChatList {
     pub(crate) fn load(state: &Path) -> Self {
-        let mut seen: SeenReplies = preferences::read(&state.join(SEEN))
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        if seen.baseline.is_empty() {
-            seen.baseline = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-            let _ = preferences::write(&state.join(SEEN), &seen);
-        }
         Self {
             folded: preferences::read(&state.join(FOLDED))
                 .ok()
                 .flatten()
                 .unwrap_or(false),
-            seen,
             ..Self::default()
         }
     }
@@ -87,11 +71,8 @@ impl ChatList {
         let Some(at) = row.replied_at.as_deref() else {
             return false;
         };
-        at > self
-            .seen
-            .replies
-            .get(&reply_key(&row.folder.id, &row.chat.id))
-            .map_or(self.seen.baseline.as_str(), String::as_str)
+        self.seen
+            .is_unread(&reply_key(&row.folder.id, &row.chat.id), at)
     }
 }
 
@@ -182,15 +163,15 @@ impl FileManager {
                 v.update_chat_order(cx);
             }),
         ];
-        self.chat_window_activation(window);
+        self.chat_window_activation(window, cx);
     }
 
-    pub(super) fn chat_window_activation(&mut self, window: &Window) {
+    pub(super) fn chat_window_activation(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.sidebar.chats_list.window_active = window.is_window_active();
-        self.mark_current_reply_seen();
+        self.mark_current_reply_seen(cx);
     }
 
-    pub(super) fn mark_current_reply_seen(&mut self) {
+    pub(super) fn mark_current_reply_seen(&mut self, cx: &mut Context<Self>) {
         if self.chat.opening
             || self.chat.unavailable
             || !self.nav.front_tab
@@ -212,23 +193,20 @@ impl FileManager {
         else {
             return;
         };
-        let list = &mut self.sidebar.chats_list;
-        if !list.is_unread(record) {
-            return;
-        }
-        let Some(at) = record.replied_at.clone() else {
+        let Some(at) = record.replied_at.as_deref() else {
             return;
         };
         let key = reply_key(&record.folder.id, &record.chat.id);
-        let path = self.state.join(SEEN);
-        if let Ok(Some(seen)) = preferences::read::<SeenReplies>(&path) {
-            list.seen = seen;
+        if self.sidebar.chats_list.seen.is_unread(&key, at) {
+            match seen::mark(&self.state, key, at, cx) {
+                Ok(replies) => {
+                    self.sidebar.chats_list.seen = replies;
+                    self.refresh_folder_activity();
+                    cx.notify();
+                }
+                Err(error) => eprintln!("Could not save Chat read status: {error}"),
+            }
         }
-        if list.is_unread(record) {
-            list.seen.replies.insert(key, at);
-            let _ = preferences::write(&path, &list.seen);
-        }
-        self.refresh_folder_activity();
     }
 
     pub(super) fn update_chat_order(&mut self, cx: &mut Context<Self>) {

@@ -234,7 +234,7 @@ impl FileManager {
                     }
                     rows.retain(|r| this.chat.branches.find(&r.folder.id, &r.chat.id).is_none());
                     this.sidebar.chats = rows;
-                    this.mark_current_reply_seen();
+                    this.mark_current_reply_seen(cx);
                     this.refresh_folder_activity();
                     this.update_chat_order(cx);
                     if let Some(watch) = watch {

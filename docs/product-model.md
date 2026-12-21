@@ -94,6 +94,9 @@ other surface.
   name. A Chat without a status shows just the folder name. The row’s tooltip
   and accessible name spell out **Asked You a Question**. Chats appear in that order,
   newest first within each group, followed by the other Chats by recency.
+  Reading a Worker reply in the active window clears **New Reply** for that
+  Chat across this profile’s windows and tabs. A hidden panel, background
+  tab or open child Chat leaves the parent’s reply unread.
   While the pointer or keyboard focus is inside Chats, status updates appear
   in place. Rows glide into their new order once both have left.
   **Show All** expands the list in place. Folding the section shows the

@@ -497,7 +497,7 @@ impl FileManager {
             self.cancel_size_walk();
             self.refresh_folder_suggestions(cx);
         }
-        self.mark_current_reply_seen();
+        self.mark_current_reply_seen(cx);
         cx.notify();
     }
 
