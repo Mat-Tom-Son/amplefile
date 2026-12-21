@@ -49,12 +49,10 @@ impl FileManager {
         self.browser.anchor = None;
         self.refresh_item_info(cx);
         self.focus.focus(w);
-        let read = crate::file_clipboard::read(cx);
+        let available = crate::file_clipboard::can_paste(cx);
         let revision = self.nav.load_revision;
         self.browser.background_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
-            let can_paste = read
-                .await
-                .is_ok_and(|selection| !selection.paths.is_empty());
+            let can_paste = available.await;
             let _ = view.update_in(cx, |this, w, cx| {
                 if !this.nav.front_tab
                     || revision != this.nav.load_revision

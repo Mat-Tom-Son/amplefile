@@ -117,6 +117,11 @@ mod platform {
         }
         Ok(())
     }
+    pub fn can_paste(cx: &mut App) -> impl Future<Output = bool> + use<> {
+        let selection = read(cx);
+        async move { selection.await.is_ok_and(|files| !files.paths.is_empty()) }
+    }
+
     pub fn read(cx: &mut App) -> Task<io::Result<Selection>> {
         let clip = cx.global::<Clipboard>();
         type ReadSelection = Box<dyn FnOnce() -> io::Result<(Files, u64)> + Send>;
@@ -230,7 +235,7 @@ mod platform {
 #[cfg(target_os = "macos")]
 #[path = "file_clipboard_mac.rs"]
 mod platform;
-pub use platform::{cancel, consumed, has_cut, install, is_cut, read, write, write_png};
+pub use platform::{can_paste, cancel, consumed, has_cut, install, is_cut, read, write, write_png};
 impl Selection {
     pub fn still_matches(&self, reviewed: &Self) -> bool {
         #[cfg(target_os = "linux")]

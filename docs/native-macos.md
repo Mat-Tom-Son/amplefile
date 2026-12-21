@@ -67,7 +67,7 @@ The window reads the Mac’s accent color, Increase Contrast, Reduce Motion and 
 
 ## Files from other Mac apps
 
-Drag files and folders into a folder or use Copy and Paste. Both paths check the entire selection before a transfer. A mix of file items and separate text items, a remote URL, or a file list with a missing entry cannot start a partial copy. A file item with extra representations such as a text label still works. Dragging an item from the same Connected Folder into its message box attaches a reference to the draft. It does not copy the item into the folder or send the message.
+Drag files and folders into a folder or use Copy and Paste. Both paths check the entire selection before a transfer. A mix of file items and separate text items, a remote URL, or a file list with a missing entry cannot start a partial copy. A file item with extra representations such as a text label still works. Folder menus check the clipboard’s advertised types. Choosing Paste reads the selection. A drag from another app must allow copying, reach a matching drop target and keep the same pasteboard generation until mouse-up. Dragging an item from the same Connected Folder into its message box attaches a reference to the draft. It does not copy the item into the folder or send the message.
 
 The Mac file clipboard tests use private pasteboards. To check a live drag, offer two local files and a folder from another app, check both the contents and original names, then retry with a separate text item in the selection. Only the first drop should copy anything. Check both file-first and text-first ordering.
 

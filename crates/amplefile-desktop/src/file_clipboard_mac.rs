@@ -57,6 +57,25 @@ fn write_files(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result<isize> {
     Ok(generation)
 }
 
+/// Opening a menu must not ask another app to materialize its selection.
+/// Check the advertised types only. Paste validates the actual items.
+#[allow(deprecated)]
+fn offers_files(board: &NSPasteboard) -> bool {
+    // SAFETY: immutable file types exported by AppKit, including the
+    // legacy file list for older source applications.
+    let types = unsafe {
+        NSArray::from_slice(&[
+            NSPasteboardTypeFileURL,
+            objc2_app_kit::NSFilenamesPboardType,
+        ])
+    };
+    board.availableTypeFromArray(&types).is_some()
+}
+
+pub fn can_paste(_: &mut App) -> Task<bool> {
+    Task::ready(offers_files(&NSPasteboard::generalPasteboard()))
+}
+
 fn read_files(board: &NSPasteboard, generation: isize) -> io::Result<Vec<PathBuf>> {
     let paths = gpui::ExternalPaths::from_mac_pasteboard(board);
     if board.changeCount() != generation {
@@ -173,7 +192,9 @@ mod tests {
             PathBuf::from("/tmp/Cafe\u{301} 🌈.txt"),
             PathBuf::from("/tmp/Report #1? 100%00.txt"),
         ];
+        assert!(!offers_files(&board));
         let first = write_files(&board, &paths)?;
+        assert!(offers_files(&board));
         assert_eq!(board.pasteboardItems().unwrap().len(), paths.len());
         assert_eq!(read_files(&board, first)?, paths);
         let second = write_files(&board, &paths)?;
@@ -182,6 +203,7 @@ mod tests {
         assert!(read_files(&board, first).is_err());
         assert_eq!(read_files(&board, second)?, paths);
         clear_if_current(&board, second);
+        assert!(!offers_files(&board));
         assert!(read_files(&board, board.changeCount())?.is_empty());
         Ok(())
     }
@@ -198,6 +220,51 @@ mod tests {
         board.clearContents();
         assert!(board.writeObjects(&NSArray::from_retained_slice(&items)));
         read_files(board, board.changeCount())
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn menus_recognize_advertised_files_without_any_contents() {
+        let board = test_board();
+        // SAFETY: there is no owner and no deferred provider. A recipient
+        // that tried to read the files could not obtain any actual data.
+        unsafe {
+            for kind in [
+                NSPasteboardTypeFileURL,
+                objc2_app_kit::NSFilenamesPboardType,
+            ] {
+                let generation = board.declareTypes_owner(&NSArray::from_slice(&[kind]), None);
+                assert!(offers_files(&board));
+                assert_eq!(board.changeCount(), generation);
+            }
+        }
+        board.clearContents();
+    }
+
+    #[test]
+    fn a_text_label_on_a_file_item_keeps_the_file() -> io::Result<()> {
+        let board = test_board();
+        let item = NSPasteboardItem::new();
+        // SAFETY: these immutable pasteboard types are supplied by AppKit.
+        let (file, text) = unsafe {
+            (
+                NSPasteboardTypeFileURL,
+                objc2_app_kit::NSPasteboardTypeString,
+            )
+        };
+        assert!(item.setString_forType(&NSString::from_str("file:///tmp/Report"), file));
+        assert!(item.setString_forType(&NSString::from_str("Annual report"), text));
+        board.clearContents();
+        assert!(board.writeObjects(&NSArray::from_retained_slice(&[
+            ProtocolObject::from_retained(item)
+        ])));
+        assert!(offers_files(&board));
+        assert_eq!(
+            read_files(&board, board.changeCount())?,
+            [PathBuf::from("/tmp/Report")]
+        );
+        board.clearContents();
+        Ok(())
     }
 
     #[test]
@@ -276,6 +343,7 @@ mod tests {
         let text = NSString::from_str("file:///tmp/plain");
         board.clearContents();
         assert!(board.writeObjects(&NSArray::from_slice(&[ProtocolObject::from_ref(&*text)])));
+        assert!(!offers_files(&board));
         assert!(read_files(&board, board.changeCount())?.is_empty());
         board.clearContents();
         Ok(())

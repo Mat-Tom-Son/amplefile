@@ -871,6 +871,7 @@ pub struct Window {
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     default_prevented: bool,
+    pub(crate) drop_target: bool,
     mouse_position: Point<Pixels>,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
@@ -1273,6 +1274,7 @@ impl Window {
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
+            drop_target: false,
             mouse_position,
             mouse_hit_test: HitTest::default(),
             modifiers,
@@ -1314,6 +1316,8 @@ impl Window {
 pub(crate) struct DispatchEventResult {
     pub propagate: bool,
     pub default_prevented: bool,
+    /// A drag hovered a matching destination or its drop handler ran.
+    pub drop_target: bool,
 }
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
@@ -3659,15 +3663,16 @@ impl Window {
         &mut self,
         mut handler: impl FnMut(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
-        self.invalidator.debug_assert_paint();
+        self.on_any_mouse_event(Box::new(move |event, phase, window, cx| {
+            if let Some(event) = event.downcast_ref() {
+                handler(event, phase, window, cx)
+            }
+        }));
+    }
 
-        self.next_frame.mouse_listeners.push(Some(Box::new(
-            move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
-                if let Some(event) = event.downcast_ref() {
-                    handler(event, phase, window, cx)
-                }
-            },
-        )));
+    pub(crate) fn on_any_mouse_event(&mut self, handler: AnyMouseListener) {
+        self.invalidator.debug_assert_paint();
+        self.next_frame.mouse_listeners.push(Some(handler));
     }
 
     /// Register a key event listener on the window for the next frame. The type of event
@@ -3841,6 +3846,7 @@ impl Window {
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
+        self.drop_target = false;
 
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
@@ -3955,6 +3961,7 @@ impl Window {
         DispatchEventResult {
             propagate: cx.propagate_event,
             default_prevented: self.default_prevented,
+            drop_target: self.drop_target,
         }
     }
 

@@ -187,6 +187,11 @@ follows patch dependencies.
     AppKit interface for drag and paste. It rejects partial offers and
     preserves the exact spelling of each name.
 
+43. [Mac drop feedback](patches/mac-43-drop-feedback.patch) respects the
+    source’s allowed operations and pasteboard generation, reports a
+    matching destination on hover, and confirms a drop to the source
+    only when a drop handler ran.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

@@ -2188,35 +2188,44 @@ impl Interactivity {
 
         if !drop_listeners.is_empty() {
             let hitbox = hitbox.clone();
-            window.on_mouse_event({
-                move |_: &MouseUpEvent, phase, window, cx| {
-                    if let Some(drag) = &cx.active_drag
-                        && phase == DispatchPhase::Bubble
-                        && hitbox.is_hovered(window)
-                    {
-                        let drag_state_type = drag.value.as_ref().type_id();
-                        for (drop_state_type, listener) in &drop_listeners {
-                            if *drop_state_type == drag_state_type {
-                                let drag = cx
-                                    .active_drag
-                                    .take()
-                                    .expect("checked for type drag state type above");
-
-                                let mut can_drop = true;
-                                if let Some(predicate) = &can_drop_predicate {
-                                    can_drop = predicate(drag.value.as_ref(), window, cx);
-                                }
-
-                                if can_drop {
-                                    listener(drag.value.as_ref(), window, cx);
-                                    window.refresh();
-                                    cx.stop_propagation();
-                                }
-                            }
-                        }
+            window.on_any_mouse_event(Box::new(
+                move |event, phase, window, cx| {
+                    let submit = event.is::<MouseUpEvent>();
+                    let hover = cfg!(target_os = "macos") && event.is::<MouseMoveEvent>();
+                    if phase != DispatchPhase::Bubble || !(submit || hover) {
+                        return;
                     }
-                }
-            });
+                    let Some(drag) = &cx.active_drag else {
+                        return;
+                    };
+                    if !hitbox.is_hovered(window) {
+                        return;
+                    }
+                    let ty = drag.value.as_ref().type_id();
+                    let Some((_, listener)) = drop_listeners.iter().find(|(kind, _)| *kind == ty)
+                    else {
+                        return;
+                    };
+                    // AppKit needs a cursor decision before mouse-up. Share
+                    // the predicate but consume the drag only on submit.
+                    let value = if submit {
+                        cx.active_drag.take().expect("active drag checked above").value
+                    } else {
+                        drag.value.clone()
+                    };
+                    if let Some(predicate) = &can_drop_predicate
+                        && !predicate(value.as_ref(), window, cx)
+                    {
+                        return;
+                    }
+                    if submit {
+                        listener(value.as_ref(), window, cx);
+                        window.refresh();
+                        cx.stop_propagation();
+                    }
+                    window.drop_target = true;
+                },
+            ));
         }
 
         if let Some(element_state) = element_state {

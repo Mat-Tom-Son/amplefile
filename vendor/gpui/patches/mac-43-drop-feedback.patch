@@ -1,0 +1,356 @@
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -2187,37 +2187,46 @@ impl Interactivity {
+         let can_drop_predicate = mem::take(&mut self.can_drop_predicate);
+ 
+         if !drop_listeners.is_empty() {
+             let hitbox = hitbox.clone();
+-            window.on_mouse_event({
+-                move |_: &MouseUpEvent, phase, window, cx| {
+-                    if let Some(drag) = &cx.active_drag
+-                        && phase == DispatchPhase::Bubble
+-                        && hitbox.is_hovered(window)
++            window.on_any_mouse_event(Box::new(
++                move |event, phase, window, cx| {
++                    let submit = event.is::<MouseUpEvent>();
++                    let hover = cfg!(target_os = "macos") && event.is::<MouseMoveEvent>();
++                    if phase != DispatchPhase::Bubble || !(submit || hover) {
++                        return;
++                    }
++                    let Some(drag) = &cx.active_drag else {
++                        return;
++                    };
++                    if !hitbox.is_hovered(window) {
++                        return;
++                    }
++                    let ty = drag.value.as_ref().type_id();
++                    let Some((_, listener)) = drop_listeners.iter().find(|(kind, _)| *kind == ty)
++                    else {
++                        return;
++                    };
++                    // AppKit needs a cursor decision before mouse-up. Share
++                    // the predicate but consume the drag only on submit.
++                    let value = if submit {
++                        cx.active_drag.take().expect("active drag checked above").value
++                    } else {
++                        drag.value.clone()
++                    };
++                    if let Some(predicate) = &can_drop_predicate
++                        && !predicate(value.as_ref(), window, cx)
+                     {
+-                        let drag_state_type = drag.value.as_ref().type_id();
+-                        for (drop_state_type, listener) in &drop_listeners {
+-                            if *drop_state_type == drag_state_type {
+-                                let drag = cx
+-                                    .active_drag
+-                                    .take()
+-                                    .expect("checked for type drag state type above");
+-
+-                                let mut can_drop = true;
+-                                if let Some(predicate) = &can_drop_predicate {
+-                                    can_drop = predicate(drag.value.as_ref(), window, cx);
+-                                }
+-
+-                                if can_drop {
+-                                    listener(drag.value.as_ref(), window, cx);
+-                                    window.refresh();
+-                                    cx.stop_propagation();
+-                                }
+-                            }
+-                        }
++                        return;
+                     }
+-                }
+-            });
++                    if submit {
++                        listener(value.as_ref(), window, cx);
++                        window.refresh();
++                        cx.stop_propagation();
++                    }
++                    window.drop_target = true;
++                },
++            ));
+         }
+ 
+         if let Some(element_state) = element_state {
+             if tracks_mouse_down {
+diff --git a/src/platform/mac/window.rs b/src/platform/mac/window.rs
+--- a/src/platform/mac/window.rs
++++ b/src/platform/mac/window.rs
+@@ -422,9 +422,9 @@ struct MacWindowState {
+     transparent_titlebar: bool,
+     previous_modifiers_changed_event: Option<PlatformInput>,
+     keystroke_for_do_command: Option<Keystroke>,
+     do_command_handled: Option<bool>,
+-    external_files_dragged: bool,
++    external_drag: Option<ExternalDrag>,
+     // Whether the next left-mouse click is also the focusing click.
+     first_mouse: bool,
+     fullscreen_restore_bounds: Bounds<Pixels>,
+     move_tab_to_new_window_callback: Option<Box<dyn FnMut()>>,
+@@ -719,9 +719,9 @@ impl MacWindow {
+                     .is_none_or(|titlebar| titlebar.appears_transparent),
+                 previous_modifiers_changed_event: None,
+                 keystroke_for_do_command: None,
+                 do_command_handled: None,
+-                external_files_dragged: false,
++                external_drag: None,
+                 first_mouse: false,
+                 fullscreen_restore_bounds: Bounds::default(),
+                 move_tab_to_new_window_callback: None,
+                 merge_all_windows_callback: None,
+@@ -1923,9 +1923,9 @@ extern "C" fn handle_view_event(this: &Object, _: Sel, native_event: id) {
+             ) => {
+                 // Synthetic drag is used for selecting long buffer contents while buffer is being scrolled.
+                 // External file drag and drop is able to emit its own synthetic mouse events which will conflict
+                 // with these ones.
+-                if !lock.external_files_dragged {
++                if lock.external_drag.is_none() {
+                     lock.synthetic_drag_counter += 1;
+                     let executor = lock.executor.clone();
+                     executor
+                         .spawn(synthetic_drag(
+@@ -2435,9 +2435,9 @@ extern "C" fn source_operation(_: &Object, _: Sel, _: id, _: NSInteger) -> NSDra
+ }
+ 
+ extern "C" fn source_ended(this: &Object, _: Sel, _: id, _: NSPoint, _: NSDragOperation) {
+     let state = unsafe { get_window_state(this) };
+-    state.lock().external_files_dragged = false;
++    state.lock().external_drag = None;
+     send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Ended));
+ }
+ 
+ fn is_local_drag(info: id) -> bool {
+@@ -2449,61 +2449,94 @@ fn is_local_drag(info: id) -> bool {
+         }
+     }
+ }
+ 
++#[derive(Clone, Copy, PartialEq)]
++struct ExternalDrag {
++    sequence: NSInteger,
++    generation: NSInteger,
++}
++
++fn allows_copy(info: id) -> bool {
++    let mask: NSDragOperation = unsafe { msg_send![info, draggingSourceOperationMask] };
++    mask & NSDragOperationCopy != 0
++}
++
++fn external_drag(info: id) -> Option<ExternalDrag> {
++    if !allows_copy(info) {
++        return None;
++    }
++    let board: id = unsafe { msg_send![info, draggingPasteboard] };
++    if board == nil {
++        return None;
++    }
++    Some(ExternalDrag {
++        sequence: unsafe { msg_send![info, draggingSequenceNumber] },
++        generation: unsafe { msg_send![board, changeCount] },
++    })
++}
++
+ extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
+-    let window_state = unsafe { get_window_state(this) };
+-    let position = drag_event_position(&window_state, dragging_info);
++    let state = unsafe { get_window_state(this) };
+     if is_local_drag(dragging_info) {
+         return NSDragOperationCopy;
+     }
+-    window_state.lock().external_files_dragged = false;
+-    let paths = external_paths_from_event(dragging_info);
+-    if let Some(event) =
+-        paths.map(|paths| PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }))
+-        && send_new_event(&window_state, event)
+-    {
+-        window_state.lock().external_files_dragged = true;
+-        return NSDragOperationCopy;
++    state.lock().external_drag = None;
++    let Some(offer) = external_drag(dragging_info) else {
++        return NSDragOperationNone;
++    };
++    let Some(paths) = external_paths_from_event(dragging_info) else {
++        return NSDragOperationNone;
++    };
++    // Keep tracking a valid drag even when it entered over a non-target.
++    // Only the typed handler under the pointer can accept a copy.
++    state.lock().external_drag = Some(offer);
++    let position = drag_event_position(&state, dragging_info);
++    let entered = PlatformInput::FileDrop(FileDropEvent::Entered { position, paths });
++    if send_new_event(&state, entered) {
++        NSDragOperationCopy
++    } else {
++        NSDragOperationNone
+     }
+-    NSDragOperationNone
+ }
+ 
+ extern "C" fn dragging_updated(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
+-    let window_state = unsafe { get_window_state(this) };
+-    // AppKit can send updates after the initial offer was rejected.
+-    if !is_local_drag(dragging_info) && !window_state.lock().external_files_dragged {
++    let state = unsafe { get_window_state(this) };
++    let local = is_local_drag(dragging_info);
++    if !local && (state.lock().external_drag.is_none() || !allows_copy(dragging_info)) {
+         return NSDragOperationNone;
+     }
+-    let position = drag_event_position(&window_state, dragging_info);
+-    if send_new_event(
+-        &window_state,
+-        PlatformInput::FileDrop(FileDropEvent::Pending { position }),
+-    ) {
++    let position = drag_event_position(&state, dragging_info);
++    let pending = PlatformInput::FileDrop(FileDropEvent::Pending { position });
++    if send_new_event(&state, pending) || local {
+         NSDragOperationCopy
+     } else {
+         NSDragOperationNone
+     }
+ }
+ 
+ extern "C" fn dragging_exited(this: &Object, _: Sel, info: id) {
+-    let window_state = unsafe { get_window_state(this) };
++    let state = unsafe { get_window_state(this) };
+     let event = if is_local_drag(info) { FileDropEvent::Left } else { FileDropEvent::Exited };
+-    send_new_event(&window_state, PlatformInput::FileDrop(event));
+-    window_state.lock().external_files_dragged = false;
++    state.lock().external_drag = None;
++    send_new_event(&state, PlatformInput::FileDrop(event));
+ }
+ 
+ extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -> BOOL {
+-    let window_state = unsafe { get_window_state(this) };
+-    if !is_local_drag(dragging_info) && !window_state.lock().external_files_dragged {
+-        return NO;
++    let state = unsafe { get_window_state(this) };
++    if !is_local_drag(dragging_info) {
++        // A source can replace its offer or revoke copy while hovering.
++        // Never submit the paths from an earlier pasteboard generation.
++        let Some(offer) = state.lock().external_drag.take() else {
++            return NO;
++        };
++        if external_drag(dragging_info) != Some(offer) {
++            send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Exited));
++            return NO;
++        }
+     }
+-    let position = drag_event_position(&window_state, dragging_info);
+-    send_new_event(
+-        &window_state,
+-        PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+-    )
+-    .to_objc()
++    let position = drag_event_position(&state, dragging_info);
++    send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Submit { position })).to_objc()
+ }
+ 
+ fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths> {
+     // SAFETY: the NSDraggingInfo owns its draggingPasteboard for this callback.
+@@ -2595,9 +2628,9 @@ fn mac_file_url(value: &objc2_foundation::NSString) -> Option<PathBuf> {
+ }
+ 
+ extern "C" fn conclude_drag_operation(this: &Object, _: Sel, _: id) {
+     let window_state = unsafe { get_window_state(this) };
+-    window_state.lock().external_files_dragged = false;
++    window_state.lock().external_drag = None;
+     send_new_event(
+         &window_state,
+         PlatformInput::FileDrop(FileDropEvent::Exited),
+     );
+@@ -2627,11 +2660,11 @@ async fn synthetic_drag(
+ 
+ fn send_new_event(window_state_lock: &Mutex<MacWindowState>, e: PlatformInput) -> bool {
+     let window_state = window_state_lock.lock().event_callback.take();
+     if let Some(mut callback) = window_state {
+-        callback(e);
++        let result = callback(e);
+         window_state_lock.lock().event_callback = Some(callback);
+-        true
++        result.drop_target
+     } else {
+         false
+     }
+ }
+diff --git a/src/window.rs b/src/window.rs
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -870,8 +870,9 @@ pub struct Window {
+     pub(crate) dirty_views: FxHashSet<EntityId>,
+     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
+     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
+     default_prevented: bool,
++    pub(crate) drop_target: bool,
+     mouse_position: Point<Pixels>,
+     mouse_hit_test: HitTest,
+     modifiers: Modifiers,
+     capslock: Capslock,
+@@ -1272,8 +1273,9 @@ impl Window {
+             dirty_views: FxHashSet::default(),
+             focus_listeners: SubscriberSet::new(),
+             focus_lost_listeners: SubscriberSet::new(),
+             default_prevented: true,
++            drop_target: false,
+             mouse_position,
+             mouse_hit_test: HitTest::default(),
+             modifiers,
+             capslock,
+@@ -1313,8 +1315,10 @@ impl Window {
+ #[derive(Clone, Debug, Default, PartialEq, Eq)]
+ pub(crate) struct DispatchEventResult {
+     pub propagate: bool,
+     pub default_prevented: bool,
++    /// A drag hovered a matching destination or its drop handler ran.
++    pub drop_target: bool,
+ }
+ 
+ /// Indicates which region of the window is visible. Content falling outside of this mask will not be
+ /// rendered. Currently, only rectangular content masks are supported, but we give the mask its own type
+@@ -3658,17 +3662,18 @@ impl Window {
+     pub fn on_mouse_event<Event: MouseEvent>(
+         &mut self,
+         mut handler: impl FnMut(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
+     ) {
+-        self.invalidator.debug_assert_paint();
++        self.on_any_mouse_event(Box::new(move |event, phase, window, cx| {
++            if let Some(event) = event.downcast_ref() {
++                handler(event, phase, window, cx)
++            }
++        }));
++    }
+ 
+-        self.next_frame.mouse_listeners.push(Some(Box::new(
+-            move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
+-                if let Some(event) = event.downcast_ref() {
+-                    handler(event, phase, window, cx)
+-                }
+-            },
+-        )));
++    pub(crate) fn on_any_mouse_event(&mut self, handler: AnyMouseListener) {
++        self.invalidator.debug_assert_paint();
++        self.next_frame.mouse_listeners.push(Some(handler));
+     }
+ 
+     /// Register a key event listener on the window for the next frame. The type of event
+     /// is determined by the first parameter of the given listener. When the next frame is rendered
+@@ -3840,8 +3845,9 @@ impl Window {
+         // Handlers may set this to false by calling `stop_propagation`.
+         cx.propagate_event = true;
+         // Handlers may set this to true by calling `prevent_default`.
+         self.default_prevented = false;
++        self.drop_target = false;
+ 
+         let event = match event {
+             // Track the mouse position with our own state, since accessing the platform
+             // API for the mouse position can only occur on the main thread.
+@@ -3954,8 +3960,9 @@ impl Window {
+ 
+         DispatchEventResult {
+             propagate: cx.propagate_event,
+             default_prevented: self.default_prevented,
++            drop_target: self.drop_target,
+         }
+     }
+ 
+     fn scale_platform_event(&self, event: &mut PlatformInput) {

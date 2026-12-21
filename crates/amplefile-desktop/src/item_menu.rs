@@ -27,8 +27,8 @@ impl FileManager {
         }
         let targets: Vec<_> = self.browser.selected.iter().cloned().collect();
         let several = targets.len() > 1;
-        let clipboard =
-            (!several && entry.kind == EntryKind::Folder).then(|| crate::file_clipboard::read(cx));
+        let clipboard = (!several && entry.kind == EntryKind::Folder)
+            .then(|| crate::file_clipboard::can_paste(cx));
         let (folders, links) = if several {
             let mut folders = 0;
             let mut links = Vec::new();
@@ -71,7 +71,7 @@ impl FileManager {
         self.browser.item_menu = Default::default();
         self.browser.item_menu.pending = Some(cx.spawn_in(window, async move |view, cx| {
             let paste = match clipboard {
-                Some(read) => read.await.is_ok_and(|files| !files.paths.is_empty()),
+                Some(available) => available.await,
                 None => false,
             };
             let (kind, folders) = probe.await;

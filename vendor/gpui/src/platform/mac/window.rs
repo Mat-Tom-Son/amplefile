@@ -423,7 +423,7 @@ struct MacWindowState {
     previous_modifiers_changed_event: Option<PlatformInput>,
     keystroke_for_do_command: Option<Keystroke>,
     do_command_handled: Option<bool>,
-    external_files_dragged: bool,
+    external_drag: Option<ExternalDrag>,
     // Whether the next left-mouse click is also the focusing click.
     first_mouse: bool,
     fullscreen_restore_bounds: Bounds<Pixels>,
@@ -720,7 +720,7 @@ impl MacWindow {
                 previous_modifiers_changed_event: None,
                 keystroke_for_do_command: None,
                 do_command_handled: None,
-                external_files_dragged: false,
+                external_drag: None,
                 first_mouse: false,
                 fullscreen_restore_bounds: Bounds::default(),
                 move_tab_to_new_window_callback: None,
@@ -1924,7 +1924,7 @@ extern "C" fn handle_view_event(this: &Object, _: Sel, native_event: id) {
                 // Synthetic drag is used for selecting long buffer contents while buffer is being scrolled.
                 // External file drag and drop is able to emit its own synthetic mouse events which will conflict
                 // with these ones.
-                if !lock.external_files_dragged {
+                if lock.external_drag.is_none() {
                     lock.synthetic_drag_counter += 1;
                     let executor = lock.executor.clone();
                     executor
@@ -2436,7 +2436,7 @@ extern "C" fn source_operation(_: &Object, _: Sel, _: id, _: NSInteger) -> NSDra
 
 extern "C" fn source_ended(this: &Object, _: Sel, _: id, _: NSPoint, _: NSDragOperation) {
     let state = unsafe { get_window_state(this) };
-    state.lock().external_files_dragged = false;
+    state.lock().external_drag = None;
     send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Ended));
 }
 
@@ -2450,35 +2450,64 @@ fn is_local_drag(info: id) -> bool {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct ExternalDrag {
+    sequence: NSInteger,
+    generation: NSInteger,
+}
+
+fn allows_copy(info: id) -> bool {
+    let mask: NSDragOperation = unsafe { msg_send![info, draggingSourceOperationMask] };
+    mask & NSDragOperationCopy != 0
+}
+
+fn external_drag(info: id) -> Option<ExternalDrag> {
+    if !allows_copy(info) {
+        return None;
+    }
+    let board: id = unsafe { msg_send![info, draggingPasteboard] };
+    if board == nil {
+        return None;
+    }
+    Some(ExternalDrag {
+        sequence: unsafe { msg_send![info, draggingSequenceNumber] },
+        generation: unsafe { msg_send![board, changeCount] },
+    })
+}
+
 extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
-    let window_state = unsafe { get_window_state(this) };
-    let position = drag_event_position(&window_state, dragging_info);
+    let state = unsafe { get_window_state(this) };
     if is_local_drag(dragging_info) {
         return NSDragOperationCopy;
     }
-    window_state.lock().external_files_dragged = false;
-    let paths = external_paths_from_event(dragging_info);
-    if let Some(event) =
-        paths.map(|paths| PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }))
-        && send_new_event(&window_state, event)
-    {
-        window_state.lock().external_files_dragged = true;
-        return NSDragOperationCopy;
+    state.lock().external_drag = None;
+    let Some(offer) = external_drag(dragging_info) else {
+        return NSDragOperationNone;
+    };
+    let Some(paths) = external_paths_from_event(dragging_info) else {
+        return NSDragOperationNone;
+    };
+    // Keep tracking a valid drag even when it entered over a non-target.
+    // Only the typed handler under the pointer can accept a copy.
+    state.lock().external_drag = Some(offer);
+    let position = drag_event_position(&state, dragging_info);
+    let entered = PlatformInput::FileDrop(FileDropEvent::Entered { position, paths });
+    if send_new_event(&state, entered) {
+        NSDragOperationCopy
+    } else {
+        NSDragOperationNone
     }
-    NSDragOperationNone
 }
 
 extern "C" fn dragging_updated(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
-    let window_state = unsafe { get_window_state(this) };
-    // AppKit can send updates after the initial offer was rejected.
-    if !is_local_drag(dragging_info) && !window_state.lock().external_files_dragged {
+    let state = unsafe { get_window_state(this) };
+    let local = is_local_drag(dragging_info);
+    if !local && (state.lock().external_drag.is_none() || !allows_copy(dragging_info)) {
         return NSDragOperationNone;
     }
-    let position = drag_event_position(&window_state, dragging_info);
-    if send_new_event(
-        &window_state,
-        PlatformInput::FileDrop(FileDropEvent::Pending { position }),
-    ) {
+    let position = drag_event_position(&state, dragging_info);
+    let pending = PlatformInput::FileDrop(FileDropEvent::Pending { position });
+    if send_new_event(&state, pending) || local {
         NSDragOperationCopy
     } else {
         NSDragOperationNone
@@ -2486,23 +2515,27 @@ extern "C" fn dragging_updated(this: &Object, _: Sel, dragging_info: id) -> NSDr
 }
 
 extern "C" fn dragging_exited(this: &Object, _: Sel, info: id) {
-    let window_state = unsafe { get_window_state(this) };
+    let state = unsafe { get_window_state(this) };
     let event = if is_local_drag(info) { FileDropEvent::Left } else { FileDropEvent::Exited };
-    send_new_event(&window_state, PlatformInput::FileDrop(event));
-    window_state.lock().external_files_dragged = false;
+    state.lock().external_drag = None;
+    send_new_event(&state, PlatformInput::FileDrop(event));
 }
 
 extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -> BOOL {
-    let window_state = unsafe { get_window_state(this) };
-    if !is_local_drag(dragging_info) && !window_state.lock().external_files_dragged {
-        return NO;
+    let state = unsafe { get_window_state(this) };
+    if !is_local_drag(dragging_info) {
+        // A source can replace its offer or revoke copy while hovering.
+        // Never submit the paths from an earlier pasteboard generation.
+        let Some(offer) = state.lock().external_drag.take() else {
+            return NO;
+        };
+        if external_drag(dragging_info) != Some(offer) {
+            send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Exited));
+            return NO;
+        }
     }
-    let position = drag_event_position(&window_state, dragging_info);
-    send_new_event(
-        &window_state,
-        PlatformInput::FileDrop(FileDropEvent::Submit { position }),
-    )
-    .to_objc()
+    let position = drag_event_position(&state, dragging_info);
+    send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Submit { position })).to_objc()
 }
 
 fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths> {
@@ -2596,7 +2629,7 @@ fn mac_file_url(value: &objc2_foundation::NSString) -> Option<PathBuf> {
 
 extern "C" fn conclude_drag_operation(this: &Object, _: Sel, _: id) {
     let window_state = unsafe { get_window_state(this) };
-    window_state.lock().external_files_dragged = false;
+    window_state.lock().external_drag = None;
     send_new_event(
         &window_state,
         PlatformInput::FileDrop(FileDropEvent::Exited),
@@ -2628,9 +2661,9 @@ async fn synthetic_drag(
 fn send_new_event(window_state_lock: &Mutex<MacWindowState>, e: PlatformInput) -> bool {
     let window_state = window_state_lock.lock().event_callback.take();
     if let Some(mut callback) = window_state {
-        callback(e);
+        let result = callback(e);
         window_state_lock.lock().event_callback = Some(callback);
-        true
+        result.drop_target
     } else {
         false
     }
