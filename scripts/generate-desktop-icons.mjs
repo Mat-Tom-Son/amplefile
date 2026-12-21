@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,8 +91,17 @@ async function renderSvg(svg, width, height = width) {
 }
 
 async function renderMarks() {
-  await rm(pngDir, { recursive: true, force: true });
+  // The generated marks are tracked release inputs. Recreating their directory
+  // replaces checkout permissions with the builder's umask and changes the source digest.
   await mkdir(pngDir, { recursive: true });
+  if (!(await lstat(pngDir)).isDirectory()) throw new Error(`Expected a directory at ${pngDir}`);
+  const names = new Set(markSizes.map((size) => `amplefile-mark-${size}.png`));
+  for (const entry of await readdir(pngDir, { withFileTypes: true })) {
+    if (!/^amplefile-mark-\d+\.png$/.test(entry.name)) continue;
+    const path = join(pngDir, entry.name);
+    if (!entry.isFile()) throw new Error(`Expected a regular mark file at ${path}`);
+    if (!names.has(entry.name)) await rm(path);
+  }
   const [small, full] = await Promise.all([readFile(smallMarkSvg), readFile(markSvg)]);
   const rendered = new Map();
   for (const size of markSizes) {

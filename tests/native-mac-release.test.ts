@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -22,6 +23,33 @@ const require = createRequire(import.meta.url);
 const signed = macTarget("distribution", "arm64");
 const smoke = macTarget("smoke", "arm64");
 const candidate = macTarget("candidate", "arm64");
+
+test("icon generation keeps release source modes across different checkout and build permissions", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-icons-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const path of ["scripts/generate-desktop-icons.mjs", "desktop/assets/brand", "web-local/index.html", "web-local/popover.html"]) {
+    await cp(path, join(root, path), { recursive: true });
+  }
+  await symlink(join(process.cwd(), "node_modules"), join(root, "node_modules"), "dir");
+  const png = join(root, "desktop/assets/brand/png");
+  const mark = join(png, "amplefile-mark-32.png");
+  const other = join(png, "unrelated.txt");
+  const stale = join(png, "amplefile-mark-108.png");
+  await chmod(mark, 0o600);
+  await writeFile(mark, "out of date");
+  await writeFile(other, "keep");
+  await writeFile(stale, "obsolete");
+
+  execFileSync(process.execPath, ["--input-type=module", "-e",
+    'process.umask(0o022); await import("./scripts/generate-desktop-icons.mjs");',
+  ], { cwd: root });
+  assert.equal((await stat(mark)).mode & 0o777, 0o600);
+  assert.deepEqual(await readFile(mark), await readFile(join(root, "desktop/assets/icon-32.png")));
+  assert.equal(await readFile(other, "utf8"), "keep");
+  await assert.rejects(stat(stale), { code: "ENOENT" });
+});
 
 test("release notes disclose platform requirements and the affected 0.4.0 workflows", () => {
   const notes = releaseNotes({ productName: identity.productName, version, arch: "arm64", teamId: "TESTABC123" });
