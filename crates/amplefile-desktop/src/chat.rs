@@ -565,7 +565,11 @@ impl FileManager {
         self.chat.id = id.clone();
         self.invalidate_agent_history(cx);
         self.update_agent_reference_checks();
-        self.inspector.visible = true;
+        // Restoring a Chat also restores its panel state. Only an explicit
+        // open should expose the transcript and allow it to count as read.
+        if focus_chat {
+            self.inspector.visible = true;
+        }
         self.chat.busy = true;
         self.chat.opening = true;
         let generation = self.chat.generation;

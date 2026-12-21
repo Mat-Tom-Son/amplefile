@@ -912,8 +912,12 @@ from the start. **New Connected Folder** is ⌥⌘N.
 - **Closing and quitting:** closing one of several windows closes only it.
   Closing the last window keeps AmpleFile and every accepted Chat turn,
   Automation, and file operation running; reopening AmpleFile (the Dock, the
-  menu bar, launching it again) brings the window back. Quit and Restart to
-  Update keep their rules and wording: they count the work of every window.
+  menu bar, launching it again) brings the window back. With no file window
+  open, **File → New Window** also restores the last one, including its tabs,
+  search, Chat and panel visibility. A hidden Chat stays hidden until the
+  panel is shown. If a control in the panel has focus when the panel closes,
+  the file list takes focus. Quit and Restart to Update count the work of
+  every window.
 - **Coming back:** the windows open when AmpleFile quit come back at the next
   launch, each where it was. A window closed while others stayed open is
   forgotten; the last window closed keeps its place for the next one.

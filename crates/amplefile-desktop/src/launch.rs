@@ -412,11 +412,7 @@ pub(super) fn run() {
             let state = agent_state.clone();
             cx.defer(move |cx| agent::toggle(state, None, cx));
         });
-        let new_path = home.clone();
-        cx.on_action(move |_: &NewWindow, cx| {
-            let path = window_book::front_folder_path(cx).unwrap_or_else(|| new_path.clone());
-            window_book::new(path, cx);
-        });
+        cx.on_action(|_: &NewWindow, cx| window_book::new_window(cx));
         cx.on_action(move |_: &Quit, _| {
             let _ = quit.try_send(QuitRequest::Quit(None));
         });

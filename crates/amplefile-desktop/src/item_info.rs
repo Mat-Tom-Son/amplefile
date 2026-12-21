@@ -487,7 +487,12 @@ impl FileManager {
         }
     }
 
-    pub(super) fn toggle_right_panel(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_right_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A menu action can remove a focused text field without a mouse
+        // click moving focus. Preserve focus elsewhere, including Search.
+        if self.inspector.visible && self.inspector.panel_focus.contains_focused(window, cx) {
+            self.focus.focus(window);
+        }
         self.inspector.panel_before_special = None;
         self.inspector.visible = !self.inspector.visible;
         if self.inspector.visible && self.chat.tab == crate::chat::PanelTab::Info {

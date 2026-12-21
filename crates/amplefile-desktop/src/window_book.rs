@@ -697,7 +697,19 @@ pub fn front_folder(cx: &App) -> Option<ConnectedFolder> {
         .front_folder(cx)
 }
 
-pub(super) fn front_folder_path(cx: &App) -> Option<PathBuf> {
+/// A request with no explicit folder should bring back the saved window
+/// when it was the last one closed. Substituting the home folder here
+/// would erase the active tab's Chat, search and selection.
+pub(super) fn new_window(cx: &mut App) {
+    if restore_if_closed(None, cx) {
+        return;
+    }
+    let path = front_folder_path(cx)
+        .unwrap_or_else(|| env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from));
+    new(path, cx);
+}
+
+fn front_folder_path(cx: &App) -> Option<PathBuf> {
     let book = cx.try_global::<Book>()?;
     let tabs = book.active.get(&book.saved.front)?.tabs.upgrade()?;
     let view = tabs.read(cx).front_view()?;

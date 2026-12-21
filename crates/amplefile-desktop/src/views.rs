@@ -1060,7 +1060,10 @@ impl Render for FileManager {
         if !self.inspector.visible {
             self.inspector.motion.sample(None, window);
         }
-        let panel = self.inspector.visible.then(|| self.inspector(window, cx));
+        let panel = self.inspector.visible.then(|| {
+            self.inspector(window, cx)
+                .track_focus(&self.inspector.panel_focus)
+        });
         let preview = self.preview_overlay(window, cx);
         let notices = self.notice_cards(window, cx);
         let inline_error = self
@@ -1168,7 +1171,7 @@ impl Render for FileManager {
                     this.search_files(false, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &TogglePanel, _, cx| this.toggle_right_panel(cx)))
+            .on_action(cx.listener(|this, _: &TogglePanel, w, cx| this.toggle_right_panel(w, cx)))
             .on_action(cx.listener(|v, _: &GoToFolder, w, cx| v.open_path_sheet(w, cx)))
             .on_action(cx.listener(|v, _: &NewConnectedFolder, w, cx| {
                 v.name(file_actions::NameAction::NewConnectedFolder, w, cx)

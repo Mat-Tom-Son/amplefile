@@ -64,7 +64,7 @@ impl FileManager {
                         IconButton::new(ui, "panel", tooltip, "panel")
                             .selected(self.inspector.visible)
                             .build(),
-                        cx.listener(|this, _, _, cx| this.toggle_right_panel(cx)),
+                        cx.listener(|this, _, w, cx| this.toggle_right_panel(w, cx)),
                     ),
             ],
         )
