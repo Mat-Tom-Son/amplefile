@@ -56,6 +56,12 @@ impl RecentState {
         if let Some(empty) = menu.itemAtIndex(LIMIT as isize) {
             empty.setHidden(!entries.is_empty());
         }
+        // Hide the divider and Clear Menu when there is nothing to clear.
+        for index in LIMIT + 1..LIMIT + 3 {
+            if let Some(item) = menu.itemAtIndex(index as isize) {
+                item.setHidden(entries.is_empty());
+            }
+        }
         // Resolve the exact identity displayed, even if another window
         // records a visit before the menu action is dispatched.
         *self.shown.borrow_mut() = entries.into_iter().map(|(_, id)| id).collect();

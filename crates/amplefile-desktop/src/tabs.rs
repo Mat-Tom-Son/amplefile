@@ -217,8 +217,16 @@ impl FileTabs {
         view.activate_with_selection(active, selected, window, cx);
         #[cfg(target_os = "macos")]
         view.observe_mounts(window, cx);
+        view.sync_view_menu(window, cx);
         view
     }
+    fn sync_view_menu(&self, _window: &Window, _cx: &App) {
+        #[cfg(target_os = "macos")]
+        if _window.is_window_active() {
+            crate::mac_menu::view_checks(self.hidden, self.show_bar, _cx);
+        }
+    }
+
     fn tabs_changed(&mut self, cx: &App) {
         let paths: Vec<_> = self
             .tabs
@@ -346,6 +354,7 @@ impl FileTabs {
                     }
                     TabEvent::HiddenFiles(hidden) => {
                         this.hidden = *hidden;
+                        this.sync_view_menu(window, cx);
                         if let Err(error) =
                             preferences::write(&hidden_files_path(&this.state), hidden)
                         {
@@ -748,9 +757,10 @@ impl Render for FileTabs {
                     this.activate((this.active + this.tabs.len() - 1) % this.tabs.len(), w, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &ToggleTabBar, _, cx| {
+            .on_action(cx.listener(|this, _: &ToggleTabBar, window, cx| {
                 if !this.dialogs.read(cx).is_active() {
                     this.show_bar = !this.show_bar;
+                    this.sync_view_menu(window, cx);
                     this.save(cx);
                     cx.notify();
                 }
@@ -758,9 +768,6 @@ impl Render for FileTabs {
         body = crate::window_commands::window_actions(body);
         #[cfg(target_os = "macos")]
         {
-            if _window.is_window_active() {
-                crate::mac_menu::view_checks(self.hidden, self.show_bar, cx);
-            }
             body = crate::mac_menu::window_actions(body, self, cx);
         }
         #[cfg(target_os = "linux")]
