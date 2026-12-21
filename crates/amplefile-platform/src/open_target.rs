@@ -26,13 +26,7 @@ impl OpenTarget {
     }
 
     pub fn resolve(path: &Path, reveal: bool) -> Option<Self> {
-        let real = path.canonicalize().ok()?;
-        if real
-            .components()
-            .any(|part| matches!(part.as_os_str().to_str(), Some(".amplefile" | ".pi")))
-        {
-            return None;
-        }
+        let real = amplefile_core::resolve_content_path(path).ok()?;
         let info = real.metadata().ok()?;
         let open_folder = info.is_dir() && (!reveal || real.parent().is_none());
         let target = if open_folder {
@@ -51,4 +45,20 @@ impl OpenTarget {
         fs::read_dir(&target.folder).ok()?;
         Some(target)
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn finder_groups_both_data_volume_names_and_selects_the_usual_file() -> std::io::Result<()> {
+    let folder = tempfile::tempdir_in("/private/tmp")?;
+    let file = folder.path().join("Select me.txt");
+    fs::write(&file, [])?;
+    let alias = Path::new("/System/Volumes/Data").join(file.strip_prefix("/").unwrap());
+    let target = OpenTarget::resolve(&alias, false).expect("Data path is a valid Finder target");
+    assert_eq!(target.selected.as_ref(), Some(&file));
+    let targets = OpenTarget::grouped([alias, file.clone()], false);
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].folder, folder.path());
+    assert_eq!(targets[0].selected.as_ref(), Some(&file));
+    Ok(())
 }

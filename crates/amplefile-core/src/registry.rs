@@ -583,20 +583,8 @@ pub(crate) fn registry_data(state: &Path) -> crate::CoreResult<(Value, RegistryD
 }
 
 pub(crate) fn usual_root(path: &Path) -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let Ok(rest) = path.strip_prefix("/System/Volumes/Data") {
-            let usual = Path::new("/").join(rest);
-            if let (Ok(a), Ok(b)) = (fs::metadata(path), fs::metadata(&usual))
-                && a.dev() == b.dev()
-                && a.ino() == b.ino()
-            {
-                return usual;
-            }
-        }
-    }
-    path.to_owned()
+    // An unavailable registration still owns its recorded name.
+    crate::folder::usual_path(path.to_owned()).unwrap_or_else(|_| path.to_owned())
 }
 
 pub(crate) fn separated(root: &Path, state: &Path, folders: &[ConnectedFolder]) -> bool {

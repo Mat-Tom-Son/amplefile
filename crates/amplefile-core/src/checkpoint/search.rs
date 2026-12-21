@@ -457,7 +457,7 @@ pub fn search_standard_folder(
         fs::flock(dir, FlockOperation::LockShared)?
     }
     crate::assert_plain_path(state, root, false)?;
-    let root = std::fs::canonicalize(root)?;
+    let root = crate::resolve_content_path(root)?;
     let data = registry_data(state)?.1;
     let owners = data
         .connected_folders
@@ -577,6 +577,9 @@ fn run_search(
     };
     if !selected.as_os_str().is_empty() {
         relative(selected)?;
+        if crate::folder::data_volume_relative(&scope.path.join(selected)).is_some() {
+            return Err(invalid("The selected path is outside the search.").into());
+        }
         scope.check_read_path(selected)?;
         if skip_standard_hidden(plain, options, selected) || ignored(&scope, selected, &rules) {
             return Err(invalid("The selected path is outside the search.").into());
@@ -829,7 +832,10 @@ impl SearchWalk<'_> {
             let previous = frame.after.replace(key.clone());
             page.coverage.visited_entries += 1;
             let path = Path::new(&frame.path).join(name);
-            if always_hidden(name) {
+            if always_hidden(name)
+                || (name.eq_ignore_ascii_case("Data")
+                    && crate::folder::data_volume_relative(&scope.path.join(&path)).is_some())
+            {
                 page.coverage.internal += 1;
                 continue;
             }

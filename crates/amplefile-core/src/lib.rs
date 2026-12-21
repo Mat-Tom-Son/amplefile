@@ -26,7 +26,8 @@ pub use chats::{
     valid_chat_id,
 };
 pub use folder::{
-    EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry, validate_picture_git_path,
+    EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry, resolve_content_path,
+    validate_picture_git_path,
 };
 pub use history::{CheckpointSummary, list_checkpoints, list_recent_checkpoints};
 pub use registry::{

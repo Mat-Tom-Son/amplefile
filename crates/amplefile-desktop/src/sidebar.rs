@@ -583,7 +583,7 @@ impl FileManager {
                 Ok(Some(path)) => {
                     background
                         .spawn(async move {
-                            let path = std::fs::canonicalize(path)?;
+                            let path = amplefile_core::resolve_content_path(&path)?;
                             if path.is_dir() {
                                 Ok(path)
                             } else {

@@ -1,5 +1,5 @@
 use crate::{
-    folder::path_reserved,
+    folder::{path_reserved, usual_path},
     portable::{
         atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir,
         root_dir_no_link,
@@ -366,8 +366,8 @@ impl Registry {
             Some(info) if info.is_dir() => {}
             _ => return Err(missing().into()),
         }
-        let root = usual_root(&folder);
-        let physical = usual_root(&fs::canonicalize(&root)?);
+        let root = usual_path(folder.clone())?;
+        let physical = usual_path(fs::canonicalize(&root)?)?;
         let dir = root_dir_no_link(&root)?;
         let pinned = unix::fstat(&dir)?;
         let binding = RootBinding::new(physical.clone(), &dir)?;

@@ -13,7 +13,7 @@ impl FileManager {
         let revision = self.nav.load_revision;
         let name = places::folder_name(&path);
         let resolve = cx.background_executor().spawn(async move {
-            let target = std::fs::canonicalize(path)?;
+            let target = amplefile_core::resolve_content_path(&path)?;
             let folder = std::fs::metadata(&target)?.is_dir();
             Ok::<_, std::io::Error>((target, folder))
         });

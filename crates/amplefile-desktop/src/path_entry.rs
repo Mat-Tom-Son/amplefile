@@ -35,14 +35,14 @@ pub(super) fn locate(base: &Path, input: &str) -> io::Result<Destination> {
     }
     if path.is_dir() {
         return Ok(Destination {
-            folder: path.canonicalize()?,
+            folder: amplefile_core::resolve_content_path(&path)?,
             selected: None,
         });
     }
     let parent = path
         .parent()
-        .ok_or_else(|| io::Error::other("Choose a file or folder."))?
-        .canonicalize()?;
+        .ok_or_else(|| io::Error::other("Choose a file or folder."))?;
+    let parent = amplefile_core::resolve_content_path(parent)?;
     std::fs::symlink_metadata(&path)?;
     let name = path
         .file_name()
@@ -149,14 +149,10 @@ pub(super) fn complete(base: &Path, value: &str, show_hidden: bool) -> Vec<Compl
                 .unwrap_or_default(),
         )
     };
-    if amplefile_core::is_reserved_path(parent)
-        || parent
-            .canonicalize()
-            .is_ok_and(|p| amplefile_core::is_reserved_path(&p))
-    {
+    let Ok(parent) = amplefile_core::resolve_content_path(parent) else {
         return vec![];
-    }
-    let Ok(entries) = std::fs::read_dir(parent) else {
+    };
+    let Ok(entries) = std::fs::read_dir(&parent) else {
         return vec![];
     };
     // Keep a single page in the release order, folders first and then by name.
@@ -167,7 +163,11 @@ pub(super) fn complete(base: &Path, value: &str, show_hidden: bool) -> Vec<Compl
         let name = entry.file_name();
         let label = name.to_string_lossy();
         if !label.to_lowercase().starts_with(&prefix)
-            || !amplefile_core::entry_visible(parent, &name, show_hidden || prefix.starts_with('.'))
+            || !amplefile_core::entry_visible(
+                &parent,
+                &name,
+                show_hidden || prefix.starts_with('.'),
+            )
         {
             continue;
         }
@@ -203,6 +203,22 @@ pub(super) fn complete(base: &Path, value: &str, show_hidden: bool) -> Vec<Compl
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn go_to_folder_uses_the_usual_parent_without_following_a_file_link() -> io::Result<()> {
+        let folder = tempfile::tempdir_in("/private/tmp")?;
+        fs::write(folder.path().join("Original"), [])?;
+        let link = folder.path().join("Link");
+        std::os::unix::fs::symlink("Original", &link)?;
+        let alias =
+            Path::new("/System/Volumes/Data").join(folder.path().strip_prefix("/").unwrap());
+        let target = locate(&alias, "Link")?;
+        assert_eq!(target.folder, folder.path());
+        assert_eq!(target.selected.as_ref(), Some(&link));
+        assert_eq!(complete(&alias, "Li", false)[0].path, link);
+        Ok(())
+    }
 
     #[test]
     fn relative_file_opens_its_parent_and_matches_stay_bounded() {

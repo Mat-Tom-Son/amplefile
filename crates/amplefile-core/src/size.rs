@@ -56,7 +56,7 @@ fn measure(
     };
     check()?;
     let start = Instant::now();
-    let physical = std::fs::canonicalize(path)?;
+    let physical = crate::folder::usual_path(std::fs::canonicalize(path)?)?;
     if path_reserved(path) || path_reserved(&physical) {
         return Err(invalid("Choose a content folder.").into());
     }
@@ -119,15 +119,7 @@ fn measure(
                 result.folders += 1;
                 let next_path = frame.path.join(name_path);
                 if info.st_dev != volume
-                    || (cfg!(target_os = "macos")
-                        && next_path
-                            .to_string_lossy()
-                            .to_ascii_lowercase()
-                            .starts_with("/system/volumes/data/"))
-                    || (cfg!(target_os = "macos")
-                        && next_path
-                            .to_string_lossy()
-                            .eq_ignore_ascii_case("/system/volumes/data"))
+                    || crate::folder::data_volume_relative(&next_path).is_some()
                 {
                     result.other_volumes += 1;
                     continue;
