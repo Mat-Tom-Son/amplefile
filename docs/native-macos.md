@@ -51,6 +51,8 @@ Only the native Squirrel.Mac, ReactiveObjC and Mantle frameworks are taken from 
 
 The [window commands](product-model.md#windows) distinguish closing a tab from closing its window. In the View menu, Zoom In and Zoom Out scale file-window content. Use Actual Size (⌘0) to reset it. Window → Zoom changes the size of the window itself.
 
+In the Worker message box, macOS Accessibility reports the current insertion point and selected text. Setting the selection uses the current text and refuses to split a character or interrupt an active input method.
+
 To check window restoration, start a Worker turn in the only window and choose File → Close Window. Let the Worker finish, then choose File → New Window and verify the reply. Quit and relaunch. Exactly one window should reopen with the same tabs. Opening a folder from Finder while all windows are closed should also reuse the last window’s slot.
 
 The window reads the Mac’s accent color, Increase Contrast, Reduce Motion and Reduce Transparency settings from AppKit before drawing. It listens for display and color changes while open. In Settings → Appearance, Higher Contrast, Reduce Motion and Opaque Surfaces can also be selected for AmpleFile alone. These choices leave the Mac’s settings unchanged.
@@ -71,7 +73,7 @@ Quit from the Dock, logout, and Quit from the app use the same window save and E
 
 ## Evidence before a release
 
-The native Mac check reconstructs the pinned GPUI sources from the [documented patches](../vendor/gpui/PATCHES.md) in a temporary directory. It verifies the upstream tree, reapplies the patch set and compares the result with the checked-in files. This works without downloading a crate.
+The native Mac check reconstructs the pinned [GPUI](../vendor/gpui/PATCHES.md) and [GPUI Component](../vendor/gpui-component/PATCHES.md) sources from their documented patches in a temporary directory. It verifies the upstream tree, reapplies the patch set and compares the result with the checked-in files. This works without downloading a crate.
 
 The structural build runs [a Smart Search query](index-and-recall.md#native-encoder) through the bundled worker. It checks the CLI and Engine identity, Computer helper, model, attribution, signatures, architecture, lower OS bound and Finder folder declarations. It inspects every program’s library dependencies and search paths to catch links to the build machine. The packaged Engine parses its real ZIP with the same preflight used by the updater. The verifier compares the complete extracted ZIP and mounted DMG application against the verified bundle. The finalizer also checks the mounted DMG before signing or submitting it to Apple. A resumed build requires the same signing identity, team and secure timestamp policy. It also checks the manifest, installer metadata, sizes and digests. Keep the resulting smoke app separate from any signed builds.
 

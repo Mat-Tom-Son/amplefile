@@ -1,12 +1,13 @@
 [workspace]
 resolver = "2"
 members = ["crates/amplefile-*"]
-exclude = ["benchmarks/native", "vendor/accesskit_atspi_common", "vendor/accesskit_macos", "vendor/gpui", "vendor/rav1d"]
+exclude = ["benchmarks/native", "vendor/accesskit_atspi_common", "vendor/accesskit_macos", "vendor/gpui", "vendor/gpui-component", "vendor/rav1d"]
 
 [patch.crates-io]
 accesskit_macos = { path = "vendor/accesskit_macos" }
 accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
 gpui = { path = "vendor/gpui" }
+gpui-component = { path = "vendor/gpui-component" }
 rav1d = { path = "vendor/rav1d" }
 
 [workspace.package]

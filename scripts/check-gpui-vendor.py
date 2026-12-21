@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""Verify the retained GPUI sources against the patched crates.io archive."""
+"""Verify the vendored GPUI and GPUI Component sources and their recorded patches."""
 
 import argparse
 import hashlib
+import io
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tarfile
 import tempfile
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
-VENDOR = ROOT / "vendor" / "gpui"
-RELEASE = "gpui-0.2.2"
-CHECKSUM = "979b45cfa6ec723b6f42330915a1b3769b930d02b2d505f9697f8ca602bee707"
-# Relative UTF-8 paths and file contents from the checksum-verified crate.
-# Cargo does not fetch the archive when the workspace uses this local copy.
-TREE_CHECKSUM = "4d81c4aecc17dc9a7299638c268459cb325f890714456971593b366c9a02fb7f"
 PATCHES = (
     "patches/01-file-drag-api.patch",
     "patches/01-wayland-file-drag.patch",
@@ -65,98 +61,152 @@ PATCHES = (
 )
 
 
-def cached_archive():
+class Crate(NamedTuple):
+    vendor: Path
+    release: str
+    archive_sha256: str
+    tree_sha256: str
+    patches: tuple[str, ...]
+
+
+# The tree digest covers relative UTF-8 paths and file contents from the
+# checksum-verified crate. Cargo skips downloads for local dependencies.
+CRATES = (
+    Crate(
+        ROOT / "vendor/gpui",
+        "gpui-0.2.2",
+        "979b45cfa6ec723b6f42330915a1b3769b930d02b2d505f9697f8ca602bee707",
+        "4d81c4aecc17dc9a7299638c268459cb325f890714456971593b366c9a02fb7f",
+        PATCHES,
+    ),
+    Crate(
+        ROOT / "vendor/gpui-component",
+        "gpui-component-0.5.1",
+        "d021d46b4088d3d93a57ccdf443da85695a77272108caca2f6fe5369f584966a",
+        "aff585a47d7f2d4290418edd70b72fc5b51e5b125d7cff4bdba9fa0070bc21e1",
+        ("patches/01-input.patch",),
+    ),
+)
+
+
+def cached_archive(crate):
     cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-    for candidate in sorted(cargo_home.glob(f"registry/cache/*/{RELEASE}.crate")):
-        if digest(candidate) == CHECKSUM:
-            return candidate
-    raise SystemExit(f"Pass the original {RELEASE}.crate when it is absent from the Cargo cache.")
+    for candidate in sorted(cargo_home.glob(f"registry/cache/*/{crate.release}.crate")):
+        archive = candidate.read_bytes()
+        if hashlib.sha256(archive).hexdigest() == crate.archive_sha256:
+            return archive
+    raise SystemExit(f"Pass the original {crate.release}.crate when it is absent from the Cargo cache.")
 
 
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def files(tree):
+    if tree.is_symlink() or not tree.is_dir():
+        raise SystemExit(f"Expected a source directory at {tree}.")
+    names = set()
+    for path in tree.rglob("*"):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise SystemExit(f"Unexpected link or special file at {path}.")
+        if path.is_file():
+            names.add(path.relative_to(tree).as_posix())
+    return names
 
 
-def apply_patches(tree, *, reverse=False):
-    for patch in (reversed(PATCHES) if reverse else PATCHES):
+def apply_patches(crate, tree, *, reverse=False):
+    for patch in (reversed(crate.patches) if reverse else crate.patches):
         args = ["git", "apply", "--no-index"]
         if reverse:
             args.append("--reverse")
         subprocess.run(
-            [*args, VENDOR / patch],
+            [*args, crate.vendor / patch],
             cwd=tree,
             env={**os.environ, "GIT_CEILING_DIRECTORIES": str(tree.parent)},
             check=True,
         )
 
 
-def check_upstream(tree):
-    files = {p.relative_to(tree).as_posix(): p for p in tree.rglob("*") if p.is_file()}
+def check_upstream(crate, tree):
     result = hashlib.sha256()
-    for name, path in sorted(files.items()):
-        result.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
-    if result.hexdigest() != TREE_CHECKSUM:
+    for name in sorted(files(tree)):
+        result.update(name.encode() + b"\0" + hashlib.sha256((tree / name).read_bytes()).digest())
+    if result.hexdigest() != crate.tree_sha256:
         raise SystemExit(
-            f"Upstream files differ from the pinned {RELEASE} tree. "
+            f"Upstream files differ from the pinned {crate.release} tree. "
             "Run this check with the original archive to see which files differ."
         )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    inputs = parser.add_mutually_exclusive_group()
-    inputs.add_argument("archive", nargs="?", type=Path)
-    inputs.add_argument(
-        "--from-tree", action="store_true", help="Reconstruct the upstream files without a Cargo cache."
-    )
-    args = parser.parse_args()
+def unpack(crate, archive, tree):
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+        for member in source:
+            parts = Path(member.name).parts
+            if not member.isfile() or len(parts) < 2 or parts[0] != crate.release or ".." in parts:
+                raise SystemExit(f"Unexpected archive member {member.name!r} in {crate.release}.")
+            target = tree.joinpath(*parts[1:])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source.extractfile(member) as data, target.open("xb") as output:
+                shutil.copyfileobj(data, output)
 
-    actual = set()
-    for path in VENDOR.rglob("*"):
-        if path.is_symlink():
-            raise SystemExit(f"Unexpected symlink in GPUI: {path}")
-        if path.is_file():
-            actual.add(path.relative_to(VENDOR).as_posix())
+
+def verify(crate, archive):
+    actual = files(crate.vendor)
+    records = {"PATCHES.md", *crate.patches}
+    if missing := records - actual:
+        raise SystemExit(f"Missing files in {crate.release} patch set. {', '.join(sorted(missing))}")
     with tempfile.TemporaryDirectory(prefix="check-gpui-") as temp:
         expected = Path(temp)
-        if args.from_tree:
-            for name in actual - {"PATCHES.md", *PATCHES}:
+        if archive is None:
+            for name in actual - records:
                 target = expected / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(VENDOR / name, target)
-            apply_patches(expected, reverse=True)
+                shutil.copyfile(crate.vendor / name, target)
+            apply_patches(crate, expected, reverse=True)
         else:
-            archive = args.archive or cached_archive()
-            if digest(archive) != CHECKSUM:
-                raise SystemExit(f"{archive} does not match the pinned crates.io checksum.")
-            with tarfile.open(archive, "r:gz") as source:
-                for member in source.getmembers():
-                    path = Path(member.name).relative_to(RELEASE)
-                    if member.isfile():
-                        target = expected / path
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        target.write_bytes(source.extractfile(member).read())
-        check_upstream(expected)
-        apply_patches(expected)
-        expected_files = {
-            path.relative_to(expected).as_posix(): digest(path)
-            for path in expected.rglob("*")
-            if path.is_file()
+            unpack(crate, archive, expected)
+        check_upstream(crate, expected)
+        apply_patches(crate, expected)
+        sources = files(expected)
+        missing = sources - actual
+        extra = actual - sources - records
+        changed = {
+            path for path in sources & actual
+            if (expected / path).read_bytes() != (crate.vendor / path).read_bytes()
         }
 
-    expected_paths = expected_files.keys() | {"PATCHES.md", *PATCHES}
-    missing = expected_paths - actual
-    extra = actual - expected_paths
-    changed = {
-        path for path, checksum in expected_files.items()
-        if path in actual and digest(VENDOR / path) != checksum
-    }
     if missing or extra or changed:
         for label, paths in (("Missing", missing), ("Unexpected", extra), ("Changed", changed)):
             for path in sorted(paths):
-                print(f"{label}: {path}")
-        raise SystemExit("Vendored GPUI differs from upstream plus the recorded patches.")
-    print(f"{RELEASE} matches the pinned upstream files and recorded patches.")
+                print(f"{label} {path}")
+        raise SystemExit(f"Vendored {crate.release} differs from upstream plus the recorded patches.")
+    print(f"{crate.release} matches the pinned upstream files and recorded patches.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archives", nargs="*", type=Path, help="Check the supplied crates or both cached archives.")
+    parser.add_argument(
+        "--from-tree", action="store_true", help="Reconstruct both upstream trees without a Cargo cache."
+    )
+    args = parser.parse_args()
+    if args.from_tree and args.archives:
+        parser.error("--from-tree cannot be combined with archives.")
+    if args.archives:
+        # Match the bytes, so a renamed original still selects the right package.
+        supplied = {}
+        for path in args.archives:
+            if not path.is_file():
+                parser.error(f"Expected a crate file at {path}.")
+            archive = path.read_bytes()
+            digest = hashlib.sha256(archive).hexdigest()
+            crate = next((item for item in CRATES if item.archive_sha256 == digest), None)
+            if crate is None:
+                parser.error(f"{path} does not match either pinned crates.io checksum.")
+            if crate in supplied:
+                parser.error(f"Duplicate archive for {crate.release}.")
+            supplied[crate] = archive
+        for crate, archive in supplied.items():
+            verify(crate, archive)
+    else:
+        for crate in CRATES:
+            verify(crate, None if args.from_tree else cached_archive(crate))
 
 
 if __name__ == "__main__":

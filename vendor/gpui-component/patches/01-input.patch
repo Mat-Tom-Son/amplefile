@@ -1,0 +1,496 @@
+diff --git a/src/input/element.rs b/src/input/element.rs
+--- a/src/input/element.rs
++++ b/src/input/element.rs
+@@ -1,4 +1,5 @@
++// Modified by AmpleFile. See PATCHES.md.
+ use std::{ops::Range, rc::Rc};
+ 
+ use gpui::{
+     App, Bounds, Corners, Element, ElementId, ElementInputHandler, Entity, GlobalElementId, Half,
+@@ -76,11 +77,8 @@
+         let line_number_width = last_layout.line_number_width;
+ 
+         let mut selected_range = state.selected_range;
+ 
+-        if let Some(ime_marked_range) = &state.ime_marked_range {
+-            selected_range = (ime_marked_range.end..ime_marked_range.end).into();
+-        }
+         let is_selected_all = selected_range.len() == state.text.len();
+ 
+         let mut cursor = state.cursor();
+         if state.masked {
+@@ -445,13 +443,8 @@
+         cx: &mut App,
+     ) -> Option<Path<Pixels>> {
+         let state = self.state.read(cx);
+         let mut selected_range = state.selected_range;
+-        if let Some(ime_marked_range) = &state.ime_marked_range {
+-            if !ime_marked_range.is_empty() {
+-                selected_range = (ime_marked_range.end..ime_marked_range.end).into();
+-            }
+-        }
+         if selected_range.is_empty() {
+             return None;
+         }
+ 
+diff --git a/src/input/graphemes.rs b/src/input/graphemes.rs
+new file mode 100644
+--- /dev/null
++++ b/src/input/graphemes.rs
+@@ -0,0 +1,102 @@
++// AmpleFile addition. See PATCHES.md.
++//! Keep cursor movement and deletion on extended grapheme boundaries, even
++//! across Rope chunks. Do not copy a long draft for each arrow or Backspace.
++use ropey::Rope;
++use std::ops::Range;
++use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
++
++fn query<T>(
++    text: &Rope,
++    offset: usize,
++    operation: impl Fn(&mut GraphemeCursor, &str, usize) -> Result<T, GraphemeIncomplete>,
++) -> Option<T> {
++    if offset > text.len() || !text.is_char_boundary(offset) {
++        return None;
++    }
++    let mut cursor = GraphemeCursor::new(offset, text.len(), true);
++    let (mut chunk, mut start) = text.chunk(offset);
++    loop {
++        match operation(&mut cursor, chunk, start) {
++            Ok(result) => return Some(result),
++            Err(GraphemeIncomplete::PrevChunk) => {
++                (chunk, start) = text.chunk(start.checked_sub(1)?);
++            }
++            Err(GraphemeIncomplete::NextChunk) if start + chunk.len() < text.len() => {
++                (chunk, start) = text.chunk(start + chunk.len());
++            }
++            Err(GraphemeIncomplete::PreContext(end)) => {
++                let (context, base) = text.chunk(end.checked_sub(1)?);
++                cursor.provide_context(context.get(..end - base)?, base);
++            }
++            Err(_) => return None,
++        }
++    }
++}
++
++/// UTF-8 byte offset of the cluster preceding an insertion position.
++pub fn previous(text: &Rope, offset: usize) -> usize {
++    let offset = text.ceil_char_boundary(offset.min(text.len()));
++    query(text, offset, GraphemeCursor::prev_boundary)
++        .flatten()
++        .unwrap_or(offset)
++}
++
++/// UTF-8 byte offset immediately after the next cluster.
++pub fn next(text: &Rope, offset: usize) -> usize {
++    let offset = text.floor_char_boundary(offset.min(text.len()));
++    query(text, offset, GraphemeCursor::next_boundary)
++        .flatten()
++        .unwrap_or(offset)
++}
++
++/// Whether a UTF-8 byte offset can be used for a selection endpoint.
++pub fn boundary(text: &Rope, offset: usize) -> bool {
++    offset == 0
++        || offset == text.len()
++        || query(text, offset, GraphemeCursor::is_boundary).unwrap_or(false)
++}
++
++/// Hit testing and preferred byte columns can land inside a scalar or cluster.
++/// An exact boundary stays put, including the end of a line or the document.
++pub fn floor(text: &Rope, offset: usize) -> usize {
++    let offset = offset.min(text.len());
++    if boundary(text, offset) {
++        offset
++    } else {
++        previous(text, offset)
++    }
++}
++
++/// Snap only the final selection, never the replacement range. Inserting a
++/// joiner or deleting a separator can form a cluster across either edit edge.
++/// A caret advances past that cluster. A selection keeps all selected text.
++pub fn committed_selection(text: &Rope, range: Range<usize>) -> Range<usize> {
++    let end = range.end.min(text.len());
++    let end = if boundary(text, end) {
++        end
++    } else {
++        next(text, end)
++    };
++    let start = if range.is_empty() {
++        end
++    } else {
++        floor(text, range.start)
++    };
++    start..end
++}
++
++/// The marked-text selection from AppKit is in UTF-16 units relative to the
++/// replacement string, including when it replaces a previous composition.
++pub fn marked_selection(text: &str, range: Range<usize>) -> Range<usize> {
++    let byte = |target| {
++        let mut units = 0;
++        for (i, ch) in text.char_indices() {
++            units += ch.len_utf16();
++            if units > target {
++                return i;
++            }
++        }
++        text.len()
++    };
++    byte(range.start)..byte(range.end.max(range.start))
++}
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -1,9 +1,11 @@
++// Modified by AmpleFile. See PATCHES.md.
+ mod blink_cursor;
+ mod change;
+ mod clear_button;
+ mod cursor;
+ mod element;
++pub mod graphemes;
+ mod indent;
+ mod input;
+ mod lsp;
+ mod mask_pattern;
+diff --git a/src/input/movement.rs b/src/input/movement.rs
+--- a/src/input/movement.rs
++++ b/src/input/movement.rs
+@@ -1,4 +1,5 @@
++// Modified by AmpleFile. See PATCHES.md.
+ use gpui::{Context, Point, Window};
+ 
+ use crate::input::{
+     InputState, MoveDown, MoveEnd, MoveHome, MoveLeft, MovePageDown, MovePageUp, MoveRight,
+@@ -36,18 +37,17 @@
+ 
+     /// Move the cursor to the given offset.
+     ///
+     /// The offset is the UTF-8 offset.
+-    ///
+-    /// Ensure the offset use self.next_boundary or self.previous_boundary to get the correct offset.
+     pub(crate) fn move_to(
+         &mut self,
+         offset: usize,
+         direction: Option<MoveDirection>,
+         cx: &mut Context<Self>,
+     ) {
+-        let offset = offset.clamp(0, self.text.len());
++        let offset = self.navigation_offset(offset);
+         self.selected_range = (offset..offset).into();
++        self.selection_reversed = false;
+         self.scroll_to(offset, direction, cx);
+         self.pause_blink_cursor(cx);
+         self.update_preferred_column();
+         self.hide_context_menu(cx);
+diff --git a/src/input/selection.rs b/src/input/selection.rs
+--- a/src/input/selection.rs
++++ b/src/input/selection.rs
+@@ -1,11 +1,12 @@
++// Modified by AmpleFile. See PATCHES.md.
+ use std::{char, ops::Range};
+ 
+ use gpui::{Context, Window};
+ use ropey::Rope;
+ use sum_tree::Bias;
+ 
+-use crate::{input::InputState, RopeExt as _};
++use crate::{RopeExt as _, input::InputState};
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ enum CharType {
+     /// a-z, A-Z, 0-9, _
+@@ -91,9 +92,9 @@
+                 break;
+             }
+         }
+ 
+-        Some(start..end)
++        Some(super::graphemes::committed_selection(text, start..end))
+     }
+ }
+ 
+ #[cfg(test)]
+@@ -120,8 +121,16 @@
+         assert_eq!(CharType::from('\n'), CharType::Newline);
+         assert_eq!(CharType::from('\r'), CharType::Newline);
+         assert_eq!(CharType::from('汉'), CharType::Other);
+         assert_eq!(CharType::from('é'), CharType::Other);
++    }
++
++    #[test]
++    fn double_click_includes_the_entire_cluster() {
++        let text = Rope::from("👩‍🚀e\u{301}");
++        assert_eq!(TextSelector::word_range(&text, 0), Some(0..11));
++        assert_eq!(TextSelector::word_range(&text, 7), Some(0..11));
++        assert_eq!(TextSelector::word_range(&text, 11), Some(11..14));
+     }
+ 
+     #[test]
+     fn test_word_range() {
+diff --git a/src/input/state.rs b/src/input/state.rs
+--- a/src/input/state.rs
++++ b/src/input/state.rs
+@@ -1,4 +1,5 @@
++// Modified by AmpleFile. See PATCHES.md.
+ //! A text input field that allows the user to enter text.
+ //!
+ //! Based on the `Input` example from the `gpui` crate.
+ //! https://github.com/zed-industries/zed/blob/main/crates/gpui/examples/input.rs
+@@ -1057,9 +1058,9 @@
+         }
+ 
+         let mut offset = self.start_of_line();
+         if offset == self.cursor() {
+-            offset = offset.saturating_sub(1);
++            offset = self.previous_boundary(offset);
+         }
+         self.replace_text_in_range_silent(
+             Some(self.range_to_utf16(&(offset..self.cursor()))),
+             "",
+@@ -1080,11 +1081,12 @@
+             self.pause_blink_cursor(cx);
+             return;
+         }
+ 
+-        let mut offset = self.end_of_line();
++        // A CRLF line has its raw end offset between the two scalars.
++        let mut offset = self.navigation_offset(self.end_of_line());
+         if offset == self.cursor() {
+-            offset = (offset + 1).clamp(0, self.text.len());
++            offset = self.next_boundary(offset);
+         }
+         self.replace_text_in_range_silent(
+             Some(self.range_to_utf16(&(self.cursor()..offset))),
+             "",
+@@ -1210,9 +1212,9 @@
+         // If there have IME marked range and is empty (Means pressed Esc to abort IME typing)
+         // Clear the marked range.
+         if let Some(ime_marked_range) = &self.ime_marked_range {
+             if ime_marked_range.len() == 0 {
+-                self.ime_marked_range = None;
++                self.unmark_text(window, cx);
+             }
+         }
+ 
+         self.selecting = true;
+@@ -1495,12 +1497,8 @@
+     /// Get byte offset of the cursor.
+     ///
+     /// The offset is the UTF-8 offset.
+     pub fn cursor(&self) -> usize {
+-        if let Some(ime_marked_range) = &self.ime_marked_range {
+-            return ime_marked_range.end;
+-        }
+-
+         if self.selection_reversed {
+             self.selected_range.start
+         } else {
+             self.selected_range.end
+@@ -1580,9 +1578,10 @@
+         if self.masked {
+             // When is masked, the index is char index, need convert to byte index.
+             self.text.char_index_to_offset(index)
+         } else {
+-            index
++            // A click may use layout from just before an edit.
++            self.text.floor_char_boundary(index)
+         }
+     }
+ 
+     /// Returns a y offsetted point for the line origin.
+@@ -1604,17 +1603,22 @@
+             point(px(0.), px(0.))
+         }
+     }
+ 
+-    /// Select the text from the current cursor position to the given offset.
+-    ///
+-    /// The offset is the UTF-8 offset.
+-    ///
+-    /// Ensure the offset use self.next_boundary or self.previous_boundary to get the correct offset.
++    /// During composition AppKit may select a scalar within a cluster.
++    pub(super) fn navigation_offset(&self, offset: usize) -> usize {
++        if self.ime_marked_range.is_some() {
++            self.text.floor_char_boundary(offset.min(self.text.len()))
++        } else {
++            super::graphemes::floor(&self.text, offset)
++        }
++    }
++
++    /// Select the text from the current cursor position to the given UTF-8 offset.
+     pub(crate) fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+         self.clear_inline_completion(cx);
+ 
+-        let offset = offset.clamp(0, self.text.len());
++        let offset = self.navigation_offset(offset);
+         if self.selection_reversed {
+             self.selected_range.start = offset
+         } else {
+             self.selected_range.end = offset
+@@ -1666,28 +1670,62 @@
+     pub(super) fn range_from_utf16(&self, range_utf16: &Range<usize>) -> Range<usize> {
+         self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end)
+     }
+ 
++    /// Commit a normal edit, an IME cancellation, or an unmarked selection.
++    /// This runs after updating the Rope, never on an active marked subrange.
++    fn finish_edit(&mut self, selection: Range<usize>) {
++        self.ime_marked_range = None;
++        self.selected_word_range = None;
++        self.selected_range = super::graphemes::committed_selection(&self.text, selection).into();
++        if self.selected_range.is_empty() {
++            self.selection_reversed = false;
++        }
++        self.history.end_grouping();
++        self.update_preferred_column();
++    }
++
+     pub(super) fn previous_boundary(&self, offset: usize) -> usize {
+-        let mut offset = self.text.clip_offset(offset.saturating_sub(1), Bias::Left);
+-        if let Some(ch) = self.text.char_at(offset) {
+-            if ch == '\r' {
+-                offset -= 1;
+-            }
+-        }
+-
+-        offset
++        super::graphemes::previous(&self.text, offset)
+     }
+ 
+     pub(super) fn next_boundary(&self, offset: usize) -> usize {
+-        let mut offset = self.text.clip_offset(offset + 1, Bias::Right);
+-        if let Some(ch) = self.text.char_at(offset) {
+-            if ch == '\r' {
+-                offset += 1;
+-            }
+-        }
+-
+-        offset
++        super::graphemes::next(&self.text, offset)
++    }
++
++    /// Selection anchor and active endpoint in UTF-8 byte offsets.
++    pub fn selection_offsets(&self) -> (usize, usize) {
++        let range = self.selected_range;
++        if self.selection_reversed {
++            (range.end, range.start)
++        } else {
++            (range.start, range.end)
++        }
++    }
++
++    /// Set an existing text selection without changing the value or history.
++    /// Do not interrupt composition or put an endpoint inside a grapheme.
++    pub fn set_selection_offsets(
++        &mut self,
++        anchor: usize,
++        focus: usize,
++        cx: &mut Context<Self>,
++    ) -> bool {
++        if self.disabled
++            || self.ime_marked_range.is_some()
++            || !super::graphemes::boundary(&self.text, anchor)
++            || !super::graphemes::boundary(&self.text, focus)
++        {
++            return false;
++        }
++        self.selected_word_range = None;
++        self.selection_reversed = false;
++        self.move_to(anchor, None, cx);
++        if focus != anchor {
++            self.select_to(focus, cx);
++            self.scroll_to(focus, None, cx);
++        }
++        true
+     }
+ 
+     /// Returns the true to let InputElement to render cursor, when Input is focused and current BlinkCursor is visible.
+     pub(crate) fn show_cursor(&self, window: &Window, cx: &App) -> bool {
+@@ -1922,9 +1960,9 @@
+         _cx: &mut Context<Self>,
+     ) -> Option<UTF16Selection> {
+         Some(UTF16Selection {
+             range: self.range_to_utf16(&self.selected_range.into()),
+-            reversed: false,
++            reversed: self.selection_reversed,
+         })
+     }
+ 
+     fn marked_text_range(
+@@ -1935,10 +1973,15 @@
+         self.ime_marked_range
+             .map(|range| self.range_to_utf16(&range.into()))
+     }
+ 
+-    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+-        self.ime_marked_range = None;
++    fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
++        if self.ime_marked_range.is_some() {
++            self.finish_edit(self.selected_range.into());
++            self.update_search(cx);
++            cx.emit(InputEvent::Change);
++            cx.notify();
++        }
+     }
+ 
+     /// Replace text in range.
+     ///
+@@ -1988,20 +2031,17 @@
+             }
+         }
+ 
+         self.push_history(&old_text, &range, &new_text);
+-        self.history.end_grouping();
+         if let Some(diagnostics) = self.mode.diagnostics_mut() {
+             diagnostics.reset(&self.text)
+         }
+         self.text_wrapper
+             .update(&self.text, &range, &Rope::from(new_text), cx);
+         self.mode
+             .update_highlighter(&range, &self.text, &new_text, true, cx);
+         self.lsp.update(&self.text, window, cx);
+-        self.selected_range = (new_offset..new_offset).into();
+-        self.ime_marked_range.take();
+-        self.update_preferred_column();
++        self.finish_edit(new_offset..new_offset);
+         self.update_search(cx);
+         self.mode.update_auto_grow(&self.text_wrapper);
+         if !self.silent_replace_text {
+             self.handle_completion_trigger(&range, &new_text, window, cx);
+@@ -2052,24 +2092,26 @@
+             .update(&self.text, &range, &Rope::from(new_text), cx);
+         self.mode
+             .update_highlighter(&range, &self.text, &new_text, true, cx);
+         self.lsp.update(&self.text, window, cx);
++        self.push_history(&old_text, &range, new_text);
+         if new_text.is_empty() {
+-            // Cancel selection, when cancel IME input.
+-            self.selected_range = (range.start..range.start).into();
+-            self.ime_marked_range = None;
++            self.finish_edit(range.start..range.start);
++            self.update_search(cx);
++            cx.emit(InputEvent::Change);
+         } else {
++            self.history.start_grouping();
++            self.selected_word_range = None;
++            self.selection_reversed = false;
+             self.ime_marked_range = Some((range.start..range.start + new_text.len()).into());
+             self.selected_range = new_selected_range_utf16
+                 .as_ref()
+-                .map(|range_utf16| self.range_from_utf16(range_utf16))
+-                .map(|new_range| new_range.start + range.start..new_range.end + range.end)
++                .map(|selection| super::graphemes::marked_selection(new_text, selection.clone()))
++                .map(|selection| range.start + selection.start..range.start + selection.end)
+                 .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len())
+                 .into();
+         }
+         self.mode.update_auto_grow(&self.text_wrapper);
+-        self.history.start_grouping();
+-        self.push_history(&old_text, &range, new_text);
+         cx.notify();
+     }
+ 
+     /// Used to position IME candidates.

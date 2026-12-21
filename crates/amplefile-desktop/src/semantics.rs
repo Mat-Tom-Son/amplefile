@@ -17,6 +17,8 @@ use std::{
     rc::Rc,
 };
 
+mod editing;
+
 pub(crate) type ComponentActions = HashMap<NodeId, Callback>;
 pub(crate) type Callback = Rc<dyn Fn(&ActionRequest, &mut Window, &mut App)>;
 pub(crate) type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -932,6 +934,7 @@ pub(crate) struct Description {
     node_id: Option<NodeId>,
     node: Node,
     focus: Option<FocusHandle>,
+    editing: Option<gpui::WeakEntity<InputState>>,
     scroll: Option<Reveal>,
     callback: Option<Callback>,
     modal: bool,
@@ -953,6 +956,7 @@ impl Description {
             node_id: None,
             node,
             focus: None,
+            editing: None,
             scroll: None,
             callback: None,
             modal: false,
@@ -969,6 +973,11 @@ impl Description {
 
     pub(crate) fn properties(mut self, configure: impl FnOnce(&mut Node)) -> Self {
         configure(&mut self.node);
+        self
+    }
+
+    pub(crate) fn editing(mut self, field: &gpui::Entity<InputState>) -> Self {
+        self.editing = Some(field.downgrade());
         self
     }
 
@@ -1143,8 +1152,9 @@ pub(crate) fn input(
     cx: &App,
     element: impl IntoElement,
 ) -> SemanticElement {
-    let mut desc =
-        Description::new(id, Role::TextInput, label).focused_with(state.read(cx).focus_handle(cx));
+    let mut desc = Description::new(id, Role::TextInput, label)
+        .focused_with(state.read(cx).focus_handle(cx))
+        .editing(state);
     desc.node.add_action(Action::SetValue);
     let weak = state.downgrade();
     desc.callback = Some(Rc::new(move |req, w, cx| {
@@ -1305,7 +1315,13 @@ impl Element for SemanticElement {
                     node.add_action(Action::Focus);
                 }
             }
-            if desc.focus.is_some() || desc.callback.is_some() {
+            let select =
+                editing::describe(key, &mut node, desc.editing.as_ref(), cx).and_then(|run| {
+                    frame.children.entry(key).or_default().push(run.id);
+                    frame.nodes.push((run.id, run.text));
+                    run.select
+                });
+            if desc.focus.is_some() || desc.callback.is_some() || select.is_some() {
                 let focus = desc.focus.clone();
                 let callback = desc.callback.clone();
                 frame.actions.insert(
@@ -1316,32 +1332,15 @@ impl Element for SemanticElement {
                         {
                             focus.focus(w);
                             w.refresh();
+                        } else if req.action == Action::SetTextSelection {
+                            if let Some(select) = &select {
+                                select(req, w, cx);
+                            }
                         } else if let Some(callback) = &callback {
                             callback(req, w, cx);
                         }
                     }),
                 );
-            }
-            if matches!(
-                node.role(),
-                Role::TextInput
-                    | Role::SearchInput
-                    | Role::MultilineTextInput
-                    | Role::EditableComboBox
-                    | Role::SpinButton
-            ) && let Some(value) = node.value()
-            {
-                let text_id = accessibility::id(("component-input-text", key));
-                let mut text = Node::new(Role::TextRun);
-                text.set_character_lengths(
-                    value
-                        .chars()
-                        .map(|c| c.len_utf8() as u8)
-                        .collect::<Vec<_>>(),
-                );
-                text.set_value(value.to_owned());
-                frame.children.entry(key).or_default().push(text_id);
-                frame.nodes.push((text_id, text));
             }
             frame.nodes.push((key, node));
             Some(parent)

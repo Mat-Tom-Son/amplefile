@@ -233,6 +233,7 @@ impl FileManager {
         };
         let description = Description::new("composer-entry", Role::TextInput, label)
             .focused_with(input.focus_handle(cx))
+            .editing(&self.chat.input)
             .properties(|node| {
                 node.set_value(input.value().to_string());
                 self.describe_worker_mentions(node);
