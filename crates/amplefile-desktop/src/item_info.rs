@@ -6,9 +6,10 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
+const SELECTION_QUIET: Duration = Duration::from_millis(55);
 const SIZE_CACHE_LIMIT: usize = 128;
 const CONCURRENT_SIZE_WALKS: usize = 2;
 static CALCULATING: Measurement = Measurement::Calculating;
@@ -33,6 +34,7 @@ struct EntryDetails {
 pub struct SelectedInfo {
     generation: u64,
     target: Option<InfoTarget>,
+    last_file_selection: Option<Instant>,
     related_ticket: u64,
     pub related: Vec<PathBuf>,
     pub kind: Option<String>,
@@ -400,6 +402,8 @@ impl FileManager {
         {
             self.inspector.item_info.sizes.push_back(entry);
         }
+        let visible_file =
+            visible_path.is_some() && !inspecting_result && !self.dragging_rectangle();
         let Some(path) = path else {
             self.inspector.item_info.show_target(None);
             return;
@@ -416,7 +420,7 @@ impl FileManager {
         };
         let standard = self.sidebar.standard.clone();
         let hidden = self.browser.hidden;
-        self.inspector.item_info.show_target(Some(InfoTarget {
+        let target = InfoTarget {
             path: path.clone(),
             connected_folder: folder.as_ref().map(|f| f.id.clone()),
             hidden,
@@ -429,12 +433,15 @@ impl FileManager {
                     size: entry.size_bytes,
                     modified: entry.modified,
                 }),
-        }));
-        let generation = self.inspector.item_info.generation;
+        };
+        let info = &mut self.inspector.item_info;
+        let defer = info.defer_read(&target, visible_file, Instant::now());
+        info.show_target(Some(target));
+        let generation = info.generation;
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(55))
-                .await;
+            if defer {
+                cx.background_executor().timer(SELECTION_QUIET).await;
+            }
             if !this
                 .read_with(cx, |this, _| {
                     this.inspector.item_info.generation == generation
@@ -564,6 +571,24 @@ impl FileManager {
 }
 
 impl SelectedInfo {
+    // A new regular file in the visible Info panel needs only a background
+    // metadata lookup. Start it immediately after a pause. When selection
+    // moves quickly, wait for it to settle before reading another file.
+    fn defer_read(&mut self, target: &InfoTarget, visible: bool, now: Instant) -> bool {
+        if !visible
+            || self.target.as_ref() == Some(target)
+            || target
+                .entry
+                .as_ref()
+                .is_none_or(|entry| entry.kind != EntryKind::File)
+        {
+            return true;
+        }
+        self.last_file_selection
+            .replace(now)
+            .is_some_and(|previous| now.saturating_duration_since(previous) < SELECTION_QUIET)
+    }
+
     // Activating a tab and reconciling its listing can both request the same
     // details. Keep them on screen until the current generation replaces them.
     // A different selection or listing revision must never reuse those rows.
@@ -601,6 +626,46 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn single_file_selection_is_prompt_and_key_repeats_coalesce() {
+        let target = |path: &str, kind| InfoTarget {
+            path: path.into(),
+            connected_folder: None,
+            hidden: false,
+            entry: Some(EntryDetails {
+                kind,
+                size: None,
+                modified: None,
+            }),
+        };
+        let first = target("a", EntryKind::File);
+        let next = target("b", EntryKind::File);
+        let at = Instant::now();
+        let mut info = SelectedInfo::default();
+        assert!(info.defer_read(&first, false, at));
+        for kind in [EntryKind::Folder, EntryKind::Symlink, EntryKind::Other] {
+            assert!(info.defer_read(&target("special", kind), true, at));
+        }
+        assert!(info.defer_read(
+            &InfoTarget {
+                entry: None,
+                ..first.clone()
+            },
+            true,
+            at
+        ));
+        assert!(!info.defer_read(&first, true, at));
+        info.show_target(Some(first.clone()));
+        for i in 1..=20 {
+            let file = if i % 2 == 1 { &next } else { &first };
+            assert!(info.defer_read(file, true, at + Duration::from_millis(30 * i)));
+            info.show_target(Some(file.clone()));
+        }
+        let settled = at + Duration::from_millis(600) + SELECTION_QUIET;
+        assert!(info.defer_read(&first, true, settled));
+        assert!(!info.defer_read(&next, true, settled));
+    }
 
     #[test]
     fn info_stays_visible_only_while_refreshing_the_same_item() {
