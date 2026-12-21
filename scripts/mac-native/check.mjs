@@ -28,6 +28,15 @@ try {
   env.AMPLEFILE_TEST_SECOND_VOLUME = await mkdtemp(join(mount, "fixtures-"));
   cargo("test", "--workspace", "--no-fail-fast", ...locked);
   cargo("test", "-p", "amplefile-host", "--example", "local_macos", ...locked);
+  // Reuse only our disposable image to exercise the same mount flag as a
+  // downloaded, read-only DMG. chmod alone would test app permissions.
+  delete env.AMPLEFILE_TEST_SECOND_VOLUME;
+  tool("/usr/bin/hdiutil", ["detach", mount], { env });
+  tool("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mount, image], { env });
+  if (!await mounted()) throw new Error("The read-only update fixture did not mount.");
+  env.AMPLEFILE_TEST_READ_ONLY_VOLUME = mount;
+  cargo("test", "-p", "amplefile-platform", "--lib", ...locked,
+    "mac_update::tests::updater_detects_a_read_only_disk_image", "--", "--ignored", "--exact");
 } finally {
   if (await mounted()) tool("/usr/bin/hdiutil", ["detach", mount], { env });
   await rm(scratch, { recursive: true, force: true });

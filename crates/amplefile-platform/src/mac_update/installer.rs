@@ -1,4 +1,4 @@
-use super::{Download, enrolled};
+use super::{Download, enrolled, on_read_only_volume};
 use std::{
     ffi::{CString, c_char, c_void},
     os::unix::ffi::OsStrExt,
@@ -30,6 +30,12 @@ pub enum InstallationState {
 impl Installation {
     pub fn prepare(download: Download) -> Option<Self> {
         if !enrolled() {
+            return None;
+        }
+        // The volume may have changed since the offer. Fail before
+        // creating the one-shot request or invoking the installer.
+        let executable = std::env::current_exe().ok()?;
+        if on_read_only_volume(&executable).ok()? {
             return None;
         }
         let request = download

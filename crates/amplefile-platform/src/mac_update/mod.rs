@@ -15,7 +15,7 @@ use serde::Deserialize;
 use std::{
     env, fs,
     io::{self, Read},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     time::Duration,
 };
@@ -27,6 +27,7 @@ pub fn enrolled() -> bool {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Availability {
     Current,
+    ReadOnlyVolume,
     RequiresMac { version: String, minimum: String },
     Available(Release),
 }
@@ -257,11 +258,23 @@ fn fetch(url: &str, deadline: Duration) -> io::Result<ureq::Response> {
     Ok(response)
 }
 
+// Our local Squirrel request skips its HTTP-only volume check. Use the
+// mount flag so an administrator-owned app can still update on a writable disk.
+fn on_read_only_volume(executable: &Path) -> io::Result<bool> {
+    use rustix::fs::{StatVfsMountFlags, statvfs};
+    Ok(statvfs(executable)?
+        .f_flag
+        .contains(StatVfsMountFlags::RDONLY))
+}
+
 pub fn check() -> io::Result<Availability> {
     if !enrolled() {
         return Err(invalid("This build is not enrolled in automatic updates."));
     }
     let exe = env::current_exe()?;
+    if on_read_only_volume(&exe)? {
+        return Ok(Availability::ReadOnlyVolume);
+    }
     let contents = exe
         .parent()
         .and_then(|p| p.parent())

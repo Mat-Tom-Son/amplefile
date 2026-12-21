@@ -77,7 +77,11 @@ The Mac file clipboard tests use private pasteboards. To check a live drag, offe
 
 Only a distribution build reads the signed `Contents/Resources/app-update.yml`. The app reads the public latest release manifest after startup and checks every four hours while idle. A failed automatic check gets one quiet retry after a minute. **Check for Updates…** refreshes an existing offer. A check leaves an active download or prepared update alone. An available update has a higher stable version, the configured repository, the correct runtime, platform and architecture, a supported macOS minimum and a single expected ZIP. An older Electron manifest can confirm that the app is current. It cannot authorize a native replacement.
 
+When AmpleFile runs from a read-only disk such as a mounted installer image, **Settings → About** explains how to open a copy in Applications. The app checks the volume before contacting the update feed and again before handing the download to the installer. An administrator-owned app on a writable volume can still update.
+
 **Download Update** fetches the ZIP from its exact version tag into a private directory under `~/Library/Caches/amplefile-desktop-updater`. The app checks the length and SHA-256, paths, links, property list, version and channel. The update remains inactive until the person chooses **Restart to Update** and confirms. Cancel leaves the current app running. Quitting before confirmation discards the download. A later check cleans interrupted downloads, skipping active copies and other cache files.
+
+Restarting discards queued messages, including any marked **Held After Stop**. Even when no Worker is running, the confirmation warns about those messages. To keep the text, cancel the restart and choose **Edit** on the message to bring it back to the composer.
 
 One restart prompt across all windows identifies active Worker Chats, the AmpleFile Agent and running or queued Automations. Confirming checks the active Chats, live turn ids and Automation run ids again. A new turn in the same Chat also brings the prompt back with an updated warning. After confirmation the app checks the ZIP’s identity, size, permissions and timestamps and requires a strictly newer numeric version again. Only then does it create a single-use local request for Squirrel.Mac. The pinned framework’s optional `ElectronSquirrelPreventDowngrades` check misclassifies numeric versions as invalid, so the Rust checks enforce the upgrade policy. Squirrel checks the replacement against the running app’s signing requirement.
 
@@ -90,6 +94,8 @@ Quit from the Dock, logout, and Quit from the app use the same window save and E
 ## Evidence before a release
 
 The native Mac check reconstructs the pinned [GPUI](../vendor/gpui/PATCHES.md) and [GPUI Component](../vendor/gpui-component/PATCHES.md) sources from their documented patches in a temporary directory. It verifies the upstream tree, reapplies the patch set and compares the result with the checked-in files. This works without downloading a crate.
+
+The native Mac check also remounts its cross-volume test disk read-only. It checks that the updater recognizes an app running from a read-only mount and distinguishes it from an app with restricted permissions on writable storage.
 
 The structural build runs [a Smart Search query](index-and-recall.md#native-encoder) through the bundled worker. It checks the CLI and Engine identity, Computer helper, model, attribution, signatures, architecture, lower OS bound and Finder folder declarations. It inspects every program’s library dependencies and search paths to catch links to the build machine. The packaged Engine parses its real ZIP with the same preflight used by the updater. The verifier compares the complete extracted ZIP and mounted DMG application against the verified bundle. The finalizer also checks the mounted DMG before signing or submitting it to Apple. A resumed build requires the same signing identity, team and secure timestamp policy. It also checks the manifest, installer metadata, sizes and digests. Keep the resulting smoke app separate from any signed builds.
 

@@ -55,6 +55,7 @@ enum Phase {
     Idle,
     Checking(Option<Indicator>),
     Current,
+    ReadOnlyVolume,
     Incompatible(String, String),
     Available(Release),
     Downloading(u8),
@@ -110,7 +111,9 @@ impl Phase {
     fn can_check(&self, check: Check) -> bool {
         match self {
             Self::CheckFailed => true,
-            Self::Idle | Self::Current | Self::Incompatible(..) => check != Check::Retry,
+            Self::Idle | Self::Current | Self::ReadOnlyVolume | Self::Incompatible(..) => {
+                check != Check::Retry
+            }
             Self::Available(_) | Self::Failed(_) => check == Check::Manual,
             Self::Checking(_) | Self::Downloading(_) | Self::Ready(_) | Self::Installing(..) => {
                 false
@@ -132,6 +135,12 @@ impl Phase {
             Self::Idle => ("AmpleFile checks automatically.".into(), check, true, None),
             Self::Checking(previous) => ("Checking for updates…".into(), "Checking…", false, previous.clone()),
             Self::Current => ("AmpleFile is up to date.".into(), check, true, None),
+            Self::ReadOnlyVolume => (
+                "AmpleFile can’t update on a read-only disk. Quit AmpleFile, copy it to Applications if needed, then open it there.".into(),
+                check,
+                true,
+                None,
+            ),
             Self::Incompatible(version, minimum) => (
                 format!("AmpleFile {version} requires macOS {minimum} or later."),
                 check,
@@ -278,6 +287,7 @@ impl Updates {
         cx.spawn(async move |cx| {
             let phase = match task.await {
                 Ok(Availability::Current) => Phase::Current,
+                Ok(Availability::ReadOnlyVolume) => Phase::ReadOnlyVolume,
                 Ok(Availability::Available(release)) => Phase::Available(release),
                 Ok(Availability::RequiresMac { version, minimum }) => {
                     Phase::Incompatible(version, minimum)
@@ -556,10 +566,12 @@ fn restart_message(version: &str, warning: Option<&str>, staged: bool) -> String
     } else {
         format!("AmpleFile will install version {version} and reopen your windows.")
     };
-    if let Some(message) = warning {
-        body.push_str("\n\n");
-        body.push_str(message);
-    }
+    // A Stop in another window can leave a draft in the session queue
+    // even after all work settles. Active-work warnings already cover it.
+    body.push_str("\n\n");
+    body.push_str(
+        warning.unwrap_or("Restarting discards any messages marked Queued or Held After Stop."),
+    );
     body
 }
 
@@ -581,6 +593,17 @@ mod tests {
             assert_eq!(view.enabled, !matches!(phase, Phase::Checking(_)));
         }
         assert_eq!(Phase::CheckFailed.view().action, "Try Again");
+    }
+
+    #[test]
+    fn a_read_only_disk_explains_how_to_update_without_offering_a_download() {
+        let phase = Phase::ReadOnlyVolume;
+        let view = phase.view();
+        assert!(view.message.contains("read-only") && view.message.contains("Applications"));
+        assert_eq!(view.action, "Check for Updates");
+        assert!(view.enabled && view.sidebar.is_none());
+        assert!(phase.can_check(Check::Manual) && phase.can_check(Check::Automatic));
+        assert!(!phase.can_check(Check::Retry));
     }
 
     #[test]
@@ -616,15 +639,19 @@ mod tests {
     }
 
     #[test]
-    fn restart_confirmation_always_names_the_version_and_any_live_work() {
-        let idle = restart_message("2.1.0", None, false);
-        assert!(idle.contains("2.1.0"));
-        let warning = "The AmpleFile Agent is working.";
-        assert_eq!(
-            restart_message("2.1.0", Some(warning), false),
-            format!("{idle}\n\n{warning}")
-        );
-        assert!(restart_message("2.1.0", Some(warning), true).contains("when you quit"));
+    fn restart_warns_once_about_queued_messages_even_after_the_worker_stops() {
+        let active = "The AmpleFile Agent is working. Restarting stops this work. Queued messages are dropped.";
+        let unknown = Review::default().warning().unwrap();
+        for staged in [false, true] {
+            let idle = restart_message("2.1.0", None, staged);
+            assert!(idle.contains("2.1.0") && idle.contains("Queued or Held After Stop"));
+            assert_eq!(idle.contains("when you quit"), staged);
+            for warning in [active, &unknown] {
+                let body = restart_message("2.1.0", Some(warning), staged);
+                assert!(body.contains("2.1.0") && body.ends_with(warning));
+                assert_eq!(body.matches("Queued").count(), 1);
+            }
+        }
     }
 
     #[test]

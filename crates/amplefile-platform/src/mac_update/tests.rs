@@ -44,6 +44,28 @@ fn development_never_checks_or_contacts_the_release_server() {
 }
 
 #[test]
+fn update_eligibility_uses_the_mount_even_if_the_app_is_not_writable() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir()?;
+    let executable = root.path().join(PRODUCT);
+    fs::write(&executable, b"fixture")?;
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o555))?;
+    assert!(!on_read_only_volume(&executable)?);
+    fs::remove_file(&executable)?;
+    assert!(on_read_only_volume(&executable).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires AMPLEFILE_TEST_READ_ONLY_VOLUME on a read-only mounted disk image"]
+fn updater_detects_a_read_only_disk_image() -> io::Result<()> {
+    let path = PathBuf::from(env::var_os("AMPLEFILE_TEST_READ_ONLY_VOLUME").unwrap());
+    assert!(path.is_absolute());
+    assert!(on_read_only_volume(&path)?);
+    Ok(())
+}
+
+#[test]
 fn rejects_redirectable_or_unsafe_config() {
     let home = tempfile::tempdir().unwrap();
     for (field, value) in [
