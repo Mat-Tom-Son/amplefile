@@ -250,7 +250,10 @@ fn safety(
     if cp.summary.scope == "full" {
         let mut walker = Walker {
             scope,
-            history,
+            store: history.map(|history| ObjectStore {
+                history,
+                sync: &FileSync::EACH_ENTRY,
+            }),
             configured: IgnoreRules::new(&read_patterns(
                 scope
                     .folder_state

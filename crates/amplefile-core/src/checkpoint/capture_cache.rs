@@ -93,11 +93,12 @@ impl Cache {
     pub(super) fn capture(
         &mut self,
         scope: &Scope,
-        history: &OwnedFd,
+        store: ObjectStore<'_>,
         dir: &OwnedFd,
         name: &str,
         path: &str,
     ) -> crate::CoreResult<RecordedFile> {
+        let history = store.history;
         let source = file_at(dir, name)?;
         let metadata = source.metadata()?;
         let identity = FileIdentity::from(&metadata);
@@ -120,7 +121,7 @@ impl Cache {
             });
         }
 
-        let (record, _) = capture_open_file(history, dir, name, path, source, metadata)?;
+        let (record, _) = capture_open_file(store, dir, name, path, source, metadata)?;
         if trusted
             && let Ok(blob) = object(history, &record.hash_sha256)
                 .and_then(|blob| blob.metadata().map_err(Into::into))

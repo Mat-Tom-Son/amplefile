@@ -1,4 +1,6 @@
 use rustix::fs::{self, Mode, OFlags};
+mod file_sync;
+pub(crate) use file_sync::FileSync;
 use std::{
     ffi::{CStr, OsStr},
     fs::File,
@@ -141,6 +143,16 @@ pub(crate) fn atomic_file<T, N: AsRef<OsStr> + ?Sized>(
     replace: bool,
     fill: impl FnOnce(&mut File) -> io::Result<T>,
 ) -> crate::CoreResult<T> {
+    atomic_file_with_sync(dir, name, replace, &FileSync::EACH_ENTRY, fill)
+}
+
+pub(crate) fn atomic_file_with_sync<T, N: AsRef<OsStr> + ?Sized>(
+    dir: &OwnedFd,
+    name: &N,
+    replace: bool,
+    sync: &FileSync,
+    fill: impl FnOnce(&mut File) -> io::Result<T>,
+) -> crate::CoreResult<T> {
     let name = name.as_ref();
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -163,7 +175,7 @@ pub(crate) fn atomic_file<T, N: AsRef<OsStr> + ?Sized>(
     };
     let write = || -> io::Result<T> {
         let value = fill(&mut file)?;
-        file.sync_all()?;
+        sync.entry(&file)?;
         if replace {
             fs::renameat(dir, tmp.as_str(), dir, name)?
         } else {

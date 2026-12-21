@@ -210,7 +210,13 @@ fn release_relevance_corpus() -> io::Result<()> {
                 "rust": native
             }));
             if std::env::var_os("AMPLEFILE_INDEX_MODEL").is_some() {
-                assert_eq!(response.coverage["ranking"], "hybrid");
+                assert_eq!(
+                    response.coverage["ranking"],
+                    "hybrid",
+                    "{phase}, query #{}: {}",
+                    per_query.len(),
+                    response.coverage
+                );
                 let relevant = q["relevant"].as_array().unwrap();
                 if relevant.is_empty() {
                     assert_eq!(
@@ -480,13 +486,13 @@ fn enabled_indexes_follow_content_chat_and_registry_changes_across_two_services(
     let contains = |q: &str| -> bool {
         smart_search(&state, &folder, q, 5).is_ok_and(|r| r.hits.iter().any(|h| h.fresh))
     };
-    let wait = |predicate: &dyn Fn() -> bool| -> io::Result<()> {
+    let wait = |change: &str, predicate: &dyn Fn() -> bool| -> io::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !predicate() {
             if Instant::now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "Timed out waiting for automatic index update.",
+                    format!("Timed out waiting for automatic index update after {change}."),
                 ));
             }
             std::thread::sleep(Duration::from_millis(30));
@@ -503,26 +509,48 @@ fn enabled_indexes_follow_content_chat_and_registry_changes_across_two_services(
             .is_some_and(|dirs| dirs.flatten().any(|d| d.path().join("index").exists()))
     );
     set_smart_search_enabled(&state, &folder, true)?;
-    wait(&|| contains("telescope"))?;
+    wait("enabling Smart Search", &|| contains("telescope"))?;
     let sub = root.join("nested");
     fs::create_dir(&sub)?;
     fs::write(sub.join("draft.txt"), "heliotropic")?;
-    wait(&|| contains("heliotropic"))?;
+    wait("adding a nested folder", &|| contains("heliotropic"))?;
     fs::write(sub.join("draft.txt"), "cumulonimbus")?;
-    wait(&|| contains("cumulonimbus"))?;
+    wait("editing a nested file", &|| contains("cumulonimbus"))?;
     append_chat_message_pinned(
         &root,
         &folder.id,
         "chat-watch",
         &ChatMessage::turn("observed".into(), "user", "narwhal".into(), 1700000000000),
     )?;
-    wait(&|| contains("narwhal"))?;
+    wait("appending a Chat message", &|| contains("narwhal"))?;
     let nested = Registry::connect(&state, &sub)?;
-    wait(&|| !contains("cumulonimbus"))?;
+    wait("connecting the nested folder", &|| {
+        !contains("cumulonimbus")
+    })?;
     assert!(!smart_search_status(&state, &nested)?.enabled);
+    set_smart_search_enabled(&state, &nested, true)?;
+    let child_contains =
+        |q: &str| smart_search(&state, &nested, q, 5).is_ok_and(|r| r.hits.iter().any(|h| h.fresh));
+    wait("enabling the nested Connected Folder", &|| {
+        child_contains("cumulonimbus")
+    })?;
     set_smart_search_enabled(&state, &folder, false)?;
     fs::write(root.join("off.txt"), "blackberry")?;
-    std::thread::sleep(Duration::from_millis(600));
+    wait("turning off the parent", &|| {
+        smart_search_status(&state, &folder).is_ok_and(|s| !s.enabled)
+    })?;
+    // Grow the tree after the parent's subscription is removed. No client
+    // pokes the service between the write and the automatic refresh.
+    let branch = sub.join("deep/first/second");
+    fs::create_dir_all(&branch)?;
+    fs::write(branch.join("new.txt"), "jacaranda")?;
+    wait("writing below a nested Connected Folder", &|| {
+        child_contains("jacaranda")
+    })?;
+    fs::write(branch.join("new.txt"), "laburnum")?;
+    wait("editing after the parent is off", &|| {
+        child_contains("laburnum")
+    })?;
     assert!(!contains("blackberry"));
     service.shutdown();
     second.shutdown();

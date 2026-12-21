@@ -10,7 +10,6 @@ use std::{
 use xattr::FileExt;
 
 mod copy_sync;
-use copy_sync::CopySync;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -305,10 +304,10 @@ fn copy_metadata(source: &File, dest: &File, policy: &CopyPolicy<'_>) -> crate::
             .set_accessed(info.accessed()?)
             .set_modified(info.modified()?),
     )?;
-    policy.sync.entry(dest)
+    Ok(policy.sync.entry(dest)?)
 }
 struct CopyPolicy<'a> {
-    sync: &'a CopySync,
+    sync: &'a FileSync,
     source_owner: Option<&'a Scope>,
     allow_top_link: bool,
     preserve_whole_tree: bool,

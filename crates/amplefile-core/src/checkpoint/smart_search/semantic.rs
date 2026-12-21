@@ -48,9 +48,14 @@ impl Worker {
         if !executable.is_absolute() || !model.is_absolute() {
             return Err(invalid("The index worker and model require absolute paths.").into());
         }
-        let mut child = Command::new(executable)
-            .arg(model)
-            .env_clear()
+        let mut command = Command::new(executable);
+        command.arg(model).env_clear();
+        // The helper embeds on two CPU threads. The pinned ggml backend
+        // otherwise probes Metal and compiles shaders even with zero GPU
+        // layers, competing with the first query's response deadline.
+        #[cfg(target_os = "macos")]
+        command.env("GGML_METAL_DEVICES", "0");
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -123,8 +128,20 @@ static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 static LAST_QUERY: OnceLock<Mutex<Option<(String, Embedding)>>> = OnceLock::new();
 #[derive(Default)]
 struct WorkerPool {
+    // A query can fall back immediately when another real request is in
+    // progress. The idle timer briefly inspecting the clock is not work.
+    requests: Mutex<()>,
     service: Mutex<Service>,
     changed: Condvar,
+}
+impl WorkerPool {
+    fn admit(&self, query: bool) -> Option<std::sync::MutexGuard<'_, ()>> {
+        if query {
+            self.requests.try_lock().ok()
+        } else {
+            self.requests.lock().ok()
+        }
+    }
 }
 static SERVICE: OnceLock<WorkerPool> = OnceLock::new();
 static IDLE_REAPER: OnceLock<io::Result<()>> = OnceLock::new();
@@ -139,7 +156,10 @@ fn reap_idle(pool: &'static WorkerPool) {
                 // A warm model stays available for sixty seconds after its
                 // last completed use. Indexed vectors and query results persist.
                 state.release_at = None;
-                state.worker = None;
+                let idle = state.worker.take();
+                drop(state);
+                drop(idle);
+                state = pool.service.lock().recover_poison();
             } else {
                 state = pool
                     .changed
@@ -205,12 +225,8 @@ fn try_embedding(
         })
         .as_ref()
         .map_err(|_| Unavailable)?;
-    let service = &pool.service;
-    let mut service = if query {
-        service.try_lock().map_err(|_| Unavailable)?
-    } else {
-        service.lock().map_err(|_| Unavailable)?
-    };
+    let _request = pool.admit(query).ok_or(Unavailable)?;
+    let mut service = pool.service.lock().map_err(|_| Unavailable)?;
     if service.retry_after.is_some_and(|t| Instant::now() < t) {
         return Err(Unavailable);
     }
@@ -491,10 +507,24 @@ pub(super) fn index_pending(
     Ok(pending > LIMIT)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::{fs as std_fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn queries_yield_to_real_work_but_not_to_the_idle_timer() {
+        let pool = WorkerPool::default();
+        let timer = pool.service.lock().unwrap();
+        let query = pool.admit(true).expect("the timer is not using the worker");
+        drop(timer);
+        assert!(pool.admit(true).is_none());
+        drop(query);
+        let index = pool.admit(false).unwrap();
+        assert!(pool.admit(true).is_none());
+        drop(index);
+        assert!(pool.admit(true).is_some());
+    }
 
     #[test]
     fn poisoned_passage_is_confirmed_once_and_does_not_block_later_vectors() -> io::Result<()> {
@@ -505,7 +535,10 @@ mod tests {
                 &worker,
                 r#"#!/usr/bin/python3
 import json
+import os
 import sys
+if sys.platform == "darwin" and os.environ.get("GGML_METAL_DEVICES") != "0":
+    sys.exit(2)
 for line in sys.stdin:
     if json.loads(line)["text"].startswith("poison"):
         sys.exit(3)

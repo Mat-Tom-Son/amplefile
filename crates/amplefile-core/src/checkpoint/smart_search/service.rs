@@ -1,8 +1,8 @@
-//! One sleeping coordinator per interactive profile. It watches the directories
-//! an authorized index walk actually entered; excluded trees get no watches.
+//! One sleeping coordinator per interactive profile. Only directories entered
+//! by an authorized index walk contribute paths to the event filter.
 use super::*;
 use crate::RecoverPoison;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind};
 use std::{
     cell::Cell,
     collections::BTreeSet,
@@ -13,6 +13,9 @@ use std::{
     thread::{self, JoinHandle},
     time::Instant,
 };
+use watcher::IndexWatcher;
+
+mod watcher;
 
 fn watch_budget(limit: Option<&str>) -> usize {
     limit
@@ -123,6 +126,7 @@ impl Pending {
     }
 }
 
+#[derive(Default)]
 struct Signals {
     changes: Mutex<Pending>,
     wake: Condvar,
@@ -316,7 +320,7 @@ impl Drop for SmartSearchPause<'_> {
 }
 
 struct DirectoryWatches {
-    backend: Option<RecommendedWatcher>,
+    backend: Option<IndexWatcher>,
     signals: Arc<Signals>,
     degraded: bool,
     capacity: usize,
@@ -370,7 +374,7 @@ impl DirectoryWatches {
                 pending.watches.remove(&stale);
                 *count -= 1;
                 drop(pending);
-                let _ = backend.unwatch(&stale);
+                backend.remove(&stale);
                 pending = self.signals.pending();
             } else {
                 self.degraded = true;
@@ -381,9 +385,9 @@ impl DirectoryWatches {
             self.degraded = true;
             return false;
         }
-        pending.watches.insert(path.into(), kind);
+        pending.watches.insert(path.into(), kind.clone());
         drop(pending);
-        if backend.watch(path, RecursiveMode::NonRecursive).is_ok() {
+        if backend.add(path, kind.id()).is_ok() {
             *count += 1;
             seen.insert(path.into());
             true
@@ -414,7 +418,7 @@ impl DirectoryWatches {
         drop(p);
         if let Some(backend) = &mut self.backend {
             for path in removed {
-                let _ = backend.unwatch(&path);
+                backend.remove(&path);
             }
         }
     }
@@ -443,16 +447,10 @@ impl PowerMonitor {
 }
 
 fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
-    let root = state.clone();
-    let events = Arc::clone(&signals);
     let budget = system_watch_budget();
     let backend = (budget > 0)
-        .then(|| notify::recommended_watcher(move |event| events.event(&root, event)).ok())
-        .flatten()
-        .and_then(|mut w| {
-            w.watch(&state, RecursiveMode::NonRecursive).ok()?;
-            Some(w)
-        });
+        .then(|| IndexWatcher::start(&state, Arc::clone(&signals)).ok())
+        .flatten();
     signals.pending().watching_failed = backend.is_none();
     let mut watches = DirectoryWatches {
         degraded: backend.is_none(),
@@ -616,6 +614,14 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 Err(_) => {}
             }
         }
+        // Coalesce all changes to the stream into one follow-up pass. This
+        // covers any event in flight as the old stream was being stopped.
+        #[cfg(target_os = "macos")]
+        if let Some(backend) = &mut watches.backend
+            && backend.take_restart()
+        {
+            signals.control();
+        }
         let mut pending = signals.pending();
         pending.working = parked.clone();
         pending.battery.clone_from(&parked);
@@ -659,9 +665,7 @@ impl SmartSearchService {
                 reconcile: true,
                 ..Default::default()
             }),
-            wake: Condvar::new(),
-            stopping: AtomicBool::new(false),
-            revision: AtomicU64::new(0),
+            ..Default::default()
         });
         let owned = Arc::clone(&signals);
         let profile = state.clone();
@@ -784,7 +788,10 @@ mod tests {
         let files = tempfile::tempdir()?;
         let service = SmartSearchService::start(files.path())?;
         let mut watches = DirectoryWatches {
-            backend: Some(notify::recommended_watcher(|_| {}).map_err(io::Error::other)?),
+            backend: Some(
+                IndexWatcher::start(files.path(), Arc::clone(&service.signals))
+                    .map_err(io::Error::other)?,
+            ),
             signals: Arc::clone(&service.signals),
             degraded: false,
             capacity: 4,

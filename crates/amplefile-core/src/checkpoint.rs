@@ -3,8 +3,8 @@ use crate::{
     connect::state_key,
     folder::{always_hidden, folded, path_reserved},
     portable::{
-        atomic_file, atomic_json, child_dir, ensure_dir_at, file_at, filenames, invalid, json_at,
-        optional, root_dir,
+        FileSync, atomic_file, atomic_file_with_sync, atomic_json, child_dir, ensure_dir_at,
+        file_at, filenames, invalid, json_at, optional, root_dir,
     },
     registry::{MANIFEST, identity_from, registry_data},
 };
@@ -511,15 +511,36 @@ fn same(a: &Metadata, b: &Metadata) -> bool {
         && a.mtime_nsec() == b.mtime_nsec()
 }
 
+#[derive(Clone, Copy)]
+struct ObjectStore<'a> {
+    history: &'a OwnedFd,
+    sync: &'a FileSync,
+}
+
 fn capture_file(
     history: &OwnedFd,
     parent: &OwnedFd,
     name: &str,
     path: &str,
 ) -> crate::CoreResult<(RecordedFile, Metadata)> {
-    let source = file_at(parent, name)?;
-    let before = source.metadata()?;
-    capture_open_file(history, parent, name, path, source, before)
+    ObjectStore {
+        history,
+        sync: &FileSync::EACH_ENTRY,
+    }
+    .capture(parent, name, path)
+}
+
+impl ObjectStore<'_> {
+    fn capture(
+        self,
+        parent: &OwnedFd,
+        name: &str,
+        path: &str,
+    ) -> crate::CoreResult<(RecordedFile, Metadata)> {
+        let source = file_at(parent, name)?;
+        let before = source.metadata()?;
+        capture_open_file(self, parent, name, path, source, before)
+    }
 }
 
 fn inspect_file(dir: &OwnedFd, name: &str, path: &str) -> crate::CoreResult<RecordedFile> {
@@ -541,7 +562,7 @@ fn inspect_file(dir: &OwnedFd, name: &str, path: &str) -> crate::CoreResult<Reco
 }
 
 fn capture_open_file(
-    history: &OwnedFd,
+    store: ObjectStore<'_>,
     parent: &OwnedFd,
     name: &str,
     path: &str,
@@ -552,17 +573,24 @@ fn capture_open_file(
         return Err(invalid("The file exceeds the History size limit.").into());
     }
     let hash = sha(&mut source)?;
-    let objects = ensure_dir_at(history, "objects")?;
+    let objects = ensure_dir_at(store.history, "objects")?;
     let bucket = ensure_dir_at(&objects, &hash[..2])?;
     let stored = optional(file_at(&bucket, &hash[2..]))?;
+    let repairing = stored.is_some();
     let intact = if let Some(mut blob) = stored {
         blob.metadata()?.len() == before.len() && sha(&mut blob)? == hash
     } else {
         false
     };
     if !intact {
-        // Commit only the bytes whose digest this manifest records.
-        atomic_file(&bucket, &hash[2..], true, |temp| {
+        // Repairing a damaged object can affect an existing checkpoint.
+        // Only new objects may share the flush before the new manifest.
+        let sync = if repairing {
+            &FileSync::EACH_ENTRY
+        } else {
+            store.sync.for_bucket(&bucket)
+        };
+        atomic_file_with_sync(&bucket, &hash[2..], true, sync, |temp| {
             source.rewind()?;
             let mut hash_copy = Sha256::new();
             let mut reader = BufReader::new(&mut source);
@@ -662,7 +690,7 @@ fn read_gitignore(dir: &OwnedFd, base: &Path) -> crate::CoreResult<Option<Gitign
 }
 struct Walker<'a> {
     scope: &'a Scope,
-    history: Option<&'a OwnedFd>,
+    store: Option<ObjectStore<'a>>,
     configured: IgnoreRules,
     git: Vec<Gitignore>,
     capture: Capture,
@@ -762,12 +790,12 @@ impl Walker<'_> {
                         self.capture.skip(text, size, "not_downloaded");
                         continue;
                     }
-                    let captured = match (self.history, &mut self.cache) {
-                        (Some(history), Some(cache)) => {
-                            cache.capture(self.scope, history, dir, name, text)
+                    let captured = match (self.store, &mut self.cache) {
+                        (Some(store), Some(cache)) => {
+                            cache.capture(self.scope, store, dir, name, text)
                         }
-                        (Some(history), None) => {
-                            capture_file(history, dir, name, text).map(|(record, _)| record)
+                        (Some(store), None) => {
+                            store.capture(dir, name, text).map(|(record, _)| record)
                         }
                         (None, _) => inspect_file(dir, name, text),
                     };
@@ -1050,25 +1078,34 @@ fn full_checkpoint(
     let scope = Scope::new(state, folder, true)?;
     let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
-    let mut walker = Walker {
-        scope: &scope,
-        history: Some(&history),
-        configured: IgnoreRules::new(&read_patterns(
-            scope
-                .folder_state
-                .as_ref()
-                .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
-            false,
-        )?)?,
-        git: Vec::new(),
-        capture: Capture::default(),
-        cache: capture_cache::Cache::open(&scope, &history, started),
-    };
-    walker.visit(&scope.root, Path::new(""))?;
+    // New content-addressed objects remain unreferenced until persist().
+    // Keep the lock through the flush and never publish a checkpoint or
+    // cache if the drive refused it.
+    let (capture, cache) = FileSync::batch(&history, |sync| {
+        let mut walker = Walker {
+            scope: &scope,
+            store: Some(ObjectStore {
+                history: &history,
+                sync,
+            }),
+            configured: IgnoreRules::new(&read_patterns(
+                scope
+                    .folder_state
+                    .as_ref()
+                    .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
+                false,
+            )?)?,
+            git: Vec::new(),
+            capture: Capture::default(),
+            cache: capture_cache::Cache::open(&scope, &history, started),
+        };
+        walker.visit(&scope.root, Path::new(""))?;
+        Ok((walker.capture, walker.cache))
+    })?;
     let result = persist(
         &scope,
         &history,
-        walker.capture,
+        capture,
         Plan {
             moves: vec![],
             kind: "full",
@@ -1078,7 +1115,7 @@ fn full_checkpoint(
             delete: vec![],
         },
     )?;
-    if let Some(cache) = walker.cache {
+    if let Some(cache) = cache {
         cache.save(&history);
     }
     Ok(result)
