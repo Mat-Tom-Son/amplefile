@@ -10,6 +10,9 @@ use std::{
 mod noreplace_mount;
 #[path = "support/recovery_metadata.rs"]
 mod recovery_metadata;
+#[path = "support/volumes.rs"]
+mod volumes;
+use volumes::directory as transfer_directory;
 
 #[test]
 fn window_transfer_reports_the_staged_bytes_and_can_stop_before_publication() -> io::Result<()> {
@@ -128,20 +131,38 @@ fn window_copy_keeps_bytes_mode_and_mtime_without_copying_extended_attributes() 
     Ok(())
 }
 
-fn transfer_directory(root: impl AsRef<Path>) -> io::Result<tempfile::TempDir> {
-    let dir = tempfile::tempdir_in(root)?;
-    // The two mounted roots can have different groups. macOS propagates
-    // the parent's group to each new file, so normalize the fixture roots.
-    #[cfg(target_os = "macos")]
-    std::os::unix::fs::chown(dir.path(), None, Some(rustix::process::getegid().as_raw()))?;
-    Ok(dir)
-}
-
 fn second_volume() -> io::Result<Option<tempfile::TempDir>> {
     let root = std::env::var_os("AMPLEFILE_TEST_SECOND_VOLUME");
     #[cfg(target_os = "linux")]
     let root = root.or_else(|| Some("/dev/shm".into()));
     root.map(transfer_directory).transpose()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_different_inherited_group_prevents_removing_the_source() -> io::Result<()> {
+    let Some(other) = second_volume()? else {
+        return Ok(());
+    };
+    // A normal Mac scratch directory inherits wheel from /private/tmp.
+    // Preserve that difference here to exercise the actual move refusal.
+    let home = tempfile::tempdir()?;
+    let state = home.path().join("state");
+    fs::create_dir(&state)?;
+    let file = home.path().join("Owned");
+    fs::write(&file, b"original")?;
+    let original = fs::metadata(&file)?;
+    if original.gid() == fs::metadata(other.path())?.gid() {
+        return Ok(());
+    }
+    let dest = other.path().join("Owned");
+    let error = move_path(&state, &file, &dest, original.dev(), original.ino()).unwrap_err();
+    assert!(error.to_string().contains("ownership"), "{error}");
+    assert!(!dest.exists());
+    assert_eq!(fs::metadata(&file)?.ino(), original.ino());
+    assert_eq!(fs::metadata(&file)?.gid(), original.gid());
+    assert_eq!(fs::read(&file)?, b"original");
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]

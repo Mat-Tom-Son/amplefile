@@ -10,7 +10,8 @@ const ORIGINAL: &[u8] = b"the original\x00\xff contents";
 #[test]
 fn interrupted_full_restore_preserves_originals_through_disconnect() {
     let fixture =
-        tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
+        crate::test_volumes::directory(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+            .unwrap();
     for (before_disconnect, cross_volume, blocked_archive) in [
         (true, false, false),
         (false, false, false),
@@ -19,7 +20,7 @@ fn interrupted_full_restore_preserves_originals_through_disconnect() {
     ] {
         let run = tempfile::tempdir_in(fixture.path()).unwrap();
         let other_volume = cross_volume.then(|| {
-            tempfile::tempdir_in(
+            crate::test_volumes::directory(
                 env::var_os("AMPLEFILE_TEST_SECOND_VOLUME").unwrap_or_else(|| "/dev/shm".into()),
             )
             .unwrap()

@@ -12,9 +12,10 @@ fn child(name: &str) -> Option<(PathBuf, PathBuf)> {
         return Some((root.join("state"), root.join("linked")));
     }
     let root =
-        tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
+        crate::test_volumes::directory(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+            .unwrap();
     let second = env::var_os("AMPLEFILE_TEST_SECOND_VOLUME").unwrap_or_else(|| "/dev/shm".into());
-    let content = tempfile::tempdir_in(second)
+    let content = crate::test_volumes::directory(second)
         .expect("set AMPLEFILE_TEST_SECOND_VOLUME to writable scratch on a second filesystem");
     assert_ne!(
         disk::metadata(root.path()).unwrap().dev(),

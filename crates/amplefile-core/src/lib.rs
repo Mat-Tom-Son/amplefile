@@ -18,6 +18,9 @@ mod portable;
 pub use portable::{write_atomic, write_atomic_with};
 mod registry;
 mod size;
+#[cfg(test)]
+#[path = "../tests/support/volumes.rs"]
+mod test_volumes;
 pub use amplefile_sync::RecoverPoison;
 
 pub use chats::{

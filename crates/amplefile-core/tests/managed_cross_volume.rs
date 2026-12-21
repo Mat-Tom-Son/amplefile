@@ -4,6 +4,9 @@ use amplefile_core::{
 };
 use std::{env, fs, io, os::unix::fs::MetadataExt, path::Path, process::Command};
 
+#[path = "support/volumes.rs"]
+mod volumes;
+
 #[test]
 fn managed_content_moves_between_volumes_with_its_identity_and_history() -> io::Result<()> {
     let marker = "AMPLEFILE_TEST_CROSS_VOLUME_STATE";
@@ -54,14 +57,14 @@ fn managed_content_moves_between_volumes_with_its_identity_and_history() -> io::
     let test_output = executable
         .parent()
         .ok_or_else(|| io::Error::other("Missing Cargo test output directory."))?;
-    let state = tempfile::tempdir_in(test_output)?;
+    let state = volumes::directory(test_output)?;
     let second = env::var_os("AMPLEFILE_TEST_SECOND_VOLUME");
     #[cfg(target_os = "linux")]
     let second = second.or_else(|| Some("/dev/shm".into()));
     let Some(second) = second else {
         return Ok(());
     };
-    let storage = tempfile::tempdir_in(second)?;
+    let storage = volumes::directory(second)?;
     if fs::metadata(storage.path())?.dev() == fs::metadata(state.path())?.dev() {
         return Err(io::Error::other(
             "Set AMPLEFILE_TEST_SECOND_VOLUME to a writable second filesystem.",
